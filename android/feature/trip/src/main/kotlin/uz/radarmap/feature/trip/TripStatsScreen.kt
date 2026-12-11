@@ -434,94 +434,98 @@ fun TripStatsScreen(
     when (val dest = currentDest) {
         TripDestination.Overview -> {
             TripOverviewContent(
-                segment = segment,
-                period = period,
-                anchorEpochSec = anchorEpochSec,
-                nowEpochSec = nowEpochSec,
-                autoShifted = autoShifted,
-                periodTitle = periodTitle,
-                summary = summary,
-                days = days,
-                history = history,
-                periodTrips = periodTrips,
-                chartBars = chartBars,
-                selectedDayEpochSec = selectedDayEpochSec,
-                firstDrivenDayEpochSec = firstDrivenDayEpochSec,
-                isFirstRun = isFirstRun,
-                tripStartMode = appState.tripStartMode,
-                lifetime = lifetime,
-                receivedFines = receivedFines,
-                commuteToWork = commuteToWork,
-                commuteToHome = commuteToHome,
-                lastCommuteToWork = lastCommuteToWork,
-                lastCommuteToHome = lastCommuteToHome,
-                commuteLearningEnabled = appState.commuteLearningEnabled,
-                speedLimitsEnabled = appState.speedLimitsEnabled,
-                carLogEnabled = appState.carLogEnabled,
-                workDriverMode = appState.workDriverMode,
-                langCode = langCode,
-                onSelectSegment = { next ->
-                    if (next != segment) {
-                        if ((next == ItogiSegment.WEEK && segment == ItogiSegment.MONTH) ||
-                            (next == ItogiSegment.MONTH && segment == ItogiSegment.WEEK)
-                        ) {
-                            autoShifted = false
+                state = TripOverviewState(
+                    segment = segment,
+                    period = period,
+                    anchorEpochSec = anchorEpochSec,
+                    nowEpochSec = nowEpochSec,
+                    autoShifted = autoShifted,
+                    periodTitle = periodTitle,
+                    summary = summary,
+                    days = days,
+                    history = history,
+                    periodTrips = periodTrips,
+                    chartBars = chartBars,
+                    selectedDayEpochSec = selectedDayEpochSec,
+                    firstDrivenDayEpochSec = firstDrivenDayEpochSec,
+                    isFirstRun = isFirstRun,
+                    tripStartMode = appState.tripStartMode,
+                    lifetime = lifetime,
+                    receivedFines = receivedFines,
+                    commuteToWork = commuteToWork,
+                    commuteToHome = commuteToHome,
+                    lastCommuteToWork = lastCommuteToWork,
+                    lastCommuteToHome = lastCommuteToHome,
+                    commuteLearningEnabled = appState.commuteLearningEnabled,
+                    speedLimitsEnabled = appState.speedLimitsEnabled,
+                    carLogEnabled = appState.carLogEnabled,
+                    workDriverMode = appState.workDriverMode,
+                    langCode = langCode,
+                ),
+                actions = TripOverviewActions(
+                    onSelectSegment = { next ->
+                        if (next != segment) {
+                            if ((next == ItogiSegment.WEEK && segment == ItogiSegment.MONTH) ||
+                                (next == ItogiSegment.MONTH && segment == ItogiSegment.WEEK)
+                            ) {
+                                autoShifted = false
+                            }
+                            segment = next
+                            selectedDayEpochSec = null
                         }
-                        segment = next
+                    },
+                    onShiftPeriod = { step ->
+                        autoShifted = false
+                        anchorEpochSec = period.shifted(anchorEpochSec, step, zone)
                         selectedDayEpochSec = null
-                    }
-                },
-                onShiftPeriod = { step ->
-                    autoShifted = false
-                    anchorEpochSec = period.shifted(anchorEpochSec, step, zone)
-                    selectedDayEpochSec = null
-                },
-                onJumpToAnchor = { targetEpoch ->
-                    autoShifted = false
-                    anchorEpochSec = targetEpoch
-                    selectedDayEpochSec = null
-                },
-                onToggleDayFilter = { dayEpoch ->
-                    val currentSel = selectedDayEpochSec
-                    selectedDayEpochSec = if (currentSel != null && CalendarBounds.isSameDay(currentSel, dayEpoch, zone)) {
-                        null
-                    } else {
-                        dayEpoch
-                    }
-                },
-                onClearDayFilter = { selectedDayEpochSec = null },
-                onOpenCalendar = { push(TripDestination.Calendar) },
-                onOpenFines = onOpenFines,
-                onOpenRatingDetail = { push(TripDestination.RatingDetail) },
-                onOpenRoadHabit = { isJams -> push(TripDestination.RoadHabit(isJams)) },
-                onOpenCommuteDetail = { toWork -> push(TripDestination.CommuteDetail(toWork)) },
-                onOpenEnergyJournal = { push(TripDestination.EnergyJournal) },
-                onOpenAllSections = { push(TripDestination.AllSections) },
-                onOpenPeriodMap = { focusPassId -> push(TripDestination.PeriodMap(focusPassId = focusPassId)) },
-                onOpenTripsList = { push(TripDestination.TripsList) },
-                onOpenArchive = { push(TripDestination.ArchiveTrips) },
-                onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
-                onOpenShare = {
-                    if (segment == ItogiSegment.LIFETIME) {
-                        val firstDay = firstDrivenDayEpochSec ?: nowEpochSec
-                        val lifeSummary = TripDayBook.summary(days, EpochInterval(firstDay, nowEpochSec + 86_400.0))
-                        val lifeTitle = formatSinceDate(firstDay, langCode, zone)
-                        shareSubject = ShareCardSubject.Period(
-                            periodTitle = lifeTitle,
-                            summary = lifeSummary,
-                        )
-                    } else {
-                        val sampleTrack = periodTrips.firstOrNull { it.hasTrack }
-                            ?.trackPoints?.map { GeoPoint(it.lat, it.lon) }.orEmpty()
-                        shareSubject = ShareCardSubject.Period(
-                            periodTitle = periodTitle,
-                            summary = summary,
-                            sampleTrack = sampleTrack,
-                        )
-                    }
-                },
-                onOpenExport = { showExportDialog = true },
-                onClose = onClose,
+                    },
+                    onJumpToAnchor = { targetEpoch ->
+                        autoShifted = false
+                        anchorEpochSec = targetEpoch
+                        selectedDayEpochSec = null
+                    },
+                    onToggleDayFilter = { dayEpoch ->
+                        val currentSel = selectedDayEpochSec
+                        selectedDayEpochSec = if (currentSel != null && CalendarBounds.isSameDay(currentSel, dayEpoch, zone)) {
+                            null
+                        } else {
+                            dayEpoch
+                        }
+                    },
+                    onClearDayFilter = { selectedDayEpochSec = null },
+                    onOpenCalendar = { push(TripDestination.Calendar) },
+                    onOpenFines = onOpenFines,
+                    onOpenRatingDetail = { push(TripDestination.RatingDetail) },
+                    onOpenRoadHabit = { isJams -> push(TripDestination.RoadHabit(isJams)) },
+                    onOpenCommuteDetail = { toWork -> push(TripDestination.CommuteDetail(toWork)) },
+                    onOpenEnergyJournal = { push(TripDestination.EnergyJournal) },
+                    onOpenAllSections = { push(TripDestination.AllSections) },
+                    onOpenPeriodMap = { focusPassId -> push(TripDestination.PeriodMap(focusPassId = focusPassId)) },
+                    onOpenTripsList = { push(TripDestination.TripsList) },
+                    onOpenArchive = { push(TripDestination.ArchiveTrips) },
+                    onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
+                    onOpenShare = {
+                        if (segment == ItogiSegment.LIFETIME) {
+                            val firstDay = firstDrivenDayEpochSec ?: nowEpochSec
+                            val lifeSummary = TripDayBook.summary(days, EpochInterval(firstDay, nowEpochSec + 86_400.0))
+                            val lifeTitle = formatSinceDate(firstDay, langCode, zone)
+                            shareSubject = ShareCardSubject.Period(
+                                periodTitle = lifeTitle,
+                                summary = lifeSummary,
+                            )
+                        } else {
+                            val sampleTrack = periodTrips.firstOrNull { it.hasTrack }
+                                ?.trackPoints?.map { GeoPoint(it.lat, it.lon) }.orEmpty()
+                            shareSubject = ShareCardSubject.Period(
+                                periodTitle = periodTitle,
+                                summary = summary,
+                                sampleTrack = sampleTrack,
+                            )
+                        }
+                    },
+                    onOpenExport = { showExportDialog = true },
+                    onClose = onClose,
+                ),
             )
         }
 
@@ -759,54 +763,109 @@ fun TripStatsScreen(
 
 // ==================== Главный лист «Итоги» ====================
 
+private data class TripOverviewState(
+    val segment: ItogiSegment,
+    val period: StatsPeriod,
+    val anchorEpochSec: Double,
+    val nowEpochSec: Double,
+    val autoShifted: Boolean,
+    val periodTitle: String,
+    val summary: PeriodSummary,
+    val days: List<TripDay>,
+    val history: List<TripRecord>,
+    val periodTrips: List<TripRecord>,
+    val chartBars: List<DayBar>,
+    val selectedDayEpochSec: Double?,
+    val firstDrivenDayEpochSec: Double?,
+    val isFirstRun: Boolean,
+    val tripStartMode: TripStartMode,
+    val lifetime: LifetimeStats,
+    val receivedFines: List<ReceivedFine>,
+    val commuteToWork: CommuteStats.CommuteSummary?,
+    val commuteToHome: CommuteStats.CommuteSummary?,
+    val lastCommuteToWork: TripRecord?,
+    val lastCommuteToHome: TripRecord?,
+    val commuteLearningEnabled: Boolean,
+    val speedLimitsEnabled: Boolean,
+    val carLogEnabled: Boolean,
+    val workDriverMode: Boolean,
+    val langCode: String,
+)
+
+private data class TripOverviewActions(
+    val onSelectSegment: (ItogiSegment) -> Unit,
+    val onShiftPeriod: (Int) -> Unit,
+    val onJumpToAnchor: (Double) -> Unit,
+    val onToggleDayFilter: (Double) -> Unit,
+    val onClearDayFilter: () -> Unit,
+    val onOpenCalendar: () -> Unit,
+    val onOpenFines: () -> Unit,
+    val onOpenRatingDetail: () -> Unit,
+    val onOpenRoadHabit: (Boolean) -> Unit,
+    val onOpenCommuteDetail: (Boolean) -> Unit,
+    val onOpenEnergyJournal: () -> Unit,
+    val onOpenAllSections: () -> Unit,
+    val onOpenPeriodMap: (String?) -> Unit,
+    val onOpenTripsList: () -> Unit,
+    val onOpenArchive: () -> Unit,
+    val onOpenTrip: (TripRecord) -> Unit,
+    val onOpenShare: () -> Unit,
+    val onOpenExport: () -> Unit,
+    val onClose: () -> Unit,
+)
+
 @Composable
 private fun TripOverviewContent(
-    segment: ItogiSegment,
-    period: StatsPeriod,
-    anchorEpochSec: Double,
-    nowEpochSec: Double,
-    autoShifted: Boolean,
-    periodTitle: String,
-    summary: PeriodSummary,
-    days: List<TripDay>,
-    history: List<TripRecord>,
-    periodTrips: List<TripRecord>,
-    chartBars: List<DayBar>,
-    selectedDayEpochSec: Double?,
-    firstDrivenDayEpochSec: Double?,
-    isFirstRun: Boolean,
-    tripStartMode: TripStartMode,
-    lifetime: LifetimeStats,
-    receivedFines: List<ReceivedFine>,
-    commuteToWork: CommuteStats.CommuteSummary?,
-    commuteToHome: CommuteStats.CommuteSummary?,
-    lastCommuteToWork: TripRecord?,
-    lastCommuteToHome: TripRecord?,
-    commuteLearningEnabled: Boolean,
-    speedLimitsEnabled: Boolean,
-    carLogEnabled: Boolean,
-    workDriverMode: Boolean,
-    langCode: String,
-    onSelectSegment: (ItogiSegment) -> Unit,
-    onShiftPeriod: (Int) -> Unit,
-    onJumpToAnchor: (Double) -> Unit,
-    onToggleDayFilter: (Double) -> Unit,
-    onClearDayFilter: () -> Unit,
-    onOpenCalendar: () -> Unit,
-    onOpenFines: () -> Unit,
-    onOpenRatingDetail: () -> Unit,
-    onOpenRoadHabit: (Boolean) -> Unit,
-    onOpenCommuteDetail: (Boolean) -> Unit,
-    onOpenEnergyJournal: () -> Unit,
-    onOpenAllSections: () -> Unit,
-    onOpenPeriodMap: (String?) -> Unit,
-    onOpenTripsList: () -> Unit,
-    onOpenArchive: () -> Unit,
-    onOpenTrip: (TripRecord) -> Unit,
-    onOpenShare: () -> Unit,
-    onOpenExport: () -> Unit,
-    onClose: () -> Unit,
+    state: TripOverviewState,
+    actions: TripOverviewActions,
 ) {
+    val segment = state.segment
+    val period = state.period
+    val anchorEpochSec = state.anchorEpochSec
+    val nowEpochSec = state.nowEpochSec
+    val autoShifted = state.autoShifted
+    val periodTitle = state.periodTitle
+    val summary = state.summary
+    val days = state.days
+    val history = state.history
+    val periodTrips = state.periodTrips
+    val chartBars = state.chartBars
+    val selectedDayEpochSec = state.selectedDayEpochSec
+    val firstDrivenDayEpochSec = state.firstDrivenDayEpochSec
+    val isFirstRun = state.isFirstRun
+    val tripStartMode = state.tripStartMode
+    val lifetime = state.lifetime
+    val receivedFines = state.receivedFines
+    val commuteToWork = state.commuteToWork
+    val commuteToHome = state.commuteToHome
+    val lastCommuteToWork = state.lastCommuteToWork
+    val lastCommuteToHome = state.lastCommuteToHome
+    val commuteLearningEnabled = state.commuteLearningEnabled
+    val speedLimitsEnabled = state.speedLimitsEnabled
+    val carLogEnabled = state.carLogEnabled
+    val workDriverMode = state.workDriverMode
+    val langCode = state.langCode
+
+    val onSelectSegment = actions.onSelectSegment
+    val onShiftPeriod = actions.onShiftPeriod
+    val onJumpToAnchor = actions.onJumpToAnchor
+    val onToggleDayFilter = actions.onToggleDayFilter
+    val onClearDayFilter = actions.onClearDayFilter
+    val onOpenCalendar = actions.onOpenCalendar
+    val onOpenFines = actions.onOpenFines
+    val onOpenRatingDetail = actions.onOpenRatingDetail
+    val onOpenRoadHabit = actions.onOpenRoadHabit
+    val onOpenCommuteDetail = actions.onOpenCommuteDetail
+    val onOpenEnergyJournal = actions.onOpenEnergyJournal
+    val onOpenAllSections = actions.onOpenAllSections
+    val onOpenPeriodMap = actions.onOpenPeriodMap
+    val onOpenTripsList = actions.onOpenTripsList
+    val onOpenArchive = actions.onOpenArchive
+    val onOpenTrip = actions.onOpenTrip
+    val onOpenShare = actions.onOpenShare
+    val onOpenExport = actions.onOpenExport
+    val onClose = actions.onClose
+
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
     val zone = remember { ZoneId.systemDefault() }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -198,6 +199,46 @@ private sealed interface MapSheet {
 }
 
 /**
+ * Зависимости главного экрана карты — сгруппированы в один `@Stable`-контейнер,
+ * чтобы у `MapScreen` не было 30+ аргументов (иначе R8 в AGP 8.9.1 повреждает
+ * регистры вокруг `$changed`-битовых масок Compose и вызывает `VerifyError`).
+ */
+@Stable
+data class MapScreenDeps(
+    val locationEngine: LocationEngine,
+    val cameraStore: CameraStore,
+    val settings: AppSettings,
+    val tripStore: TripStore,
+    val tileReleaseStore: TileReleaseStore,
+    val trafficService: TrafficService,
+    val cngService: CngService,
+    val hotspotService: HotspotService,
+    val weatherService: WeatherService,
+    val networkMonitor: NetworkMonitor,
+    val mapController: RadarMapController,
+    val mobileCameraService: MobileCameraService? = null,
+    val offlineRegionService: OfflineRegionService? = null,
+    val searchIndexStore: SearchIndexStore? = null,
+    val speedLimitService: SpeedLimitSyncService? = null,
+    val shareService: TelemetryAndShareService? = null,
+    val alertPlayer: AlertPlayer? = null,
+)
+
+@Stable
+data class MapScreenCallbacks(
+    val onOpenSearch: () -> Unit,
+    val onOpenItogi: () -> Unit,
+    val onOpenFines: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onOpenTripDetail: (Double) -> Unit,
+    val onOpenMyPlaces: () -> Unit = onOpenSearch,
+    val onPickedPlace: ((GeoPoint) -> Unit)? = null,
+    val onCancelPickPlace: (() -> Unit)? = null,
+    val onGoingHome: (() -> Unit)? = null,
+    val onPauseFamily: (() -> Unit)? = null,
+)
+
+/**
  * Главный экран карты RadarMap (единый язык дизайна, Stage 1 покой + Stage 2 поездка + Stage 3 шторки).
  *
  * Пер-тиковые потоки (`telemetry`, `alertState`, `routeState`, `tripState`, `reportFlowState`)
@@ -207,37 +248,41 @@ private sealed interface MapSheet {
  */
 @Composable
 fun MapScreen(
-    locationEngine: LocationEngine,
-    cameraStore: CameraStore,
-    settings: AppSettings,
-    tripStore: TripStore,
-    tileReleaseStore: TileReleaseStore,
-    trafficService: TrafficService,
-    cngService: CngService,
-    hotspotService: HotspotService,
-    weatherService: WeatherService,
-    networkMonitor: NetworkMonitor,
-    mapController: RadarMapController,
-    onOpenSearch: () -> Unit,
-    onOpenItogi: () -> Unit,
-    onOpenFines: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenTripDetail: (Double) -> Unit,
-    isPickingPlace: Boolean = false,
-    onPickedPlace: ((GeoPoint) -> Unit)? = null,
-    onCancelPickPlace: (() -> Unit)? = null,
-    mobileCameraService: MobileCameraService? = null,
-    onOpenMyPlaces: () -> Unit = onOpenSearch,
-    offlineRegionService: OfflineRegionService? = null,
-    searchIndexStore: SearchIndexStore? = null,
-    speedLimitService: SpeedLimitSyncService? = null,
-    shareService: TelemetryAndShareService? = null,
+    deps: MapScreenDeps,
+    callbacks: MapScreenCallbacks,
     familySharingActive: Boolean = false,
     hasFamilyRecipients: Boolean = false,
-    onGoingHome: (() -> Unit)? = null,
-    onPauseFamily: (() -> Unit)? = null,
-    alertPlayer: AlertPlayer? = null,
+    isPickingPlace: Boolean = false,
 ) {
+    val locationEngine = deps.locationEngine
+    val cameraStore = deps.cameraStore
+    val settings = deps.settings
+    val tripStore = deps.tripStore
+    val tileReleaseStore = deps.tileReleaseStore
+    val trafficService = deps.trafficService
+    val cngService = deps.cngService
+    val hotspotService = deps.hotspotService
+    val weatherService = deps.weatherService
+    val networkMonitor = deps.networkMonitor
+    val mapController = deps.mapController
+    val mobileCameraService = deps.mobileCameraService
+    val offlineRegionService = deps.offlineRegionService
+    val searchIndexStore = deps.searchIndexStore
+    val speedLimitService = deps.speedLimitService
+    val shareService = deps.shareService
+    val alertPlayer = deps.alertPlayer
+
+    val onOpenSearch = callbacks.onOpenSearch
+    val onOpenItogi = callbacks.onOpenItogi
+    val onOpenFines = callbacks.onOpenFines
+    val onOpenSettings = callbacks.onOpenSettings
+    val onOpenTripDetail = callbacks.onOpenTripDetail
+    val onOpenMyPlaces = callbacks.onOpenMyPlaces
+    val onPickedPlace = callbacks.onPickedPlace
+    val onCancelPickPlace = callbacks.onCancelPickPlace
+    val onGoingHome = callbacks.onGoingHome
+    val onPauseFamily = callbacks.onPauseFamily
+
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current

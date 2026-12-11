@@ -36,6 +36,8 @@ import uz.radarmap.domain.Sun
 import uz.radarmap.domain.VoiceLanguage
 import uz.radarmap.feature.fines.FinesScreen
 import uz.radarmap.feature.map.MapScreen
+import uz.radarmap.feature.map.MapScreenCallbacks
+import uz.radarmap.feature.map.MapScreenDeps
 import uz.radarmap.feature.onboarding.OnboardingScreen
 import uz.radarmap.feature.search.MyPlacesSheet
 import uz.radarmap.feature.search.PlacePickerMap
@@ -266,43 +268,53 @@ fun RootScreen(
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
+                        val mapDeps = remember(env, mapController) {
+                            MapScreenDeps(
+                                locationEngine = env.locationEngine,
+                                cameraStore = env.cameraStore,
+                                settings = env.settings,
+                                tripStore = env.tripStore,
+                                tileReleaseStore = env.tileReleaseStore,
+                                trafficService = env.trafficService,
+                                cngService = env.cngService,
+                                hotspotService = env.hotspotService,
+                                weatherService = env.weatherService,
+                                networkMonitor = env.networkMonitor,
+                                mapController = mapController,
+                                mobileCameraService = env.mobileCameraService,
+                                offlineRegionService = env.offlineRegionService,
+                                searchIndexStore = env.searchIndexStore,
+                                speedLimitService = env.speedLimitService,
+                                shareService = env.shareService,
+                                alertPlayer = env.alertPlayer,
+                            )
+                        }
+                        val mapCallbacks = remember(env, appSettings.homePlace) {
+                            MapScreenCallbacks(
+                                onOpenSearch = { overlay = RootOverlay.Search() },
+                                onOpenMyPlaces = { overlay = RootOverlay.MyPlaces },
+                                onOpenItogi = { overlay = RootOverlay.Itogi },
+                                onOpenFines = { overlay = RootOverlay.Fines },
+                                onOpenSettings = { overlay = RootOverlay.Settings },
+                                onOpenTripDetail = { overlay = RootOverlay.Itogi },
+                                onGoingHome = {
+                                    env.shareService.markGoingHome()
+                                    val home = appSettings.homePlace
+                                    if (home != null) {
+                                        env.locationEngine.buildRoute(home.coordinate, home.name)
+                                    } else {
+                                        env.locationEngine.startTrip(manual = true)
+                                    }
+                                },
+                                onPauseFamily = { env.locationEngine.pauseFamilySharing() },
+                            )
+                        }
                         // Базовый полноэкранный MapScreen всегда живёт под оверлеями — карта не пересоздаётся!
                         MapScreen(
-                            locationEngine = env.locationEngine,
-                            cameraStore = env.cameraStore,
-                            settings = env.settings,
-                            tripStore = env.tripStore,
-                            tileReleaseStore = env.tileReleaseStore,
-                            trafficService = env.trafficService,
-                            cngService = env.cngService,
-                            hotspotService = env.hotspotService,
-                            weatherService = env.weatherService,
-                            networkMonitor = env.networkMonitor,
-                            mapController = mapController,
-                            onOpenSearch = { overlay = RootOverlay.Search() },
-                            onOpenMyPlaces = { overlay = RootOverlay.MyPlaces },
-                            onOpenItogi = { overlay = RootOverlay.Itogi },
-                            onOpenFines = { overlay = RootOverlay.Fines },
-                            onOpenSettings = { overlay = RootOverlay.Settings },
-                            onOpenTripDetail = { overlay = RootOverlay.Itogi },
-                            mobileCameraService = env.mobileCameraService,
-                            offlineRegionService = env.offlineRegionService,
-                            searchIndexStore = env.searchIndexStore,
-                            speedLimitService = env.speedLimitService,
-                            shareService = env.shareService,
-                            alertPlayer = env.alertPlayer,
+                            deps = mapDeps,
+                            callbacks = mapCallbacks,
                             familySharingActive = familySharingActive,
                             hasFamilyRecipients = familyRecipients.any { it.enabled },
-                            onGoingHome = {
-                                env.shareService.markGoingHome()
-                                val home = appSettings.homePlace
-                                if (home != null) {
-                                    env.locationEngine.buildRoute(home.coordinate, home.name)
-                                } else {
-                                    env.locationEngine.startTrip(manual = true)
-                                }
-                            },
-                            onPauseFamily = { env.locationEngine.pauseFamilySharing() },
                         )
 
                         if (overlay != RootOverlay.None) {

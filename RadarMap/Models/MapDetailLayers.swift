@@ -54,7 +54,7 @@ nonisolated enum MapDetailLayers {
     /// входы, вокзалы, стадионы, торговые центры, базары. Видны всегда, когда
     /// видны заведения: показать ларёк и спрятать метро рядом с ним — карта,
     /// по которой место не узнать.
-    static let orientation = ["poi-landmark", "poi-railway", "poi-metro-entrance"]
+    static let orientation = ["poi-landmark", "poi-sight", "poi-railway", "poi-metro-entrance"]
     static let houseNumbers = ["housenumber"]
     /// Заправки слоя тайлов (все в кадре).
     static let fuel = ["radar-poi-fuel"]
@@ -124,6 +124,14 @@ nonisolated enum MapDetailLayers {
             if !destinationParkingsKnown { out.formUnion(parkingIcons) }
         }
         return out
+    }
+
+    /// Слой, который карта при загрузке стиля кладёт под линию маршрута
+    /// (EngineStopDetail): ряды заведений. Ориентиры — нет: их место над
+    /// подписями улиц и махаллей задаёт стиль (make_style ORIENTATION_ABOVE),
+    /// а с линии маршрута их и так снимают заслонки route-label-guard.
+    static func liesUnderRoute(_ id: String) -> Bool {
+        id.hasPrefix("poi-level")
     }
 
     /// Ряды значков, вернувшиеся на карту поездки (стоим, у цели): их карта

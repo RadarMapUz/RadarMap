@@ -8,7 +8,7 @@
 //  «attraction_11» — фотоаппарат — на карте про камеры читался камерой.
 //
 //  Лестница по зуму от базового зума слоя b (ряд 1 — 14, ряд 2 — 15, ряд 3 — 16,
-//  вокзалы с метро и ориентиры — 12):
+//  вокзалы с метро и ориентиры — 12, достопримечательности — 14):
 //  до b+1 мест нет (точек на обзоре нет), с b+1 — значок в плашке 18 pt без
 //  подписи, с b+2 — 22 pt и подпись цветом группы. Ступени icon-image и text-field —
 //  на целых зумах: layout считается на целом зуме тайла.
@@ -133,8 +133,8 @@ nonisolated enum PoiClassIcons {
     // MARK: - Слои
 
     /// Слои, у которых подпись не ждёт ступени: названия вокзалов, метро и
-    /// ориентиров видны с зума слоя (z13) — по ним узнают город.
-    static let labelsFromMinZoom: Set<String> = ["poi-railway", "poi-landmark"]
+    /// ориентиров видны с зума слоя (z13, достопримечательности — z15) — по ним узнают город.
+    static let labelsFromMinZoom: Set<String> = ["poi-railway", "poi-landmark", "poi-sight"]
 
     /// Базовый зум лестницы для слоя мест; nil — слой не наш.
     static func ladderBase(_ id: String) -> Int? {
@@ -143,6 +143,7 @@ nonisolated enum PoiClassIcons {
         case "poi-level-2": return 15
         case "poi-level-3": return 16
         case "poi-railway", "poi-landmark": return 12
+        case "poi-sight": return 14
         case "poi-metro-entrance": return 16
         default: return nil
         }
@@ -152,7 +153,7 @@ nonisolated enum PoiClassIcons {
     /// заведения: они выигрывают место у ларьков и видны с обзора.
     static func ladderScale(_ id: String) -> Double {
         switch id {
-        case "poi-landmark": return 1.15
+        case "poi-landmark", "poi-sight": return 1.15
         case "poi-railway": return 1.1
         case "poi-metro-entrance": return 0.7
         default: return 1.0

@@ -2003,19 +2003,27 @@ def _driver_pois(out, p, theme):
 # нет: он устаревал бы с каждой выгрузкой OSM.
 METRO_SUBCLASSES = ("subway",)
 RAIL_SUBCLASSES = ("station",) + METRO_SUBCLASSES
-LANDMARK_CLASSES = ("stadium", "zoo", "theme_park", "attraction")
+LANDMARK_CLASSES = ("stadium", "zoo", "theme_park")
 LANDMARK_SUBCLASSES = ("mall", "marketplace")
 # Внутри слоя — кто первым занимает место: стадион и парк развлечений
 # видны издалека, торговый центр — ориентир района, базар — квартала.
 LANDMARK_ORDER = (("class", ("stadium", "zoo", "theme_park")), ("subclass", ("mall",)),
-                  ("class", ("attraction",)), ("subclass", ("marketplace",)))
+                  ("subclass", ("marketplace",)))
 LANDMARK_FROM = 13
+# Достопримечательность (tourism=attraction) — своим слоем и только с z15.
+# Класс у стадиона, ТЦ и базара сам говорит о величине места, у attraction —
+# нет: рядом с телебашней в нём «Столярные мастерские», «Жестянщики» и
+# «ГАЗ-24», и отличить одно от другого данные OMT не позволяют (rank —
+# порядок в клетке сетки, площади нет). С z15 на экране полтора километра:
+# имя места объясняет само себя и не забивает обзор города.
+SIGHT_CLASSES = ("attraction",)
+SIGHT_FROM = 15
 # Входы в метро — маленькой «М» без подписи (имя у входа — имя станции) и
 # только вблизи: на z15–16 их по шесть у станции.
 METRO_ENTRANCE_FROM = 17
 # Слои ориентиров — приложение показывает и прячет их вместе
 # (MapDetailLayers.orientation, сверяет test_make_style).
-ORIENTATION_LAYERS = ("poi-landmark", "poi-railway", "poi-metro-entrance")
+ORIENTATION_LAYERS = ("poi-landmark", "poi-sight", "poi-railway", "poi-metro-entrance")
 # Ориентиры — над подписями улиц и под щитами трасс: точка одна, а имя улицы
 # повторяется вдоль всей линии и найдёт себе другое место. Под линией
 # маршрута их держит приложение (route-label-guard стоит над щитами). Входы
@@ -2030,6 +2038,10 @@ ORIENTATION_OVER = ("place-other",)
 def landmark_filter():
     return ["all", ["==", "$type", "Point"], ["has", "name"],
             ["any", ["in", "class", *LANDMARK_CLASSES], ["in", "subclass", *LANDMARK_SUBCLASSES]]]
+
+
+def sight_filter():
+    return ["all", ["==", "$type", "Point"], ["has", "name"], ["in", "class", *SIGHT_CLASSES]]
 
 
 def landmark_sort_key():
@@ -2072,6 +2084,9 @@ def _landmarks(out, p, theme):
                            **_orientation_text(p), "text-optional": False},
                 "paint": {"text-color": poi_colour(p, theme), "text-halo-color": p["halo"],
                           "text-halo-width": 1.6, "text-halo-blur": 0.2}}
+    sight = copy.deepcopy(landmark)
+    sight.update({"id": "poi-sight", "minzoom": SIGHT_FROM, "filter": sight_filter()})
+    del sight["layout"]["symbol-sort-key"]
     entrance = {"id": "poi-metro-entrance", "type": "symbol", "source": "openmaptiles", "source-layer": "poi",
                 "minzoom": METRO_ENTRANCE_FROM,
                 "filter": ["all", ["==", "$type", "Point"], ["==", "subclass", "subway_entrance"]],
@@ -2081,7 +2096,7 @@ def _landmarks(out, p, theme):
     for layer in [rail, *under]:
         out.remove(layer)
     at = next(k for k, l in enumerate(out) if l["id"] == ORIENTATION_ABOVE) + 1
-    out[at:at] = [*under, landmark, rail]
+    out[at:at] = [*under, sight, landmark, rail]
 
 
 def app_styles():

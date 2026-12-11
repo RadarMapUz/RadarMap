@@ -26,15 +26,26 @@ import Foundation
 
 nonisolated struct TileRelease: Decodable, Sendable, Equatable {
 
-    /// Набор тайлов выпуска: наш MVT («mvt») или основа OpenMapTiles («omt»).
+    /// Набор тайлов выпуска: наш MVT («mvt»), основа OpenMapTiles («omt»)
+    /// или рельеф («dem», высоты terrarium — server/build_dem.py).
     struct TileSet: Decodable, Sendable, Equatable {
         /// Каталог в выпуске: /v/<N>/<path>/<z>/<x>/<y>.<ext>.
         let path: String
-        /// Расширение тайла без точки: «mvt», «pbf».
+        /// Расширение тайла без точки: «mvt», «pbf», «png», «webp».
         let ext: String
         /// sha256 (hex) каждой корзины: «<bx>_<by>» или «low».
         let buckets: [String: String]
+        /// Свой зум клетки корзины; nil — общий `bucketZoom` выпуска. Есть у
+        /// рельефа: его тайлы кончаются на z10, и по общей клетке каждый лёг
+        /// бы в свою корзину (tile_buckets.py пишет поле только при отличии).
+        let bucketZoom: Int?
     }
+
+    /// Набор рельефа. Нет его в корне — карта без рельефа, как до него.
+    static let demSet = "dem"
+    /// Расширения тайлов, которые сторож берёт на себя. Чего здесь нет, движок
+    /// качал бы мимо проверки — поэтому список, а не «всё подряд по /v/».
+    static let tileExtensions: Set<String> = ["mvt", "pbf", "png", "webp"]
 
     let version: Int
     /// Зум клетки, по которой режутся корзины (сейчас 10).
@@ -90,7 +101,7 @@ nonisolated struct TileRelease: Decodable, Sendable, Equatable {
     /// значит, нет и самого тайла (пустая клетка, чужая страна).
     func bucketDigest(for tile: Tile) -> (name: String, sha256: String)? {
         guard let spec = sets[tile.set] else { return nil }
-        let name = Self.bucket(z: tile.z, x: tile.x, y: tile.y, bucketZoom: bucketZoom)
+        let name = Self.bucket(z: tile.z, x: tile.x, y: tile.y, bucketZoom: spec.bucketZoom ?? bucketZoom)
         guard let digest = spec.buckets[name] else { return nil }
         return (name, digest)
     }

@@ -1703,7 +1703,9 @@ struct EngineMapView: UIViewRepresentable {
                                       // на горячем телефоне — лишняя раскладка символов.
                                       EngineMapStyle.trafficLayerIDs.chevrons,
                                       // Подпись у пробки: длину пробки и так видно цветом линии.
-                                      EngineMapStyle.jamLabelLayerID]
+                                      EngineMapStyle.jamLabelLayerID,
+                                      // Рельеф: проход подготовки высот на каждый тайл.
+                                      EngineModernStyle.reliefLayer]
             + EngineTripodZone.hotHidden
         /// Видны ТОЛЬКО на горячем телефоне: плоская лента зоны треноги вместо
         /// штриховки.

@@ -24,6 +24,9 @@ import UIKit
 @MainActor
 final class EngineLimitSigns {
 
+    /// Снос без прыжка на актор — обход падения isolated deinit на iOS 26 (см. MapState).
+    nonisolated deinit {}
+
     static let sourceID = "radar-limit-signs"
     static let layerID = "radar-limit-signs"
     /// Слои основы, которые важнее знака и переносятся над ним.
@@ -56,7 +59,7 @@ final class EngineLimitSigns {
 
     private enum Job: Sendable {
         case view(LimitIndex, LimitSigns.Box)
-        case route(LimitIndex, [CLLocationCoordinate2D])
+        case route(LimitIndex, [CLLocationCoordinate2D], from: Double)
         case road(LimitIndex, from: CLLocationCoordinate2D, course: Double)
     }
 
@@ -70,6 +73,9 @@ final class EngineLimitSigns {
     private var written: Written?
     /// Посчитанный набор: в обзоре — вся область с запасом, без потолка экрана.
     private var signs: [LimitSigns.Sign] = []
+    /// Режим, для которого собран `signs`: смена `basis` в `start` не должна
+    /// снимать потолок экрана со старого набора обзора, пока новый не готов.
+    private var signsMode: LimitSignPlan.Mode = .none
     private var basis: LimitSignPlan.Basis?
     private var running = false
     private var generation = 0
@@ -79,6 +85,18 @@ final class EngineLimitSigns {
     private var shownHot: Bool?
     private weak var view: MLNMapView?
     private static var imageCache: [String: UIImage] = [:]
+
+    /// Остановка при разборе карты: фоновый расчёт ничего не запишет.
+    func cancel() {
+        generation += 1
+        running = false
+        latest = nil
+        view = nil
+        basis = nil
+        signs = []
+        signsMode = .none
+        written = nil
+    }
 
     /// Новый стиль: источника, слоя и картинок нет; набор остаётся и пишется заново.
     func styleLoaded() {
@@ -103,6 +121,7 @@ final class EngineLimitSigns {
         if mode == .none {
             basis = nil
             signs = []
+            signsMode = .none
             generation += 1
         } else if !running, LimitSignPlan.needsRecompute(basis, situation, mode: mode), let index = input.index {
             start(situation, mode: mode, index: index, route: input.route)
@@ -118,7 +137,7 @@ final class EngineLimitSigns {
         case .view:
             job = .view(index, next.frame ?? situation.view)
         case .route:
-            job = .route(index, LimitSigns.slice(route, from: situation.routeProgress))
+            job = .route(index, route, from: situation.routeProgress)
         case .road:
             job = .road(index, from: situation.coordinate, course: situation.course)
         case .none:
@@ -130,13 +149,16 @@ final class EngineLimitSigns {
         let token = generation
         Task { [weak self] in
             let result = await Self.compute(job)
-            self?.finish(result, token: token)
+            self?.finish(result, mode: mode, token: token)
         }
     }
 
-    private func finish(_ result: [LimitSigns.Sign], token: Int) {
+    private func finish(_ result: [LimitSigns.Sign], mode: LimitSignPlan.Mode, token: Int) {
         running = false
-        if token == generation { signs = result }
+        if token == generation {
+            signs = result
+            signsMode = mode
+        }
         // Пока считали, могли сдвинуться, остыть или сменить тему: решает последний вход.
         if let latest, let view { update(latest, in: view) }
     }
@@ -148,7 +170,8 @@ final class EngineLimitSigns {
             // Дороги — чуть шире выдачи: у узла на краю области должны быть все соседи.
             return LimitSigns.inView(index.roads(in: frame.padded(by: AppConfig.limitSignRoadsPadShare)),
                                      box: frame, focus: frame.center)
-        case .route(let index, let path):
+        case .route(let index, let route, let from):
+            let path = LimitSigns.slice(route, from: from)
             let samples = LimitSigns.samples(along: path) { point, bearing in
                 index.matchHit(point, courseDegrees: bearing).map { (limit: $0.limit, cls: $0.cls) }
             }
@@ -169,7 +192,7 @@ final class EngineLimitSigns {
     /// сдвиг в пределах запаса не оставляет пол-экрана без знаков.
     private func write(in view: MLNMapView) {
         guard let latest else { return }
-        let shown = basis?.mode == .view
+        let shown = signsMode == .view
             ? LimitSigns.visible(signs, in: LimitSigns.Box(region: latest.region)
                 .padded(by: AppConfig.limitSignVisiblePadShare))
             : signs

@@ -353,6 +353,7 @@ struct EngineMapView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: MLNMapView, coordinator: Coordinator) {
         coordinator.routeLine.cancel()
+        coordinator.limitSigns.cancel()
         coordinator.driveRibbon.release()
         coordinator.stopMarkerLink()
         coordinator.carDecor.cancelSpeedRecheck()
@@ -424,7 +425,7 @@ struct EngineMapView: UIViewRepresentable {
         private let streetProbe = EngineStreetProbe()
         /// Линии и точки «Карты проездов» и кадр, на который она уже вписана.
         private let historyLayers = EngineHistoryLayers()
-        private let limitSigns = EngineLimitSigns()
+        fileprivate let limitSigns = EngineLimitSigns()
         private var historyFrameKey: [Double] = []
         private var positionHeading = 0.0
         /// Значок между фиксами: где машина СЕЙЧАС (MarkerPredictor). До 21.10

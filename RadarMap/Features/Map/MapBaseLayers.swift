@@ -127,6 +127,8 @@ struct EngineBaseLayer: View {
                         // 5 мин и на смене настройки), а не расчёт солнца по
                         // живой координате на каждом фиксе (аудит энергии 19.10).
                         daylight: env.interfaceIsDaylight,
+                        // Сумерки «Авто»: подложка перетекает, а не щёлкает (Dusk).
+                        duskShare: env.mapDuskShare,
                         houses: env.settings.mapHouses,
                         cameras: [],
                         cameraRevision: env.cameras.revision,

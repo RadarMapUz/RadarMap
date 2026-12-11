@@ -18,7 +18,8 @@ publish_tileset.sh → корень выпуска → корзина → sha т
 Проверка содержимого — не формальность: тайлы mapbox-кодировки или «normal»
 тех же размеров прошли бы проверку заголовка, а на карте дали бы горы там, где
 степь. Поэтому каждый тайл раскодируется целиком и высоты обязаны лечь в
-ELEVATION_RANGE (низ — впадины и дно Арала, верх — пик Ленина в рамке, 7134 м).
+ELEVATION_RANGE. Чужая кодировка, прочитанная как terrarium, даёт около
+−32 000 м — от границ это далеко.
 
 Только stdlib (cwebp — по желанию, для --webp). Детерминированно.
 """
@@ -49,7 +50,10 @@ MAX_ZOOM = 10
 BUCKET_ZOOM = 7
 TILE_SIZE = 256
 ENCODING = "terrarium"
-ELEVATION_RANGE = (-500.0, 9000.0)
+# Замер по всем 2 475 тайлам 11.12: −2686…7550 м. Низ — дно Каспия (ETOPO1, до
+# −1000 м) в тайлах z5–z6 у западного края и одиночные провалы-пустоты SRTM до
+# −2690 м в тайлах Тянь-Шаня (4–7 пикселей); верх — пик Ленина.
+ELEVATION_RANGE = (-3000.0, 9000.0)
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -298,6 +302,17 @@ def build(src, out, version, bbox=BBOX, min_zoom=MIN_ZOOM, max_zoom=MAX_ZOOM,
     with open(os.path.join(out, "dem_index_payload.json"), "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return payload, total, len(missing)
+
+
+def style_mismatch(payload, source):
+    """Чем индекс сборки расходится с источником рельефа в стиле приложения
+    (make_style.relief_source). Приложение берёт зумы, рамку и кодировку из
+    вшитого стиля, а не из индекса: сборка с другими --zooms/--bbox дала бы
+    дыры или лишние тайлы, которые никто не запросит."""
+    wanted = {"minzoom": source["minzoom"], "maxzoom": source["maxzoom"], "bounds": list(source["bounds"]),
+              "encoding": source["encoding"], "tileSize": source["tileSize"]}
+    return [f"{key}: в индексе {payload.get(key)!r}, в стиле {value!r}"
+            for key, value in wanted.items() if payload.get(key) != value]
 
 
 def _bbox(text):

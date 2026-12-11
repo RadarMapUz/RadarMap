@@ -69,7 +69,7 @@ struct EnergyWizard: View {
         let index = steps.firstIndex(of: step) ?? 0
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: Theme.Space.section) {
                     header(energy: energy, index: index, count: steps.count)
                         .id("top")
                     content(energy: energy)
@@ -77,7 +77,7 @@ struct EnergyWizard: View {
                         EnergyExamples(compact: true)
                     }
                 }
-                .padding(16)
+                .padding(Theme.Space.edge)
             }
             .onChange(of: step) { _, _ in proxy.scrollTo("top", anchor: .top) }
         }
@@ -95,17 +95,17 @@ struct EnergyWizard: View {
     }
 
     private func header(energy: VehicleEnergy, index: Int, count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             Text(String(format: String(localized: "Шаг %1$lld из %2$lld"), index + 1, count))
-                .font(.rounded(12, .semibold))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(step.title(energy))
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(step.subtitle(energy))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -123,7 +123,7 @@ struct EnergyWizard: View {
                 GroupTitle(title: String(localized: "Как часто батарея снова полная"))
                 EnergyScheduleEditor()
                 GroupTitle(title: String(localized: "Где заряжаете"))
-                    .padding(.top, 6)
+                    .padding(.top, Theme.Space.tight)
             }
             EnergyPlaceEditor()
         case .consumption:
@@ -139,7 +139,7 @@ struct EnergyWizard: View {
         // уходит в кнопку без перевода.
         let primary: LocalizedStringKey = last ? "Готово" : "Далее"
         let skip: LocalizedStringKey = last ? "Пропустить и закончить" : "Пропустить"
-        return VStack(spacing: 4) {
+        return VStack(spacing: Theme.Space.tight) {
             PrimaryButton(title: primary) {
                 if last { onFinish() } else { advance(from: step) }
             }
@@ -154,11 +154,11 @@ struct EnergyWizard: View {
                 }
                 .tapTarget()
             }
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.accent)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.top, Theme.Space.gap)
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
     }
 
@@ -186,7 +186,7 @@ struct EnergyConsumptionEditor: View {
     var body: some View {
         let settings = env.settings
         let energy = settings.vehicleEnergy
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
             switch energy {
             case .cng, .lpg:
                 EnergyNumberCard(number: .per100(energy.fuels.primary))
@@ -213,12 +213,12 @@ struct EnergyPricesEditor: View {
 
     var body: some View {
         let settings = env.settings
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
             ForEach(EnergyNumber.prices(for: settings.vehicleEnergy, profile: settings.fuelProfile)) { number in
                 EnergyNumberCard(number: number)
             }
             Text("Цен по умолчанию нет: они меняются, своя цена честнее. Через два месяца приложение напомнит их проверить.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

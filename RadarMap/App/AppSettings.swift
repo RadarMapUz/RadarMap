@@ -73,11 +73,13 @@ enum PlaceSlot: String, CaseIterable, Identifiable {
 enum AlertMode: String, CaseIterable, Identifiable {
     case auto, city, highway
     var id: String { rawValue }
+    /// В интерфейсе — «Длина фраз» (решение владельца 10.12): «Город/Трасса»
+    /// называли ту же настройку голоса вторым набором слов.
     var title: String {
         switch self {
         case .auto: return String(localized: "Авто")
-        case .city: return String(localized: "Город")
-        case .highway: return String(localized: "Трасса")
+        case .city: return String(localized: "Коротко")
+        case .highway: return String(localized: "Подробно")
         }
     }
     var symbol: String {
@@ -93,19 +95,29 @@ enum AlertMode: String, CaseIterable, Identifiable {
 /// три независимых переключателя (тумблер голоса, «только при превышении» и
 /// режим город/трасса), и в городе всё равно звучала фраза на каждую камеру —
 /// поверх музыки. Теперь один выбор из трёх понятных вариантов.
+/// Порядок объявления — порядок показа везде (Настройки, онбординг, быстрые
+/// тумблеры): «Обо всех / При превышении / Без голоса».
 enum VoiceMode: String, CaseIterable, Identifiable {
-    /// Ни слова: камеру показывает панель, предупреждает вибрация.
-    case off
+    /// О каждой камере; длина фраз — `AlertMode`.
+    case always
     /// По умолчанию. В городе молчит, пока едешь в лимите: камеры там идут
     /// одна за другой, и фраза на каждую превращается в белый шум. На трассе
     /// говорит полной фразой — следующая камера через километры, и увидеть её
     /// заранее нельзя. Плюс голос при превышении и о внезапных точках
     /// (передвижной радар, тренога, ДТП), которых водитель знать не может.
     case smart
-    /// О каждой камере: в городе коротко, на трассе полной фразой.
-    case always
+    /// Ни слова: камеру показывает панель, предупреждает вибрация.
+    case off
 
     var id: String { rawValue }
+
+    /// Держится ли выбранная «Длина фраз» при этом голосе. Её видно только
+    /// при «Обо всех»; при «При превышении» скрытое «Коротко» глушило бы
+    /// трассу, а «Подробно» — говорило о каждой камере в городе. «Без
+    /// голоса» ничего не говорит, и выбор переживает выключение звука.
+    func keepsAlertMode(_ mode: AlertMode) -> Bool {
+        self != .smart || mode == .auto
+    }
 
     /// Одни имена везде — телефон, онбординг, машина (08.12): «Без голоса»
     /// честнее «Молча» — экран и вибрация остаются, а «При превышении» говорит,
@@ -125,7 +137,7 @@ enum VoiceMode: String, CaseIterable, Identifiable {
         case .smart:
             return String(localized: "Молчит, пока едете в лимите. Голос — только когда превышаете и о внезапных точках: передвижной радар, тренога, ДТП.")
         case .always:
-            return String(localized: "Говорит о каждой камере: в городе коротко, на трассе полной фразой.")
+            return String(localized: "Говорит о каждой камере. Длина фраз — в Настройках, «Камеры и звук».")
         }
     }
 
@@ -326,86 +338,6 @@ enum MapAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-/// Профиль оповещений — одна строка вместо четырёх перечислений.
-///
-/// Поведение задавали `VoiceMode`, `AlertMode`, `BackgroundAlertMode` и
-/// `TripStartMode`, причём в трёх из них было своё «Авто»/«Умно» с разным
-/// смыслом. Держать эту матрицу в голове пользователь не обязан, а результат
-/// комбинаций предсказать нельзя было и нам.
-///
-/// Профиль — фасад: он ЗАПИСЫВАЕТ нижележащие настройки, а не подменяет их.
-/// Поэтому весь остальной код продолжает читать `voiceMode` и `alertMode` как
-/// раньше, а «Свой» просто перестаёт их трогать и открывает подробности.
-enum AlertProfile: String, CaseIterable, Identifiable {
-    case auto, city, highway, quiet, custom
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .auto:    return String(localized: "Авто")
-        case .city:    return String(localized: "Город")
-        case .highway: return String(localized: "Трасса")
-        case .quiet:   return String(localized: "Тихий")
-        case .custom:  return String(localized: "Свой")
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .auto:
-            return String(localized: "Сам понимает город или трассу. В городе — коротко, на трассе — полной фразой, о своих камерах — только вибрация, при превышении — громко.")
-        case .city:
-            return String(localized: "Всегда короткие фразы: камеры идут одна за другой.")
-        case .highway:
-            return String(localized: "Всегда полные фразы и заранее: камер мало, ехать до следующей далеко.")
-        case .quiet:
-            return String(localized: "Ни слова. Камеру показывает панель и отмечает вибрация.")
-        case .custom:
-            return String(localized: "Настраиваете сами.")
-        }
-    }
-
-    /// Значения, которые профиль проставляет. `nil` — не трогать (свой профиль);
-    /// `mode == nil` — режим контекста не трогать: «Тихий» — это только голос,
-    /// и выбор «Город» обязан пережить «Тихий» туда-обратно (до 19.10 он
-    /// сбрасывался в «Авто», а глушилка — нет: одно намерение, два исхода).
-    var applied: (voice: VoiceMode, mode: AlertMode?)? {
-        switch self {
-        case .auto:    return (.smart, .auto)
-        case .city:    return (.smart, .city)
-        case .highway: return (.smart, .highway)
-        case .quiet:   return (.off, nil)
-        case .custom:  return nil
-        }
-    }
-
-    /// Профиль после того, как голос или режим поменяли НЕ через профиль:
-    /// глушилка, чипы голоса на карте, кнопка звука в машине. До 19.10
-    /// профиль оставался прежним, и корень настроек писал «Авто», пока
-    /// приложение молчало (аудит, plan_app_ui §0.5). «Свой» не трогаем: в
-    /// нём человек сам крутит обе настройки, и прыжок на готовый профиль
-    /// посреди правки спрятал бы сами переключатели.
-    static func following(_ current: AlertProfile, voice: VoiceMode, mode: AlertMode) -> AlertProfile {
-        if current == .custom { return .custom }
-        // «Тихий» — это голос выключен; режим контекста ему безразличен.
-        if let applied = current.applied, applied.voice == voice, applied.mode ?? mode == mode { return current }
-        return matching(voice: voice, mode: mode)
-    }
-
-    /// Какой профиль соответствует уже сохранённым настройкам — для переезда
-    /// со старой версии. Всё, что не ложится в готовый профиль, становится
-    /// «Своим»: привычка пользователя важнее стройности списка.
-    static func matching(voice: VoiceMode, mode: AlertMode) -> AlertProfile {
-        if voice == .off { return .quiet }
-        guard voice == .smart else { return .custom }
-        switch mode {
-        case .auto:    return .auto
-        case .city:    return .city
-        case .highway: return .highway
-        }
-    }
-}
-
 /// Язык интерфейса. `.system` — как в настройках телефона; ru/uz форсируют язык
 /// через ключ `AppleLanguages` (применяется при следующем запуске — так весь
 /// текст, включая `String(localized:)`, переключается разом, без «каши» языков).
@@ -468,7 +400,9 @@ final class AppSettings {
     var voiceMode: VoiceMode {
         didSet {
             store.set(voiceMode.rawValue, forKey: Keys.voiceMode)
-            followProfile()
+            // «Длина фраз» видна только при «Обо всех»: скрытый выбор не
+            // должен глушить «При превышении» на трассе (VoiceMode.keepsAlertMode).
+            if !voiceMode.keepsAlertMode(alertMode) { alertMode = .auto }
         }
     }
     /// Голос о превышении: всегда / только у камер / никогда (см. OverspeedVoice).
@@ -727,33 +661,6 @@ final class AppSettings {
         didSet { store.set(!weatherMorning, forKey: Keys.weatherMorningOff) }
     }
 
-    /// Профиль оповещений. Записывает нижележащие `voiceMode`/`alertMode`,
-    /// поэтому остальной код о нём знать не обязан (см. AlertProfile).
-    var alertProfile: AlertProfile {
-        didSet {
-            store.set(alertProfile.rawValue, forKey: Keys.alertProfile)
-            // Профиль выведен из настроек (followProfile) — применять нечего.
-            guard !profileFollowing, let applied = alertProfile.applied else { return }
-            applyingProfile = true
-            defer { applyingProfile = false }
-            if voiceMode != applied.voice { voiceMode = applied.voice }
-            if let mode = applied.mode, alertMode != mode { alertMode = mode }
-        }
-    }
-    /// Профиль сейчас сам проставляет голос и режим: промежуточное сочетание
-    /// (голос уже новый, режим ещё старый) не должно перевыбрать профиль.
-    @ObservationIgnored private var applyingProfile = false
-    /// Профиль выводится из настроек — его didSet не применяет их обратно.
-    @ObservationIgnored private var profileFollowing = false
-
-    private func followProfile() {
-        guard !applyingProfile, !profileFollowing else { return }
-        let next = AlertProfile.following(alertProfile, voice: voiceMode, mode: alertMode)
-        guard next != alertProfile else { return }
-        profileFollowing = true
-        defer { profileFollowing = false }
-        alertProfile = next
-    }
     /// Слои подложки — тумблеры в легенде карты. Пробки уважают выбор всегда:
     /// затор впереди нужен именно в дороге. Места (заправки, парковки,
     /// больницы, посты) в поездке гасятся сами — на скорости их подписи только
@@ -830,7 +737,6 @@ final class AppSettings {
     var alertMode: AlertMode {
         didSet {
             store.set(alertMode.rawValue, forKey: Keys.alertMode)
-            followProfile()
         }
     }
     /// Подложка карты: тёмная / светлая / авто по времени суток.
@@ -936,6 +842,7 @@ final class AppSettings {
         static let weatherTodayOff = "weatherTodayOff"
         static let weatherMorningOff = "weatherMorningOff"
         static let maintenanceRemindersOff = "maintenanceRemindersOff"
+        /// Убранный профиль «Авто/Город/Трасса/Тихий/Свой»: только чтобы стереть его из iCloud.
         static let alertProfile = "alertProfile"
         static let lockScreenPrivate = "lockScreenPrivate"
         static let carLog = "carLogEnabled"
@@ -1057,8 +964,10 @@ final class AppSettings {
         mapZoomButtons = store.bool(forKey: Keys.mapZoomButtons)
         // Подложка одна — движок (карта Apple и схема убраны 11.10): старые
         // ключи mapBase/engineMapEnabled/sketchWhileDriving больше не читаются.
-        let loadedMode = AlertMode(rawValue: store.string(forKey: Keys.alertMode) ?? "") ?? .auto
-        alertMode = loadedMode
+        let storedAlert = AlertMode(rawValue: store.string(forKey: Keys.alertMode) ?? "") ?? .auto
+        let loadedAlert = loadedVoice.keepsAlertMode(storedAlert) ? storedAlert : .auto
+        alertMode = loadedAlert
+        if loadedAlert != storedAlert { store.set(loadedAlert.rawValue, forKey: Keys.alertMode) }
         let storedCursor = store.string(forKey: Keys.cursorStyle)
         let loadedCursor = CursorStyle(stored: storedCursor)
         cursorStyle = loadedCursor
@@ -1076,15 +985,6 @@ final class AppSettings {
         weatherToday = !store.bool(forKey: Keys.weatherTodayOff)
         weatherMorning = !store.bool(forKey: Keys.weatherMorningOff)
         maintenanceReminders = !store.bool(forKey: Keys.maintenanceRemindersOff)
-        // Переезд со старой версии: профиля ещё нет — выводим его из того, что
-        // человек уже выбрал, чтобы ни одна привычка не сменилась молча.
-        let storedProfile = AlertProfile(rawValue: store.string(forKey: Keys.alertProfile) ?? "")
-            ?? AlertProfile.matching(
-                voice: VoiceMode(rawValue: store.string(forKey: Keys.voiceMode) ?? "") ?? .smart,
-                mode: AlertMode(rawValue: store.string(forKey: Keys.alertMode) ?? "") ?? .auto)
-        // Профиль, сохранённый до 19.10, мог разойтись с голосом (глушилка его
-        // не трогала) — сверяем при запуске тем же правилом, что и на ходу.
-        alertProfile = AlertProfile.following(storedProfile, voice: loadedVoice, mode: loadedMode)
         appLanguage = AppLanguage(rawValue: store.string(forKey: Keys.language) ?? "") ?? .system
         backgroundAlerts = BackgroundAlertMode(rawValue: store.string(forKey: Keys.backgroundAlerts) ?? "") ?? .all
         hapticsEnabled = store.bool(forKey: Keys.haptics)
@@ -1283,7 +1183,7 @@ final class AppSettings {
 
 extension AppSettings {
     /// Ключи убранных настроек: в iCloud их клали прежние сборки, «Удалить копию» стирает и их.
-    static let retiredCloudSettingKeys = [Keys.mapModernStyle, Keys.radius]
+    static let retiredCloudSettingKeys = [Keys.mapModernStyle, Keys.radius, Keys.alertProfile]
 
     static let cloudSettingKinds: [String: CloudSettingsSync.Kind] = [
         Keys.sound: .bool, Keys.voiceMode: .string, Keys.overspeedVoice: .string,
@@ -1296,7 +1196,7 @@ extension AppSettings {
         Keys.tripodHints: .bool, Keys.tripodHabitVoice: .bool, Keys.nightVoice: .bool, Keys.workDriverMode: .bool, Keys.parkedCarHint: .bool,
         Keys.mapPlaces: .bool, Keys.mapHouses: .bool, Keys.mapSidewalks: .bool,
         Keys.mapZoomButtons: .bool,
-        Keys.cursorStyle: .string, Keys.alertMode: .string, Keys.alertProfile: .string,
+        Keys.cursorStyle: .string, Keys.alertMode: .string,
         Keys.usageStats: .bool, Keys.trafficHidden: .bool, Keys.trafficContributionOff: .bool,
         Keys.roadWeatherOff: .bool, Keys.weatherTodayOff: .bool, Keys.maintenanceRemindersOff: .bool,
         Keys.lockScreenPrivate: .bool,
@@ -1333,11 +1233,9 @@ extension AppSettings {
         return result
     }
 
-    /// Пришедшие из iCloud: голос и режим — раньше профиля (профиль сверяется
-    /// по ним, как на исходном телефоне).
+    /// Пришедшие из iCloud — в постоянном порядке ключей.
     func applyCloudSettings(_ values: [String: CloudSettingValue]) {
-        let late: Set<String> = [Keys.alertProfile]
-        for key in values.keys.sorted(by: { (late.contains($0) ? 1 : 0, $0) < (late.contains($1) ? 1 : 0, $1) }) {
+        for key in values.keys.sorted() {
             guard let value = values[key] else { continue }
             applyCloudSetting(key, value)
         }
@@ -1377,7 +1275,6 @@ extension AppSettings {
         case (Keys.mapZoomButtons, .bool(let v)): mapZoomButtons = v
         case (Keys.cursorStyle, .string(let v)): cursorStyle = CursorStyle(stored: v)
         case (Keys.alertMode, .string(let v)): if let mode = AlertMode(rawValue: v) { alertMode = mode }
-        case (Keys.alertProfile, .string(let v)): if let profile = AlertProfile(rawValue: v) { alertProfile = profile }
         case (Keys.usageStats, .bool(let v)): usageStatsEnabled = !v
         case (Keys.trafficHidden, .bool(let v)): trafficShown = !v
         case (Keys.trafficContributionOff, .bool(let v)): trafficContribution = !v

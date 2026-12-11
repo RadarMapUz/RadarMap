@@ -19,10 +19,10 @@ struct CursorStylePicker: View {
 
     /// Четыре в ряд: восемь значков в одну строку на SE — плитки по 35 pt и
     /// подписи в многоточие. Сетка держит плитку крупной на любом экране.
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: Theme.Space.gap), count: 4)
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
+        LazyVGrid(columns: columns, spacing: Theme.Space.inset) {
             ForEach(CursorStyle.allCases) { style in
                 CursorStyleTile(style: style, isSelected: style == selection) {
                     withMotion(.spring(response: 0.35, dampingFraction: 0.6)) {
@@ -31,7 +31,7 @@ struct CursorStylePicker: View {
                 }
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Theme.Space.tight)
     }
 }
 
@@ -44,9 +44,9 @@ private struct CursorStyleTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Space.tight) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                         .fill(Theme.background)
                     road
                     MeCursor(style: style)
@@ -58,27 +58,34 @@ private struct CursorStyleTile: View {
                                          value: isSelected)
                 }
                 .frame(height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                         .strokeBorder(isSelected ? Theme.accent : Theme.stroke,
                                       lineWidth: isSelected ? 2 : 1)
                 }
                 .overlay(alignment: .topTrailing) {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.roundedFree(15, .semibold))
+                            .font(.uiFree(15, .semibold))
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(Theme.onAccentFill, Theme.accentFill)
-                            .padding(4)
+                            .padding(Theme.Space.tight)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
-                Text(style.title)
-                    .font(.rounded(12, isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                // Одно длинное слово не рвётся по буквам («Внедорожни/к»):
+                // ему одна строка с небольшим сжатием, высота та же.
+                let oneWord = !style.title.contains(" ")
+                ZStack(alignment: .top) {
+                    Text(verbatim: "A\nA").hidden()
+                    Text(style.title)
+                        .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
+                        .lineLimit(oneWord ? 1 : 2)
+                        .minimumScaleFactor(oneWord ? 0.8 : 1)
+                        .multilineTextAlignment(.center)
+                }
+                .font(.ui(12, isSelected ? .semibold : .regular))
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

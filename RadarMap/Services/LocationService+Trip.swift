@@ -218,9 +218,12 @@ extension LocationService {
     private func activityFinish() -> CameraActivityAttributes.TripFinish? {
         guard !isPhoneForeground, let record = trip.history.first,
               Date().timeIntervalSince(record.endedAt) < 30 else { return nil }
-        return .init(tripID: record.id, distanceMeters: record.distanceMeters,
-                     minutes: Int((record.movingDuration / 60).rounded()), cameras: record.passed.count,
-                     score: record.score.map { Int($0) }, fineRisk: TripHistory.fineRisk(of: record.passed))
+        let tally = record.cameraTally
+        let minutes = Int((record.movingDuration / 60).rounded())
+        let score: Int? = record.score.map { Int($0) }
+        return CameraActivityAttributes.TripFinish(
+            tripID: record.id, distanceMeters: record.distanceMeters, minutes: minutes,
+            cameras: record.passed.count, score: score, overPasses: tally.over, judgedPasses: tally.judged)
     }
 
     func endTrip(asPassenger: Bool = false, auto: Bool = false, atDestination: Bool = false) {
@@ -268,7 +271,8 @@ extension LocationService {
                Date().timeIntervalSince(record.endedAt) < 30 {
                 notifier.notifyTripSummary(tripID: record.id, distance: record.distanceMeters,
                                            rating: record.score.map { Int($0) },
-                                           fineRisk: TripHistory.fineRisk(of: record.passed))
+                                           verdict: CameraVerdict.of(judged: record.cameraTally.judged,
+                                                                     over: record.cameraTally.over))
             }
             // Припарковались у цели — маршрут выполнен; автостоп вдали от финиша
             // линии (пробка, обрыв связи) маршрут оставляет (ArrivalReached.onTripEnd).

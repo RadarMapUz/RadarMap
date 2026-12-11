@@ -48,7 +48,7 @@ struct CarPlayDashboardView: View {
             // пересобиралась бы всю поездку.
             if model.isOnScreen {
                 let bottom = self.layout
-                HStack(alignment: .bottom, spacing: 8) {
+                HStack(alignment: .bottom, spacing: Theme.Space.gap) {
                     if let street = bottom.streetWidth {
                         TileStreetSlot(model: model)
                             .frame(maxWidth: CGFloat(street), alignment: .leading)
@@ -63,7 +63,7 @@ struct CarPlayDashboardView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if model.isOnScreen { TileMapStatus(width: width).padding(10) }
+            if model.isOnScreen { TileMapStatus(width: width).padding(Theme.Space.gap) }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safe = $0 }
@@ -76,14 +76,21 @@ struct CarPlayDashboardView: View {
         .onChange(of: env.settings.mapAppearance) { _, appearance in
             model.refreshDaylight(appearance: appearance, sunDay: env.sunIsUp)
         }
+        // Основная сцена сменила решение (фары, тоннель) — плитка следом.
+        .onChange(of: CarThemeSource.shared.revision) {
+            model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
+        }
     }
 }
 
 /// Улица на широкой плитке: своя вью — имя читается только здесь.
 private struct TileStreetSlot: View {
+    @Environment(AppEnvironment.self) private var env
     let model: CarPlayMapModel
     var body: some View {
-        StreetNamePill(name: model.streetName)
+        // Улица — по правилу телефона (4.3, дубль 21): с маршрутом её называет
+        // манёвр, без маршрута — строка.
+        StreetNamePill(name: env.route.isActive ? nil : model.streetName)
             .driveFrameProbe("улица", surface: CarPlaySurface.dashboard.healthTag)
     }
 }
@@ -119,8 +126,8 @@ private struct TileMapStatus: View {
             Image(systemName: symbol)
                 .font(.dense(15, .bold))
                 .foregroundStyle(Theme.warning)
-                .padding(8)
-                .carPanel(Capsule())
+                .padding(Theme.Space.gap)
+                .carPanel(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 .accessibilityLabel(Text(text))
                 .allowsHitTesting(false)
         } else {
@@ -142,6 +149,8 @@ private struct TileMapStatus: View {
 /// дважды; а место правее машины нужно скорости, знаку и камере.
 private struct CarPlayDashboardGauge: View {
     @Environment(AppEnvironment.self) private var env
+    /// Заливка была на прошлом кадре — гистерезис (TripScreenLayout.speedIsOver).
+    @State private var wasOver = false
     /// Низ плитки (CarPlaySurface.tileLayout): не хватает места — сначала
     /// уходят подпись и счётчик камер впереди, затем камера (TileGauge).
     let layout: CarPlaySurface.TileLayout
@@ -152,14 +161,22 @@ private struct CarPlayDashboardGauge: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             // Цвет превышения — то же правило, что у круга скорости экрана машины
             // (OverspeedThreshold.showsOverspeed): без показанного знака цифра
             // не краснеет (аудит C15).
+            // Превышение — красная заливка прибора с белой цифрой, как на
+            // телефоне и экране машины (4.3), а не только красная цифра.
             Text("\(Int(env.location.speedKmh.rounded()))")
-                .font(.denseNumeral(24, .heavy).monospacedDigit())
-                .foregroundStyle(isOver ? Theme.danger : Theme.textPrimary)
+                .font(.denseNumeral(24, .bold).monospacedDigit())
+                .foregroundStyle(isOver ? Theme.onAccentFill : Theme.textPrimary)
                 .liveNumber()
+                .padding(.horizontal, Theme.Space.tight)
+                .background {
+                    if isOver {
+                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous).fill(Theme.dangerFill)
+                    }
+                }
             if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
                 SpeedLimitSign(limit: limit, diameter: 32, isAssumed: env.speedLimits.isCurrentLimitAssumed)
             }
@@ -192,7 +209,7 @@ private struct CarPlayDashboardGauge: View {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: Formatting.clock(ghost.arrival))
-                        .font(.dense(15, .heavy).monospacedDigit())
+                        .font(.dense(15, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                     Text(verbatim: GhostText.tail(ghost))
                         .font(.dense(12, .semibold))
@@ -216,19 +233,24 @@ private struct CarPlayDashboardGauge: View {
                 .lineLimit(1)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .carPanel(Capsule())
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.tight)
+        .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .allowsHitTesting(false)
+        .onChange(of: isOver, initial: true) { _, now in if now != wasOver { wasOver = now } }
     }
 
     private var isOver: Bool {
-        OverspeedThreshold.showsOverspeed(
+        TripScreenLayout.speedIsOver(
+            speedKmh: env.location.speedKmh, line: env.speedLimits.overspeedLine,
             limitShown: env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil,
-            isOverspeeding: env.speedLimits.isOverspeeding)
+            isOverspeeding: env.speedLimits.isOverspeeding, wasOver: wasOver,
+            isSignalStale: env.location.isSignalStale)
     }
 
     @ViewBuilder private var cameraCell: some View {
+        // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
+        let _ = env.cameras.liveLookRevision
         let camera = env.location.displayNearestCamera
         let distance = camera == nil ? nil : env.location.displayDistanceToNearest
         switch CarPlayCameraCue.gaugeCamera(signalStale: env.location.isSignalStale, distance: distance,
@@ -240,8 +262,9 @@ private struct CarPlayDashboardGauge: View {
                 .accessibilityLabel(Text("Нет сигнала GPS"))
         case .distance:
             if let camera, let distance {
-                HStack(spacing: 4) {
-                    CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera)
+                HStack(spacing: Theme.Space.tight) {
+                    CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera,
+                               active: camera.isActiveLiveMark(now: Date()))
                     Text(Formatting.distance(distance))
                         .font(.dense(15, .bold).monospacedDigit())
                         .foregroundStyle(env.location.isApproachingCamera ? Theme.danger : Theme.textPrimary)
@@ -266,7 +289,7 @@ private struct CarPlayTileArrival: View {
 
     var body: some View {
         Text(verbatim: env.route.arrivalText)
-            .font(.dense(15, .heavy).monospacedDigit())
+            .font(.dense(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .minimumScaleFactor(0.7)
             .frame(maxWidth: narrow ? CGFloat(AppConfig.carPlayGaugeAheadWidth - 10) : nil, alignment: .leading)
@@ -295,7 +318,7 @@ private struct CarPlayTileTripDistance: View {
     var body: some View {
         let meters = env.trip.distanceMeters
         Text(verbatim: narrow ? TripProgressText.shortDistance(meters) : TripProgressText.distance(meters))
-            .font(.dense(15, .heavy).monospacedDigit())
+            .font(.dense(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .minimumScaleFactor(0.7)
             .liveNumber()

@@ -170,6 +170,8 @@ nonisolated struct PendingReport: Codable, Equatable {
     /// Курс отметившего (0…360): по нему перекрытие одной стороны не мешает
     /// встречной (12б.5). nil — неизвестен; старые записи очереди без поля.
     var course: Double? = nil
+    /// Сколько раз сервер ответил «рано» на эту отметку (ReportRateLimit.retryAt).
+    var tooSoonAnswers: Int? = nil
 }
 
 /// Политика очереди — чистая, вся в тестах: сервису остаётся только сеть.
@@ -199,6 +201,11 @@ nonisolated enum ReportQueue {
         }
         guard !isRepeat else { return queue }
         return (queue + [item]).suffix(limit).map { $0 }
+    }
+
+    /// Пора ли досылать отметки: есть что и срок «рано» сервера вышел.
+    static func isDue(count: Int, notBefore: Date?, now: Date) -> Bool {
+        count > 0 && (notBefore.map { now >= $0 } ?? true)
     }
 
     /// Что делать с очередью прямо сейчас.

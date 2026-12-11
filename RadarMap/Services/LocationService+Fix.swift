@@ -99,6 +99,12 @@ extension LocationService {
                             coarseAccuracy: coarseAccuracyMeters, isStale: isSignalStale) ?? -1
     }
 
+    /// «Превышаем сейчас» для кольца у значка «я»: тот же вердикт и та же линия
+    /// (лимит + допуск, у камеры жёстче), что у голоса; выдержку даёт SpeedRingGate.
+    func speedRingOver(allowed: Bool) -> Bool? {
+        SpeedRingGate.verdict(allowed: allowed, stale: isSignalStale, over: speedLimits?.isOverspeeding == true)
+    }
+
     /// Окрестности по грубой точке: камеры вокруг и ближайшая для HUD.
     /// Ни алертов, ни трека, ни зачёта проездов — только контекст на экране.
     /// Флаг `isPositionCoarse` обязателен: расстояние на панели после этого не
@@ -235,7 +241,8 @@ extension LocationService {
                             // Устойчивое: мгновенный флаг щёлкает от шума
                             // GPS у самого лимита и будил бы радио часов
                             // раз в секунду (ревью 9.3).
-                            isOverspeeding: speedLimits?.isOverspeedingSustained ?? false)
+                            isOverspeeding: speedLimits?.isOverspeedingSustained ?? false,
+                            cameraLive: displayNearestCamera?.isActiveLiveMark(now: Date()) ?? false)
     }
 
     func freezeDisplayIfStopped(shownBefore: CLLocationCoordinate2D?, courseBefore: CLLocationDirection) {
@@ -330,7 +337,8 @@ extension LocationService {
                 // Впереди камера — порог превышения становится жёстче
                 // штрафного, а подтверждение короче: предупреждение обязано
                 // успеть раньше фиксации.
-                cameraAhead: cameraAhead)
+                cameraAhead: cameraAhead,
+                cameraLimit: nearestCamera?.speedLimit)
             // Геометрия проверяется в точке сближения, а не при захвате:
             // коридор оповещений на подходе широк намеренно (о камере за
             // поворотом молчать нельзя), и камера соседней улицы, попав под

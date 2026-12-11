@@ -66,7 +66,9 @@ nonisolated enum OSRMQuery {
             radiuses = ["\(AppConfig.rerouteBearingRadiusMeters)"]
         }
         bearings += via.map { "\($0.bearing),\(AppConfig.myRoadViaBearingRange)" } + [""]
-        radiuses += via.map { _ in "\(AppConfig.myRoadViaRadiusMeters)" } + ["unlimited"]
+        radiuses += via.map {
+            "\($0.isSnapped ? AppConfig.myRoadViaSnappedRadiusMeters : AppConfig.myRoadViaRadiusMeters)"
+        } + ["unlimited"]
         var items = [
             URLQueryItem(name: "overview", value: "full"),
             URLQueryItem(name: "geometries", value: "geojson"),

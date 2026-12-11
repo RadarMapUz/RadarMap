@@ -103,7 +103,7 @@ struct DestinationGuess: Equatable {
 
     /// Что предложить сейчас; nil — нечего.
     /// - Parameters:
-    ///   - manual: заданные рукой Дом/Работа (Настройки → Мои места).
+    ///   - manual: заданные рукой Дом/Работа («Мои места»).
     ///   - usual: медиана поездок по направлению (Commute), nil — нет данных.
     ///   - crowd: обычное время по водителям (8.8.16); берётся, только если
     ///     своего `usual` нет.
@@ -143,6 +143,77 @@ struct DestinationGuess: Equatable {
         }
         return DestinationGuess(kind: place.kind, coordinate: place.coordinate,
                                 placeTitle: nil, usual: typical, crowdUsual: fromCrowd, estimate: forNow)
+    }
+
+    /// Что известно о посадке — откуда гадать (`origin`).
+    struct Boarding {
+        var isTripActive = false
+        /// Первая точка трека: при автостарте — уже в сотнях метров от места.
+        var tripStart: CLLocationCoordinate2D?
+        var tripStartedAt: Date?
+        /// Последняя остановка склеенной поездки (заезд в магазин).
+        var lastStop: CLLocationCoordinate2D?
+        /// Конец прошлой поездки — где стояла машина.
+        var previousEnd: CLLocationCoordinate2D?
+        /// Машина: точка первого точного фикса после подключения.
+        var seatedAt: CLLocationCoordinate2D?
+        var connectedAt: Date?
+        var current: CLLocationCoordinate2D?
+    }
+
+    /// Откуда гадать — «где сели», а не нынешняя точка: вечером в 300 м от
+    /// дома машина уже «не у дома», и догадка предложила бы «Домой» тому, кто
+    /// только что из дома выехал. Первая точка трека для этого тоже не годится:
+    /// автостарт ловит движение в сотнях метров от подъезда. По порядку:
+    /// последняя остановка склеенной поездки; точка подключения машины, если
+    /// подключились до старта; конец прошлой поездки, если старт рядом с ним;
+    /// начало поездки. Без поездки — точка подключения или нынешняя.
+    static func origin(_ b: Boarding,
+                       previousEndRadius: CLLocationDistance = AppConfig.destinationPreviousEndRadiusMeters)
+        -> CLLocationCoordinate2D? {
+        guard b.isTripActive else { return b.seatedAt ?? b.current }
+        if let stop = b.lastStop { return stop }
+        if let seat = b.seatedAt, let connected = b.connectedAt,
+           connected <= (b.tripStartedAt ?? .distantFuture) { return seat }
+        if let start = b.tripStart ?? b.current, let end = b.previousEnd,
+           GeoMath.fastDistance(start.latitude, start.longitude, end.latitude, end.longitude) <= previousEndRadius {
+            return end
+        }
+        return b.tripStart ?? b.seatedAt ?? b.current
+    }
+
+    /// Точка подключения машины — только с точного фикса, принятого после
+    /// подключения: кэш прошлого часа или грубая точка из паркинга — не «где сели».
+    static func seatFixUsable(isCoarse: Bool, lastAcceptedAt: Date?, connectedAt: Date?) -> Bool {
+        guard !isCoarse, let accepted = lastAcceptedAt, let connected = connectedAt else { return false }
+        return accepted > connected
+    }
+
+    /// Уже у места догадки (доехали, поездка ещё не кончилась) — предлагать нечего.
+    func isReached(from current: CLLocationCoordinate2D?,
+                   radius: CLLocationDistance = AppConfig.placeAtRadiusMeters) -> Bool {
+        guard let current else { return false }
+        return GeoMath.fastDistance(current.latitude, current.longitude,
+                                    coordinate.latitude, coordinate.longitude) <= radius
+    }
+
+    /// Время чипа дока: одна цифра из `Commute` — та же, что «обычно» в поиске
+    /// (docs/design_language.md, 4.11, дубль 16); без своей истории — по
+    /// водителям. Оценка «сейчас» сюда не идёт: две разные цифры одного пути
+    /// на двух экранах читались как ошибка.
+    var commuteSeconds: TimeInterval? { usual ?? crowdUsual }
+
+    /// `commuteSeconds` для VoiceOver: «обычно 39 минут».
+    var spokenCommuteText: String? {
+        if let usual { return String(format: String(localized: "обычно %@"), SpokenUnits.duration(usual)) }
+        return crowdUsual.map {
+            String(format: String(localized: "обычно около %@, по данным водителей"), SpokenUnits.duration($0))
+        }
+    }
+
+    /// Минуты для строки поездки: оценка на сейчас, своё «обычно», «по водителям».
+    var minutes: Int? {
+        (estimate?.seconds ?? usual ?? crowdUsual).map { max(1, Int(($0 / 60).rounded())) }
     }
 
     private static func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? {

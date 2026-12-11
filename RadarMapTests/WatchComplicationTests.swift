@@ -33,6 +33,20 @@ final class WatchComplicationTests: XCTestCase {
 
     // MARK: - Состояние
 
+    /// Свежая отметка — янтарный диск; погасла — циферблат перерисовывается в графит.
+    func testFadingLiveMarkRedrawsTheFace() {
+        let symbol = CameraType.tripod.symbolName
+        let fresh = WatchComplication.state(isTripActive: true, symbol: symbol, title: nil, distanceMeters: 400,
+                                            cameraID: 900_001, live: true)
+        let faded = WatchComplication.state(isTripActive: true, symbol: symbol, title: nil, distanceMeters: 400,
+                                            cameraID: 900_001)
+        XCTAssertEqual(fresh.camera?.live, true)
+        XCTAssertNil(faded.camera?.live)
+        XCTAssertTrue(WatchComplication.needsRedraw(from: fresh, to: faded))
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: symbol, active: true), CameraEmblem.liveActiveRGB)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: symbol), CameraGlyph.tripod.fillRGB)
+    }
+
     func testDistanceIsAnUpperBound() {
         XCTAssertEqual(WatchComplication.bound(forMeters: 0), 300)
         XCTAssertEqual(WatchComplication.bound(forMeters: 300), 300)
@@ -354,12 +368,13 @@ final class WatchComplicationTests: XCTestCase {
         }
     }
 
-    /// Красный на циферблате — не у спокойной камеры (с 93 красный значит
-    /// тревогу): «нет поездки» синий, «камер рядом нет» зелёный, камера —
-    /// графит, неизвестная точка — свой графит, не красный и не синий.
+    /// Камера на циферблате — в цвете своего типа (09.12, «Да, везде»):
+    /// камера красная, тренога графит; «нет поездки» синий, «камер рядом
+    /// нет» зелёный, неизвестная точка — бирюзовая, не красная и не синяя.
     func testOnlyACameraIsRed() {
-        XCTAssertNotEqual(WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName),
-                          CameraEmblem.alertRGB)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName),
+                       CameraGlyph.camera.fillRGB)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.tripod.symbolName), CameraGlyph.tripod.fillRGB)
         let red = WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName)
         XCTAssertNotEqual(WidgetPalette.accentFill.dark, red)
         XCTAssertNotEqual(WidgetPalette.successFill.dark, red)

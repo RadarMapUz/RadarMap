@@ -2,7 +2,7 @@
 //  MapScreen+Popovers.swift
 //  RadarMap
 //
-//  Главный экран: меню на карте — «Карта» (слои) и «Оповещения» (быстрые
+//  Главный экран: меню на карте — «Ещё» и «Звук и сигнал» (быстрые
 //  тумблеры) — и ловушка касаний под ними (20.10).
 //
 //  Меню рисуется в слое над ВСЕМ экраном, а не рядом со своей кнопкой. Иначе
@@ -36,7 +36,7 @@ extension MapScreen {
     /// Листы открываются кнопками, которые меню и так закрывает ловушкой;
     /// остаются диплинки (виджет, уведомление) и ключи запуска.
     var isSheetShown: Bool {
-        map.selectedCamera != nil || map.showNearbySheet || map.showSearch || map.showSettings || showLayers
+        map.selectedCamera != nil || map.showSearch || map.showSettings || showLayers
             || map.showStats || showRouteCameras || showAlongRoute || showLongTrip || showMyPlaces || showsWhatsNew
             || showFines || tripEndDetail != nil || etaSharePayload != nil || lateSharePayload != nil
             || map.showCameraNews
@@ -110,7 +110,8 @@ extension MapScreen {
             // плитки встают там же, где «Отметить» и панель поездки.
             // Не выше зазора до верхней стопки: девять строк на SE над
             // панелью маршрута уходили под статус-бар — дальше прокрутка.
-            TripMenuHost(searchOnScreen: mode.showsActionBar && !map.corridorCardShown && !env.route.isActive,
+            TripMenuHost(dock: menuDock,
+                         parked: map.tripParked,
                          maxHeight: max(Theme.controlSize * 3, rect.minY - gap - (topEdge + gap)),
                          onPick: performMenu, onClose: { send(.dismissed(.tripMenu)) })
                 .frame(width: rect.width)
@@ -120,7 +121,7 @@ extension MapScreen {
         }
     }
 
-    /// «Весь маршрут» — кругом в колонке, пока маршрут есть (каркас 3).
+    /// «Весь маршрут» — строкой «…» в поездке и кругом колонки при выборе.
     var routeOverviewAction: (() -> Void)? {
         guard let polyline = env.route.polyline else { return nil }
         return { map.showRouteOverview(rect: polyline.boundingMapRect) }
@@ -135,18 +136,17 @@ extension MapScreen {
             showLayers = true
         case .startTrip:
             if !env.location.isTripActive { toggleTrip() }
-        case .search:        map.showSearch = true
         case .myPlaces:      showMyPlaces = true
         case .alongRoute:    showAlongRoute = true
-        case .nearbyStops:
-            searchCategory = env.settings.vehicleEnergy.stops.first ?? .fuel
-            map.showSearch = true
-        case .routeCameras:  showRouteCameras = true
-        case .nearbyCameras: map.showNearbySheet = true
+        case .routeOverview: routeOverviewAction?()
+        // Единственный вход в быстрые тумблеры (дубль 11): касания прибора и
+        // долгого нажатия на звук больше нет.
+        case .soundToggles:  send(.toggle(.quickToggles))
+        case .passenger:     env.location.markPassenger()
         case .shareArrival:  shareArrival()
         case .stopSharing:   env.etaShare.stop()
         case .goingHome:     env.family.goingHome()
-        case .stats:         map.showStats = true
+        case .pauseFamily:   env.family.pause()
         case .addCamera:     startAddingPoint()
         case .settings:      map.showSettings = true
         case .shareChoice, .back: break   // решает сама панель

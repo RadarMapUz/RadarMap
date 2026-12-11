@@ -17,17 +17,17 @@ struct ItogiCalendarPage: View {
 
     @State private var months: [ItogiCalendar.Month] = []
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: Theme.Space.tight), count: 7)
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.section) {
                 ForEach(months) { month in
                     monthView(month)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 16)
+            .padding(.horizontal, Theme.Space.inset)
+            .padding(.vertical, Theme.Space.edge)
         }
         .defaultScrollAnchor(.bottom)
         .safeAreaInset(edge: .top, spacing: 0) { weekdays }
@@ -47,33 +47,33 @@ struct ItogiCalendarPage: View {
         return LazyVGrid(columns: columns, spacing: 0) {
             ForEach(Array(ordered.enumerated()), id: \.offset) { _, symbol in
                 Text(symbol)
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         .background(Theme.background)
         .accessibilityHidden(true)
     }
 
     private func monthView(_ month: ItogiCalendar.Month) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             HStack(alignment: .firstTextBaseline) {
                 Text(month.start.formatted(.dateTime.month(.wide).year().locale(NumberFormat.locale)))
-                    .font(.rounded(19, .bold))
+                    .font(.ui(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 if month.km > 0 {
                     Text(Formatting.distance(month.km * 1000))
-                        .font(.rounded(15, .semibold).monospacedDigit())
+                        .font(.ui(15, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, Theme.Space.tight)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: columns, spacing: Theme.Space.tight) {
                 ForEach(0..<month.leading, id: \.self) { _ in Color.clear.frame(height: 1) }
                 ForEach(month.cells) { cell in
                     dayCell(cell)
@@ -85,13 +85,13 @@ struct ItogiCalendarPage: View {
     private func dayCell(_ cell: ItogiCalendar.Cell) -> some View {
         let isToday = Calendar.current.isDateInToday(cell.day)
         let driven = cell.km > 0
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button {
             onPick(cell.day)
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: Theme.Space.tight) {
                 Text("\(Calendar.current.component(.day, from: cell.day))")
-                    .font(.rounded(15, isToday ? .bold : .medium))
+                    .font(.ui(15, isToday ? .bold : .semibold))
                     .foregroundStyle(cell.isFuture ? Theme.textTertiary : Theme.textPrimary)
                 Text(kmText(cell))
                     .font(.numeral(12, .semibold).monospacedDigit())
@@ -140,9 +140,9 @@ struct ItogiCalendarPage: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Theme.Space.inset) {
             Text("под датой — км")
-                .font(.rounded(12, .medium))
+                .font(.ui(12, .regular))
                 .foregroundStyle(Theme.textSecondary)
             ChartLegendItem.dot(ChartStyle.over, String(localized: "превышение"))
             ChartLegendItem.ring(ChartStyle.over, String(localized: "на грани"))
@@ -150,7 +150,7 @@ struct ItogiCalendarPage: View {
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
+        .padding(.vertical, Theme.Space.gap)
         .background(Theme.background)
     }
 }

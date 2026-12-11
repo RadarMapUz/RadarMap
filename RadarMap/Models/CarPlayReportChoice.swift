@@ -68,6 +68,16 @@ nonisolated enum CarPlayReportChoice {
         remaining >= minimum
     }
 
+    /// Сколько держать «отмечена · Отменить». Поверх камеры — не дольше
+    /// системного минимума баннера: камера впереди не пропадает на весь
+    /// подъезд, после срока её баннер возвращается сам (10.12).
+    static func sentBannerSeconds(remaining: Double, overCamera: Bool,
+                                  minimum: Double = AppConfig.reportUndoBannerMinSeconds,
+                                  overCameraCap: Double = AppConfig.carPlayReportOverCameraUndoSeconds) -> Double {
+        let seconds = max(minimum, remaining)
+        return overCamera ? min(seconds, max(minimum, overCameraCap)) : seconds
+    }
+
     /// Самый мелкий кегль слова на диске кнопки карты, который читается за
     /// взгляд. «Отметить» и «Belgilash» в диске 40 pt выходят около 6 pt —
     /// тогда диск остаётся со значком без слова.

@@ -84,24 +84,24 @@ struct LongTripSheet: View {
     // MARK: - Сводка
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(verbatim: env.route.destinationName)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(2)
             Text(verbatim: env.route.distanceText + " · " + env.route.etaText)
-                .font(.numeral(24, .heavy))
+                .font(.numeral(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
             if let line = tallyLine {
                 Text(verbatim: line)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+                    .padding(.top, Theme.Space.tight)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .statCard(padding: 16)
     }
 
     /// «28 камер · 4 поста ДПС · 3 заправки с метаном»: заправки — своего топлива.
@@ -132,7 +132,7 @@ struct LongTripSheet: View {
                         checkpointRow(checkpoint)
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
     }
@@ -148,7 +148,8 @@ struct LongTripSheet: View {
         } label: {
             HStack(spacing: RowMetrics.gap) {
                 CameraIcon(kind: checkpoint.lead.kind, side: RowMetrics.badge,
-                           dashedRim: checkpoint.lead.isUnconfirmedMobile)
+                           dashedRim: checkpoint.lead.isUnconfirmedLiveMark,
+                           active: checkpoint.lead.isActiveLiveMark(now: Date()))
                 RowContent(title: place.isEmpty ? kind : place, caption: from + " · " + kind)
             }
             .padding(.horizontal, RowMetrics.horizontal)
@@ -186,21 +187,21 @@ struct LongTripSheet: View {
     private func fuelPlan(_ plan: LongTripBrief.Fuel, report: RouteCorridorService.LongTrip) -> some View {
         let progress = env.route.progressAlong
         if let gap = plan.gap {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: plan.items.isEmpty ? LongTripText.none(plan.kind)
                      : LongTripText.gapTitle(plan.kind, meters: gap.meters))
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(plan.items.isEmpty ? Theme.warning : Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !plan.items.isEmpty {
                     Text(verbatim: LongTripText.gapDetail(gap, progress: progress,
                                                           routeLength: report.brief.routeLength))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard(padding: 16, radius: Theme.cornerMedium)
+            .statCard(padding: 16)
             .accessibilityElement(children: .combine)
         } else {
             // Данных на весь путь нет — «дальше нет» не обещаем.
@@ -216,7 +217,7 @@ struct LongTripSheet: View {
                     venueRow(item)
                 }
             }
-            .statCard(padding: 0, radius: Theme.cornerMedium)
+            .statCard(padding: 0)
         }
         if plan.items.count > AppConfig.longTripFuelRows {
             note(String(format: String(localized: "Ещё %@ дальше по пути"),
@@ -225,7 +226,7 @@ struct LongTripSheet: View {
     }
 
     private var fuelChips: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             ForEach(kinds, id: \.self) { kind in
                 ChoiceChip(title: LocalizedStringKey(kind.title), isSelected: kind == shownKind) {
                     fuelKind = kind
@@ -240,7 +241,7 @@ struct LongTripSheet: View {
         let venue = item.venue
         let station = venue.kind == .cng && env.cng.isActive ? env.cng.station(for: venue.point) : nil
         let from = String(format: String(localized: "%@ от старта"), LongTripText.km(item.along))
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             HStack(spacing: RowMetrics.gap) {
                 RowContent(title: venue.title, caption: from + " · " + LongTripText.venueDetail(item))
                     .accessibilityHidden(true)
@@ -253,7 +254,7 @@ struct LongTripSheet: View {
             }
             if let station, let caption = CngRules.caption(station) {
                 Text(verbatim: caption)
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
                     .accessibilityHidden(true)
             }
@@ -267,7 +268,7 @@ struct LongTripSheet: View {
 
     /// Раздел одним вью: якорь `id` ставится на целое, а не на каждую строку.
     private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 16) { content() }
+        VStack(alignment: .leading, spacing: Theme.Space.edge) { content() }
     }
 
     private var divider: some View {
@@ -276,23 +277,23 @@ struct LongTripSheet: View {
     }
 
     private var loadingRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             ProgressView()
             Text("Собираем по пути…")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .statCard(padding: 16)
     }
 
     private func note(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(.rounded(15))
+            .font(.ui(15))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard(padding: 16, radius: Theme.cornerMedium)
+            .statCard(padding: 16)
     }
 
     /// Один футер в конце листа: что собрано на телефоне, радиус поиска заправок
@@ -307,9 +308,9 @@ struct LongTripSheet: View {
             parts.append(String(localized: "Отметки водителей живут несколько часов — к этому месту их может уже не быть."))
         }
         return Text(verbatim: parts.joined(separator: " "))
-            .font(.rounded(12))
+            .font(.ui(12))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, Theme.Space.tight)
     }
 }

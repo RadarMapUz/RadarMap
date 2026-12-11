@@ -71,12 +71,12 @@ struct OnboardingView: View {
                 .motionAnimation(Motion.standard, value: page)
 
                 pageDots
-                    .padding(.top, 12)
-                    .padding(.bottom, 18)
+                    .padding(.top, Theme.Space.inset)
+                    .padding(.bottom, Theme.Space.edge)
 
                 bottomActions
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, Theme.Space.edge)
+                    .padding(.bottom, Theme.Space.gap)
 
                 Color.clear.frame(height: 12)
             }
@@ -102,18 +102,18 @@ struct OnboardingView: View {
         }
         .overlay(alignment: .topTrailing) {
             if page == 0 {
-                VStack(alignment: .trailing, spacing: 4) {
+                VStack(alignment: .trailing, spacing: Theme.Space.tight) {
                     languageSwitch
                     if languageChanged {
                         Text("Полностью — после перезапуска")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.trailing)
                             .frame(maxWidth: 180, alignment: .trailing)
                     }
                 }
-                .padding(.top, 8)
-                .padding(.trailing, 16)
+                .padding(.top, Theme.Space.gap)
+                .padding(.trailing, Theme.Space.edge)
                 .transition(.opacity)
             }
         }
@@ -219,7 +219,7 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder private func permissionActions(_ step: Step) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Space.gap) {
             switch step {
             case .location, .always, .notifications, .motion:
                 PrimaryButton(title: "Продолжить", systemImage: "chevron.right") {
@@ -252,12 +252,12 @@ struct OnboardingView: View {
     // MARK: - Экран 1
 
     private var languageSwitch: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Space.tight) {
             languageButton(.ru, "RU")
             languageButton(.uz, "UZ")
         }
-        .padding(3)
-        .background(Theme.quietFill, in: Capsule())
+        .padding(Theme.Space.tight)
+        .background(Theme.quietFill, in: Capsule())  // lint:allow чип выбора
         .sensoryFeedback(.selection, trigger: env.settings.appLanguage)
     }
 
@@ -286,38 +286,39 @@ struct OnboardingView: View {
         scrollingPage {
             VStack(alignment: .leading, spacing: 0) {
                 // Под переключателем языка — его подпись: сцена ниже, чтобы не наезжать.
-                Spacer(minLength: languageChanged ? 72 : 52)
+                Spacer(minLength: languageChanged ? Theme.controlSize + Theme.Space.section + Theme.Space.tight
+                                                  : Theme.controlSize + Theme.Space.gap)
                 CompactScene(scale: isCompactHeight ? 0.68 : 1) {
                     OnboardingRoadScene(playing: page == 0)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, isCompactHeight ? 16 : 24)
+                .padding(.horizontal, Theme.Space.edge)
+                .padding(.bottom, isCompactHeight ? Theme.Space.edge : Theme.Space.section)
                 Text("Предупредит о камере заранее")
-                    .font(.rounded(24, .bold))
+                    .font(.ui(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, Theme.Space.section)
+                    .padding(.bottom, Theme.Space.edge)
                 // По режиму по умолчанию («При превышении»): заранее — панель и
                 // вибрация, голос — при превышении и о внезапном радаре. Старт
                 // поездки — на третьем экране, там же оговорка про чужую машину.
-                VStack(spacing: 10) {
+                VStack(spacing: Theme.Space.gap) {
                     row(0, "iphone.radiowaves.left.and.right", "Покажет камеру и дрогнет заранее")
                     row(1, "speaker.wave.2.fill", "Голосом — при превышении и о внезапном радаре")
                     row(2, "moon.fill", "С погашенным экраном — если дать геопозицию «Всегда»")
                 }
-                .padding(.horizontal, 24)
-                Spacer(minLength: 8)
+                .padding(.horizontal, Theme.Space.section)
+                Spacer(minLength: Theme.Space.gap)
             }
         }
     }
 
     /// Строки входят по очереди: взгляд идёт сверху вниз вслед за ними.
-    private func row(_ index: Int, _ icon: String, _ text: LocalizedStringKey) -> some View {
-        HStack(spacing: 12) {
-            IconBadge(symbol: icon, tint: Theme.accent, size: RowMetrics.badge)
+    private func row(_ index: Int, _ icon: String, _ text: LocalizedStringKey, tone: IconTone? = nil) -> some View {
+        HStack(spacing: Theme.Space.inset) {
+            IconBadge(symbol: icon, size: RowMetrics.badge, tone: tone)
             Text(text)
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -376,7 +377,7 @@ struct OnboardingView: View {
     }
 
     private var pageDots: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Theme.Space.gap) {
             ForEach(0...lastPage, id: \.self) { index in
                 Capsule()
                     .fill(index == page ? Theme.accent : Theme.stroke)

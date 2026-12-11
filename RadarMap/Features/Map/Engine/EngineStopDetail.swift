@@ -19,7 +19,7 @@ import MapLibre
 /// улиц, стрелки полос и камеры (слои приложения в конце стиля) занимают
 /// место первыми, значок уступает. Раз на загрузку стиля.
 ///
-/// Место у машины: «я» и кольцо компаса — виды поверх карты, движок о них не
+/// Место у машины: «я» и его кольца — виды поверх карты, движок о них не
 /// знает, и подпись заведения ложилась прямо под стрелку (снимок
 /// after_turn_day_stand, «Санаторий Семашко» под кольцом). Значки в круге
 /// `stopViewCarClearMeters` вокруг машины отсекаются фильтром `within` — не
@@ -27,7 +27,6 @@ import MapLibre
 /// стоп-линии. Фильтр меняется на входе в остановку и на сдвиге машины больше
 /// `stopViewCarClearRewriteMeters` — не на тике.
 final class EngineStopDetail {
-    static let prefix = "poi-level"
     static let anchor = "route-traveled"
 
     /// Фильтры слоёв до нас (nil внутри — у слоя фильтра не было).
@@ -43,7 +42,7 @@ final class EngineStopDetail {
         clearedLayers = []
         guard let route = style.layer(withIdentifier: Self.anchor) else { return }
         // poi-level-3, -2, -1 — в прежнем порядке, сразу под маршрутом.
-        for layer in style.layers.filter({ $0.identifier.hasPrefix(Self.prefix) }) {
+        for layer in style.layers.filter({ MapDetailLayers.liesUnderRoute($0.identifier) }) {
             style.removeLayer(layer)
             style.insertLayer(layer, below: route)
         }

@@ -199,6 +199,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
     /// Рядом стоит камера обратного направления: стороны дороги поделены между
     /// двумя камерами, каждая смотрит свою.
     let twin: Bool?
+    /// Лимит скорости в точке камеры из базы (`cameras.json`), км/ч; nil — не задан.
+    let speedLimit: Int?
     /// Краудсорсинговая точка: подтвердил ли её независимый водитель (сервер,
     /// /api/mobile). nil — не краудсорс (базовая или своя камера). false —
     /// точка на испытательном сроке: рисуется призраком, голос говорит
@@ -280,7 +282,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
     func withID(_ id: Int) -> Camera {
         Camera(id: id, region: region, city: city, location: location, lat: lat, lon: lon, type: type,
                violations: violations, needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
-               cls: cls, road: road, split: split, twin: twin, mobileConfirmed: mobileConfirmed)
+               cls: cls, road: road, split: split, twin: twin, mobileConfirmed: mobileConfirmed,
+               speedLimit: speedLimit)
     }
 
     /// Та же камера с другими подписями (своя камера на языке интерфейса, S16).
@@ -288,7 +291,7 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
         Camera(id: id, region: region, city: city, location: location, lat: lat, lon: lon, type: type,
                violations: violations, needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: twin, mobileConfirmed: mobileConfirmed,
-               mobileExpires: mobileExpires, mobileFresh: mobileFresh)
+               mobileExpires: mobileExpires, mobileFresh: mobileFresh, speedLimit: speedLimit)
     }
 
     /// Класс дороги в разобранном виде.
@@ -300,7 +303,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
          lanes: Int? = nil, cls: String? = nil,
          road: [Int]? = nil, split: Bool? = nil, twin: Bool? = nil,
          mobileConfirmed: Bool? = nil, mobileExpires: Date? = nil,
-         mobileFresh: TripodFreshness.Info? = nil) {
+         mobileFresh: TripodFreshness.Info? = nil,
+         speedLimit: Int? = nil) {
         self.mobileExpires = mobileExpires
         self.mobileFresh = mobileFresh
         self.dir = dir
@@ -309,6 +313,7 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
         self.road = road
         self.split = split
         self.twin = twin
+        self.speedLimit = speedLimit
         self.mobileConfirmed = mobileConfirmed
         self.id = id
         self.region = region
@@ -341,6 +346,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
         road = try c.decodeIfPresent([Int].self, forKey: .road)
         split = try c.decodeIfPresent(Bool.self, forKey: .split)
         twin = try c.decodeIfPresent(Bool.self, forKey: .twin)
+        let rawSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .speedLimit)
+        speedLimit = rawSpeedLimit.flatMap { AppConfig.plausibleSpeedLimits.contains($0) ? $0 : nil }
         // В bundled/OTA-базе поля нет (не краудсорс) — nil; живые отметки
         // строит MobileCameraService из /api/mobile, не через Codable.
         mobileConfirmed = try c.decodeIfPresent(Bool.self, forKey: .mobileConfirmed)
@@ -446,7 +453,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
                lat: lat, lon: lon, type: type, violations: violations,
                needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: nil,
-               mobileConfirmed: mobileConfirmed, mobileExpires: mobileExpires, mobileFresh: mobileFresh)
+               mobileConfirmed: mobileConfirmed, mobileExpires: mobileExpires,
+               mobileFresh: mobileFresh, speedLimit: speedLimit)
     }
 
     /// Камера с исправленным типом. Нарушения выводятся из типа, поэтому
@@ -456,7 +464,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
                lat: lat, lon: lon, type: newType,
                violations: Self.defaultViolations(forType: newType),
                needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
-               cls: cls, road: road, split: split, twin: twin)
+               cls: cls, road: road, split: split, twin: twin,
+               speedLimit: speedLimit)
     }
 
     // Равенство/хеш по id — координаты вычисляемые и в синтез не должны попадать.

@@ -18,9 +18,9 @@ struct EnergyTypePicker: View {
 
     var body: some View {
         let current = env.settings.vehicleEnergy
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             ForEach(VehicleEnergy.allCases) { energy in
-                EnergyChoiceCard(symbol: EnergyText.symbol(energy), title: energy.title,
+                EnergyChoiceCard(symbol: EnergyText.symbol(energy), tone: energy.tone, title: energy.title,
                                  subtitle: EnergyText.subtitle(energy),
                                  selected: energy == current && !env.settings.needsHybridQuestion) {
                     env.settings.chooseVehicle(energy)
@@ -103,7 +103,7 @@ struct EnergyScheduleEditor: View {
     var body: some View {
         let settings = env.settings
         let current = settings.fuelProfile.chargeSchedule ?? .nightly
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             ForEach(ChargeSchedule.allCases, id: \.self) { schedule in
                 EnergyChoiceCard(symbol: EnergyText.scheduleSymbol(schedule),
                                  title: EnergyText.schedule(schedule),
@@ -121,7 +121,7 @@ struct EnergyScheduleEditor: View {
                     profile.secondShare = share
                     settings.fuelProfile = profile
                 }
-                .padding(.top, 6)
+                .padding(.top, Theme.Space.tight)
             }
         }
     }
@@ -146,7 +146,7 @@ struct EnergyPlaceEditor: View {
     var body: some View {
         let settings = env.settings
         let current = settings.fuelProfile.chargePlace ?? .home
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             ForEach(ChargePlace.allCases, id: \.self) { place in
                 EnergyChoiceCard(symbol: EnergyText.placeSymbol(place), title: EnergyText.place(place),
                                  subtitle: Self.subtitle(place), selected: place == current) {
@@ -163,7 +163,7 @@ struct EnergyPlaceEditor: View {
                     profile.homeChargeShare = share
                     settings.fuelProfile = profile
                 }
-                .padding(.top, 6)
+                .padding(.top, Theme.Space.tight)
             }
         }
     }
@@ -187,14 +187,14 @@ struct EnergyShareSlider: View {
     let onChange: (Double) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             HStack {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 Text(EnergyText.percent(value))
-                    .font(.rounded(15, .bold).monospacedDigit())
+                    .font(.ui(15, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
             }
             .accessibilityHidden(true)
@@ -216,7 +216,7 @@ struct EnergyGasShareEditor: View {
 
     var body: some View {
         let settings = env.settings
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             EnergyShareSlider(title: String(localized: "Пути на бензине"),
                               value: settings.fuelProfile.secondShare, range: 0...0.9) { share in
                 var profile = settings.fuelProfile
@@ -224,7 +224,7 @@ struct EnergyGasShareEditor: View {
                 settings.fuelProfile = profile
             }
             Text("Обычно 5–10 % — когда АГНКС нет рядом или там очередь.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -2,8 +2,9 @@
 //  MapZoneOrder.swift
 //  RadarMap
 //
-//  Где в стопке слоёв лежат зоны на асфальте — зона камеры
-//  (EngineCameraZone) и участок треноги (EngineTripodZone), план 29.11, 4.4.
+//  Где в стопке слоёв лежат зоны на асфальте — участок треноги
+//  (EngineTripodZone), план 29.11, 4.4, и пунктирная осевая зоны камеры без
+//  маршрута (EngineCameraZone, `cameraAxisAnchor`, 10.12).
 //
 //  До этапа 4 зона лежала над всей разметкой, под самой линией маршрута:
 //  красная полупрозрачная полоса красила «зебру» в розовый, а ленту
@@ -41,5 +42,14 @@ nonisolated enum MapZoneOrder {
             return layerIDs[lowest]
         }
         return old.map { layerIDs[$0] }
+    }
+
+    /// Осевая зоны камеры без маршрута (10.12) — над полотном, разметкой и
+    /// пробками улиц, сразу под стопкой линии маршрута (пройденное — её
+    /// нижний слой): пунктир на нашей половине не прячется под «зеброй» и
+    /// линией пробок. Стопки нет (стиль без маршрута) — прежний якорь зон.
+    static func cameraAxisAnchor(in layerIDs: [String]) -> String? {
+        if layerIDs.contains("route-traveled") { return "route-traveled" }
+        return anchor(in: layerIDs)
     }
 }

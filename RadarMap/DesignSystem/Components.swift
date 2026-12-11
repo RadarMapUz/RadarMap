@@ -23,61 +23,54 @@ extension EnvironmentValues {
     }
 }
 
-/// «Стеклянная» карточка — базовый контейнер интерфейса (нативный Liquid Glass).
-struct GlassCard<Content: View>: View {
-    var cornerRadius: CGFloat = Theme.cornerLarge
-    @ViewBuilder var content: Content
-    @Environment(\.onLightMap) private var onLightMap
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let veil = onLightMap ? 0.62 : 0.32
-        content
-            // Тёмная подложка под стеклом: на светлой карте чистое стекло
-            // белеет, и белый текст по нему исчезает.
-            //
-            // Тень — у ПОДЛОЖКИ, а не у всей панели. `.shadow` на составной
-            // вью SwiftUI накладывает на каждый вложенный элемент: каждая
-            // цифра скорости получала своё размытие, и оно пересчитывалось
-            // на каждом тике GPS. Сила тени умножается на прозрачность
-            // заливки, поэтому цвет тени поделён на неё — на глаз как было.
-            .background {
-                shape.fill(Theme.background.opacity(veil))
-                    .shadow(color: Theme.shadowInk.opacity(min(0.25 / veil, 0.8)), radius: 14, y: 6)
-            }
-            .backport.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-            // Световая кромка сверху — единый премиальный язык стекла в приложении.
-            .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
-    }
-}
-
-/// Знак-иконка: цветной SF Symbol на нейтральном круге (`Theme.quietFill`;
-/// до 31D круг был пастелью того же цвета). Один язык иконок во всём
-/// приложении: глаз находит строку по цвету и форме раньше, чем прочтёт
-/// подпись. Круг — потому что так Итоги, подсказки и разделы и были
-/// нарисованы, только каждый раз руками и с разной заливкой. Цвет — по
-/// СМЫСЛУ (`Theme.Icon`), а не по вкусу экрана: время всегда одного цвета,
-/// деньги — другого.
+/// Знак-иконка строки: плитка тона (`IconTone`). Цвет плитки — только из
+/// явного `tone`, без него плитка нейтральная; глиф типа камеры — монета
+/// своего типа. `tint` плитку не красит: он нужен облику `.glyph` и признаку
+/// «неприменимо» (`textTertiary` — тихий круг). Цветной `tint` без `.glyph`
+/// ловит DesignLintTests (R10).
 struct IconBadge: View {
     let symbol: String
-    var tint: Color = Theme.accent
+    var tint: Color = Theme.textSecondary
     var size: CGFloat = 36
+    var tone: IconTone? = nil
+    /// `.glyph` — прежний облик (цветной глиф на тихом круге) для вопроса
+    /// на карте в поездке (`RoadPromptCard`): панель поездки здесь не меняем.
+    var style: Style = .tile
+    /// Свежая отметка водителей (Camera.isActiveLiveMark): ромб янтарный.
+    var cameraActive = false
+
+    enum Style { case tile, glyph }
 
     var body: some View {
-        Group {
-            // Символ типа камеры — глифом камеры (29.C): «камеры» в Итогах и
-            // строках тем же значком, что на карте.
-            if let camera = CameraGlyph(symbol: symbol) {
-                CameraGlyphView(glyph: camera, ink: tint, side: size * 0.56)
-            } else {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.44, weight: .semibold))
-                    .foregroundStyle(tint)
+        switch IconTone.look(symbol: symbol, tint: tint, tone: tone, glyphStyle: style == .glyph) {
+        case .glyph(let camera):
+            Group {
+                if let camera {
+                    CameraGlyphView(glyph: camera, ink: tint, side: size * 0.56)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.44, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
             }
+            .frame(width: size, height: size)
+            .background(Theme.quietFill, in: Circle())
+            .accessibilityHidden(true)
+        case .tile(let tone):
+            IconTile(symbol: symbol, tone: tone, size: size)
+        case .camera(let glyph):
+            // Тот же значок, что на карте и в HUD: монета с кантом, у отметок
+            // водителей — ромб (графит погасшей, янтарь свежей).
+            let emblem = CameraEmblemColors(glyph, alert: false, active: cameraActive)
+            CameraCoinView(glyph: glyph, fill: emblem.fill, ink: emblem.ink, rim: emblem.rim, side: size)
+        case .quiet:
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(width: size, height: size)
+                .background(Theme.quietFill, in: Circle())
+                .accessibilityHidden(true)
         }
-        .frame(width: size, height: size)
-        .background(Theme.quietFill, in: Circle())
-        .accessibilityHidden(true)
     }
 }
 
@@ -89,29 +82,29 @@ struct IconBadge: View {
 /// 11.10). Над картой, которая стоит (маршрут до старта, постановка камеры),
 /// стекло остаётся: там оно бесплатно.
 struct SolidPanel<Content: View>: View {
-    var cornerRadius: CGFloat = Theme.cornerLarge
     @ViewBuilder var content: Content
 
     var body: some View {
-        content.mapSurface(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        content.mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 }
 
 extension View {
-    /// Единственная подложка панели и чипа над картой: сплошная заливка и кромка.
+    /// Единственная подложка панели и чипа над картой: сплошная заливка и
+    /// кромка 1 pt, без тени (docs/design_language.md, принцип 3).
     func mapSurface<S: InsettableShape>(_ shape: S) -> some View {
-        liftedBackground(Theme.surface, in: shape)
-            .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+        background(Theme.surface, in: shape)
+            .overlay(shape.strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 }
 
 /// Единый контейнер карточки статистики: одинаковые отступы, радиус и фон.
 /// Раньше каждый блок Итогов задавал их сам и они расходились на пару пунктов.
 extension View {
-    func statCard(padding: CGFloat = 16, radius: CGFloat = Theme.cornerMedium) -> some View {
+    func statCard(padding: CGFloat = Theme.Space.edge) -> some View {
         self.padding(padding)
             .background {
-                let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 // Ровная заливка без тени (31D): карточку от тёплого серого
                 // фона отделяют светлота и кромка. Мягкая тень под каждой
                 // карточкой — первый признак сгенерированного интерфейса, а
@@ -146,9 +139,9 @@ struct SectionHeader<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
             Text(title)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 0)
             accessory
@@ -199,89 +192,27 @@ struct CircleControlFace: View {
 }
 
 extension View {
-    /// Подложка круглой кнопки поверх карты — одна на всю колонку.
-    ///
-    /// Сплошная поверхность, а не стекло: на солнечной карте стекло с белой
-    /// иконкой тонуло, и рядом стояли два облика одной роли (стеклянные
-    /// слои/ориентация и сплошные «3D»/звук/компас). Теперь любой круг в
-    /// колонке — этот модификатор, и третьего облика не появится.
+    /// Подложка круглой кнопки поверх карты — одна на всю колонку: сплошная
+    /// поверхность и кромка 1 pt, без тени.
     func controlCircle(size: CGFloat = Theme.controlSize) -> some View {
         frame(width: size, height: size)
-            // Тень у круга, а не у глифа поверх него (см. statCard).
-            .background {
-                #if DEBUG
-                if PanelLift.flat {
-                    PanelLift.Flat(shape: Circle(), fill: Theme.surface,
-                                   ink: Theme.shadowInk.opacity(0.18), y: 2)
-                } else {
-                    Circle().fill(Theme.surface)
-                        .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
-                }
-                #else
-                Circle().fill(Theme.surface)
-                    .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
-                #endif
-            }
-            .overlay(Circle().strokeBorder(Theme.edgeControl, lineWidth: 1))
+            .background(Theme.surface, in: Circle())
+            .overlay(Circle().strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 }
 
-/// Подъём над картой — вторая половина той же поверхности, что и кромка.
-///
-/// Названы только ДВЕ тени из семи, и это не полумера: именно эти две
-/// повторяются и означают одну роль. Остальные пять — по одной на место
-/// (свечение CTA, полноэкранное предупреждение, маркер), и заводить им токены
-/// значило бы завести словарь из синонимов.
 extension View {
-    /// Панель поверх карты: карточка, бар действий, панель слоёв.
-    ///
-    /// Только для стеклянных панелей без своей заливки — там тени не от чего
-    /// отбрасываться, кроме самой панели. У панели с заливкой бери
-    /// `liftedBackground`: `.shadow` на составной вью SwiftUI накладывает на
-    /// КАЖДЫЙ вложенный элемент, и цифры, меняющиеся на каждом тике GPS,
-    /// получали своё размытие заново.
-    func liftPanel() -> some View {
-        shadow(color: Theme.shadowInk.opacity(0.3), radius: 14, y: 6)
-    }
-
-    /// Заливка панели с тенью у ФОРМЫ — та же тень, что у `liftPanel`, но
-    /// рисуется один раз и не ложится на текст поверх.
-    func liftedBackground<S: Shape, F: ShapeStyle>(_ style: F, in shape: S) -> some View {
-        background {
-            #if DEBUG
-            if PanelLift.flat {
-                PanelLift.Flat(shape: shape, fill: style, ink: Theme.panelShadow, y: 3)
-            } else {
-                shape.fill(style)
-                    .shadow(color: Theme.panelShadow, radius: 14, y: 6)
-            }
-            #else
-            shape.fill(style)
-                // Тень панели над картой (Theme.panelShadow: днём 0,16): 0,3
-                // была подобрана под тёмную тему и днём лежала грязным
-                // пятном под каждой панелью (4.3). Все пользователи — панели
-                // над картой; карточки контента тени не носят (statCard).
-                .shadow(color: Theme.panelShadow, radius: 14, y: 6)
-            #endif
-        }
-    }
-
-    /// Ближняя тень акцентной кнопки — та, что даёт объём под пальцем.
-    func liftAccent() -> some View {
-        shadow(color: Theme.shadowInk.opacity(0.25), radius: 4, y: 2)
-    }
-
     /// Панель состояния: блок, покрашенный целиком, а не подпись внутри него.
     ///
     /// «Плоско» начиналось именно здесь — состояние жило цветом одной строки
     /// среди одинаково серых соседей. Покрашенный блок с цветной кромкой
     /// виден боковым зрением, и его не надо вычитывать.
-    func statePanel(_ color: Color, radius: CGFloat = 20, padding: CGFloat = 16) -> some View {
+    func statePanel(_ color: Color, padding: CGFloat = Theme.Space.edge) -> some View {
         self.padding(padding)
             // Нейтральная плашка и обычная кромка (31D): состояние несут
             // значок и текст внутри, а не пастель цвета под ними.
-            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 .strokeBorder(Theme.stroke, lineWidth: 1))
     }
 }
@@ -303,16 +234,16 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(19, .semibold, density: density))
+            .font(.ui(TypeRole.heading, .semibold, density: density))
             .foregroundStyle(tint == Theme.action ? Theme.onAction : Color.white)  // lint:allow белый на заливке произвольного цвета
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(tint, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .padding(.vertical, Theme.Space.edge)
+            .background(tint, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(touch))
     }
@@ -332,18 +263,18 @@ struct SecondaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(19, .semibold, density: density))
+            .font(.ui(TypeRole.heading, .semibold, density: density))
             .foregroundStyle(Theme.accent)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+            .padding(.vertical, Theme.Space.edge)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .stroke(Theme.stroke, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(touch))
     }
@@ -399,13 +330,13 @@ struct RatingRing: View {
                 // и на белой карточке читался размытым краем кольца.
             VStack(spacing: 0) {
                 Text("\(rating)")
-                    .font(.numeral(compact ? 19 : 30, .heavy).monospacedDigit())
+                    .font(.numeral(compact ? 19 : 30, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                 // «из 100», а не «рейтинг» (аудит «Итогов» 05.11): число
                 // без шкалы читалось наравне с километрами рядом.
                 if !compact {
                     Text("из 100")
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -482,28 +413,3 @@ struct ActivityFileSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
-
-#if DEBUG
-/// Ключ `-flatPanels` (только DEBUG, этап 4 плана 09.12): тени панелей и
-/// кругов над картой — сдвинутой копией формы без размытия, как `CarPlayLift`.
-/// Для замера `backboardd`: размытая тень у формы без `shadowPath` — проход
-/// вне экрана на каждом кадре карты. Облик по умолчанию не меняется; решать,
-/// менять ли его, — владельцу по замеру.
-enum PanelLift {
-    static let flat = ProcessInfo.processInfo.arguments.contains("-flatPanels")
-
-    struct Flat<S: Shape, F: ShapeStyle>: View {
-        let shape: S
-        let fill: F
-        let ink: Color
-        let y: CGFloat
-
-        var body: some View {
-            ZStack {
-                shape.fill(ink).offset(y: y)
-                shape.fill(fill)
-            }
-        }
-    }
-}
-#endif

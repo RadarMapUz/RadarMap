@@ -26,8 +26,8 @@ struct ActionRowGroup<Data: RandomAccessCollection, Row: View>: View where Data.
                 row(element)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+        .statCard(padding: 0)
     }
 }
 
@@ -48,7 +48,7 @@ struct RowFooter<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
+        VStack(alignment: .leading, spacing: Theme.Space.gap) { content }
             .padding(.leading, RowMetrics.horizontal + (indented ? RowMetrics.badge + RowMetrics.gap : 0))
             .padding(.trailing, RowMetrics.horizontal)
             .padding(.bottom, RowMetrics.vertical)
@@ -70,7 +70,7 @@ extension View {
     func rowHead() -> some View {
         padding(.horizontal, RowMetrics.horizontal)
             .padding(.top, RowMetrics.vertical)
-            .padding(.bottom, 8)
+            .padding(.bottom, Theme.Space.gap)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize, alignment: .leading)
             .contentShape(Rectangle())
     }

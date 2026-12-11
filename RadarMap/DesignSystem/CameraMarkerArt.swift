@@ -2,11 +2,12 @@
 //  CameraMarkerArt.swift
 //  RadarMap
 //
-//  Рисование значка камеры на карте — вариант C «Точка» (владелец, 13.11,
-//  задача 90; облик и правила — CameraMarkerLook). CoreGraphics в системе
-//  координат UIKit (y вниз), как у CameraCoin: точка, булавка, ромб,
-//  треугольник. Растр для движка — CameraIconArt.marker.
+//  Рисование значка камеры на карте (облик и правила — CameraMarkerLook).
+//  CoreGraphics в системе координат UIKit (y вниз), как у CameraCoin: диск,
+//  булавка, ромб, треугольник. Растр для движка — CameraIconArt.marker.
 //
+
+// lint:allow-file R8 растр значка для движка карты, как Engine/: мягкая тень отделяет значок от пёстрой земли
 
 import CoreGraphics
 
@@ -21,7 +22,7 @@ nonisolated enum CameraMarkerArt {
     static func rimWidth(_ look: Raster) -> CGFloat {
         if let points = look.rimPoints { return CGFloat(points) }
         switch look.shape {
-        case .dot, .disc: return CGFloat(CameraMarkerLook.discRimPoints)
+        case .disc:     return CGFloat(CameraMarkerLook.discRimPoints)
         case .pin:      return max(2, look.side * 0.08)
         case .diamond:  return max(1.6, look.side * 0.06)
         case .triangle: return max(2, look.side * 0.08)
@@ -36,7 +37,7 @@ nonisolated enum CameraMarkerArt {
         let side = CGFloat(look.side), rim = rimWidth(look)
         let size: CGSize
         switch look.shape {
-        case .dot, .disc:
+        case .disc:
             size = CGSize(width: side + 2 * shadowPad, height: side + 2 * shadowPad)
         case .pin:
             let width = side + 2 * (rim + shadowPad)
@@ -56,7 +57,7 @@ nonisolated enum CameraMarkerArt {
         let size = canvas(look)
         let side = CGFloat(look.side), rim = rimWidth(look)
         switch look.shape {
-        case .dot, .disc:
+        case .disc:
             let disc = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
             cg.saveGState()
             cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
@@ -65,11 +66,9 @@ nonisolated enum CameraMarkerArt {
             cg.restoreGState()
             cg.setFillColor(color(look.fill))
             cg.fillEllipse(in: disc.insetBy(dx: rim, dy: rim))
-            if look.shape == .disc {
-                let s = side * 0.6
-                glyph.draw(in: cg, rect: CGRect(x: disc.midX - s / 2, y: disc.midY - s / 2, width: s, height: s),
-                           ink: color(look.ink))
-            }
+            let s = side * 0.6
+            glyph.draw(in: cg, rect: CGRect(x: disc.midX - s / 2, y: disc.midY - s / 2, width: s, height: s),
+                       ink: color(look.ink))
         case .pin:
             // Голова — по центру, остриё (с кантом) — ровно на нижнем крае.
             let head = CGRect(x: (size.width - side) / 2,
@@ -83,10 +82,13 @@ nonisolated enum CameraMarkerArt {
         case .diamond:
             let rect = CGRect(x: size.width / 2 - side / 2, y: size.height / 2 - side / 2, width: side, height: side)
             let shape = diamond(in: rect.insetBy(dx: -side * 0.1, dy: -side * 0.1), radius: side * 0.14)
-            if look.dashed {
-                dashed(shape, fill: look.fill, rim: look.rim, rimWidth: max(1.8, side * 0.07), side: side, in: cg)
+            if look.hollow {
+                outline(shape, rim: look.rim, rimWidth: rim, in: cg)
+            } else if look.dashed {
+                dashed(shape, fill: look.fill, rim: look.rim, alt: look.rimAlt, rimWidth: max(1.8, side * 0.07),
+                       side: side, in: cg)
             } else {
-                filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, outer: look.outer, in: cg)
+                filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, in: cg)
             }
             if !look.plain {
                 let inner = rect.insetBy(dx: side * 0.14, dy: side * 0.14)
@@ -108,21 +110,14 @@ nonisolated enum CameraMarkerArt {
     }
 
     /// Заливка с кантом снаружи (как у «Монеты») и мягкой тенью под основой.
-    private static func filled(_ shape: CGPath, fill: UInt32, rim: UInt32, rimWidth: CGFloat,
-                               outer: UInt32? = nil, in cg: CGContext) {
+    private static func filled(_ shape: CGPath, fill: UInt32, rim: UInt32, rimWidth: CGFloat, in cg: CGContext) {
         cg.saveGState()
         cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: CGColor(gray: 0, alpha: 0.3))
         cg.addPath(shape)
-        cg.setFillColor(color(outer ?? rim))
+        cg.setFillColor(color(rim))
         cg.fillPath()
         cg.restoreGState()
         cg.setLineJoin(.round)
-        if let outer {
-            cg.addPath(shape)
-            cg.setStrokeColor(color(outer))
-            cg.setLineWidth(rimWidth * 2 + 2)
-            cg.strokePath()
-        }
         cg.addPath(shape)
         cg.setStrokeColor(color(rim))
         cg.setLineWidth(rimWidth * 2)
@@ -132,12 +127,29 @@ nonisolated enum CameraMarkerArt {
         cg.fillPath()
     }
 
-    /// Неподтверждённая отметка: пунктир канта.
-    private static func dashed(_ shape: CGPath, fill: UInt32, rim: UInt32, rimWidth: CGFloat,
+    /// Только контур, без заливки и тени (место треноги).
+    private static func outline(_ shape: CGPath, rim: UInt32, rimWidth: CGFloat, in cg: CGContext) {
+        cg.addPath(shape)
+        cg.setStrokeColor(color(rim))
+        cg.setLineWidth(rimWidth)
+        cg.setLineJoin(.round)
+        cg.strokePath()
+    }
+
+    /// Неподтверждённая отметка: пунктир канта; `alt` — цвет промежутков
+    /// (двухцветный пунктир), nil — промежутки пустые.
+    private static func dashed(_ shape: CGPath, fill: UInt32, rim: UInt32, alt: UInt32?, rimWidth: CGFloat,
                                side: CGFloat, in cg: CGContext) {
         cg.addPath(shape)
         cg.setFillColor(color(fill))
         cg.fillPath()
+        if let alt {
+            cg.addPath(shape)
+            cg.setStrokeColor(color(alt))
+            cg.setLineWidth(rimWidth)
+            cg.setLineJoin(.round)
+            cg.strokePath()
+        }
         cg.saveGState()
         cg.addPath(shape)
         cg.setStrokeColor(color(rim))

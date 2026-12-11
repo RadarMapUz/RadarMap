@@ -41,7 +41,7 @@ struct EnergyExamples: View {
                 symbol: "road.lanes")
         }
         if compact {
-            VStack(alignment: .leading, spacing: 14) { content }
+            VStack(alignment: .leading, spacing: Theme.Space.inset) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .statCard()
         } else {
@@ -59,25 +59,25 @@ struct EnergyExamples: View {
     }
 
     private func row(title: String, line: String, caption: String, symbol: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: symbol, tint: Theme.Icon.money, size: RowMetrics.badge)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: Theme.Space.inset) {
+            IconBadge(symbol: symbol, size: RowMetrics.badge)
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(line)
-                    .font(.rounded(15, .bold))
+                    .font(.ui(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(caption)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, compact ? 0 : 4)
+        .padding(.vertical, compact ? 0 : Theme.Space.tight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: EnergyText.spoken("\(title). \(line). \(caption)")))
     }
@@ -92,10 +92,10 @@ struct EnergyEditSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Theme.Space.edge) {
                     content
                 }
-                .padding(16)
+                .padding(Theme.Space.edge)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)

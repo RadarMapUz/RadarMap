@@ -19,9 +19,10 @@ struct MapPoint: Identifiable, Equatable {
     static func == (lhs: MapPoint, rhs: MapPoint) -> Bool { lhs.id == rhs.id }
 }
 
-/// Бар действий для точки: маршрут / передвижной радар / своя камера.
-/// Вне поездки главное — жёлтая «Маршрут сюда»; в поездке с маршрутом
-/// (`onAddStop`) жёлтой нет: «Заехать по пути» и «Новый маршрут».
+/// Бар действий для точки: маршрут и «Радар!». Вне поездки главное — жёлтая
+/// «Маршрут сюда»; в поездке с маршрутом (`onAddStop`) жёлтой нет: «Заехать
+/// по пути» и «Новый маршрут». «Своя камера» отсюда ушла — у неё одно место,
+/// «Ещё» → «Добавить камеру» (docs/design_language.md, 4.11, дубль 7).
 struct MapPointBar: View {
     @Environment(AppEnvironment.self) private var env
     var title: String? = nil
@@ -35,7 +36,6 @@ struct MapPointBar: View {
     /// Почему «Радар здесь» сейчас нельзя (TripodAvailability); nil — можно.
     /// Зовётся в body бара, а не экрана: своя точка меняется каждый фикс.
     var radarNote: () -> String? = { nil }
-    let onOwnCamera: () -> Void
     let onCancel: () -> Void
 
     @State private var address: String?
@@ -43,16 +43,16 @@ struct MapPointBar: View {
 
     var body: some View {
         let radarNote = radarNote()
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: Theme.Space.inset) {
+            HStack(spacing: Theme.Space.gap) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: title ?? address ?? String(localized: "Точка на карте"))
                         .font(.dense(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let meters {
                         Text(verbatim: String(format: String(localized: "%@ от вас"), Formatting.distance(meters)))
-                            .font(.dense(12, .medium))
+                            .font(.dense(15, .regular))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -61,25 +61,22 @@ struct MapPointBar: View {
             }
             .accessibilityElement(children: .combine)
             routeActions
-            VStack(spacing: 4) {
-                HStack(spacing: 8) {
-                    // «Радар!» — то же имя и значок, что у кнопки поездки (08.12).
-                    action("Радар!", Icon.reportRadar, action: onRadar)
-                        .disabled(radarNote != nil)
-                    action("Своя камера", "plus.viewfinder", action: onOwnCamera)
-                }
+            VStack(spacing: Theme.Space.tight) {
+                // «Радар!» — то же имя и значок, что у кнопки поездки (08.12).
+                action("Радар!", Icon.reportRadar, action: onRadar)
+                    .disabled(radarNote != nil)
                 if let radarNote {
                     Text(radarNote)
-                        .font(.dense(12))
+                        .font(.dense(15))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .padding(12)
+        .padding(Theme.Space.inset)
         .typeDensity(.dense)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: coordinate.map { "\($0.latitude),\($0.longitude)" }) { await resolve() }
     }
@@ -87,7 +84,7 @@ struct MapPointBar: View {
     @ViewBuilder
     private var routeActions: some View {
         if let onAddStop {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 SecondaryButton(title: "Заехать по пути", touch: .primary, action: onAddStop)
                 if let onRoute {
                     SecondaryButton(title: "Новый маршрут", action: onRoute)
@@ -122,20 +119,18 @@ struct MapPointBar: View {
     private func action(_ title: LocalizedStringKey, _ icon: String,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Space.gap) {
                 Image(systemName: icon).font(.dense(15, .semibold))
                 Text(title)
                     .font(.dense(15, .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
             // Тихая заливка, как у кнопок дока: на `background` ночью плитка
             // была чёрной дырой, и отключённая выглядела светлее включённой.
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle())
     }
@@ -156,7 +151,7 @@ struct ReportPickerBar: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.inset) {
             HStack {
                 Label("Что отметить здесь?", systemImage: Icon.reportRadar)
                     .font(.dense(15, .semibold))
@@ -167,34 +162,34 @@ struct ReportPickerBar: View {
             row(Self.kinds)
             if !roadKinds.isEmpty { row(roadKinds) }
         }
-        .padding(12)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .padding(Theme.Space.inset)
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func row(_ kinds: [ReportKind]) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             ForEach(kinds) { kind in
                 Button {
                     onPick(kind)
                 } label: {
                     // Цвет типа — заливкой кружка, не краской подписи:
                     // янтарная тренога текстом на светлой панели давала 1,9:1.
-                    VStack(spacing: 6) {
+                    VStack(spacing: Theme.Space.tight) {
                         TypeChipGlyph(symbol: kind.symbol, camera: kind.cameraGlyph,
                                       fill: kind.tint, glyph: kind.glyphTint)
                         Text(kind == .radar ? kind.title : ReportWords.title(kind))
-                            .font(.dense(15, .medium))
+                            .font(.dense(15, .semibold))
                             .lineLimit(2)
                             .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
                     }
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Theme.Space.gap)
                     .background(Theme.quietFill,
-                                in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 }
                 .buttonStyle(PressableStyle(.primary))
             }

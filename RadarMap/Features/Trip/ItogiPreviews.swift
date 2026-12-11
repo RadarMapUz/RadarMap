@@ -116,7 +116,7 @@ private struct ItogiScreenPreview<Content: View>: View {
             Spacer()
             if let record = ItogiPreviewEnv.tripWithPasses {
                 TripEndCard(record: record, onDetail: { _ in }, onMerged: {}, onDismiss: {})
-                    .padding(16)
+                    .padding(Theme.Space.edge)
             }
         }
     }

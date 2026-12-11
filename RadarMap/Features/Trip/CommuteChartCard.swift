@@ -19,7 +19,7 @@ struct CommuteChartCard: View {
     var body: some View {
         let axis = Self.axis(summary)
         let start = Self.today(axis.domain.lowerBound), end = Self.today(axis.domain.upperBound)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             CardHeader(symbol: "clock.fill", title: String(localized: "Когда выезжать"),
                        caption: String(localized: "Точка — поездка: во сколько выехали и сколько ехали"))
             Chart {
@@ -73,7 +73,7 @@ struct CommuteChartCard: View {
             legend
             if !summary.other.isEmpty {
                 Text(Self.otherLine(summary.other))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

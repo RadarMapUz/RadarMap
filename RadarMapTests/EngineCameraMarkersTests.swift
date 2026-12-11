@@ -206,38 +206,30 @@ struct EngineCameraMarkersTests {
         }
     }
 
-    @Test("Спокойная камера несёт облик вблизи и кант по теме — в машине и на телефоне")
-    @MainActor func carCalmNearIcon() {
+    @Test("Камера из базы — яркий диск с глифом и точка цвета типа; своя — та же, с галочкой")
+    @MainActor func databaseCameraIsBright() {
         let camera = Camera(id: 1, region: "", city: "", location: "", lat: 41.31, lon: 69.28,
                             type: CameraType.stationaryCamera.sourceString, violations: [], needsReview: nil,
                             mobileConfirmed: nil)
         let registered = Set(EngineMapView.Coordinator.cameraImageNames)
         for daylight in [true, false] {
-            let car = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: [],
-                                                                  daylight: daylight, limit: nil,
-                                                                  markers: AppConfig.carPlayMarkerScale)
-            let near = car["near"] as? String ?? ""
-            #expect(registered.contains(near), "облика «\(near)» нет в стиле")
-            #expect(car["nearScale"] as? Double == CameraMarkerLook.nearIconScale(markers: AppConfig.carPlayMarkerScale))
-            #expect(car["rim"] as? String == (daylight ? "#FFFFFF" : CameraMarkerLook.hex(CameraMarkerLook.calmNightInkRGB)))
-            let path = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [1], familiar: [],
-                                                                   daylight: daylight, limit: nil,
-                                                                   markers: AppConfig.carPlayMarkerScale)
-            #expect(path["near"] == nil)
-            // Телефон (шаг 1 плана 09.12): тот же диск с глифом вблизи, своим порогом.
-            for familiar in [Set<Int>(), [1]] {
-                let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: familiar,
-                                                                        daylight: daylight, limit: nil)
-                let phoneNear = phone["near"] as? String ?? ""
-                #expect(registered.contains(phoneNear), "облика «\(phoneNear)» нет в стиле")
-                #expect(phoneNear == CameraMarkerLook.nearIcon(glyph: .camera, tier: .calm, daylight: daylight,
-                                                               own: !familiar.isEmpty))
-                #expect(phone["nearScale"] as? Double == 1)
-                #expect(phone["rim"] as? String == car["rim"] as? String)
+            for markers in [1, AppConfig.carPlayMarkerScale, AppConfig.carPlayDashboardMarkerScale] {
+                for familiar in [Set<Int>(), [1]] {
+                    let calm = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: familiar,
+                                                                           daylight: daylight, limit: nil, markers: markers)
+                    let icon = calm["icon"] as? String ?? ""
+                    #expect(registered.contains(icon))
+                    #expect(icon == CameraMarkerLook.icon(glyph: .camera, tier: .calm, daylight: daylight),
+                            "своя камера — тот же облик")
+                    #expect(calm["color"] as? String == CameraMarkerLook.hex(CameraGlyph.camera.fillRGB))
+                    #expect(calm["near"] == nil && calm["rim"] == nil, "ступени «точка → диск» больше нет")
+                    #expect(calm["badge"] as? String == (familiar.isEmpty ? "" : CameraMarkerLook.ownBadge))
+                }
+                let alert = EngineMapView.Coordinator.cameraAttributes(camera, alert: 1, path: [1], familiar: [1],
+                                                                        daylight: daylight, limit: nil, markers: markers)
+                #expect(alert["icon"] as? String == CameraMarkerLook.icon(glyph: .camera, tier: .alert, daylight: daylight))
+                #expect(alert["badge"] as? String == CameraMarkerLook.ownBadge, "своя в тревоге — галочка рядом")
             }
-            let phonePath = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [1], familiar: [],
-                                                                        daylight: daylight, limit: nil)
-            #expect(phonePath["near"] == nil, "булавка на пути — без диска")
         }
     }
 
@@ -365,7 +357,8 @@ struct EngineCameraMarkersTests {
         let registered = Set(EnginePlaceIcons.imageNames)
         var checked = 0
         for (name, layers) in try drivingStyles() {
-            for layer in layers where MapDetailLayers.placeRows.contains(layer["id"] as? String ?? "") {
+            for layer in layers where (MapDetailLayers.placeRows + MapDetailLayers.orientation)
+                .contains(layer["id"] as? String ?? "") {
                 let image = try #require((layer["layout"] as? [String: Any])?["icon-image"], "\(name)")
                 #expect(image as? String != PoiClassIcons.spriteToken, "\(name): \(layer["id"] ?? "")")
                 for value in Self.strings(image) where value.hasPrefix("radar-") {
@@ -380,7 +373,8 @@ struct EngineCameraMarkersTests {
 
     @Test("Слои камер не гасятся ни на горячем телефоне, ни на ходу")
     @MainActor func cameraLayersNeverHidden() {
-        let cameraLayers = ["camera-halo", "camera-halo-pin", "camera-dot", "camera-icons", "camera-badges"]
+        let cameraLayers = ["camera-halo", "camera-halo-pin", "camera-dot", "camera-icons", "camera-badges",
+                            "camera-badges-calm"]
         let hidden = Set(EngineMapView.Coordinator.hotHiddenLayers).union(MapDetailLayers.managed)
         for id in cameraLayers {
             #expect(!hidden.contains(id), "\(id) в списке гасимых")

@@ -16,15 +16,15 @@ extension FineEntrySheet {
     var pasteSection: some View {
         Section {
             TextEditor(text: $pasted)
-                .font(.rounded(15))
+                .font(.ui(15))
                 .frame(minHeight: 96)
                 .overlay(alignment: .topLeading) {
                     if pasted.isEmpty {
                         Text("Вставьте сюда текст СМС или уведомления о штрафе")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textTertiary)
-                            .padding(.top, 8)
-                            .padding(.leading, 4)
+                            .padding(.top, Theme.Space.gap)
+                            .padding(.leading, Theme.Space.tight)
                             .allowsHitTesting(false)
                     }
                 }
@@ -58,14 +58,14 @@ extension FineEntrySheet {
         switch note {
         case .notFine:
             Label("Не похоже на уведомление о штрафе — заполните поля вручную", systemImage: "questionmark.circle")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.warning)
         case .nothing:
             Label("Не распознали ни одного поля — заполните вручную", systemImage: "questionmark.circle")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.warning)
         case .found(let fields, let unsure):
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Label(String(format: String(localized: "Нашли: %@"), Self.names(fields)),
                       systemImage: "checkmark.circle")
                     .foregroundStyle(Theme.success)
@@ -75,7 +75,7 @@ extension FineEntrySheet {
                         .foregroundStyle(Theme.warning)
                 }
             }
-            .font(.rounded(12))
+            .font(.ui(12))
         }
     }
 
@@ -123,9 +123,9 @@ extension FineEntrySheet {
                     Label("Указать дату нарушения", systemImage: "calendar")
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 fieldLabel(String(localized: "Место"), .place)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                 TextField("Как в уведомлении: улица, перекрёсток", text: text(\.place, .place), axis: .vertical)
             }
         } header: {
@@ -222,12 +222,12 @@ extension FineEntrySheet {
 
     /// Подпись поля; найденное разбором без уверенности — «проверьте».
     func fieldLabel(_ title: String, _ name: FineDraft.Name) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.tight) {
             Text(title)
             if form.unsure.contains(name) {
                 Label("проверьте", systemImage: "exclamationmark.triangle.fill")
                     .labelStyle(.titleAndIcon)
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.warning)
             }
         }

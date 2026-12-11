@@ -49,6 +49,11 @@ nonisolated enum CarPlayBannerPolicy {
         case request
         /// Камера впереди — всегда сверху.
         case camera
+        /// Выбор отметки и её «Отменить», когда водитель нажал «Радар!» поверх
+        /// баннера камеры (10.12): камера уже показана и озвучена, а выбор
+        /// ниже неё не встал бы вовсе — и тренога уходила сразу, без выбора.
+        /// Секунды выбора и окна отмены; камера вернётся сама, пока впереди.
+        case requestOverCamera
 
         static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
 
@@ -69,6 +74,7 @@ nonisolated enum CarPlayBannerPolicy {
             case .detour:     return "объезд"
             case .request:    return "запрос водителя"
             case .camera:     return "камера"
+            case .requestOverCamera: return "запрос водителя поверх камеры"
             }
         }
     }
@@ -115,6 +121,9 @@ final class CarPlayBanners {
     /// Последний баннер, который водитель закрыл сам («Понятно», крестик): о
     /// той же камере больше не напоминаем.
     private weak var closedByDriver: CPNavigationAlert?
+    /// Последний баннер, снятый ради более важного: баннер камеры, уступивший
+    /// выбору водителя, возвращается (CarPlayCameraBanner).
+    private weak var displaced: CPNavigationAlert?
 
     init(template: CPMapTemplate) {
         self.template = template
@@ -147,6 +156,7 @@ final class CarPlayBanners {
                 onDropped?(waiting.alert)
                 return true
             }
+            displaced = current?.alert
             template.dismissNavigationAlert(animated: false) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.presentReplacement() }
             }
@@ -189,6 +199,11 @@ final class CarPlayBanners {
     /// Водитель закрыл этот баннер сам.
     func wasClosedByDriver(_ alert: CPNavigationAlert) -> Bool {
         closedByDriver === alert
+    }
+
+    /// Этот баннер сняли ради более важного (он не истёк и не закрыт водителем).
+    func wasDisplaced(_ alert: CPNavigationAlert) -> Bool {
+        displaced === alert
     }
 
     /// Подключение кончилось — шаблона больше нет.

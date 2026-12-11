@@ -43,11 +43,16 @@ final class EngineDriveAsphalt {
     /// Как покрашены постоянные слои линии маршрута: тема и сила свечения
     /// (nil — как в стиле).
     private var routePainted: (daylight: Bool, glow: Double, quiet: Bool)?
-    /// Кайма линии покрашена светлой машинной (false — как в стиле).
-    private var casingPainted = false
     /// Первое обновление после загрузки стиля ещё не прошло: разница, если
     /// нужна, ложится без перехода (DriveAsphalt.transitionSeconds).
     private var fresh = true
+
+    /// Свойства под разницей («слой␟ключ», EngineDusk.skipKey): сумерки их не красят.
+    var ownedKeys: Set<String> {
+        Set(originals.map { EngineDusk.skipKey(layer: $0.layer, key: $0.key) })
+    }
+    /// Свет на объём держит разница.
+    var ownsLight: Bool { originalLight != nil || originalLightPosition != nil }
 
     /// Новый стиль: в нём всё обычное, запомненное — от прежнего.
     func styleLoaded() {
@@ -57,14 +62,16 @@ final class EngineDriveAsphalt {
         originalLight = nil
         originalLightPosition = nil
         routePainted = nil
-        casingPainted = false
     }
 
     /// `car` — стиль машины (экран машины, плитка): своя разница вместо
     /// разницы поездки, свои линия маршрута и подпись камеры. nil — телефон.
     /// `drive3D` — «Вождение 3D» (43): разница 3D вместо обеих, линия и
     /// пробки — темой карты (асфальт днём светлый), без свечения.
-    func update(active: Bool, daylight: Bool, car: CarMapStyle? = nil, drive3D: Bool = false, in style: MLNStyle) {
+    /// `styleDaylight` — тема, с которой загружен стиль (в сумерках она
+    /// держится и после середины, EngineDusk); nil — та же, что `daylight`.
+    func update(active: Bool, daylight: Bool, car: CarMapStyle? = nil, drive3D: Bool = false,
+                styleDaylight: Bool? = nil, in style: MLNStyle) {
         let threeD = active && drive3D
         // В 3D машина кладёт поверх разницы 3D свой пунктир полос (Drive3D.resources).
         let wanted: [String] = active ? (threeD ? Drive3D.resources(daylight: daylight, car: car != nil)
@@ -82,20 +89,16 @@ final class EngineDriveAsphalt {
                       seconds: seconds, in: style)
             }
         }
-        let routeDaylight = threeD ? Drive3D.routeDaylight(daylight: daylight)
-            : car?.routeDaylight(daylight: daylight, active: active)
-            ?? DriveAsphalt.routeDaylight(daylight: daylight, active: active)
+        let routeDaylight = DriveAsphalt.routeDaylight(daylight: daylight, active: active,
+                                                       drive3D: threeD, car: car)
         let glow = threeD ? Drive3D.glowOpacity : car?.glowOpacity(daylight: daylight)
             ?? (routeDaylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night)
-        // Стиль собран с линией темы дня; перекрашивать — только если нужна другая.
-        let painted = routePainted ?? (daylight, daylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night, false)
-        // Экран машины и плитка — светлая кайма (Р4, план 29.11).
-        let lightCasing = car != nil
-        if painted.daylight != routeDaylight || painted.glow != glow || painted.quiet != threeD
-            || casingPainted != lightCasing {
+        // Стиль собран с линией своей темы; перекрашивать — только если нужна другая.
+        let built = styleDaylight ?? daylight
+        let painted = routePainted ?? (built, built ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night, false)
+        if painted.daylight != routeDaylight || painted.glow != glow || painted.quiet != threeD {
             routePainted = (routeDaylight, glow, threeD)
-            casingPainted = lightCasing
-            paintRoute(daylight: routeDaylight, glow: glow, quietTraffic: threeD, lightCasing: lightCasing, in: style)
+            paintRoute(daylight: routeDaylight, glow: glow, quietTraffic: threeD, in: style)
         }
     }
 
@@ -193,22 +196,21 @@ final class EngineDriveAsphalt {
 
     /// Постоянные слои линии маршрута — цветами темы. Окно у машины
     /// (route-near-*) красит EngineRouteLine своей краской по той же теме.
-    private func paintRoute(daylight: Bool, glow glowOpacity: Double, quietTraffic: Bool, lightCasing: Bool,
-                            in style: MLNStyle) {
+    private func paintRoute(daylight: Bool, glow glowOpacity: Double, quietTraffic: Bool, in style: MLNStyle) {
         func colour(_ pair: RouteColors.Pair) -> NSExpression {
             NSExpression(forConstantValue: Theme.rgb(daylight ? pair.day : pair.night))
         }
-        let casing = lightCasing ? NSExpression(forConstantValue: Theme.rgb(CarMapStyle.routeCasing(daylight: daylight)))
-            : colour(RouteColors.casing)
+        // Жила зон камер лежит на теле линии — красный той же темы.
+        let zoneRed = NSExpression(forConstantValue: Theme.rgb(CameraZone.Colors.pick(daylight: daylight).hex))
         let lines: [(String, NSExpression)] = [
             ("route-traveled", colour(RouteColors.traveled)),
-            ("route-case", casing),
+            ("route-case", colour(RouteColors.casing)),
             ("route", colour(RouteColors.body)),
             ("route-connector", colour(RouteColors.body)),
             ("route-maneuver", colour(RouteColors.maneuver)),
-            ("route-core", NSExpression(forConstantValue: UIColor.white.withAlphaComponent(
-                daylight ? RouteColors.coreAlpha.day : RouteColors.coreAlpha.night))),
             ("route-traffic", NSExpression(mglJSONObject: RouteColors.trafficLine(daylight: daylight))),
+            (EngineMapStyle.routeZoneLayers.other, zoneRed),
+            (EngineMapStyle.routeZoneLayers.target, zoneRed),
         ]
         for (id, value) in lines {
             (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineColor = value

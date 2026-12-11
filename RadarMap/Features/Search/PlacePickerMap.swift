@@ -232,7 +232,7 @@ struct PlacePickerMap: View {
     /// щипок одной рукой неудобен. «К себе» — камера встаёт на «я», булавка —
     /// туда, где стоим; без положения этой кнопки нет.
     private var controls: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Space.gap) {
             mapButton("plus", label: "Приблизить") { zoom(by: AppConfig.placePickerZoomStep) }
             mapButton("minus", label: "Отдалить") { zoom(by: -AppConfig.placePickerZoomStep) }
             if env.location.currentCoordinate != nil {
@@ -242,13 +242,13 @@ struct PlacePickerMap: View {
                 }
             }
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
     }
 
     private func mapButton(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.rounded(19, .semibold))
+                .font(.ui(19, .semibold))
                 .foregroundStyle(Theme.accent)
                 .controlCircle()
         }
@@ -303,7 +303,7 @@ struct PlacePickerMap: View {
                 .frame(width: 12, height: 5)
             VStack(spacing: 0) {
                 Image(systemName: pinSymbol)
-                    .font(.rounded(19, .bold))
+                    .font(.ui(19, .bold))
                     .foregroundStyle(Theme.onAccentFill)
                     .frame(width: Self.pinHead, height: Self.pinHead)
                     .background(Theme.accentFill, in: Circle())
@@ -312,11 +312,6 @@ struct PlacePickerMap: View {
                     .fill(Theme.accentFill)
                     .frame(width: 3, height: Self.pinStem)
             }
-            // Одна тень на всю булавку: без группы `.shadow` ложился на
-            // каждую часть (глиф, круг, ножку) и пересчитывался при каждом
-            // сдвиге карты (4.3).
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 3) // lint:allow тень булавки
             // Остриё — ровно в центре карты: фигура поднята на полувысоту.
             .offset(y: -(Self.pinHead + Self.pinStem) / 2 - (isMoving ? Self.pinLift : 0))
         }
@@ -330,19 +325,19 @@ struct PlacePickerMap: View {
     /// Крупно — адрес под булавкой, мелко — подсказка; кнопка ждёт адрес до
     /// секунды, а не пишет координаты.
     private var panel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            HStack(spacing: Theme.Space.gap) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(titleText)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Сдвиньте карту, чтобы поправить")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 if isBusy || isSaving {
                     ProgressView().controlSize(.small)
                 }
@@ -354,7 +349,7 @@ struct PlacePickerMap: View {
             PrimaryButton(title: confirmTitle, touch: .ownFeedback) { confirm() }
                 .disabled(isSaving)
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
     }
 
     private var confirmTitle: LocalizedStringKey {

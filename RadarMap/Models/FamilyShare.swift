@@ -194,11 +194,6 @@ nonisolated enum FamilyShare {
             : String(format: String(localized: "%@ увидит, что вы едете домой"), joined)
     }
 
-    /// Капсула в поездке: «Видят: Мама, Дилноза».
-    static func watchersText(names: [String]) -> String {
-        String(format: String(localized: "Видят: %@"), names.joined(separator: ", "))
-    }
-
     /// Текст ссылки для листа «Поделиться»: коротко, ссылка, строка Telegram
     /// (если сервер назвал бота).
     static func shareMessage(for recipient: FamilyRecipient, base: URL, bot: String?) -> String {

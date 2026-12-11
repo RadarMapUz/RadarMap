@@ -2,7 +2,7 @@
 //  MapScreen+TopPanels.swift
 //  RadarMap
 //
-//  Главный экран: верхние панели, HUD, жесты HUD, плашка пассажира, оповещение о камере.
+//  Главный экран: верхние панели — карточка поездки, HUD покоя, строка очереди — и оповещение о камере.
 //
 
 import SwiftUI
@@ -63,7 +63,6 @@ extension MapScreen {
     func setAlertTopEdge(_ edge: CGFloat?) {
         guard edge != alertTopEdge else { return }
         alertTopEdge = edge
-        noteAlertPanel()
         applySketchInsets()
     }
 
@@ -73,15 +72,8 @@ extension MapScreen {
         guard edge != alertCardEdge else { return }
         if alertCardEdge == nil, edge != nil { send(.alertCardShown) }
         alertCardEdge = edge
-        noteAlertPanel()
+        if (edge != nil) != alertCardShown { alertCardShown = edge != nil }
         applySketchInsets()
-    }
-
-    /// Только смена «есть панель / нет»: кромки меняются каждый кадр её выезда,
-    /// а body их не читает, чтобы не пересобирать карту на анимации.
-    private func noteAlertPanel() {
-        let shown = alertCardEdge != nil || alertTopEdge != nil
-        if shown != alertPanelShown { alertPanelShown = shown }
     }
 
     // MARK: - Умные кнопки
@@ -99,79 +91,112 @@ extension MapScreen {
     // Проверять такие механизмы надо перебором режимов, а не на глаз: в план
     // я сначала записал «прячет нужное» — и это оказалось неверно.
 
-    // MARK: - Верх: HUD + подсказка
+    // MARK: - Верх: карточка поездки или HUD покоя, под ней одна строка
 
-    /// Панели поверх карты сверху: объявления, HUD, тумблеры, манёвр.
+    /// Панели поверх карты сверху (docs/design_language.md, 4.2): в поездке —
+    /// одна карточка (манёвр, скорость, камера), в покое — прибор «похоже,
+    /// едем» и чип камеры; под ними ОДНА строка из очереди MapTopQueue —
+    /// состояние приложения, пассажир, семья, пробка, «Куда едем?».
     ///
     /// Отдельным свойством не ради красоты, а ради ЗАМЕРА: схеме нужно знать,
     /// докуда её закрыли, и мерить надо ровно эти панели — без кнопок справа
     /// (они не поперёк экрана) и без распорки.
     @ViewBuilder
     var topPanels: some View {
-        VStack(spacing: 10) {
-            // The next turn stays at a fixed top position as statuses appear.
-            ManeuverBannerGate()
-            // Объезд пробки и погода на перевале — вопросы на ходу внизу, в
-            // панели поездки (этап 45): сверху в навигации — только дорога.
-            // В навигации сверху — ОДНА карточка, манёвр. Камера на подходе —
-            // компактным чипом под ней; скорость с лимитом — внизу слева
-            // (bottomLayer). Две крупные карточки занимали треть экрана.
-            if mode.speedPlacement == .bottomLeading {
-                TripCameraChip(isAlertPanelShown: alertPanelShown)
+        VStack(spacing: Theme.Space.gap) {
+            if mode.speedPlacement == .tripRow {
+                TripTopCard(alertCardShown: alertCardShown)
             }
-            // Тап по прибору — «Оповещения» (долгий тап — тоже). В навигации
-            // прибор внизу слева, здесь его нет.
+            // Вне поездки — прибор сверху, пока «похоже, едем».
             if mode.speedPlacement == .top, !Self.screenshotHidesIdleHUD {
-                // Едем — прибор скорости (тот же, что внизу слева в
-                // навигации) и под ним чип камеры; стоя — только чип.
-                VStack(alignment: .leading, spacing: 8) {
-                    if SpeedHUDView.showsSpeed(isTripActive: env.location.isTripActive,
-                                               isProbablyDriving: env.location.isProbablyDriving) {
-                        hudGestures(SpeedHUDView())
+                // «Похоже, едем» — прибор скорости и под ним чип камеры;
+                // стоя — только чип.
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    if TripSpeedBlock.showsSpeed(isTripActive: env.location.isTripActive,
+                                                 isProbablyDriving: env.location.isProbablyDriving) {
+                        SpeedHUDView()
                     }
-                    HStack(alignment: .center, spacing: 8) {
-                        // Чип камеры и погода — справка, не кнопки (каркас 1),
-                        // обе по 36: разная высота давала разные низы.
+                    HStack(alignment: .center, spacing: Theme.Space.gap) {
+                        // Чип камеры и погода — одна строка справки (4.1);
+                        // пока сверху карточка погоды, градусы несёт она.
                         IdleCameraChip()
-                        if env.weatherToday.isEnabled, env.weatherToday.showsChip {
-                            WeatherTodayChip()
-                        }
+                        WeatherTodayChip(cardShown: weatherCardShown)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // ОДНА плашка сверху (очередь MapTopQueue, каркас 26а): обновление,
-            // доступ, сеть, сервер карты, камеры, объявление, уведомления,
-            // гололёд, перегрев, батарея, лимиты, подсказки — по старшинству,
-            // остальные ждут. Под прибором (без маршрута) или под манёвром и
-            // чипом камеры: прибор и манёвр — на постоянных местах.
-            MapStatusBanner(modernMap: true,
-                            access: accessNotice,
-                            accessAlways: accessAlwaysNotice,
-                            notifications: notificationsNotice,
-                            camerasError: loadErrorHidden ? nil : env.loadError,
-                            onHideCamerasError: { withMotion { loadErrorHidden = true } },
-                            weatherAllowed: mode.speedPlacement == .top && !Self.screenshotHidesIdleHUD,
-                            hint: activeHint?.text
-                                ?? (showBatterySaverHint
-                                    ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
-                                    : nil),
-                            onHintShown: hintDidAppear)
-            // «Мама увидит, что вы едете домой» — раз в день (22.1). Вне
-            // очереди: человек должен знать, что за ним следят.
-            FamilyNoticeChip()
-            // «Я в такси»: приложение молчит осознанно — человек должен видеть,
-            // почему нет оповещений, и уметь передумать одним тапом.
-            if env.location.isPassengerSession {
-                passengerChip
-            }
-            // Быстрых тумблеров («Оповещения») здесь больше нет — они в слое
-            // меню над экраном (MapScreen+Popovers), и встают под этой
-            // стопкой по её рамке. Правило прежнее (plan_app_ui.md, У11):
-            // ничто над ними не двигается, манёвр остаётся под взглядом.
-            // Теперь не двигается и то, что ПОД ними: колонка кнопок и сама
-            // карта (кромка панелей для «я» их больше не считает).
+            // ОДНА строка сверху (очередь MapTopQueue, каркас 26а и дубль 18):
+            // обновление, доступ, пассажир, семья, сеть, сервер карты, камеры,
+            // объявление, уведомления, гололёд, перегрев, батарея, лимиты,
+            // пробка, «Куда едем?», подсказки — по старшинству, остальные
+            // ждут. Второго слоя нет: семья и пассажир — в той же очереди.
+            // В покое она делит одно место с нижней справкой (MapCardQueue);
+            // в поездке очередь не вмешивается — и не ждёт сторожа ни кадра.
+            statusBanner(yields: !env.location.isTripActive && !idleCards.top)
+            // Быстрых тумблеров («Звук и сигнал») здесь нет — они в слое меню
+            // над экраном (MapScreen+Popovers) и встают под этой стопкой по
+            // её рамке: ничто над ними не двигается, манёвр остаётся под
+            // взглядом (plan_app_ui.md, У11).
         }
+        // Сторож верхней очереди: что она выбрала бы, даже пока плашка ждёт.
+        .background { statusBanner(reportsOnly: true) }
+    }
+
+    /// Верхняя плашка в одной из двух ролей: видимая (`yields` — ждёт нижней
+    /// справки) или сторож очереди фоном стопки (`reportsOnly`). Аргументы
+    /// одни: обе роли обязаны выбрать одно и то же.
+    func statusBanner(yields: Bool = false, reportsOnly: Bool = false) -> MapStatusBanner {
+        MapStatusBanner(map: map,
+                        yields: yields,
+                        reportsOnly: reportsOnly,
+                        modernMap: true,
+                        access: accessNotice,
+                        accessAlways: accessAlwaysNotice,
+                        notifications: notificationsNotice,
+                        camerasError: loadErrorHidden ? nil : env.loadError,
+                        onHideCamerasError: { withMotion { loadErrorHidden = true } },
+                        // Погода (гололёд сегодня) — и в поездке без маршрута;
+                        // в навигации сверху только дорога.
+                        weatherAllowed: mode != .navigating && !Self.screenshotHidesIdleHUD,
+                        whereTo: whereToActions,
+                        hint: activeHint?.text
+                            ?? (showBatterySaverHint
+                                ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
+                                : nil),
+                        onHintShown: hintDidAppear)
+    }
+
+    /// Карточка погоды на экране — чип «6°» в строке камеры молчит: градусы несёт она.
+    var weatherCardShown: Bool { map.topCardWanted == .iceToday && idleCards.top }
+
+    /// Одна справка над картой в покое (MapCardQueue): верх, новые камеры,
+    /// машина, карта без интернета. Читает только редкие смены: что хотят
+    /// карточки, пишут их сторожа.
+    var idleCards: MapCardQueue.Visible {
+        MapCardQueue.visible(.init(
+            top: map.topCardWanted,
+            newCameras: mode.showsActionBar && !env.location.isTripActive && env.roadMemory.plaqueKey != nil,
+            parkedCar: map.parkedCarWanted,
+            offlineOffer: map.offlineOfferWanted,
+            offlineBusy: map.offlineOfferBusy,
+            answer: bottomAnswerShown,
+            menuOpen: popover != nil,
+            inTrip: env.location.isTripActive))
+    }
+
+    /// Внизу ответ, а не справка: вопрос (кроме «новых камер»), итог поездки,
+    /// прибытие, «Похоже, вы едете».
+    var bottomAnswerShown: Bool {
+        if let prompt = map.roadPrompt, prompt.kind != .newCameras { return true }
+        return tripEndRecord != nil || arrivalShown || bottomHint == .driving
+    }
+
+    /// «Куда едем?» в очереди — поездка без маршрута, стоим (4.2, дубль 19);
+    /// nil — строке не место.
+    var whereToActions: WhereToLine.Actions? {
+        guard TripScreenLayout.showsWhereTo(mode: mode, standing: map.whereToShown ?? false) else { return nil }
+        return WhereToLine.Actions(onSearch: { map.showSearch = true },
+                                   onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) })
     }
 
     /// DEBUG `-hideIdleHUD`: кадр выбора маршрута для App Store без карточки
@@ -187,9 +212,9 @@ extension MapScreen {
     }
 
     var topLayer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             topPanels
-                // Рамка стопки — меню «Оповещения» встаёт под ней (20.10).
+                // Рамка стопки — меню «Звук и сигнал» встаёт под ней (20.10).
                 .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.quickToggles: $0] }
                 // Кромка панелей — схеме.
                 //
@@ -217,60 +242,8 @@ extension MapScreen {
             }
             Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.top, Theme.Space.tight)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    /// Вход HUD — быстрые тумблеры (звук, вибро, голос). Один и тот же у HUD
-    /// сверху и у скорости внизу слева в навигации — жест не должен зависеть
-    /// от того, где сейчас стоит цифра.
-    ///
-    /// Тап раньше открывал спидометр, а тумблеры жили за долгим тапом, о
-    /// котором рассказывала отдельная подсказка. Спидометр убран, и тап
-    /// достался тому, ради чего к HUD тянутся на ходу, — «хватит болтать».
-    /// Долгий тап оставлен с тем же действием: рука, привыкшая к нему, не
-    /// должна наткнуться на пустоту.
-    func hudGestures(_ content: some View) -> some View {
-        content
-            .onTapGesture { toggleQuickToggles() }
-            .onLongPressGesture(minimumDuration: 0.4) { toggleQuickToggles() }
-            // Жестов для VoiceOver не существует — вход даём действием.
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(Text("Открывает быстрые тумблеры"))
-            .accessibilityAction { toggleQuickToggles() }
-    }
-
-    func toggleQuickToggles() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        send(.toggle(.quickToggles))
-    }
-
-    /// Баннер пассажирского режима: молчание — осознанное, выход — один тап.
-    var passengerChip: some View {
-        Button {
-            // Тот же путь, что «Я за рулём» из уведомления: сброс пассажирского
-            // флага, запоминание магнитолы, старт поездки.
-            env.location.confirmDriver()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "figure.seated.seatbelt")
-                    .font(.dense(15, .semibold))
-                Text("Вы пассажир — оповещения выключены")
-                    .font(.dense(15, .semibold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 4)
-                Text("Я за рулём")
-                    .font(.dense(15, .bold))
-                    .foregroundStyle(Theme.accent)
-            }
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Theme.controlSize)
-            .mapSurface(Capsule())
-        }
-        .buttonStyle(PressableStyle())
-        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

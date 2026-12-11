@@ -30,6 +30,8 @@ final class WatchSession: NSObject {
     private(set) var cameraTitle: String?
     /// SF Symbol типа камеры.
     private(set) var cameraSymbol: String?
+    /// Камера — свежая отметка водителей: янтарный ромб, иначе графит.
+    private(set) var cameraLive = false
     private(set) var distanceMeters: Int?
     /// Ограничение дороги, км/ч; nil — не знаем.
     private(set) var limitKmh: Int?
@@ -123,6 +125,8 @@ final class WatchSession: NSObject {
         if title != cameraTitle { cameraTitle = title }
         let symbol = context["sym"] as? String
         if symbol != cameraSymbol { cameraSymbol = symbol }
+        let live = context["live"] as? Bool ?? false
+        if live != cameraLive { cameraLive = live }
         let distance = context["dist"] as? Int
         if distance != distanceMeters { distanceMeters = distance }
         let limit = context["limit"] as? Int
@@ -131,7 +135,7 @@ final class WatchSession: NSObject {
         if over != isOverspeeding { isOverspeeding = over }
         let level = context["level"] as? Int ?? 0
         complication.update(isTripActive: active, symbol: symbol, title: title,
-                            distanceMeters: distance, cameraID: context["cid"] as? Int,
+                            distanceMeters: distance, cameraID: context["cid"] as? Int, live: live,
                             sentAt: sentAt)
         guard !pushed else {
             if level != alertLevel { alertLevel = level }

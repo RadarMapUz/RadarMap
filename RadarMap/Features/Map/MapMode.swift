@@ -67,16 +67,18 @@ nonisolated enum MapMode: Equatable {
     /// дорогу (docs/plan_drive_ux_2026-10-07.md, п. 4).
     var keepsMapToolsInMenu: Bool { self != .idle }
 
-    /// Где скорость. В навигации верх отдан манёвру, и скорость со знаком
-    /// лимита уходит вниз влево, как у навигаторов; без маршрута HUD остаётся
-    /// сверху — на экране нет ничего главнее его.
+    /// Где скорость. Вне поездки — прибор сверху («похоже, едем»). В поездке
+    /// (10.12, владелец: «нижние компоненты наверх, машина максимально
+    /// внизу») — компактная скорость со знаком в одной строке с чипом камеры
+    /// под карточкой манёвра; без маршрута — та же строка без карточки. Низ
+    /// экрана — только панель поездки, над ней машина и дорога впереди.
     var speedPlacement: SpeedPlacement {
-        self == .navigating ? .bottomLeading : .top
+        self == .idle ? .top : .tripRow
     }
 
     enum SpeedPlacement: Equatable {
         case top
-        case bottomLeading
+        case tripRow
     }
 
     /// Главный элемент экрана: на нём держится иерархия внимания, всё
@@ -147,6 +149,39 @@ nonisolated enum TripScreenLayout {
         mode.showsTripBar && !arrivalShown
     }
 
+    /// Строка «Куда едем?» в очереди под верхней карточкой (4.2, дубль 19):
+    /// поездка без маршрута и стоим — только сели, светофор, пробка. На ходу
+    /// поиска нет: клавиатура за рулём — дело стоянки, как в машине
+    /// (CarPlaySearchEntry). `standing` — по «стоим» кадра (`whereToRow`).
+    static func showsWhereTo(mode: MapMode, standing: Bool) -> Bool {
+        mode == .driving && standing
+    }
+
+    /// Строка «Куда едем?»: появляется, когда кадр заморожен
+    /// (`DriveCamera.Director.parked`), уходит только от `leave` — в пробке
+    /// 0→10→0 кадр трогается и встаёт, а строка не мигает.
+    static func whereToRow(wasShown: Bool, frameParked: Bool, speedKmh: Double,
+                           leave: Double = AppConfig.speakSpeedThresholdKmh) -> Bool {
+        speedKmh < leave && (wasShown || frameParked)
+    }
+
+    /// Где машина в поездке на телефоне (0 — верх вида, 1 — низ): прямо над
+    /// нижней панелью, как в машине (CarPlaySurface.carMeY) — низ значка
+    /// (`cursorHalf`, CursorStyle.screenHalfHeight) на `gap` выше кромки
+    /// `clearBottom`. До 10.12 — 0,78 видимой части, и под машиной оставалось
+    /// ~200 pt карты за спиной. Тесный экран (крупный шрифт, вопрос на ходу):
+    /// машина не заходит под верхние панели — не выше середины просвета.
+    static func phoneMeY(viewHeight: Double, clearTop: Double, clearBottom: Double,
+                         cursorHalf: Double, gap: Double = AppConfig.phoneCarGapPoints) -> Double {
+        guard viewHeight > 0 else { return AppConfig.mapMeY }
+        let top = min(max(0, clearTop), 1) * viewHeight
+        let bottom = (1 - min(max(0, clearBottom), 1)) * viewHeight
+        let wanted = bottom - max(0, cursorHalf) - gap
+        let lowest = top + max(0, cursorHalf) + gap
+        let y = wanted >= lowest ? wanted : max(wanted, (top + bottom) / 2)
+        return min(1, max(0, y / viewHeight))
+    }
+
     /// Колонка кнопок справа. Под прибытием прячется: карточка — последний
     /// экран поездки, и крутить карту в этот момент незачем.
     static func showsControlColumn(arrivalShown: Bool, isAddingCamera: Bool) -> Bool {
@@ -158,6 +193,12 @@ nonisolated enum TripScreenLayout {
         case compass, overview, zoom
         /// Балл пробок города (33H) — только при включённых пробках.
         case trafficScore
+    }
+
+    /// Просвет колонки между панелями; `nil` — не измерено.
+    static func columnRoom(top: CGFloat, bottom: CGFloat) -> CGFloat? {
+        guard top > 0, bottom > 0 else { return nil }
+        return bottom - top
     }
 
     /// Сколько мест колонки помещается в просвет между панелями.
@@ -197,22 +238,36 @@ nonisolated enum TripScreenLayout {
         return shown
     }
 
-    /// Чип камеры под манёвром: только на подходе или пока камера говорит.
-    /// Потеря сигнала — тоже повод: в навигации HUD сверху нет, и «нет GPS»
-    /// иначе было бы негде сказать.
-    static func showsCameraChip(distance: Double?, isAlerting: Bool,
-                                isSignalStale: Bool) -> Bool {
-        if isSignalStale || isAlerting { return true }
+    /// Камера в строке верхней карточки (4.2): без маршрута — ближайшая
+    /// всегда, как чип на стоянке; в навигации — только на подходе или пока
+    /// камера говорит (весь список — «Камеры на маршруте» у панели выбора).
+    /// Потеря сигнала — тоже повод: «нет GPS» говорит только эта строка.
+    /// Карточка камеры внизу (навигация) с той же дистанцией на экране —
+    /// сверху её не повторяем; закрыли её «Скрыть» — камера снова сверху:
+    /// хотя бы в одном месте она видна всегда.
+    static func showsTripCamera(mode: MapMode, distance: Double?, isAlerting: Bool,
+                                isSignalStale: Bool, alertCardShown: Bool = false) -> Bool {
+        if isSignalStale { return true }
+        if alertCardShown { return false }
+        if isAlerting { return true }
         guard let distance else { return false }
-        return distance <= AppConfig.tripCameraChipMeters
+        return mode != .navigating || distance <= AppConfig.tripCameraChipMeters
     }
 
-    /// Панель оповещения на экране — чип молчит: её дистанция самая крупная, вторая
-    /// такая же цифра сверху только спорит с ней. Панель закрыли «Скрыть» — чип
-    /// снова виден. Устаревший сигнал — виден всегда: «нет GPS» говорит только он.
-    /// `showsCameraChip` не меняется — по ней капсула внизу уступает чипу.
-    static func hidesCameraChipUnderAlert(isAlertPanelShown: Bool, isSignalStale: Bool) -> Bool {
-        isAlertPanelShown && !isSignalStale
+    /// Заливать ли прибор скорости красным (4.2, 4.3): одно правило на
+    /// телефоне, в машине и на плитке. Включается выше порога (`isOverspeeding`
+    /// — SpeedLimitService, скорость выше `line`), гаснет только ниже `line −
+    /// release`: GPS шумит 60↔61, и заливка без гистерезиса мигала бы целой
+    /// панелью. Без показанного знака не краснеет (аудит C15), без сигнала —
+    /// тоже: старая цифра не живая. Решение только о заливке — порог, голос
+    /// и оповещения о превышении живут в SpeedLimitService.
+    static func speedIsOver(speedKmh: Double, line: Double?, limitShown: Int?, isOverspeeding: Bool,
+                            wasOver: Bool, isSignalStale: Bool,
+                            release: Double = AppConfig.overspeedFillReleaseKmh) -> Bool {
+        guard !isSignalStale, limitShown != nil else { return false }
+        if isOverspeeding { return true }
+        guard wasOver, let line else { return false }
+        return speedKmh >= line - release
     }
 
     /// Долгий тап по карте (точка «поеду сюда / радар здесь») — только стоя

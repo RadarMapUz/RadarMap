@@ -58,11 +58,6 @@ struct TripHistorySettingsPage: View {
                     .onChange(of: settings.recordTimedTrack) { _, on in
                         env.trip.recordsTimedTrack = on
                     }
-                SettingsExplainer([
-                    "В iCloud поездки, места, журнал и штрафы шифруются ключом вашего Apple ID: ни мы, ни наш сервер их не видим. Новый iPhone с тем же Apple ID получит историю сам.",
-                    "В поездке iCloud молчит: связь нужна предупреждениям о камерах. Сохранение — после остановки.",
-                    "Подробный трек хранится только на телефоне 30 дней.",
-                ])
             } header: {
                 FormHeader("Запись и хранение")
             }
@@ -73,10 +68,10 @@ struct TripHistorySettingsPage: View {
                 Button {
                     importing = true
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         Text("Восстановить из файла")
                         Text("добавит недостающие, ничего не сотрёт")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -85,10 +80,10 @@ struct TripHistorySettingsPage: View {
                     exportArchive()
                 } label: {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             Text("Таблица поездок")
                             Text("архив ZIP для Excel, с треками")
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         Spacer()
@@ -123,6 +118,7 @@ struct TripHistorySettingsPage: View {
                         .foregroundStyle(Theme.success)
                 }
             }
+            SettingsHelpLink(topic: "history")
         }
         .settingsPage("История поездок")
         .sheet(item: $share, onDismiss: removeExport) { payload in

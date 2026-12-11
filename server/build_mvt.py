@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 from collections import Counter, OrderedDict, defaultdict
 
@@ -63,6 +64,9 @@ LAYER_PARKING = "parking"
 LAYER_SIDEWALKS = "sidewalks"
 # Ограждения мостов и эстакад (Polygon, объём задаёт стиль) — barrier_strips.
 LAYER_BARRIERS = "barriers"
+# Указатели направлений у съездов (road_signs): точка, свойство text — строки
+# через перевод строки, номер трассы в начале первой.
+LAYER_SIGNS = "signs"
 # Стрелки полос: одна точка на ПОЛОСУ, свойства turn (код build_roads.TURN_*)
 # и bearing (куда смотрит стрелка, градусы по часовой от севера).
 LAYER_ARROWS = "arrows"
@@ -2344,6 +2348,8 @@ def tree_tiers(point, size, planted=False):
 # проспекта (Бунёдкор, 07.10.2026). Обе ленты у стыка сходятся к средней
 # ширине клином длиной TAPER_METERS, ступенями по TAPER_STEPS.
 TAPER_METERS = 30.0
+# Пять ступеней на 30 м (по 6 м): короче 6 м квантование MVT-сетки (0,3 м)
+# наклоняет локальную ось отрезка на 3–4° и кривит стоящие на нём стрелки полос.
 TAPER_STEPS = 5
 TAPER_MIN_DIFF_METERS = 1.5
 TAPER_MAX_DEGREES = 25.0
@@ -2368,9 +2374,16 @@ def taper_targets(roads, widths):
     out = {}
     for key, leaving in starts.items():
         arriving = ends.get(key, ())
-        if len(leaving) != 1 or len(arriving) != 1:
-            continue                        # узел, а не продолжение
-        a, b = arriving[0], leaving[0]
+        # Обычный стык (1 в 1) или прямой проспект с примыканием одного
+        # узкого съезда (*_link): съезд не должен превращать смену полос в
+        # кирпичную ступеньку.
+        main_in = [r for r in arriving if not (r[1] & FLAG_LINK)]
+        main_out = [r for r in leaving if not (r[1] & FLAG_LINK)]
+        if len(main_in) != 1 or len(main_out) != 1:
+            continue                        # настоящий перекрёсток, а не продолжение
+        if len(arriving) > 2 or len(leaving) > 2:
+            continue
+        a, b = main_in[0], main_out[0]
         turn = abs((heading(a[2][-2], a[2][-1]) - heading(b[2][0], b[2][1]) + 180) % 360 - 180)
         wa, wb = width_of(a), width_of(b)
         if turn > TAPER_MAX_DEGREES or abs(wa - wb) < TAPER_MIN_DIFF_METERS:
@@ -3170,12 +3183,16 @@ STOP_LIGHT_MIN_METERS = 3.0      # ближе к центру — это лин�
 STOP_LIGHT_MAX_METERS = 45.0     # как REGULATED_REACH: дальше — уже не этот узел
 STOP_LIGHT_DEGREES = 40.0        # стоп-линия в секторе подхода (ленты дублёра смещены вбок)
 STOP_LIGHT_BACK_METERS = 3.0     # от линии навстречу движению: значок не закрывает краску
+# Сдвиг значка светофора к правому бордюру подхода (как столб в правостороннем
+# движении): не садится посреди полосы и не перекрывает синюю линию маршрута.
+LIGHT_CURB_OFFSET_METERS = 1.2
+LIGHT_MAX_HALF_SPAN_METERS = 9.0
 # От оси зебры — до места стоп-линии перед ней (approach_stop_lines) и дальше.
 ZEBRA_LIGHT_BACK_METERS = ZEBRA_DEPTH_METERS / 2 + STOP_BEFORE_ZEBRA_METERS + STOP_LIGHT_BACK_METERS
 
 
 def light_at_stop(cx, cy, ux, uy, stops, back=STOP_LIGHT_BACK_METERS, used=None):
-    """Точка значка у стоп-линии подхода (единичный вектор u из центра) или None.
+    """Точка значка у правого края стоп-линии подхода (единичный вектор u из центра) или None.
 
     stops — StopIndex стоп-линий или зебр; back — на сколько метров от линии
     навстречу движению; used — id линий, уже занятых другими подходами узла
@@ -3213,7 +3230,13 @@ def light_at_stop(cx, cy, ux, uy, stops, back=STOP_LIGHT_BACK_METERS, used=None)
                     nx, ny = -ly / length, lx / length
                     if nx * mx + ny * my < 0:
                         nx, ny = -nx, -ny
-                    best = (along, mx + nx * back, my + ny * back, id(line))
+                    # Вдоль линии к правому краю по ходу движения (-nx, -ny):
+                    # правый вектор — (-ny, nx).
+                    rx, ry = lx / length, ly / length
+                    if rx * (-ny) + ry * nx < 0:
+                        rx, ry = -rx, -ry
+                    lateral = min(length / 2.0, LIGHT_MAX_HALF_SPAN_METERS) + LIGHT_CURB_OFFSET_METERS
+                    best = (along, mx + nx * back + rx * lateral, my + ny * back + ry * lateral, id(line))
     if best is None:
         return None
     if used is not None:
@@ -3402,6 +3425,163 @@ class WaffleSet:
                         return None
         self._grid[cell].append((ring, centre))
         return centre
+
+
+# Площадь узла от этого — запасной кандидат в регулируемые перекрёстки.
+LIGHT_AREA_MIN_M2 = 300.0
+
+
+# Соседние площади одного узла (ядро, куски съездов, куски на стыке тайлов)
+# ближе этого друг к другу — один центр, если вместе не шире LIGHT_GROUP_SPAN
+# (Айбек × Малая кольцевая с кусками у съездов — 130 м).
+LIGHT_GROUP_TOUCH_METERS = 3.0
+LIGHT_GROUP_SPAN_METERS = 150.0
+
+
+def _area_groups(rings):
+    """Касающиеся площади узла → по выпуклой оболочке на группу.
+
+    Узел из ядра и кусков у съездов (Айбек × Малая кольцевая) делил свои
+    светофоры между центрами кусков: ни один не набирал трёх, и узел оставался
+    без значков. Группа не растёт шире LIGHT_GROUP_SPAN_METERS — соседние
+    перекрёстки вдоль проспекта не сливаются.
+    """
+    def metres(a, b):
+        kx = 111_320 * math.cos(math.radians(a[1]))
+        return math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 111_320)
+
+    def to_edge(p, ring):
+        kx = 111_320 * math.cos(math.radians(p[1]))
+        best = float("inf")
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            ax, ay = (a[0] - p[0]) * kx, (a[1] - p[1]) * 111_320
+            bx, by = (b[0] - p[0]) * kx, (b[1] - p[1]) * 111_320
+            dx, dy = bx - ax, by - ay
+            length = dx * dx + dy * dy
+            t = 0.0 if length == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / length))
+            best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+        return best
+
+    def touch(a, b):
+        return (any(_inside(p, b) for p in a) or any(_inside(p, a) for p in b)
+                or min(to_edge(p, b) for p in a) <= LIGHT_GROUP_TOUCH_METERS
+                or min(to_edge(p, a) for p in b) <= LIGHT_GROUP_TOUCH_METERS)
+
+    ordered = sorted(rings, key=lambda r: (-_ring_area(r), tuple(r)))
+    bboxes = []
+    for ring in ordered:
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        bboxes.append((min(xs), min(ys), max(xs), max(ys)))
+
+    parent = list(range(len(ordered)))
+    group_box = list(bboxes)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    grid = defaultdict(list)
+    for i, (ring, (x0, y0, x1, y1)) in enumerate(zip(ordered, bboxes)):
+        pad_y = LIGHT_GROUP_TOUCH_METERS / 111_320.0
+        pad_x = pad_y / max(0.1, math.cos(math.radians((y0 + y1) / 2.0)))
+        seen = set()
+        gx0, gx1 = int((x0 - pad_x) / _SIGNAL_CELL), int((x1 + pad_x) / _SIGNAL_CELL)
+        gy0, gy1 = int((y0 - pad_y) / _SIGNAL_CELL), int((y1 + pad_y) / _SIGNAL_CELL)
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                for j in grid.get((gx, gy), ()):
+                    if j in seen:
+                        continue
+                    seen.add(j)
+                    ox0, oy0, ox1, oy1 = bboxes[j]
+                    if ox1 < x0 - pad_x or ox0 > x1 + pad_x or oy1 < y0 - pad_y or oy0 > y1 + pad_y:
+                        continue
+                    ra, rb = find(i), find(j)
+                    if ra == rb:
+                        continue
+                    ax0, ay0, ax1, ay1 = group_box[ra]
+                    bx0, by0, bx1, by1 = group_box[rb]
+                    ux0, uy0, ux1, uy1 = min(ax0, bx0), min(ay0, by0), max(ax1, bx1), max(ay1, by1)
+                    if metres((ux0, uy0), (ux1, uy1)) > LIGHT_GROUP_SPAN_METERS:
+                        continue
+                    if touch(ring, ordered[j]):
+                        root, child = (rb, ra) if rb < ra else (ra, rb)
+                        parent[child] = root
+                        group_box[root] = (ux0, uy0, ux1, uy1)
+        for gx in range(int(x0 / _SIGNAL_CELL), int(x1 / _SIGNAL_CELL) + 1):
+            for gy in range(int(y0 / _SIGNAL_CELL), int(y1 / _SIGNAL_CELL) + 1):
+                grid[(gx, gy)].append(i)
+
+    grouped = defaultdict(list)
+    for i, ring in enumerate(ordered):
+        grouped[find(i)].append(ring)
+    return [group[0] if len(group) == 1 else _convex_hull([p for member in group for p in member])
+            for _, group in sorted(grouped.items())]
+
+
+def regulated_junctions(candidates, areas, grid, confirmed=frozenset()):
+    """Регулируемые узлы [(зона, светофоры)]: по серединам узла и ядрам
+    пересечений (candidates), а затем — по самим площадям узла, внутри которых
+    ни одного такого центра нет.
+
+    Середина узла (вид 10) — это остаток островка между лентами, не накрытый
+    площадью: у чистого узла его нет. Айбек × Малая кольцевая (41.2913,
+    69.2843) держал светофоры только на двух огрызках по 18 м², оставленных
+    разорванной площадью; починенный узел их потерял, а ядра двух улиц там
+    нет (вокруг — безымянные съезды). Площадь самого узла — тот же центр.
+    """
+    centres = box_centres(candidates)
+    waffles = WaffleSet()
+    junctions = []
+    for box in candidates:
+        found = junction_light_zone(box, grid, centres, confirmed)
+        if found and waffles.add(found[0]):
+            junctions.append(found)
+    lit_grid = defaultdict(list)
+    for zone, _lights in junctions:
+        x, y = waffle_centre(zone)
+        lit_grid[(int(x / _SIGNAL_CELL), int(y / _SIGNAL_CELL))].append((x, y))
+
+    def near_lit(ring):
+        cx, cy = _box_centre(ring)
+        kx = 111_320 * math.cos(math.radians(cy))
+        gx, gy = int(cx / _SIGNAL_CELL), int(cy / _SIGNAL_CELL)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if any(math.hypot((x - cx) * kx, (y - cy) * 111_320) <= WAFFLE_SIGNAL_REACH_METERS
+                       for x, y in lit_grid.get((gx + dx, gy + dy), ())):
+                    return True
+        return False
+
+    spare = []
+    for ring in areas:
+        if len(ring) < 3 or _ring_area(ring) < LIGHT_AREA_MIN_M2:
+            continue
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        inside = False
+        for gx in range(int(min(xs) / _SIGNAL_CELL), int(max(xs) / _SIGNAL_CELL) + 1):
+            for gy in range(int(min(ys) / _SIGNAL_CELL), int(max(ys) / _SIGNAL_CELL) + 1):
+                if any(_inside(c, ring) for c in centres.get((gx, gy), ())):
+                    inside = True
+        if not inside:
+            spare.append(ring)
+    # Площадь в досягаемости светофоров уже регулируемого узла — его же кусок
+    # (подход, съезд): второй центр ставил лишний значок рядом с прежним
+    # (Карасарай × Самарканд Дарвоза, 49 м).
+    spare = [ring for ring in _area_groups(spare) if not near_lit(ring)]
+    if spare:
+        # Ближайший центр — среди всех: светофор соседнего узла с серединой
+        # площадь без неё не забирает.
+        everything = box_centres(candidates + spare)
+        for ring in spare:
+            found = junction_light_zone(ring, grid, everything, confirmed)
+            if found and waffles.add(found[0]):
+                junctions.append(found)
+    return junctions
 
 
 def confirmed_signals(points):
@@ -3683,7 +3863,7 @@ def written_areas(target_dir, set_name):
 def build_mvt(roads, target_dir, areas=(), points=(), far=(),
               zoom=ZOOM_DETAIL, far_zoom=ZOOM_FAR, handles=64,
               written_sets=("h", "d"), far_areas=(), places=(), widths=None,
-              crossings=(), trees=(), parking=(), planted=()):
+              crossings=(), trees=(), parking=(), planted=(), signs=()):
     """Написать .mvt под target_dir/mvt/<z>/<x>/<y>.mvt. Возвращает {путь: байты}."""
     work = os.path.join(target_dir, "_mvt")
     buckets = _Buckets(work, handles)
@@ -3729,6 +3909,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             _put(buckets, zoom, LAYER_PLACES, mvt.POINT, spot, props)
             if props["rank"] in FAR_PLACE_RANKS:
                 _put(buckets, far_zoom, LAYER_PLACES, mvt.POINT, spot, props)
+        for spot, props in signs:
+            _put(buckets, zoom, LAYER_SIGNS, mvt.POINT, [spot], props)
         def lay(kind, flags, shape, concrete=None):
             props = _area_props(kind, flags)
             if kind == AREA_MEDIAN and flags & 1 and (is_concrete(flags, shape) if concrete is None else concrete):
@@ -3902,15 +4084,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # ближайшему узлу. Центры — и «середины узла» (вид 10), и ядра
         # перекрёстков двух улиц: середины узла у многих перекрёстков нет вовсе
         # (Беруни × Сакичмон, 05.10.2026), и светофоры там не появлялись.
-        candidates = boxes + crossing_cores(roads)
-        centres = box_centres(candidates)
         confirmed = confirmed_signals(points)
-        waffles = WaffleSet()
-        junctions = []
-        for box in candidates:
-            found = junction_light_zone(box, signals, centres, confirmed)
-            if found and waffles.add(found[0]):
-                junctions.append(found)
+        junctions = regulated_junctions(boxes + crossing_cores(roads), junction_areas, signals, confirmed)
         # Светофор, поставленный человеком, рисуется всегда: у своего узла или
         # отдельным значком (place_confirmed).
         junctions, loose = place_confirmed(junctions, confirmed)
@@ -4153,3 +4328,171 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
     with open(os.path.join(target_dir, "mvt_index_payload.json"), "wb") as handle:
         handle.write(payload)
     return written
+
+
+# --- Указатели направлений у съездов: destination / destination:ref из OSM.
+#
+# Точка с текстом встаёт на съезд в SIGN_ALONG_METERS от его начала — там, где
+# выбирают ряд. Съезд в OSM разрезан на куски с одним destination: указатель
+# ставит только первый. Направление, совпадающее с именем самой дороги или
+# улицы, в которую съезд упирается, не повторяется — имя и так подписано.
+# Номеров съездов (motorway_junction + ref) в Узбекистане нет: 15 узлов на
+# страну, ни одного с ref (выгрузка 29.11.2026).
+#
+# Классы — магистрали и их съезды: на улицах destination стоит ошибкой
+# разметки (Нукус, жилые улицы).
+SIGN_CLASSES = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+                "secondary", "secondary_link"}
+SIGN_ALONG_METERS = 40.0
+SIGN_MAX_LINES = 3
+# Тот же текст ближе этого — тот же указатель (две ленты одного съезда).
+SIGN_SAME_METERS = 60.0
+SIGN_LINK_HOPS = 3
+SIGN_NAME_KEYS = ("name", "name:ru", "name:uz", "name:en", "official_name")
+_SIGN_APOSTROPHES = re.compile("[ʻʼ‘’`´]")
+# Направление-улица («Karvonsaroy ko'chasi») — это имя улицы, его подписывает
+# сама улица; дорога («halqa yo'li», «M39») — направление, остаётся.
+SIGN_STREET_WORDS = {"улица", "ул.", "проспект", "кўчаси", "ko'chasi", "kochasi", "prospekti",
+                     "street", "avenue", "kóshesi"}
+_SIGN_ROUTE = re.compile(r"[a-zа-я]{1,2} ?-?\d+[a-zа-я]?", re.IGNORECASE)
+
+
+def _sign_norm(text):
+    return " ".join(_SIGN_APOSTROPHES.sub("'", str(text)).casefold().split())
+
+
+def _sign_parts(value):
+    out, seen = [], set()
+    for part in str(value or "").split(";"):
+        part = " ".join(part.split())
+        if _SIGN_ROUTE.fullmatch(part):
+            part = part.upper().replace(" ", "")
+        if part and _sign_norm(part) not in seen:
+            seen.add(_sign_norm(part))
+            out.append(part)
+    return out
+
+
+def sign_text(properties, street_names=()):
+    """Текст указателя: строки направлений, номер трассы — в начале первой.
+    None — показывать нечего."""
+    names = {_sign_norm(properties[k]) for k in SIGN_NAME_KEYS if properties.get(k)}
+    names |= {_sign_norm(r) for r in _sign_parts(properties.get("ref"))}
+    names |= {_sign_norm(n) for n in street_names if n}
+    refs = [r for r in _sign_parts(properties.get("destination:ref")) if _sign_norm(r) not in names][:2]
+    ref_norms = {_sign_norm(r) for r in refs}
+    places = [p for p in _sign_parts(properties.get("destination"))
+              if _sign_norm(p) not in names and _sign_norm(p) not in ref_norms
+              and not SIGN_STREET_WORDS & set(_sign_norm(p).split())]
+    if not places and not refs:
+        return None
+    lines = places[:SIGN_MAX_LINES]
+    if refs:
+        ref = " · ".join(refs)
+        lines = [f"{ref} · {lines[0]}"] + lines[1:] if lines else [ref]
+    return "\n".join(lines)
+
+
+def _sign_metres(a, b):
+    kx = 111_320 * math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320)
+
+
+def sign_point_along(coords, metres):
+    """Точка на линии в `metres` от начала (не дальше середины короткой линии)."""
+    total = sum(_sign_metres(a, b) for a, b in zip(coords, coords[1:]))
+    left = min(metres, total / 2)
+    for a, b in zip(coords, coords[1:]):
+        step = _sign_metres(a, b)
+        if step >= left and step > 0:
+            t = left / step
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        left -= step
+    return tuple(coords[-1])
+
+
+def _sign_ways(path, needle=None):
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.lstrip("\x1e").strip()
+            if not line or (needle and needle not in line):
+                continue
+            try:
+                feature = json.loads(line)
+            except ValueError:
+                continue
+            geometry = feature.get("geometry") or {}
+            if geometry.get("type") == "LineString" and len(geometry.get("coordinates") or ()) >= 2:
+                yield feature.get("properties") or {}, [tuple(c[:2]) for c in geometry["coordinates"]]
+
+
+def collect_signs(source_path):
+    """Дороги OSM (geojsonl) → [((lon, lat), {"text": …})]."""
+    if not source_path or not os.path.exists(source_path):
+        return []
+    # oneway=-1: линия нарисована против хода, начало съезда — её конец.
+    ways, links = [], defaultdict(list)
+    for props, coords in _sign_ways(source_path, '"highway'):
+        if props.get("oneway") == "-1":
+            coords = coords[::-1]
+        if str(props.get("highway", "")).endswith("_link"):
+            links[coords[0]].append(coords[-1])
+        if props.get("highway") in SIGN_CLASSES and (props.get("destination") or props.get("destination:ref")):
+            ways.append((props, coords))
+    if not ways:
+        return []
+    # Куда съезд выводит: конец и до SIGN_LINK_HOPS съездов дальше по ходу —
+    # там дорога, чьё имя и номер и так подписаны на карте.
+    reach = {}
+    for _props, coords in ways:
+        seen, frontier = {coords[-1]}, [coords[-1]]
+        for _hop in range(SIGN_LINK_HOPS):
+            frontier = [end for spot in frontier for end in links.get(spot, ()) if end not in seen]
+            seen.update(frontier)
+        reach[coords[-1]] = seen
+    names_at = {spot: set() for spots in reach.values() for spot in spots}
+    for props, coords in _sign_ways(source_path, '"highway'):
+        names = [props[k] for k in SIGN_NAME_KEYS if props.get(k)]
+        names += _sign_parts(props.get("ref"))
+        if names:
+            for spot in coords:
+                if spot in names_at:
+                    names_at[spot].update(names)
+    del links
+    # Детерминированный порядок не зависит от порядка строк в geojsonl.
+    ways.sort(key=lambda item: (item[1][0], item[1][-1],
+                                str(item[0].get("destination") or ""),
+                                str(item[0].get("destination:ref") or "")))
+    out = []
+    for index, (props, coords) in enumerate(ways):
+        streets = set().union(*(names_at[spot] for spot in reach[coords[-1]]))
+        text = sign_text(props, streets)
+        if text is None:
+            continue
+        # Продолжение того же съезда; при замкнутом цикле одинаковых кусков
+        # остаётся первый в детерминированном порядке, чтобы не потерять все.
+        has_prev = any(other is not props and other_coords[-1] == coords[0]
+                       and other.get("destination") == props.get("destination")
+                       and other.get("destination:ref") == props.get("destination:ref")
+                       for other, other_coords in ways)
+        if has_prev:
+            in_cycle = any(other_idx < index and other_coords[0] == coords[-1]
+                           and other_coords[-1] == coords[0]
+                           and other.get("destination") == props.get("destination")
+                           and other.get("destination:ref") == props.get("destination:ref")
+                           for other_idx, (other, other_coords) in enumerate(ways))
+            # Пропускаем продолжение, если оно не единственный «первый» элемент цикла.
+            first_of_cycle = (not in_cycle) and any(
+                other_idx > index and other_coords[0] == coords[-1]
+                and other_coords[-1] == coords[0]
+                and other.get("destination") == props.get("destination")
+                and other.get("destination:ref") == props.get("destination:ref")
+                for other_idx, (other, other_coords) in enumerate(ways))
+            if not first_of_cycle:
+                continue      # продолжение того же съезда
+        spot = sign_point_along(coords, SIGN_ALONG_METERS)
+        if any(t == text and _sign_metres(s, spot) < SIGN_SAME_METERS for s, t in
+               ((s, p["text"]) for s, p in out)):
+            continue
+        out.append((spot, {"text": text}))
+    return out

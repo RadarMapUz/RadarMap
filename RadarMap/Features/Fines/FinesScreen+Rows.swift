@@ -34,7 +34,7 @@ extension FinesScreen {
                 statusLine(item)
                 linkLine(item.link)
                 if !fine.isPaid {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.Space.gap) {
                         PillButton(title: String(localized: "Оплатить"), systemImage: "creditcard",
                                    fill: true) { pay(fine) }
                         PillButton(title: String(localized: "Оплачен"), systemImage: "checkmark.circle",
@@ -44,7 +44,7 @@ extension FinesScreen {
                     }
                     if copiedFor == fine.id {
                         Text("Номер постановления скопирован — вставьте его на портале.")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 } else {
@@ -86,11 +86,11 @@ extension FinesScreen {
     }
 
     private func statusLabel(_ text: String, level: Theme.Level, reminder: Date?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             StatusTag(title: text, level: level)
             if let reminder {
                 Text(String(format: String(localized: "Напомним %@"), FineFormat.day(reminder)))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -102,20 +102,20 @@ extension FinesScreen {
         switch link {
         case .pass(let pass, _):
             Label(passCaption(pass), systemImage: "link")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         case .passGone:
             Label(String(localized: "Сверен с поездкой — её запись уже не хранится"), systemImage: "link")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         case .day(let day):
             Label(String(format: String(localized: "По сводке дня %@: превышение было, запись поездки не хранится"),
                          FineFormat.day(day)), systemImage: "calendar")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         case .none:
             Label(String(localized: "Без поездки в истории"), systemImage: "minus.circle")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -164,11 +164,19 @@ extension FinesScreen {
 struct ReceivedFineHeader: View {
     let fine: ReceivedFine
 
+    /// К оплате — «требует внимания», просрочен — красный, оплачен — нейтральный.
+    static func tone(_ fine: ReceivedFine, now: Date = Date()) -> IconTone? {
+        switch FineDeadline.status(for: fine, now: now) {
+        case .paid: return nil
+        case .overdue: return .red
+        default: return Theme.attentionTone
+        }
+    }
+
     var body: some View {
-        // Штраф — тем же значком, что везде в «Итогах» (Icon.fines);
-        // оплаченный — зелёной печатью, неоплаченный — красным.
+        // Штраф — тем же значком, что везде в «Итогах» (Icon.fines).
         RowContent(symbol: fine.isPaid ? "checkmark.seal.fill" : Icon.fines,
-                   tint: fine.isPaid ? Theme.success : Theme.danger,
+                   tone: Self.tone(fine),
                    title: fine.place ?? String(localized: "Место не указано"),
                    caption: caption,
                    value: fine.amount.map { FineFormat.money($0) } ?? String(localized: "сумма не указана"),
@@ -203,11 +211,11 @@ struct ReceivedFineHeader: View {
     fine.resolution = "QR 7741203"
     var bare = ReceivedFine(addedAt: Date())
     bare.place = "г. Ташкент, ул. Мукими"
-    return VStack(spacing: 12) {
+    return VStack(spacing: Theme.Space.inset) {
         ReceivedFineHeader(fine: fine).rowPadding().statCard(padding: 0)
         ReceivedFineHeader(fine: bare).rowPadding().statCard(padding: 0)
     }
-    .padding(16)
+    .padding(Theme.Space.edge)
     .frame(width: 375)
     .background(Theme.background)
 }

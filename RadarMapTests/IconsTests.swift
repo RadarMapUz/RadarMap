@@ -64,7 +64,8 @@ final class IconsTests: XCTestCase {
         XCTAssertEqual(CarPlaySoundChoice.all.symbol, VoiceMode.always.symbol)
         XCTAssertEqual(CarPlaySoundChoice.smart.symbol, VoiceMode.smart.symbol)
         XCTAssertEqual(CarPlaySoundChoice.silent.symbol, VoiceMode.off.symbol)
-        XCTAssertEqual(CarPlaySoundChoice.beepOnly.symbol, Icon.alertSignal)
+        // «Без голоса» камера молчит (VoiceDirector: .off → .silent) — значок перечёркнут.
+        XCTAssertEqual(CarPlaySoundChoice.beepOnly.symbol, Icon.alertSignalOff)
     }
 
     /// «Нет сигнала» и «нет доступа» — разные причины и разные значки;

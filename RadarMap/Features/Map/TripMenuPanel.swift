@@ -2,51 +2,52 @@
 //  TripMenuPanel.swift
 //  RadarMap
 //
-//  Меню «…» строками 44 (каркас 13; на ходу шесть, стоя девять) — в слое
-//  меню над картой (MapScreen+Popovers), над нижними панелями (этап 45).
+//  Меню «…» — панель «Ещё» над нижними панелями, в слое меню над картой
+//  (MapScreen+Popovers). Строки текстом, без плиток (docs/design_language.md,
+//  4.4): девять цветных квадратов подряд ничего не различали.
 //
 //  Не системный `Menu` и не лист: те живут в своём окне поверх всего и
 //  накрыли бы карточку камеры. Слой меню лежит ПОД предупреждением о камере,
 //  а подъехали к камере — меню закрывается само (MapPopover.Event.cameraAlert).
-//  Места строк — TripMenuSlots: неприменимая бледнеет, а не исчезает.
+//  Какие строки — TripMenuSlots.
 //
 
 import SwiftUI
+import UIKit
 
 struct TripMenuPanel: View {
     let tiles: [TripMenuSlots.Tile]
     /// Не выше зазора до верхней стопки; не влезли строки — прокрутка.
     var maxHeight: CGFloat = .infinity
-    /// Свой вид топлива для «… рядом» без маршрута (АЗС, Метан, Зарядка).
-    var stopKind: Venue.Kind = .fuel
-    /// Символ «По пути» по виду машины (заправка или зарядка).
-    var alongSymbol = "fuelpump.fill"
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
 
     /// Открыт короткий выбор «Поделиться»: прибытием или «Еду домой».
-    @State private var shareChoice: (arrivalEnabled: Bool, sharing: Bool)?
+    @State private var shareChoice: (arrivalEnabled: Bool, sharing: Bool, watching: Bool)?
+    /// «Я пассажир» на ходу взведён — ждёт второго касания (PassengerTap).
+    @State private var passengerArmedAt: Date?
+    @State private var disarmTask: Task<Void, Never>?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
             MapPopoverHeader(title: shareChoice == nil ? "Ещё" : "Поделиться", onClose: onClose)
-                .padding(.leading, 16)
-                .padding(.trailing, 6)
-            // Строки 44 с подписью 15, а не сетка плиток (каркас 13): десять
-            // равных плиток с подписью 12 за три секунды на светофоре не прочесть.
+                .padding(.leading, RowMetrics.horizontal)
+                .padding(.trailing, Theme.Space.tight)
             ViewThatFits(in: .vertical) {
                 rows
                 ScrollView { rows }
                     .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .padding(.top, 4)
-        .padding(.bottom, 6)
+        .padding(.top, Theme.Space.tight)
+        .padding(.bottom, Theme.Space.tight)
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
         .mapSurface(shape)
-        .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil), onClose: onClose)
+        .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil,
+                                              armed: passengerArmedAt != nil), onClose: onClose)
+        .onDisappear { disarmTask?.cancel() }
         // Предел снаружи подложки: панель облегает строки и стоит низом над
         // нижними панелями (рамка внутри растягивала подложку до предела).
         .frame(maxHeight: maxHeight, alignment: .bottom)
@@ -57,8 +58,7 @@ struct TripMenuPanel: View {
             ForEach(Array(shownTiles.enumerated()), id: \.offset) { index, tile in
                 if index > 0 {
                     Divider().overlay(Theme.stroke)
-                        .padding(.leading, RowMetrics.dividerLeading)
-                        .padding(.trailing, RowMetrics.horizontal)
+                        .padding(.horizontal, RowMetrics.horizontal)
                 }
                 row(tile)
             }
@@ -68,58 +68,70 @@ struct TripMenuPanel: View {
     private struct ActivityKey: Equatable {
         let tiles: Int
         let choosing: Bool
+        let armed: Bool
     }
 
-    /// Строки на экране: плитки меню или короткий выбор «Поделиться» —
-    /// прибытием (или «Не делиться»), «Еду домой» и «Назад».
+    /// Строки на экране: строки меню или короткий выбор «Поделиться» —
+    /// прибытием (или «Не делиться»), «Еду домой» (или пауза для близких) и «Назад».
     private var shownTiles: [TripMenuSlots.Tile] {
         guard let choice = shareChoice else { return tiles }
         let arrival: TripMenuSlots.Action = choice.sharing ? .stopSharing : .shareArrival
-        return [.init(slot: .search, action: .back, enabled: true),
-                .init(slot: .myPlaces, action: arrival, enabled: choice.arrivalEnabled),
-                .init(slot: .along, action: .goingHome, enabled: true)]
+        return [.init(slot: .layers, action: .back, enabled: true),
+                .init(slot: .along, action: arrival, enabled: choice.arrivalEnabled,
+                      note: choice.arrivalEnabled ? nil : .unavailable),
+                .init(slot: .share, action: choice.watching ? .pauseFamily : .goingHome, enabled: true)]
     }
 
     private func row(_ tile: TripMenuSlots.Tile) -> some View {
-        let face = Self.face(tile.action, stopKind: stopKind, alongSymbol: alongSymbol)
-        return Button { pick(tile.action) } label: {
-            HStack(spacing: RowMetrics.gap) {
-                Image(systemName: face.symbol)
+        let armed = tile.action == .passenger && passengerArmedAt != nil
+        let title = armed ? Text("Точно? Нажмите ещё раз") : Self.title(tile.action)
+        let note = armed ? Text("Оповещения выключатся, поездка не сохранится") : tile.note.map(Self.noteText)
+        return Button { pick(tile) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                title
                     .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: RowMetrics.badge, height: RowMetrics.badge)
-                    .background(Theme.quietFill, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
-                    face.title
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    if !tile.enabled, let hint = tile.hint {
-                        Self.hintText(hint)
-                            .font(.dense(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                    }
+                    .foregroundStyle(Theme.textPrimary)
+                if let note {
+                    note
+                        .font(.dense(15))
+                        .foregroundStyle(Theme.textSecondary)
                 }
-                Spacer(minLength: 0)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: Theme.controlSize, alignment: .leading)
             .padding(.horizontal, RowMetrics.horizontal)
-            .frame(minHeight: Theme.controlSize)
+            .padding(.vertical, note == nil ? 0 : Theme.Space.tight)
             .contentShape(Rectangle())
         }
         // Бледнеет стилем (PressableStyle) — своей прозрачности не добавлять.
         .buttonStyle(PressableStyle(.row))
         .disabled(!tile.enabled)
-        .accessibilityLabel(face.title)
-        .accessibilityHint(!tile.enabled ? (tile.hint.map(Self.hintText) ?? Text(verbatim: "")) : Text(verbatim: ""))
+        .accessibilityElement(children: .combine)
     }
 
-    private func pick(_ action: TripMenuSlots.Action) {
+    private func pick(_ tile: TripMenuSlots.Tile) {
+        let action = tile.action
+        if action == .passenger {
+            switch PassengerTap.decide(twoStep: tile.twoStep, armedAt: passengerArmedAt, now: Date()) {
+            case .arm:
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                withMotion(Motion.quick) { passengerArmedAt = Date() }
+                disarmTask?.cancel()
+                disarmTask = Task {
+                    await Task.pause(seconds: AppConfig.passengerConfirmSeconds)
+                    guard !Task.isCancelled else { return }
+                    withMotion(Motion.quick) { passengerArmedAt = nil }
+                }
+            case .confirm:
+                disarmTask?.cancel()
+                passengerArmedAt = nil
+                onPick(.passenger)
+            }
+            return
+        }
         switch action {
-        case .shareChoice(let arrivalEnabled, let sharing):
-            withMotion(Motion.standard) { shareChoice = (arrivalEnabled, sharing) }
+        case .shareChoice(let arrivalEnabled, let sharing, let watching):
+            withMotion(Motion.standard) { shareChoice = (arrivalEnabled, sharing, watching) }
         case .back:
             withMotion(Motion.standard) { shareChoice = nil }
         default:
@@ -127,66 +139,67 @@ struct TripMenuPanel: View {
         }
     }
 
-    static func hintText(_ hint: TripMenuSlots.Hint) -> Text {
-        switch hint {
-        case .needsRoute:  return Text("Нужен маршрут")
-        case .unavailable: return Text("Сейчас недоступно")
+    static func noteText(_ note: TripMenuSlots.Note) -> Text {
+        switch note {
+        case .places:       return Text("Дом, работа, избранное")
+        case .startsItself: return Text("Обычно начинается сама")
+        case .unavailable:  return Text("Сейчас недоступно")
+        case .notSaved:     return Text("Поездка не сохранится")
         }
     }
 
-    /// Значок и подпись плитки по её действию.
-    static func face(_ action: TripMenuSlots.Action, stopKind: Venue.Kind,
-                     alongSymbol: String) -> (symbol: String, title: Text) {
-        // Text с ключом каталога, а не готовая строка: превью и экран идут
-        // за языком окружения.
+    /// Подпись строки по её действию. Text с ключом каталога, а не готовая
+    /// строка: превью и экран идут за языком окружения.
+    static func title(_ action: TripMenuSlots.Action) -> Text {
         switch action {
-        case .layers:        return (Icon.layers, Text("Слои"))
-        case .startTrip:     return ("play.fill", Text("Начать поездку"))
-        case .search:        return ("magnifyingglass", Text("Поиск"))
-        case .myPlaces:      return (Icon.myPlaces, Text("Мои места"))
-        case .alongRoute:    return (alongSymbol, Text("По пути"))
-        case .nearbyStops:   return (stopKind.symbol, Text("\(stopKind.title) рядом"))
-        case .routeCameras:  return (Icon.cameras, Text("Камеры на маршруте"))
-        case .nearbyCameras: return (Icon.cameras, Text("Ближайшие камеры"))
-        case .shareArrival:  return ("square.and.arrow.up", Text("Поделиться прибытием"))
-        case .shareChoice:   return ("square.and.arrow.up", Text("Поделиться"))
-        case .back:          return ("chevron.backward", Text("Назад"))
-        case .stopSharing:   return ("person.crop.circle.badge.xmark", Text("Не делиться"))
-        case .goingHome:     return ("house.fill", Text("Еду домой"))
-        case .stats:         return ("chart.bar.fill", Text("Итоги"))
-        case .addCamera:     return (Icon.ownCamera, Text("Добавить камеру"))
-        case .settings:      return ("gearshape.fill", Text("Настройки"))
+        case .layers:        return Text("Слои")
+        case .startTrip:     return Text("Начать поездку")
+        case .myPlaces:      return Text("Мои места")
+        case .alongRoute:    return Text("По пути")
+        case .routeOverview: return Text("Весь маршрут")
+        case .soundToggles:  return Text("Звук и сигнал")
+        case .passenger:     return Text("Я пассажир")
+        case .shareArrival:  return Text("Поделиться прибытием")
+        case .shareChoice:   return Text("Поделиться")
+        case .back:          return Text("Назад")
+        case .stopSharing:   return Text("Не делиться")
+        case .goingHome:     return Text("Еду домой")
+        case .pauseFamily:   return Text("Пауза для близких")
+        case .addCamera:     return Text("Добавить камеру")
+        case .settings:      return Text("Настройки")
         }
     }
 }
 
-/// Плитки «Ещё» по состоянию приложения. Отдельной вью: «стоим ли» читает
+/// Строки «Ещё» по состоянию приложения. Отдельной вью: «стоим ли» читает
 /// скорость, которая пишется каждым фиксом (ARCHITECTURE.md, правило 13).
 struct TripMenuHost: View {
     @Environment(AppEnvironment.self) private var env
-    /// Док с полем поиска сейчас на экране (простой без маршрута).
-    var searchOnScreen = false
+    /// Док на экране (покой) и что в нём; nil — дока нет.
+    var dock: TripMenuSlots.Dock?
+    /// «Стоим» — с гистерезисом (TripMenuSlots.parked), один на экран:
+    /// пишет TripParkedDriver; nil — ещё не решено.
+    var parked: Bool?
     var maxHeight: CGFloat = .infinity
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
-
-    /// Третий ряд — с гистерезисом (TripMenuSlots.parked); nil — ещё не решено.
-    @State private var parked: Bool?
+    /// «Стоим» на момент открытия (TripMenuSlots.Opened).
+    @State private var opened: TripMenuSlots.Opened?
 
     var body: some View {
-        TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
-                      stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
-                      alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
+        let live = situation
+        let shown = TripMenuSlots.situation(live, opened: opened, speedKmh: env.location.speedKmh)
+        TripMenuPanel(tiles: TripMenuSlots.tiles(shown), maxHeight: maxHeight,
                       onPick: onPick, onClose: onClose)
-            // Скорость читает пустая вью сбоку: иначе каждый фикс перемерял
-            // бы `ViewThatFits` панели, пока меню открыто.
-            .background { TripMenuParkedDriver(parked: $parked) }
+            .onAppear { if opened == nil { opened = .init(parked: live.parked) } }
     }
 
-    private var tiles: [TripMenuSlots.Tile] {
+    private var situation: TripMenuSlots.Situation {
         let sharing = env.etaShare.isSharing
         let location = env.location
-        return TripMenuSlots.tiles(.init(
+        return TripMenuSlots.Situation(
+            dock: dock,
+            isTripActive: location.isTripActive,
             hasRoute: env.route.isActive,
             isSharingArrival: sharing,
             canShareArrival: !sharing && env.etaShare.isAvailable,
@@ -196,26 +209,8 @@ struct TripMenuHost: View {
                                                          pausedThisTrip: env.family.pausedThisTrip,
                                                          headingHome: env.family.isHeadingHome, now: Date()),
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
-            searchOnScreen: searchOnScreen,
-            canStartTrip: !location.isTripActive))
-    }
-}
-
-/// «Стоим ли» для меню: читает скорость и пишет `parked` только на смене.
-private struct TripMenuParkedDriver: View {
-    @Environment(AppEnvironment.self) private var env
-    @Binding var parked: Bool?
-
-    var body: some View {
-        let speed = env.location.speedKmh
-        Color.clear
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onChange(of: speed, initial: true) { _, now in
-                let next = TripMenuSlots.parked(speedKmh: now,
-                                                wasParked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: now))
-                if next != parked { parked = next }
-            }
+            canStartTrip: !location.isTripActive,
+            familyWatching: location.isTripActive && !env.family.liveNames.isEmpty)
     }
 }
 
@@ -226,13 +221,13 @@ private struct TripMenuPanelPreview: View {
     let scheme: ColorScheme
 
     var body: some View {
-        VStack(spacing: 16) {
-            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(hasRoute: true, canShareArrival: true)),
+        VStack(spacing: Theme.Space.edge) {
+            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(dock: .init(tripStartsItself: true), canStartTrip: true)),
                           onPick: { _ in }, onClose: {})
-            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(parked: true)),
+            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(hasRoute: true, canShareArrival: true, parked: true)),
                           onPick: { _ in }, onClose: {})
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
         .frame(width: 375)
         .background(Theme.background)
         .environment(\.locale, Locale(identifier: locale))

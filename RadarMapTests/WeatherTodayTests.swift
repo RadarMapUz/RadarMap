@@ -170,10 +170,46 @@ final class WeatherTodayTests: XCTestCase {
         XCTAssertTrue(detail.hasPrefix(String(localized: "Узгидромет")))
     }
 
+    /// Подпись карточки — одна строка: варианты от полного к короткому, каждый
+    /// следующий короче, первый — та же подпись, что везде.
+    func testDetailVariantsShrinkFromFullToShort() {
+        let until = String(format: String(localized: "до %@"), Formatting.clock(now.addingTimeInterval(3 * 3600)))
+        let rain = window(.rainHeavy, official: true)
+        let variants = rain.detailVariants(now: now, generated: now)
+        XCTAssertEqual(variants.first, rain.detail(now: now, generated: now))
+        XCTAssertEqual(variants, [
+            [String(localized: "Узгидромет"), until, String(localized: "на дорогах вода")].joined(separator: " · "),
+            [until, String(localized: "на дорогах вода")].joined(separator: " · "),
+            until,
+        ])
+        for hazard in W.Hazard.allCases {
+            for official in [false, true] {
+                let list = window(hazard, official: official).detailVariants(now: now, generated: now)
+                XCTAssertFalse(list.isEmpty, "\(hazard)")
+                XCTAssertEqual(list, list.sorted { $0.count > $1.count }, "\(hazard)")
+                XCTAssertEqual(Set(list).count, list.count, "\(hazard)")
+            }
+        }
+    }
+
     func testOpenEndedWindowHasNoUntil() {
         let open = window(.ice, from: -3600, to: 23.5 * 3600)
         let parts = open.details(now: now, generated: now)
         XCTAssertEqual(parts, [String(localized: "тормозной путь длиннее")])
+    }
+
+    /// Карточка несёт и градусы («Ливень · 6°»): погода на экране одна.
+    /// У мороза и жары градусы уже в заголовке — второй раз не пишем.
+    func testCardTitleCarriesTemperatureOnce() {
+        XCTAssertEqual(window(.rainHeavy).cardTitle(now: now, current: 6.2),
+                       String(localized: "Ливень") + " · 6°")
+        XCTAssertEqual(window(.rainHeavy).cardTitle(now: now, current: nil), String(localized: "Ливень"))
+        var frost = window(.frost)
+        frost.temperature = -15
+        XCTAssertEqual(frost.cardTitle(now: now, current: -12), frost.title(now: now))
+        var heat = window(.heat)
+        heat.temperature = 42
+        XCTAssertEqual(heat.cardTitle(now: now, current: 40), heat.title(now: now))
     }
 
     func testDegreesUseRealMinus() {

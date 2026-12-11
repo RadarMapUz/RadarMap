@@ -14,10 +14,12 @@
 //
 //  - пройденная (бледная) линия — ВЕСЬ маршрут, один раз на маршрут, снизу;
 //  - у машины — короткое окно линии (источник с lineMetrics), его кайма,
-//    тело (с пробками), подсветка манёвра и светлая середина красятся
+//    тело (с пробками) и подсветка манёвра красятся
 //    `line-gradient` по `line-progress`: до среза прозрачно, после — цвет.
 //    Краска — 256 точек на длину источника, поэтому окно короткое
 //    (routeCutWindowMeters → метр на точку);
+//  - зоны замера камер (CameraZone.spans) — та же краска окна двумя слоями
+//    жилы (цель и остальные), за окном — свой источник с места остатка;
 //  - дальше окна — обычный остаток линии и пробки на нём;
 //  - стрелки — точками с местом на линии; прячутся фильтром, когда срез
 //    проходит стрелку, — в этот момент она под машиной.
@@ -214,21 +216,21 @@ nonisolated enum RouteCut {
     }
 
     /// Цвета линии темы — те же числа RouteColors, что у остатка линии.
+    /// Жила зоны камеры — красный зоны по теме линии (она лежит на теле),
+    /// сила цели и остальных — в альфе (слой окна один на вид жилы).
     struct Colours: Equatable, Sendable {
-        var casing, body, slow, jam, usualSlow, usualJam, maneuver, core: Colour
+        var casing, body, slow, jam, maneuver, zoneTarget, zoneOther: Colour
 
-        /// - Parameter lightCasing: светлая кайма машины (Р4, CarMapStyle.routeCasing).
-        init(daylight: Bool, lightCasing: Bool = false) {
+        init(daylight: Bool) {
             func pick(_ pair: RouteColors.Pair) -> Colour { Colour(hex: daylight ? pair.day : pair.night) }
-            casing = lightCasing ? Colour(hex: CarMapStyle.routeCasing(daylight: daylight)) : pick(RouteColors.casing)
+            casing = pick(RouteColors.casing)
             body = pick(RouteColors.body)
             slow = pick(RouteColors.slow)
             jam = pick(RouteColors.jam)
-            usualSlow = pick(RouteColors.usualSlow)
-            usualJam = pick(RouteColors.usualJam)
-            maneuver = Colour(hex: daylight ? RouteColors.maneuver.day : RouteColors.maneuver.night)
-            core = Colour(r: 255, g: 255, b: 255,
-                          a: daylight ? RouteColors.coreAlpha.day : RouteColors.coreAlpha.night)
+            maneuver = pick(RouteColors.maneuver)
+            let red = CameraZone.Colors.pick(daylight: daylight).hex
+            zoneTarget = Colour(hex: red, alpha: CameraZone.RouteLook.opacity(target: true))
+            zoneOther = Colour(hex: red, alpha: CameraZone.RouteLook.opacity(target: false))
         }
     }
 
@@ -243,18 +245,22 @@ nonisolated enum RouteCut {
         var casing: [Stop]
         var body: [Stop]
         var maneuver: [Stop]
-        var core: [Stop]
+        /// Жила зоны камеры-цели и остальных камер маршрута.
+        var zoneTarget: [Stop] = [Stop(at: 0, colour: .clear)]
+        var zoneOther: [Stop] = [Stop(at: 0, colour: .clear)]
 
         /// Всё прозрачно — окно ещё не показано.
         static let clear = Paint(casing: [Stop(at: 0, colour: .clear)], body: [Stop(at: 0, colour: .clear)],
-                                 maneuver: [Stop(at: 0, colour: .clear)], core: [Stop(at: 0, colour: .clear)])
+                                 maneuver: [Stop(at: 0, colour: .clear)])
     }
 
     /// Краска окна: до среза прозрачно; от среза до `drawEnd` (конец окна или
     /// начало остатка линии, пока тот ещё старый) — кайма, тело с пробками,
-    /// манёвр и середина; дальше снова прозрачно.
+    /// манёвр, жила зон камер; дальше снова прозрачно. Пробки — только живые
+    /// (RouteColors.trafficLine).
     static func paint(window: Window, cut: Double, drawEnd: Double, traffic: [RouteTraffic.Piece],
-                      maneuver: ClosedRange<Double>?, colours: Colours) -> Paint {
+                      maneuver: ClosedRange<Double>?, zones: [CameraZone.RouteSpan] = [],
+                      colours: Colours) -> Paint {
         let from = max(cut, window.start), to = min(drawEnd, window.end)
         guard to > from, window.length > 0 else { return .clear }
         func ramp(_ spans: [(Double, Double, Colour)]) -> [Stop] {
@@ -277,12 +283,11 @@ nonisolated enum RouteCut {
         }
         var body: [(Double, Double, Colour)] = []
         var cursor = from
-        for piece in traffic.sorted(by: { $0.from < $1.from }) where piece.to > from && piece.from < to {
+        for piece in RouteTraffic.live(traffic).sorted(by: { $0.from < $1.from }) where piece.to > from && piece.from < to {
             let lo = max(piece.from, cursor)
             if lo > cursor { body.append((cursor, lo, colours.body)) }
             let hi = min(piece.to, to)
-            let colour = piece.usual ? (piece.level >= 3 ? colours.usualJam : colours.usualSlow)
-                : (piece.level >= 3 ? colours.jam : colours.slow)
+            let colour = piece.level >= 3 ? colours.jam : colours.slow
             if hi > lo { body.append((lo, hi, colour)) }
             cursor = max(cursor, hi)
         }
@@ -290,7 +295,8 @@ nonisolated enum RouteCut {
         return Paint(casing: ramp([(from, to, colours.casing)]),
                      body: ramp(body),
                      maneuver: ramp(maneuver.map { [($0.lowerBound, $0.upperBound, colours.maneuver)] } ?? []),
-                     core: ramp([(from, to, colours.core)]))
+                     zoneTarget: ramp(zones.filter(\.target).map { ($0.from, $0.to, colours.zoneTarget) }),
+                     zoneOther: ramp(zones.filter { !$0.target }.map { ($0.from, $0.to, colours.zoneOther) }))
     }
 
     /// Выражение line-gradient: ступени по line-progress. Резкая граница —

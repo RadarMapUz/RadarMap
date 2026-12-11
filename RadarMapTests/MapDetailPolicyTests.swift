@@ -69,8 +69,9 @@ final class MapDetailPolicyTests: XCTestCase {
         // 29.D: со вторым рядом на остановке у развилки было десять подписей.
         XCTAssertEqual(P.decide(phone(car(standing: true))).places, .top)
         XCTAssertEqual(P.decide(phone(car(standing: false))).places, .none, "на ходу — только дорога")
-        XCTAssertEqual(MapDetailLayers.tripPlaceRows(P.decide(phone(car(standing: true)))), ["poi-level-1"],
-                       "вернувшийся ряд карта держит не под «я» (EngineStopDetail)")
+        XCTAssertEqual(MapDetailLayers.tripPlaceRows(P.decide(phone(car(standing: true)))),
+                       MapDetailLayers.orientation + ["poi-level-1"],
+                       "вернувшийся ряд и ориентиры карта держит не под «я» (EngineStopDetail)")
         var hot = phone(car(standing: true))
         hot.hot = true
         XCTAssertEqual(P.decide(hot).places, .none, "горячий телефон — нет")
@@ -250,12 +251,34 @@ final class MapDetailPolicyTests: XCTestCase {
 
     func testCamerasRouteAndRoadEventsAreNeverManaged() {
         let untouchable = ["camera-halo", "camera-dot", "camera-icons", "camera-badges", "camera-label",
-                           "route", "route-case", "route-core", "route-traveled", "route-maneuver",
+                           "route", "route-case", "route-traveled", "route-maneuver",
                            "route-arrows", "route-traffic", "traffic", "road-events", "marks",
                            "radar-camera-zone", "user-location", "traffic-signals",
                            EngineModernStyleIDs.trafficLight]
         for id in untouchable {
             XCTAssertFalse(MapDetailLayers.managed.contains(id), "\(id) решению недоступен")
+        }
+    }
+
+    /// Ориентиры (11.12) — вместе с заведениями: вне поездки видны, на ходу
+    /// нет, стоя на телефоне возвращаются раньше ларьков первого ряда; в машине
+    /// их нет — там свои ориентиры (`landmarkRow`).
+    func testOrientationFollowsPlaces() {
+        let orientation = Set(MapDetailLayers.orientation)
+        XCTAssertTrue(orientation.isSubset(of: MapDetailLayers.managed))
+        XCTAssertTrue(orientation.isDisjoint(with: MapDetailLayers.hidden(.browse)), "вне поездки — видны")
+        XCTAssertTrue(orientation.isSubset(of: MapDetailLayers.hidden(P.decide(phone(car())))), "на ходу — нет")
+        XCTAssertTrue(orientation.isSubset(of: MapDetailLayers.shown(P.decide(phone(car(standing: true))))),
+                      "стоя — вместе с первым рядом")
+        var hot = phone(car(standing: true))
+        hot.hot = true
+        XCTAssertTrue(orientation.isSubset(of: MapDetailLayers.hidden(P.decide(hot))), "горячий телефон — нет")
+        for d in [P.decide(car()), P.decide(car(standing: true))] {
+            XCTAssertTrue(orientation.isSubset(of: MapDetailLayers.hidden(d)), "машина — без ориентиров телефона")
+        }
+        for id in MapDetailLayers.orientation {
+            XCTAssertTrue(EngineModernStyle.hiddenWhileDriving(id), "\(id) на ходу")
+            XCTAssertFalse(MapDetailLayers.placeRows.contains(id), "\(id) не ряд «Мест»: тумблер его не убирает")
         }
     }
 
@@ -464,7 +487,7 @@ final class MapDetailPolicyTests: XCTestCase {
         let d = P.decide(car(standing: true))
         let touched = MapDetailLayers.shown(d).union(MapDetailLayers.carHidden(d)).union(MapDetailLayers.carShown(d))
         for id in ["camera-icons", "camera-dot", "camera-halo", "camera-badges", "camera-label",
-                   "route", "route-case", "route-core", "route-traffic", "route-arrows", "radar-camera-zone"] {
+                   "route", "route-case", "route-traffic", "route-arrows", "radar-camera-zone"] {
             XCTAssertFalse(touched.contains(id), id)
             XCTAssertFalse(MapDetailLayers.managed.contains(id), id)
         }

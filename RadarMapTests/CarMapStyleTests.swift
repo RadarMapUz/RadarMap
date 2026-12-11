@@ -131,28 +131,24 @@ final class CarMapStyleTests: XCTestCase {
         XCTAssertTrue(CarMapStyle.showsCameraLabel(on: .cluster))
     }
 
-    /// Р4: светлая кайма линии в машине — светлее тела и отделяет его в обе
-    /// темы; окно у машины (RouteCut) красит ту же кайму.
-    func testLightRouteCasing() {
+    /// 09.12: в машине и на плитке — та же линия, что на телефоне: тёмная
+    /// кайма (светлая Р4 убрана), тело тем же набором; на тёмном асфальте A
+    /// тело само держит ≥ 3:1 (PaletteTests.testRouteStandsOutOnTheCarAsphalt).
+    func testCarRouteIsThePhoneRoute() {
         for daylight in [true, false] {
-            let casing = CarMapStyle.routeCasing(daylight: daylight)
+            let casing = daylight ? RouteColors.casing.day : RouteColors.casing.night
             let body = daylight ? RouteColors.body.day : RouteColors.body.night
-            XCTAssertGreaterThan(Self.luminance(casing), Self.luminance(body), "\(daylight)")
-            XCTAssertGreaterThanOrEqual(Self.contrast(casing, body), 2, "\(daylight)")
-            XCTAssertGreaterThan(Self.deltaE(casing, 0xD93025), 40, "кайма не красная")
-            let window = RouteCut.Colours(daylight: daylight, lightCasing: true).casing
-            XCTAssertEqual(window, RouteCut.Colour(hex: casing))
-            XCTAssertEqual(RouteCut.Colours(daylight: daylight).casing,
-                           RouteCut.Colour(hex: daylight ? RouteColors.casing.day : RouteColors.casing.night),
-                           "телефон — прежняя кайма")
+            XCTAssertEqual(RouteCut.Colours(daylight: daylight).casing, RouteCut.Colour(hex: casing))
+            XCTAssertLessThan(Self.luminance(casing), Self.luminance(body), "кайма темнее тела \(daylight)")
+            XCTAssertGreaterThan(Self.deltaE(body, 0xD93025), 40, "тело не красное")
         }
     }
 
     func testDashboardTileIsLowAndHouseless() {
-        // 45° с 29.11: машина внизу, прибор правее неё — наклон плитку не закрывает.
-        XCTAssertLessThanOrEqual(CarPlaySurface.dashboard.maxPitch, 45)
+        // С 09.12 — тот же угол ведения, что на телефоне и экране машины (55°).
+        XCTAssertEqual(CarPlaySurface.dashboard.maxPitch, AppConfig.driveFollowPitchDegrees)
         XCTAssertFalse(CarPlaySurface.dashboard.houses(setting: true))
-        // «Вождение 3D» на плитке (48): 52° (29.11, было 45), низкие дома по тумблеру.
+        // «Вождение 3D» на плитке (48): тот же угол, низкие дома по тумблеру.
         XCTAssertEqual(CarPlaySurface.dashboard.maxPitch(drive3D: true), AppConfig.carPlayDashboard3DMaxPitch)
         XCTAssertLessThan(AppConfig.carPlayDashboard3DMaxPitch, AppConfig.engineMapPitchDegrees)
         XCTAssertTrue(CarPlaySurface.dashboard.houses(setting: true, drive3D: true))
@@ -173,14 +169,6 @@ final class CarMapStyleTests: XCTestCase {
         XCTAssertGreaterThan(Self.deltaE(label.text, 0xD93025), 40)
         XCTAssertNil(CarMapStyle.a.cameraLabel(daylight: false, active: true), "ночью — как в стиле")
         XCTAssertNil(CarMapStyle.b.cameraLabel(daylight: true, active: true), "B днём — светлая карта")
-    }
-
-    func testNorthLetterIsBlueNotRed() {
-        // Буква N на кольце компаса телефона видна на тёмном асфальте и это не красный камеры.
-        let north = CompassRing.northRGB
-        XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3F4859), 3)
-        XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3D424C), 3)
-        XCTAssertGreaterThan(Self.deltaE(north, 0xD93025), 40)
     }
 
     func testRouteHoldsOnTheCarAsphalt() {

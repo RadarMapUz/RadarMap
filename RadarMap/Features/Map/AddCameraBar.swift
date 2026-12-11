@@ -19,8 +19,8 @@ struct AddCameraBar: View {
 
     var body: some View {
         let tripodState = tripod()
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(kind == .tripod ? String(localized: "Где стоит тренога?")
                                      : String(localized: "Где стоит камера?"))
                     .font(.dense(19, .semibold))
@@ -31,7 +31,7 @@ struct AddCameraBar: View {
             }
             .accessibilityElement(children: .combine)
 
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Space.tight) {
                 ForEach(AddPointKind.allCases) { option in
                     tile(option, tripod: tripodState)
                 }
@@ -47,13 +47,13 @@ struct AddCameraBar: View {
                 TextField("Название (необязательно)", text: $name)
                     .font(.dense(15))
                     .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, Theme.Space.inset)
                     .frame(minHeight: Theme.controlSize)
-                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                     .foregroundStyle(Theme.textPrimary)
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.gap) {
                 QuietButton(title: "Отмена", touch: .cancel, action: onCancel)
                     .frame(maxWidth: 140)
                 // Отклик — по итогу сохранения или отметки (MapScreen.addPoint).
@@ -66,9 +66,9 @@ struct AddCameraBar: View {
                 .disabled(kind == .tripod && !tripodState.isAvailable)
             }
         }
-        .padding(14)
+        .padding(Theme.Space.inset)
         .typeDensity(.dense)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
     /// Строка 44: значок и полное имя. Выбранная залита `accentFill`.
@@ -77,11 +77,11 @@ struct AddCameraBar: View {
     private func tile(_ option: AddPointKind, tripod: TripodAvailability) -> some View {
         let selected = option == kind
         let open = option != .tripod || tripod.isAvailable
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button {
             withMotion { kind = option }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 // Пунктирный кант — так свежая отметка водителей и встанет на карте.
                 CameraIcon(kind: option.cameraType, side: 26, dashedRim: option == .tripod)
                     .opacity(open ? 1 : 0.55)
@@ -92,7 +92,7 @@ struct AddCameraBar: View {
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Space.inset)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
             .background(selected ? Theme.accentFill : Theme.background, in: shape)
             .contentShape(shape)
@@ -162,13 +162,12 @@ struct AddPointCrosshair: View {
         ZStack {
             Circle()
                 .stroke(Theme.onAccentFill, lineWidth: 6)
-                .shadow(color: Theme.panelShadow, radius: 3, y: 1)
             Circle()
                 .stroke(Theme.accentFill, lineWidth: 3)
             ForEach(0..<4, id: \.self) { quarter in
                 Capsule()
                     .fill(Theme.accentFill)
-                    .overlay(Capsule().stroke(Theme.onAccentFill, lineWidth: 1))
+                    .overlay(Capsule().stroke(Theme.onAccentFill, lineWidth: 1))  // lint:allow рисунок прицела, не поверхность
                     .frame(width: 3, height: 12)
                     .offset(y: -Self.ring / 2)
                     .rotationEffect(.degrees(Double(quarter) * 90))
@@ -177,7 +176,6 @@ struct AddPointCrosshair: View {
                 .fill(Theme.accentFill)
                 .overlay(Circle().stroke(Theme.onAccentFill, lineWidth: 2))
                 .frame(width: Self.dot, height: Self.dot)
-                .shadow(color: Theme.panelShadow, radius: 2)
         }
         .frame(width: Self.ring, height: Self.ring)
     }

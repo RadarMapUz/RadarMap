@@ -53,7 +53,7 @@ extension FineEntrySheet {
         case .choose(let candidates)?:
             // Просьба, а не штраф и не кнопка: жирным, без цвета.
             Text("Похоже на несколько проездов — выберите свой")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
             ForEach(candidates) { candidate in
                 if let pass = pass(candidate.passID, tripID: candidate.tripID) {
@@ -104,20 +104,20 @@ extension FineEntrySheet {
     }
 
     private func passRow(_ pass: PassedCamera, selected: Bool, title: String?) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(selected ? Theme.success : Theme.textTertiary)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 if let title {
                     Text(title)
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .lineLimit(2)
                 Text(Self.caption(pass))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
             }
         }

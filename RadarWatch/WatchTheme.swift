@@ -39,3 +39,17 @@ enum WatchTheme {
 
     private static func color(_ hex: UInt32) -> Color { WidgetPalette.color(hex) }
 }
+
+/// Токены сетки и радиусов приложения на запястье: сам `Theme` (DesignSystem)
+/// в цель часов не входит, а значения обязаны совпадать
+/// (docs/design_language.md, 2.1–2.2).
+enum Theme {
+    static let cornerInner: CGFloat = 12
+    static let cornerSmall: CGFloat = 8
+
+    enum Space {
+        static let tight: CGFloat = 4
+        static let gap: CGFloat = 8
+        static let inset: CGFloat = 12
+    }
+}

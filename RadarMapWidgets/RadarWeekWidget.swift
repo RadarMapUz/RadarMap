@@ -5,13 +5,13 @@
 //  Неделя на локскрине — отдельный виджет, а не второе лицо у существующего.
 //
 //  Круглый и прямоугольный слоты у RadarStatsWidget заняты кнопкой «Старт
-//  поездки». Между поездками полезно ровно обратное — балл недели, не открывая
+//  поездки». Между поездками полезно ровно обратное — итог недели, не открывая
 //  приложение, — и это отдельный виджет, чтобы человек сам выбрал, что у него
 //  на экране блокировки.
 //
-//  Локскрин рисуется одним цветом, поэтому здесь нет ни заливок, ни красного
-//  «риска»: число, километры, слово. Нулей здесь тоже нет: ноль километров —
-//  не факт, а его отсутствие.
+//  Локскрин рисуется одним цветом: километры и вердикт у камер тем же словом,
+//  что в «Итогах». Ни кольца к норме, ни балла, ни денег. Нулей здесь тоже
+//  нет: ноль километров — не факт, а его отсутствие.
 //
 
 import WidgetKit
@@ -46,7 +46,7 @@ struct RadarWeekWidget: Widget {
                 .containerBackground(for: .widget) { Color.clear }
         }
         .configurationDisplayName("Неделя")
-        .description("Балл и километры недели на экране блокировки")
+        .description("Километры недели и превышения у камер на экране блокировки")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -60,11 +60,9 @@ private struct RadarWeekView: View {
         WidgetWeek.isCurrentWeek(snapshot.weekStart, now: entry.date) && snapshot.weekDistance > 0
     }
     private var state: WidgetState { WidgetWeek.state(snapshot) }
-    private var progress: Double {
-        WidgetWeek.usualWeekProgress(distance: snapshot.weekDistance, usual: snapshot.usualWeekDistance)
+    private var verdict: CameraVerdict? {
+        CameraVerdict.of(judged: snapshot.weekCameraPasses, over: snapshot.weekOverPasses)
     }
-    private var rating: Int? { snapshot.weekRating >= 0 ? snapshot.weekRating : nil }
-    private var today: Int? { WidgetWeek.todayIndex(snapshot.weekStart, now: entry.date) }
     private var kmNumber: String {
         snapshot.weekDistance < 1000 ? "<1" : "\(Int(snapshot.weekDistance / 1000))"
     }
@@ -80,16 +78,9 @@ private struct RadarWeekView: View {
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
-            // Шкала — только к известной обычной неделе: без нормы пустая
-            // шкала читалась как «0 %» (каркас D6). Число — с единицей.
-            if hasWeek, state == .full {
-                Gauge(value: progress, in: 0...1) {
-                    Image(systemName: "car.fill")
-                } currentValueLabel: {
-                    kmLabel
-                }
-                .gaugeStyle(.accessoryCircularCapacity)
-            } else if hasWeek {
+            // Число с единицей, без шкалы: кольцо — только в разборе рейтинга
+            // и на картинке для шеринга (docs/design_language.md, 4.9).
+            if hasWeek {
                 kmLabel
             } else {
                 VStack(spacing: 0) {
@@ -104,7 +95,7 @@ private struct RadarWeekView: View {
     }
 
     private var kmLabel: some View {
-        VStack(spacing: -2) {
+        VStack(spacing: 0) {
             Text(verbatim: kmNumber)
                 .font(.widgetNumeral(15))
                 .minimumScaleFactor(0.7)
@@ -114,18 +105,21 @@ private struct RadarWeekView: View {
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text("Неделя")
                 .font(.widget(12, .semibold))
             if hasWeek {
-                Text(verbatim: valueLine)
-                    .font(.widgetNumeral(19))
+                Text(verbatim: km(snapshot.weekDistance))
+                    .font(.widgetNumeral(19, .bold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                dots
+                if let verdict {
+                    Text(verbatim: verdict.title)
+                        .font(.widget(12, .semibold))
+                        .lineLimit(1)
+                }
             } else {
                 Text(emptyTitle)
-                    .font(.widget(19, .heavy))
+                    .font(.widget(19, .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if let emptyNote {
@@ -155,23 +149,6 @@ private struct RadarWeekView: View {
         .widgetURL(URL(string: "radarmap://stats"))
     }
 
-    /// Прошедшие ездовые дни бледнее, сегодня полной точкой, остальное — кружок.
-    private var dots: some View {
-        let values = WidgetWeek.dayDots(snapshot.dayDistances, today: today)
-        return HStack(spacing: 4) {
-            ForEach(0..<7, id: \.self) { index in
-                Group {
-                    switch values[index] {
-                    case .today: Circle().fill(SW.monoInk)
-                    case .driven: Circle().fill(SW.monoInk.opacity(0.55))
-                    case .none: Circle().stroke(SW.monoInk.opacity(0.4), lineWidth: 1)
-                    }
-                }
-                .frame(width: 7, height: 7)
-            }
-        }
-    }
-
     private var emptyTitle: LocalizedStringKey {
         switch state {
         case .noAccess: return "Нет данных для виджета"
@@ -185,20 +162,10 @@ private struct RadarWeekView: View {
         return String(format: String(localized: "обычно %@"), km(snapshot.usualWeekDistance))
     }
 
-    private var valueLine: String {
-        guard let rating else { return km(snapshot.weekDistance) }
-        return String(format: String(localized: "%1$@ · балл %2$lld"), km(snapshot.weekDistance), rating)
-    }
-
+    /// «128 км · Без превышений у камер» — одна строка локскрина.
     private var inlineLine: String {
-        // «128 из 115 км» при перепробеге — бессмыслица: сверх нормы — без «из».
-        guard snapshot.usualWeekDistance > 1000, state == .full,
-              snapshot.weekDistance <= snapshot.usualWeekDistance else { return valueLine }
-        let usual = "\(Int(snapshot.usualWeekDistance / 1000))"
-        if let rating {
-            return String(format: String(localized: "%1$@ из %2$@ км · балл %3$lld"), kmNumber, usual, rating)
-        }
-        return String(format: String(localized: "%1$@ из %2$@ км"), kmNumber, usual)
+        guard let verdict else { return km(snapshot.weekDistance) }
+        return km(snapshot.weekDistance) + " · " + verdict.title
     }
 
     private func km(_ meters: Double) -> String {

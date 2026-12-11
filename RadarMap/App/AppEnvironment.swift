@@ -142,15 +142,18 @@ final class AppEnvironment {
     /// машина, телефонная карта уступает место дешёвому экрану передачи —
     /// рисовать MapKit на двух экранах разом значит греть телефон вдвое.
     private(set) var isCarPlayConnected = false
-    /// «Впереди пробка» для экрана машины (27.E): последняя объявленная пробка
-    /// без маршрута; CarPlay показывает её баннером, пока не истекла.
+    /// «Впереди пробка» (27.E): последняя объявленная пробка без маршрута;
+    /// CarPlay показывает её баннером до `until`, телефон — строкой очереди
+    /// под верхней карточкой (MapTopQueue.jamAhead), чей срок идёт, только
+    /// пока строка на экране (JamLineClock).
     private(set) var jamNotice: JamAhead.Notice?
     @ObservationIgnored private var jamNoticeCounter = 0
 
-    /// Пробку объявили (голосом или нет) — машине баннер; без машины не
-    /// пишем: наблюдать некому, а запись будила бы зрителей на каждой пробке.
+    /// Пробку объявили (голосом или нет) — машине баннер, телефону строка;
+    /// без экранов не пишем: наблюдать некому, а запись будила бы зрителей на
+    /// каждой пробке.
     func noteJamAhead(_ jam: JamAhead.Jam, now: Date = Date()) {
-        guard isCarPlayConnected else { return }
+        guard isCarPlayConnected || isPhoneSceneActive else { return }
         jamNoticeCounter += 1
         jamNotice = JamAhead.Notice(id: jamNoticeCounter, jam: jam,
                                     until: now.addingTimeInterval(AppConfig.carPlayJamBannerSeconds))
@@ -249,6 +252,9 @@ final class AppEnvironment {
     /// берёт его, а не interfaceIsDaylight: в «Авто» у машины своя тема
     /// (фары), и смешивать её с результатом под прежнюю настройку нельзя.
     private(set) var sunIsUp = false
+    /// Доля ночи на карте телефона в сумерках «Авто» (Dusk); nil — вне
+    /// сумерек или тема выбрана вручную. Панели меняются на середине.
+    private(set) var mapDuskShare: Double?
 
     /// Пересчёт темы: на старте, при открытии, при смене настройки и раз в
     /// пять минут, пока на экран смотрят (themeClock) — закат не ждёт
@@ -256,14 +262,27 @@ final class AppEnvironment {
     /// HUD, CarPlay и плитки: до 19.10 их было пять, со своими точками и
     /// циклами (аудит архитектуры).
     func refreshInterfaceAppearance() {
-        let sun = Sun.isDaytime(at: location.currentCoordinate, now: Date())
+        let now = Date()
+        let coordinate = location.currentCoordinate
+        let sun = Sun.isDaytime(at: coordinate, now: now)
         if sun != sunIsUp { sunIsUp = sun }
-        let day: Bool
+        var day: Bool
         switch settings.mapAppearance {
         case .dark:  day = false
         case .light: day = true
         case .auto:  day = sun
         }
+        var dusk = settings.mapAppearance == .auto ? Dusk.ramp(at: coordinate, now: now).map(Dusk.quantized) : nil
+        #if DEBUG
+        // Снимки сумерек: -duskShare 0.3 держит карту на этой доле ночи.
+        // Аргумент запуска приходит строкой: double(forKey:) её разбирает.
+        if UserDefaults.standard.object(forKey: "duskShare") != nil {
+            let forced = UserDefaults.standard.double(forKey: "duskShare")
+            dusk = Dusk.quantized(forced)
+            day = forced < 0.5
+        }
+        #endif
+        if dusk != mapDuskShare { mapDuskShare = dusk }
         if day != interfaceIsDaylight { interfaceIsDaylight = day }
     }
 
@@ -275,6 +294,7 @@ final class AppEnvironment {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.refreshInterfaceAppearance()
+                self?.restartThemeClock()
                 self?.observeAppearanceSetting()
             }
         }
@@ -296,13 +316,27 @@ final class AppEnvironment {
             themeClock = Task { [weak self] in
                 while !Task.isCancelled {
                     self?.refreshInterfaceAppearance()
-                    await Task.pause(seconds: AppConfig.interfaceThemeRefreshSeconds)
+                    // В сумерках — шаг перекраски, иначе прежние 5 минут, но к их началу.
+                    let wait = self.map {
+                        Dusk.secondsToNextRefresh(at: $0.location.currentCoordinate, now: Date(),
+                                                  auto: $0.settings.mapAppearance == .auto)
+                    } ?? AppConfig.interfaceThemeRefreshSeconds
+                    await Task.pause(seconds: wait)
                 }
             }
         } else {
             themeClock?.cancel()
             themeClock = nil
         }
+    }
+
+    /// Такт темы заново: сменилась настройка или пришла первая точка, а
+    /// прежний сон рассчитан без них.
+    private func restartThemeClock() {
+        guard themeClock != nil else { return }
+        themeClock?.cancel()
+        themeClock = nil
+        updateThemeClock()
     }
 
     /// Пробки нужны, пока на них кто-то смотрит: экран телефона, машина или
@@ -736,6 +770,7 @@ final class AppEnvironment {
             if let self, !self.themeHadPosition {
                 self.themeHadPosition = true
                 self.refreshInterfaceAppearance()
+                self.restartThemeClock()
             }
             // Улицы вокруг машины — для посадки «Радар!» на дорогу и числа
             // полос на подъезде к манёвру (совет о ряде, 20.2). После
@@ -868,6 +903,9 @@ final class AppEnvironment {
         // Свежий now.json, пока варианты выбирают, — их время и (до касания
         // панели) ярлыки по нему; в пути остаток ведёт refreshTrafficDelay.
         traffic.onSnapshotChanged = { [weak self, weak route, weak location] in
+            // «Сейчас ~N мин» и «+8 мин» на виджете — с каждым новым now.json,
+            // а не из вью дока (ключ пересчёта сам отсекает повтор).
+            self?.refreshDepartureEstimates()
             guard location?.isTripActive == true else {
                 route?.liveTrafficArrived()
                 return
@@ -969,6 +1007,12 @@ final class AppEnvironment {
         // краудсорса: она отвечает на вопрос «работает ли мой тап вообще».
         // Расписание опроса смотрит на скорость и на нагрев: чаще на трассе,
         // где чужая отметка устаревает за минуту, реже на стоянке и на жаре.
+        // Отметка погасла по времени — янтарь плашки и часов в графит сразу,
+        // а не со следующим фиксом (стоя фиксов может не быть минутами).
+        mobile.onLiveMarksFaded = { [weak location] in
+            location?.refreshLiveActivity()
+            location?.pushWatch()
+        }
         mobile.onMyReportConfirmed = { [weak notifications] report in
             let kind = ReportKind(rawValue: report.kind)?.title
                 ?? String(localized: "отметка")
@@ -1104,11 +1148,23 @@ final class AppEnvironment {
                   let ends = self.commuteEnds,
                   let direction = MyRoad.direction(destination: destination, home: ends.home, work: ends.work)
             else { return nil }
+            let limitIndex = self.speedLimits.limitIndex
+            let snap: MyRoad.RoadSnap? = limitIndex.map { index in
+                { coordinate, course in
+                    guard let hit = index.matchHit(coordinate, courseDegrees: course) else { return nil }
+                    let forward = hit.bearingDegrees
+                    let reverse = (forward + 180).truncatingRemainder(dividingBy: 360)
+                    let chosen = GeoMath.angleDifference(forward, course)
+                        <= GeoMath.angleDifference(reverse, course) ? forward : reverse
+                    let bearing = (Int(chosen.rounded()) % 360 + 360) % 360
+                    return (hit.coordinate, bearing, hit.cls)
+                }
+            }
             // Только пути этого направления и первым — которым ездят в этот
             // час (3.2). Нет своей дороги — причина в журнал (3.4).
             switch MyRoad.attempt(variants: self.commuteProfiles.book[direction], direction: direction,
                                   source: source, destination: destination, home: ends.home, work: ends.work,
-                                  now: Date()) {
+                                  now: Date(), snap: snap) {
             case .success(var plan):
                 // Та же поправка журнала, что у призрака в пути (24.2).
                 plan.bias = CommuteAccuracy.biasFactor(self.commuteProfiles.accuracy, direction: direction)
@@ -1496,10 +1552,12 @@ final class AppEnvironment {
 
     /// «Куда едем?» сейчас — одна догадка для телефона и машины
     /// (DestinationGuess); nil — нечего предложить или подсказки выключены.
-    func destinationGuess(now: Date) -> DestinationGuess? {
+    func destinationGuess(now: Date, seatedAt: CLLocationCoordinate2D? = nil,
+                          connectedAt: Date? = nil) -> DestinationGuess? {
         // В смене «Домой/На работу» — не та подсказка (12б.9).
         guard settings.destinationSuggestions, !settings.workDriverMode else { return nil }
-        return DestinationGuess.make(
+        let here = location.coarseCoordinate
+        let guess = DestinationGuess.make(
             learned: learnedPlaces,
             manual: { [settings] kind in settings.place(for: kind == .home ? .home : .work) },
             usual: { [commute] direction in commute.first { $0.direction == direction }?.usual },
@@ -1510,7 +1568,16 @@ final class AppEnvironment {
                 return departureEstimates[direction]
             },
             // Грубая точка: «у места» — 250 м, а точная будила док каждым фиксом.
-            from: location.coarseCoordinate, now: now)
+            // Гадаем от «где сели» (DestinationGuess.origin), «у места» — от нынешней.
+            from: DestinationGuess.origin(.init(isTripActive: location.isTripActive,
+                                                tripStart: trip.startCoordinate,
+                                                tripStartedAt: trip.startedAt,
+                                                lastStop: trip.stops.last?.coordinate,
+                                                previousEnd: trip.history.first?.endCoordinate,
+                                                seatedAt: seatedAt, connectedAt: connectedAt,
+                                                current: here)),
+            now: now)
+        return guess?.isReached(from: here) == true ? nil : guess
     }
 
     /// Пересчитать «сейчас ~44 мин», если что-то поменялось: пробки (или их
@@ -1841,9 +1908,9 @@ final class AppEnvironment {
                 }
                 result.slots = slots.isEmpty ? nil : slots
             }
-            // Пробки — из последнего пересчёта «сейчас» (на экране или в
-            // фоновом обновлении перед выездом), с его временем: виджет сам
-            // погасит их через 30 минут.
+            // Пробки — из последнего пересчёта «сейчас» (на каждом новом
+            // now.json, при возвращении в приложение или в фоновом обновлении
+            // перед выездом), с его временем: виджет сам погасит их через 30 минут.
             if let at = departureEstimatesAt, let jam = departureEstimates[kind]?.jamSeconds,
                jam >= WidgetCommute.jamMinSeconds {
                 result.jam = CommuteWidgetData.Jam(extraSeconds: (jam / 60).rounded() * 60, at: at)
@@ -2072,25 +2139,18 @@ final class AppEnvironment {
             return SharedDefaults.Snapshot(weekStart: start, updatedAt: Date())
         case "few":
             return SharedDefaults.Snapshot(
-                weekStart: start, weekDistance: 12_400, weekTrips: 1, weekRating: 55,
-                weekFineRisk: 2_200_000,
+                weekStart: start, weekDistance: 12_400, weekTrips: 1,
                 dayDistances: [12_400, 0, 0, 0, 0, 0, 0],
                 dayOverspeed: [true, false, false, false, false, false, false],
-                topRiskPlace: "Юнусабад", topRiskPasses: 1,
-                monthDistance: 12_400, lifetimeDistance: 12_400,
                 weekMovingDuration: 18 * 60,
-                lastTripDistance: 12_400,
-                lastTripAt: Date().addingTimeInterval(-4 * 3600), updatedAt: Date())
+                lastTripAt: Date().addingTimeInterval(-4 * 3600), updatedAt: Date(),
+                weekOverPasses: 1, weekCameraPasses: 4)
         default:   // full — богатая неделя; weather — она же с гололёдом (3.7)
             return SharedDefaults.Snapshot(
-                weekStart: start, weekDistance: 128_400, weekTrips: 9, weekRating: 67,
-                weekFineRisk: 2_200_000,
+                weekStart: start, weekDistance: 128_400, weekTrips: 9,
                 dayDistances: [14_000, 22_000, 31_000, 9_000, 27_000, 0, 25_400],
                 dayOverspeed: [false, false, true, false, true, false, false],
-                topRiskPlace: "Юнусабад, Амира Темура", topRiskPasses: 4,
-                usualWeekDistance: 115_000, monthDistance: 486_000,
-                lifetimeDistance: 12_400_000, weekMovingDuration: 4.5 * 3600,
-                lastTripDistance: 25_400,
+                usualWeekDistance: 115_000, weekMovingDuration: 4.5 * 3600,
                 lastTripAt: Date().addingTimeInterval(-3600), updatedAt: Date(),
                 weather: args[index + 1] == "weather"
                     ? .init(symbol: WeatherToday.symbol(.ice),
@@ -2098,7 +2158,7 @@ final class AppEnvironment {
                                 + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
                             cold: true, until: Date().addingTimeInterval(3 * 3600))
                     : nil,
-                weekOverPasses: 3)
+                weekOverPasses: 3, weekCameraPasses: 38)
         }
     }
     #endif
@@ -2144,39 +2204,22 @@ final class AppEnvironment {
         // выпадает: иначе неделя на виджете выглядела бы короче, чем была.
         var distances = [Double](repeating: 0, count: 7)
         var overspeed = [Bool](repeating: false, count: 7)
-        var dayScores = [Int](repeating: -1, count: 7)
-        var dayRoad = [Double](repeating: 0, count: 7)
-        var dayPerfect = [Bool](repeating: false, count: 7)
         if let weekStart {
-            let usualDay = ItogiCalendar.usualKm(trip.days)
             for day in trip.days {
                 guard let index = calendar.dateComponents([.day], from: weekStart,
                                                           to: calendar.startOfDay(for: day.day)).day,
                       (0...6).contains(index) else { continue }
                 distances[index] = day.distanceMeters
                 overspeed[index] = day.overPasses > 0
-                let ring = ItogiCalendar.ring(day, usualKm: usualDay)
-                dayScores[index] = ring.score ?? -1
-                dayRoad[index] = ring.road
-                dayPerfect[index] = ring.perfect
             }
         }
         // Прошлая неделя — чем сказать «Новая неделя» в понедельник.
-        var previous = (distance: 0.0, sum: 0.0, weight: 0.0)
+        var previousDistance = 0.0
         if let weekStart, let interval = calendar.dateInterval(of: .weekOfYear,
                                                                for: weekStart.addingTimeInterval(-7 * 86400)) {
             for day in trip.days where day.day >= interval.start && day.day < interval.end {
-                previous.distance += day.distanceMeters
-                previous.sum += day.scoreSum
-                previous.weight += day.scoreWeight
+                previousDistance += day.distanceMeters
             }
-        }
-        // Дом–работа внутри недели — суммой; какие именно поездки, виджету знать незачем.
-        var commuteMeters = 0.0
-        if let ends = commuteEnds, let weekStart {
-            let thisWeek = trip.history.filter { $0.startedAt >= weekStart && $0.work != true }
-            commuteMeters = Commute.trips(history: thisWeek, home: ends.home, work: ends.work)
-                .reduce(0) { $0 + $1.distanceMeters }
         }
         // «Обычная неделя» — медиана километров за предыдущие восемь, без
         // текущей: она ещё не кончилась и занижала бы норму каждый понедельник.
@@ -2194,34 +2237,19 @@ final class AppEnvironment {
                 if sum > 0 { previousWeeks.append(sum) }
             }
         }
-        let month = TripHistory.summary(days: trip.days, history: trip.history, period: .month)
         let snapshot = SharedDefaults.Snapshot(
             weekStart: weekStart,
             weekDistance: week.distance,
             weekTrips: week.trips,
-            weekRating: week.rating ?? -1,
-            weekFineRisk: week.fineRisk,
             dayDistances: distances,
             dayOverspeed: overspeed,
-            dayScores: dayScores,
-            dayRoad: dayRoad,
-            dayPerfect: dayPerfect,
-            topRiskPlace: week.topOverLocation,
-            topRiskPasses: week.topOverCount,
             usualWeekDistance: WidgetWeek.median(previousWeeks),
-            previousWeekDistance: previous.distance,
-            previousWeekRating: previous.weight > 0 ? Int((previous.sum / previous.weight).rounded()) : -1,
-            monthDistance: month.distance,
-            // «За всё время» ещё не перенесено (старт до разблокировки) —
-            // прошлое значение, а не журнал одного процесса (ревью S9).
-            lifetimeDistance: trip.isLifetimeTrusted ? trip.lifetime.distanceMeters
-                                                     : SharedDefaults.read().lifetimeDistance,
+            previousWeekDistance: previousDistance,
             weekMovingDuration: week.movingDuration,
-            weekCommuteDistance: commuteMeters,
-            lastTripDistance: trip.history.first?.distanceMeters ?? 0,
             lastTripAt: trip.history.first?.startedAt,
             weather: widgetWeather(now: now),
-            weekOverPasses: week.overPasses
+            weekOverPasses: week.overPasses,
+            weekCameraPasses: week.cleanPasses + week.overPasses
         )
         // Сравниваем с тем, что виджет уже видит: перезагрузка без новых цифр
         // тратит дневной бюджет WidgetKit (см. WidgetWeek.needsRefresh).

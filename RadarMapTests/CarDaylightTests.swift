@@ -108,4 +108,24 @@ final class CarDaylightTests: XCTestCase {
         source.signal(dark: true, fromMain: false)
         XCTAssertEqual(source.carDark, true)
     }
+
+    /// Трейт плитки пришёл раньше сигнала основной сцены: плитка решила по
+    /// старому, основная — по новому. Ревизия решения растёт, плитка по ней
+    /// пересчитывает и получает то же, что основная; повторный пересчёт
+    /// ревизию не двигает (без петли).
+    func testMainFlipRevisesTheDecisionForTileAndCluster() {
+        let source = CarThemeSource()
+        source.connect(main: true, dark: false)
+        XCTAssertTrue(source.decide(appearance: .auto, sunDay: true).day)
+        let before = source.revision
+        source.signal(dark: true, fromMain: false)            // трейт плитки — мимо
+        XCTAssertTrue(source.decide(appearance: .auto, sunDay: true).day, "плитка — по старому")
+        XCTAssertEqual(source.revision, before)
+        source.signal(dark: true, fromMain: true)             // основная: фары
+        XCTAssertFalse(source.decide(appearance: .auto, sunDay: true).day, "основная — ночь")
+        XCTAssertGreaterThan(source.revision, before, "плитка и приборка узнают о смене")
+        let after = source.revision
+        XCTAssertFalse(source.decide(appearance: .auto, sunDay: true).day, "плитка по ревизии — тоже ночь")
+        XCTAssertEqual(source.revision, after, "то же решение ревизию не двигает")
+    }
 }

@@ -9,6 +9,8 @@
 //  движку она ничего не стоит.
 //
 
+// lint:allow-file R8 растр значка для движка карты, как Engine/: мягкая тень отделяет значок от пёстрой земли
+
 import UIKit
 
 enum PlaceIconArt {
@@ -17,13 +19,6 @@ enum PlaceIconArt {
     static let side: CGFloat = 22
     /// Поле под тень вокруг формы, pt.
     static let pad = CGFloat(IconPaths.Plate.pad)
-
-    /// Точка места на дальнем зуме: диаметр в картинке, pt. Слой рисует её с
-    /// размером первой ступени (PoiClassIcons.smallShare) — на карте ≈ 6 pt.
-    static let dotDiameter: CGFloat = 7.5
-    static let dotRim: CGFloat = 1
-    /// Кромка точки ночью — цвет ночной земли, днём — белая.
-    static let nightLand: UInt32 = 0x16181C
 
     /// Значок набора по имени (`IconPaths.icons`), nil — такого нет.
     static func icon(_ name: String, daylight: Bool, side: CGFloat = side) -> UIImage? {
@@ -74,23 +69,6 @@ enum PlaceIconArt {
                     cg.fillPath(using: part.evenOdd ? .evenOdd : .winding)
                 }
             }
-        }
-    }
-
-    /// Точка группы места: днём — заливка группы с белой кромкой, ночью —
-    /// светлый тон группы (тот же, что у подписи) с кромкой цвета земли.
-    static func dot(_ group: PoiClassIcons.Group, daylight: Bool) -> UIImage {
-        let fill = daylight ? (IconPaths.roles[group.rawValue]?.day.fill ?? 0x5E6773)
-                            : PoiClassIcons.labelRGB(group, daylight: false)
-        let rim = daylight ? 0xFFFFFF : nightLand
-        let side = ceil(dotDiameter + 2 * dotRim)
-        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-            let outer = CGRect(x: (side - dotDiameter) / 2 - dotRim, y: (side - dotDiameter) / 2 - dotRim,
-                               width: dotDiameter + 2 * dotRim, height: dotDiameter + 2 * dotRim)
-            Theme.rgb(rim).setFill()
-            UIBezierPath(ovalIn: outer).fill()
-            Theme.rgb(fill).setFill()
-            UIBezierPath(ovalIn: outer.insetBy(dx: dotRim, dy: dotRim)).fill()
         }
     }
 }

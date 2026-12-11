@@ -28,6 +28,10 @@ struct DataSourcesPage: View {
                 DataSourceRow(source: .openData)
                 DataSourceRow(source: .openMeteo)
                 DataSourceRow(source: .wikipedia)
+                // Рельеф — строкой, только когда он правда на карте (в выпуске).
+                if TileReleaseStore.current?.sets[TileRelease.demSet] != nil {
+                    DataSourceRow(source: .terrainTiles)
+                }
                 DataSourceRow(source: .osmBright)
             } header: {
                 FormHeader("Данные и стиль")
@@ -38,8 +42,6 @@ struct DataSourcesPage: View {
                 } label: {
                     SettingsRow(.licenses)
                 }
-            } footer: {
-                FormFooter("Приложение бесплатное, без рекламы и без слежки.")
             }
         }
         .settingsPage("Источники данных")
@@ -53,24 +55,24 @@ struct DataSourceRow: View {
 
     var body: some View {
         Link(destination: source.url) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     title
                         .foregroundStyle(Theme.textPrimary)
                     detail
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: source.licenseName)
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 Image(systemName: "arrow.up.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Space.tight)
             .contentShape(Rectangle())
         }
         .tint(Theme.textPrimary)
@@ -86,6 +88,8 @@ struct DataSourceRow: View {
         case .openMeteo: Text(verbatim: "Weather data by Open-Meteo.com")
         case .osmBright: Text(verbatim: "OSM Bright © MapTiler, OpenMapTiles, Mapbox")
         case .wikipedia: Text("Википедия, © авторы статей")
+        case .terrainTiles:
+            Text(verbatim: "Terrain Tiles: Mapzen; SRTM, GMTED2010 data courtesy of the U.S. Geological Survey; ETOPO1 — NOAA")
         }
     }
 
@@ -97,6 +101,7 @@ struct DataSourceRow: View {
         case .openMeteo: Text("Погода на перевалах")
         case .osmBright: Text("Основа стиля карты")
         case .wikipedia: Text("Прежние названия станций метро и районов Ташкента в поиске")
+        case .terrainTiles: Text("Рельеф гор на обзоре карты")
         }
     }
 }
@@ -111,20 +116,18 @@ struct LicensesPage: View {
                     NavigationLink {
                         LicenseTextPage(license: license)
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             Text(verbatim: license.name)
                                 .foregroundStyle(Theme.textPrimary)
                             Text(verbatim: license.licenseName)
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, Theme.Space.tight)
                     }
                 }
             } header: {
                 FormHeader("Программы и шрифты")
-            } footer: {
-                FormFooter("Полный текст лицензии — на языке оригинала.")
             }
             Section {
                 licenseLink("Open Database License 1.0", AppConfig.odblURL)
@@ -144,9 +147,9 @@ struct LicensesPage: View {
             HStack {
                 Text(verbatim: name)
                     .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 Image(systemName: "arrow.up.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
             .contentShape(Rectangle())
@@ -163,32 +166,32 @@ struct LicenseTextPage: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.inset) {
                 Link(destination: license.url) {
                     Label {
                         Text(verbatim: license.url.host() ?? license.url.absoluteString)
                     } icon: {
                         Image(systemName: "arrow.up.right")
                     }
-                    .font(.rounded(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                 }
-                .padding(.bottom, 4)
+                .padding(.bottom, Theme.Space.tight)
                 if failed {
                     Text("Текст лицензии не найден в сборке.")
                         .foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     Text(verbatim: block)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .textSelection(.enabled)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.vertical, Theme.Space.inset)
         }
         .settingsPage(nil)
         .navigationTitle(Text(verbatim: license.name))

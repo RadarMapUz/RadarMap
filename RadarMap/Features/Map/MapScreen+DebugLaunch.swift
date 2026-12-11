@@ -117,7 +117,7 @@ extension MapScreen {
             }
         }
         // Снимки экранов для обзора вёрстки: -openScreen settings|search|
-        // places|nearby|stats|camera|fines|commute — открыть экран сразу после
+        // places|stats|camera|fines|commute — открыть экран сразу после
         // запуска. commute — лист дороги (с -demoCommutes; -commuteToWork —
         // на работу, иначе домой).
         if let index = args.firstIndex(of: "-openScreen"), index + 1 < args.count {
@@ -128,7 +128,6 @@ extension MapScreen {
                 case "settings": map.showSettings = true
                 case "search": map.showSearch = true
                 case "places": showMyPlaces = true
-                case "nearby": map.showNearbySheet = true
                 case "stats": map.showStats = true
                 case "fines": showFines = true
                 case "commute":
@@ -189,7 +188,13 @@ extension MapScreen {
         // Демо-история двухнедельной давности: проверка «в этом периоде поездок нет».
         if args.contains("-demoHistoryOld") { env.trip.seedDemoHistory(shiftDays: 14) }
         if args.contains("-showStats") { map.showStats = true }
-        if args.contains("-showSettings") { map.showSettings = true }
+        // `-settingsPage places`: «Мои места» ушли из Настроек в лист из «Ещё».
+        let settingsPage = args.firstIndex(of: "-settingsPage").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+        if settingsPage == "places" {
+            showMyPlaces = true
+        } else if args.contains("-showSettings") {
+            map.showSettings = true
+        }
         if args.contains("-showMyPlaces") { showMyPlaces = true }
         if args.contains("-showCameraDetail") {
             Task {
@@ -500,7 +505,10 @@ extension MapScreen {
         if CarSceneDebug.scene != nil {
             Task { await CarSceneDebug.run(env: env) { buildRoute(to: $0, name: "Сцена кадра") } }
         }
-        if args.contains("-demoRoute") {
+        // `-demoJunction` — врезка развязки ближайшего манёвра без езды
+        // (JunctionInsetSlot): демо-маршрут и поездка, машина стоит.
+        let demoJunction = args.contains("-demoJunction")
+        if args.contains("-demoRoute") || demoJunction {
             Task {
                 await Task.pause(seconds: 2)
                 // `-demoRouteTo lat,lon` — своя цель (снимки 27.B: камеры
@@ -511,7 +519,7 @@ extension MapScreen {
                     .flatMap { $0.count == 2 ? CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) : nil }
                 buildRoute(to: custom ?? CLLocationCoordinate2D(latitude: 41.3260, longitude: 69.2810),
                            name: "Демо-маршрут")
-                if args.contains("-driveDemo") {
+                if args.contains("-driveDemo") || demoJunction {
                     // Маршрут строится по сети 1–10 с: ждём его, а не ровно 3 с
                     // (до 29.G поездка не начиналась, если OSRM отвечал дольше).
                     await Task.pause(seconds: 1)

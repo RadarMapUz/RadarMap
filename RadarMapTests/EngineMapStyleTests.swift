@@ -120,7 +120,7 @@ struct EngineMapStyleTests {
         let object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         let sources = try #require(object["sources"] as? [String: Any])
         #expect(Set(sources.keys) == Set(["cameras", "route", "position", "traveled", "maneuver", "traffic", "route-traffic", "route-near", "route-arrows", "route-connector", "marks", "road-events", "cng-status", "hotspots",
-                                         "camera-label"]))
+                                         "tripod-places", "camera-label", "jam-label"]))
         for layer in layers(object) {
             if let source = layer["source"] as? String { #expect(sources[source] != nil) }
         }
@@ -271,7 +271,7 @@ struct EngineMapStyleTests {
         #expect(own?["icon-image"] as? String == EngineModernStyle.trafficLightImage)
         #expect(own?["icon-allow-overlap"] as? Bool == false)
         #expect(own?["icon-ignore-placement"] as? Bool == false)
-        // 14×26 pt на z16 и плавный рост к z18 (владелец, 09.12).
+        // 14×30 pt на z16 и плавный рост к z18 (владелец, 09.12).
         let size = own?["icon-size"] as? [Any]
         #expect(size?.first as? String == "interpolate")
         #expect(size?[3] as? Double == AppConfig.signalGrowFromZoom && size?[4] as? Double == 1.0)
@@ -279,6 +279,21 @@ struct EngineMapStyleTests {
         let other: [String: Any] = ["id": "x", "layout": ["icon-image": "fuel_11"]]
         #expect((EngineModernStyle.ownTrafficLight(other)["layout"] as? [String: Any])?["icon-image"] as? String
                 == "fuel_11")
+    }
+
+    @Test("Лежачий и плашка указателя — свои картинки набора, спрайт их не перебьёт")
+    @MainActor func ownRoadSigns() {
+        for (sprite, own) in [("speed-bump", RoadSignArt.speedBumpImage), ("sign-board", RoadSignArt.signBoardImage)] {
+            let layer: [String: Any] = ["id": "x", "layout": ["icon-image": sprite, "icon-text-fit": "both"]]
+            let layout = EngineModernStyle.ownRoadSigns(layer)["layout"] as? [String: Any]
+            #expect(layout?["icon-image"] as? String == own)
+            #expect(layout?["icon-text-fit"] as? String == "both")
+            #expect(EnginePlaceIcons.imageNames.contains(own))
+        }
+        let shield: [String: Any] = ["id": "highway-shield", "layout": ["icon-image": "road_3"]]
+        #expect((EngineModernStyle.ownRoadSigns(shield)["layout"] as? [String: Any])?["icon-image"] as? String
+                == "road_3")
+        #expect(!EngineCarScale.shieldLayers.contains("highway-shield"), "щит тянется под текст сам")
     }
 
     @Test("Разметка берётся из готового слоя, светофоры без онлайн-фаз")

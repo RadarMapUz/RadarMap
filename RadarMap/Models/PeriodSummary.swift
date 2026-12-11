@@ -93,16 +93,6 @@ nonisolated enum StatsPeriod: String, CaseIterable, Identifiable {
         }
     }
 
-    /// «к тем же дням прошлой недели» — идущий период сравнивается не с
-    /// целым прошлым, а с тем же числом его первых дней (34).
-    var versusPreviousSoFar: String {
-        switch self {
-        case .day:   return versusPrevious
-        case .week:  return String(localized: "к тем же дням прошлой недели")
-        case .month: return String(localized: "к тем же дням прошлого месяца")
-        }
-    }
-
     /// «к прошлой» — короткая форма для тесной строки: период уже назван
     /// подписью «за неделю» над числом, а голая метка «↘ 73 %» не говорила,
     /// с чем сравнили (узбекский на узком экране, ревью 20.10).

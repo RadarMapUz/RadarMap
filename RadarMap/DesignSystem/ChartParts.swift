@@ -13,19 +13,19 @@ struct ChartCallout: View {
     let caption: String
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: Theme.Space.tight) {
             Text(value)
                 .font(ChartStyle.valueFont)
                 .foregroundStyle(Theme.textPrimary)
             Text(caption)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        .padding(.horizontal, Theme.Space.gap).padding(.vertical, Theme.Space.tight)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
             .stroke(Theme.stroke, lineWidth: 1))
     }
 }
@@ -54,10 +54,10 @@ struct ChartLegendItem: View, Identifiable {
     }
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Theme.Space.tight) {
             sample
             Text(title)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         }
         .accessibilityElement(children: .combine)
@@ -83,11 +83,11 @@ struct ChartLegend: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.Space.inset) {
                 ForEach(items) { $0 }
                 Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 ForEach(items) { $0 }
             }
         }
@@ -97,11 +97,11 @@ struct ChartLegend: View {
 /// Подсказка «коснитесь графика» для аксессуара `CardHeader`.
 struct ChartHint: View {
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Space.tight) {
             Image(systemName: "hand.tap.fill")
             Text("коснитесь графика")
         }
-        .font(.rounded(12))
+        .font(.ui(12))
         .foregroundStyle(Theme.textTertiary)
     }
 }

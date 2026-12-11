@@ -8,7 +8,8 @@
 подтверждение независимым водителем).
 
 КАК ЭТО РАБОТАЕТ
-  * человек шлёт геопозицию (постоянная кнопка «📍 Отправить геопозицию»);
+  * человек шлёт геопозицию (постоянная кнопка «📍 Отправить геопозицию»)
+    или трансляцию — отметить можно только из неё;
   * сначала польза (план 23, docs/plan_bot_2026-10-21.md): ОДНО сообщение
     «что рядом» — живые отметки в 5 км, стационарные камеры, перекрытия,
     ближайший метан (bot_near.py), кнопки «Отметить, что видите» и
@@ -101,18 +102,23 @@
     ответ 200. Отказ API (429), его ошибка, «рядом нет АГНКС» — не в счёт:
     раньше второй тап через 61–119 с получал 429, показывал «не получилось»
     и всё равно сжигал одну из пятнадцати;
-  * интервал — тот же, что у API: BOT_MIN_INTERVAL = 120 с между СОЗДАННЫМИ
-    отметками одной категории (камеры / события дороги — api.py is_road);
-    голос в чужую отметку (merge) интервал не начинает, уточнение своей
-    отметки другим типом (amend, 400 м / 10 мин) API пропускает в обход
-    интервала — бот тоже. Бот прежде держал 60 с, и окно 61–119 с упиралось
-    в 429. Своя копия правила — чтобы не тратить на заведомый отказ суточный
-    кап адреса в API (30 запросов); решает всё равно API, и его 429 —
-    «Не так часто», а точка остаётся: кнопку можно нажать ещё раз;
+  * интервала своего нет (разбор 12.10): API сливает отметку с чужой точкой
+    в обход «120 с между отметками одной семьи», а о чужой точке рядом бот
+    знать не может — своя копия правила глушила честное подтверждение. 429
+    API с reason=too_soon — «Не так часто», прочие причины — «отметок
+    достаточно»; точка остаётся: кнопку можно нажать ещё раз;
   * у метана интервала нет и в API: повтор на той же станции заменяет свой
     прошлый ответ («передумал — не второй голос»).
-  Счётчики суток — в bot.db по хэшу, без id; время последних созданных
-  отметок (для интервала) — только в памяти, по хэшу, не дольше 10 минут.
+  Счётчики суток — в bot.db по хэшу, без id; созданные отметки (для отмены)
+  — только в памяти, по хэшу, не дольше 10 минут.
+
+ОТМЕТКА — ТОЛЬКО ИЗ ТРАНСЛЯЦИИ (разбор 12.10)
+  Telegram даёт отправить любую точку с карты, и от своей геопозиции её не
+  отличить. Радар, треногу, пост, ДТП и перекрытие бот принимает только из
+  идущей трансляции (live_period, не пересланной); точка без неё — ответ
+  «включите трансляцию» и одна кнопка метана (его точка — колонка из файла
+  заведений, см. ниже). И в любом случае API не считает голос бота
+  (адрес «tg-…») независимым свидетелем отметке приложения.
 
 БЛИЗКИЕ В TELEGRAM (22.3)
   /start f_<адрес семейной ссылки> — подписка: бот пишет «едет домой —
@@ -184,8 +190,6 @@ BOT_DAILY_REPORTS = 15
 #: чтобы молчащий бот не держал хэши вечно.
 BOT_LIMITS_KEEP_DAYS = 3
 BOT_LIMITS_PRUNE_SECONDS = 3600
-#: = api.py: «минимум 120 с между отметками» устройства одной категории.
-BOT_MIN_INTERVAL = 120
 #: = api.AMEND_WINDOW: своя отметка моложе этого уточняется другим типом.
 AMEND_WINDOW = 10 * 60
 #: = api.ROAD_TYPES: события дороги — своя категория капов и интервала.
@@ -306,19 +310,6 @@ def prune_limits(conn, now):
 
 def category_of(rtype):
     return "road" if rtype in ROAD_TYPES else "camera"
-
-
-def too_soon(recent, rtype, now):
-    """Копия правила API «120 с между отметками одной категории».
-
-    `recent` — созданные этим человеком отметки категории: [(время, тип, id)].
-    True — API заведомо ответит 429, не стоит и спрашивать. Уточнение своей
-    отметки другим типом API разбирает ДО интервала, поэтому если среди своих
-    свежих есть отметка другого типа — решает API (оно и расстояние знает)."""
-    live = [row for row in recent if now - row[0] < AMEND_WINDOW]
-    if not live or now - max(row[0] for row in live) >= BOT_MIN_INTERVAL:
-        return False
-    return all(row[1] == rtype for row in live)
 
 
 # --- АГНКС из файлов заведений -----------------------------------------------------
@@ -492,6 +483,16 @@ def kinds_keyboard(lang):
     return keyboard(chunks([(data, bot_texts.KIND_NAMES[lang][data]) for data, _ in REPORT_KINDS], 3))
 
 
+def cng_only_keyboard(lang):
+    """Без трансляции — только метан: его точка — колонка из файла заведений."""
+    return keyboard([[("cng", bot_texts.KIND_NAMES[lang]["cng"])]])
+
+
+def forwarded(message):
+    """Пересланная геопозиция — чужая, сколько бы она ни «транслировалась»."""
+    return any(key in message for key in ("forward_origin", "forward_from", "forward_date"))
+
+
 def cng_keyboard(lang):
     return keyboard(chunks([(data, bot_texts.CNG_NAMES[lang][data]) for data, _ in CNG_KINDS], 2))
 
@@ -547,7 +548,8 @@ class Bot:
         self.config = config if config is not None else {}
         self.subs_key = subs_key or bot_subs.box_key(salt)
         self.couriers = tuple(couriers)
-        # Точки, ждущие типа: ключ — хэш человека (не id), значение — (lat, lon, ts).
+        # Точки, ждущие типа: ключ — хэш человека (не id), значение —
+        # (lat, lon, ts, конец трансляции или None — точка не из трансляции).
         self.pending = {}
         # Созданные отметки для копии интервала API: хэш → категория →
         # [(время, тип, id отметки)]. Ни id человека, ни координат.
@@ -615,12 +617,28 @@ class Bot:
         self.data_at[who] = now
         return True
 
+    @staticmethod
+    def _fresh(point, now):
+        """Точка ещё годится: из идущей трансляции — до её конца (стоящий
+        телефон правок не шлёт, но трансляция идёт), иначе — PENDING_TTL."""
+        if point[3] is not None:
+            return now < point[3]
+        return now - point[2] < PENDING_TTL
+
     def _point(self, who, now):
         point = self.pending.get(who)
-        return (point[0], point[1]) if point and now - point[2] < PENDING_TTL else None
+        return (point[0], point[1]) if point and self._fresh(point, now) else None
+
+    def _live_point(self, who, now):
+        """Точка для отметки: только из идущей трансляции геопозиции. Точку,
+        выбранную на карте Telegram, от своей не отличить — её бот не берёт."""
+        point = self.pending.get(who)
+        if point and point[3] is not None and self._fresh(point, now):
+            return point[0], point[1]
+        return None
 
     def _prune(self, now):
-        self.pending = {k: v for k, v in self.pending.items() if now - v[2] < PENDING_TTL}
+        self.pending = {k: v for k, v in self.pending.items() if self._fresh(v, now)}
         self.intents = {k: v for k, v in self.intents.items() if now - v[1] < INTENT_TTL}
         self.stations = {k: v for k, v in self.stations.items() if now - v[1] < STATIONS_TTL}
         self.anchors = {k: v for k, v in self.anchors.items() if now - v[1] < PENDING_TTL}
@@ -719,7 +737,7 @@ class Bot:
         попросить геопозицию и запомнить, зачем она (10 минут, в памяти)."""
         if intent != "report" and not self._extras():
             return self._say(chat, lang, "off", reply_keyboard(lang))
-        point = self._point(who, now)
+        point = self._live_point(who, now) if intent == "report" else self._point(who, now)
         if point is None:
             self.intents[who] = (intent, now)
             key = "need_location_report" if intent == "report" else "need_location"
@@ -740,12 +758,15 @@ class Bot:
         who = self._who(user, now)
         lang = self._lang(who, code)
         point = (float(location["latitude"]), float(location["longitude"]))
-        self.pending[who] = (point[0], point[1], now)
+        live_until = None if forwarded(message) else self._live_until(message, location, now)
+        self.pending[who] = (point[0], point[1], now, live_until)
         self.anchors.pop(who, None)          # станция из прошлого /metan — не для новой точки
         intent = self.intents.pop(who, (None, 0))[0]
         if not self._extras() or intent == "report":
+            if live_until is None:
+                return self._say(chat, lang, "need_live", cng_only_keyboard(lang))
             return self._say(chat, lang, "pick", kinds_keyboard(lang))
-        if location.get("live_period"):
+        if live_until is not None:
             return self._live_start(message, location, chat, who, lang, point, now)
         if intent == "metan":
             return self._metan(chat, who, lang, point, now)
@@ -807,17 +828,22 @@ class Bot:
         session = self.live.get(who)
         until = self._live_until(message, location, now)
         if until is None or now >= until:
-            # Трансляцию остановили (правка без live_period) или срок вышел.
+            # Трансляцию остановили (правка без live_period) или срок вышел:
+            # последняя точка больше не «здесь и сейчас».
             self.live.pop(who, None)
+            point = self.pending.get(who)
+            if point is not None:
+                self.pending[who] = point[:3] + (None,)
             return
         if who in self.stopped and self.stopped[who][0] == message.get("date"):
             return                          # остановлена /stop — её правки молчат
+        point = (float(location["latitude"]), float(location["longitude"]))
+        # «Отметить, что видите» во время трансляции — в той точке, где человек
+        # сейчас; отметки принимаются и с выключенным пультом.
+        self.pending[who] = (point[0], point[1], now, None if forwarded(message) else until)
         if not self._extras():
             return
         lang = self._lang(who, sender.get("language_code"))
-        point = (float(location["latitude"]), float(location["longitude"]))
-        # «Отметить, что видите» во время трансляции — в той точке, где человек сейчас.
-        self.pending[who] = (point[0], point[1], now)
         if session is None:
             # Бот перезапускался посреди трансляции — начинаем заново.
             return self._live_start(message, location, chat, who, lang, point, now)
@@ -981,19 +1007,23 @@ class Bot:
                                                         "kind": data, "device": device}, ip)
             text = "cng_ok"
         else:
+            # Интервал и капы — у API: слияние с чужой точкой он пропускает в
+            # обход своих 120 с, а знать о чужой точке рядом бот не может.
+            live = self._live_point(who, now)
+            if live is None:
+                return say("need_live", cng_only_keyboard(lang))
             category = category_of(data)
-            mine = self.recent.get(who, {}).get(category, [])
-            if too_soon(mine, data, now):
-                return say("slow")
-            status, answer = self.api_post("/api/report", {"lat": point[0], "lon": point[1],
+            status, answer = self.api_post("/api/report", {"lat": live[0], "lon": live[1],
                                                            "type": data, "device": device}, ip)
             if status == 200:
                 text = self._remember(who, category, data, answer, now)
                 if text == "created" and isinstance(answer.get("id"), int):
                     markup = keyboard([[(f"cx:{answer['id']}", bot_texts.text(lang, "btn_cancel"))]])
         if status == 429:
-            # Точка остаётся: подождал — нажал ту же кнопку ещё раз.
-            return say("slow" if answer.get("error") == "too fast" else "busy")
+            # Точка остаётся: подождал — нажал ту же кнопку ещё раз. «too fast» —
+            # ответ API до 12.10.
+            soon = answer.get("reason") == "too_soon" or answer.get("error") == "too fast"
+            return say("slow" if soon else "busy")
         if status != 200:
             return say("error")
         count_accepted(self.db, who, now)
@@ -1017,6 +1047,8 @@ class Bot:
     def _on_mark(self, rest, chat, who, lang, now):
         if self._point(who, now) is None:
             return self._say(chat, lang, "expired")
+        if self._live_point(who, now) is None:
+            return self._say(chat, lang, "need_live", cng_only_keyboard(lang))
         self._say(chat, lang, "pick", kinds_keyboard(lang))
 
     def _on_further(self, rest, chat, who, lang, now):

@@ -1,0 +1,64 @@
+#!/bin/sh
+# Вход сборок на Pi (/usr/local/sbin/radarmap-pi-build roads|osrm|status).
+# Код каждый раз — свежий с VPS (шлюз get-code): обновить сборку на Pi значит
+# выложить её на VPS (server/pi/README.md), на Pi ничего не правится руками.
+set -eu
+ROOT="${RADARMAP_PI_ROOT:-/srv/radarmap}"
+KEY="${RADARMAP_PI_KEY:-/root/.ssh/vps_gate}"
+VPS="${RADARMAP_PI_VPS:-root@10.20.0.1}"
+C="$ROOT/code"
+mkdir -p "$C"
+# Кнопки бота «собрать сейчас»: тот же юнит с его ограничениями (CPU, память,
+# температура), ответ — итог и хвост журнала этого запуска.
+if [ "${1:-}" = run ]; then
+    case "${2:-}" in roads|osrm) ;; *) echo "run roads|osrm" >&2; exit 2 ;; esac
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl start "radarmap-pi-$2.service"; rc=$?
+    journalctl -u "radarmap-pi-$2.service" --since "$since" -o cat --no-pager | grep -v '^$' | tail -8
+    exit $rc
+fi
+# Один запуск за раз на весь прогон: таймеры дорог и графа после выключения
+# света просыпаются вместе, и второй не должен менять код под первым.
+# Статус и радары не ждут сборку: замок только для roads/osrm.
+case "${1:-}" in
+    roads|osrm) exec 9>"$ROOT/run.lock"; if command -v flock >/dev/null; then flock 9; fi ;;
+esac
+# Часов на батарейке у Pi нет: до синхронизации время сборки было бы ложным.
+if [ "${1:-}" != status ] && [ "${1:-}" != advice ] && [ -z "${RADARMAP_PI_GATE:-}" ] && command -v timedatectl >/dev/null; then
+    i=0
+    until [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; do
+        i=$((i + 1))
+        [ "$i" -le 60 ] || { echo "часы не синхронизированы 30 мин — не собираем" >&2; exit 1; }
+        sleep 30
+    done
+fi
+# VPS недоступен (туннель, свет) — код 75: systemd повторит через RestartSec.
+transient() {
+    echo "↻ $1 — systemd повторит" >&2
+    push="${RADARMAP_PI_KUMA:-/etc/malinka}/kuma-push-${JOB:-build}"
+    [ -s "$push" ] && curl -fsS -m 10 "$(cat "$push")?status=down&msg=$(echo "$1" | tr ' ' '+')" >/dev/null 2>&1
+    exit 75
+}
+JOB="${1:-build}"
+# Статус, советы и радары берут уже скачанный код (быстро, без 8 МБ по туннелю);
+# свежий код — у каждой сборки.
+case "$JOB" in
+    status|advice|cameras)
+        [ -f "$C/current/server/pi/pi_build.py" ] && exec python3 "$C/current/server/pi/pi_build.py" "$@" ;;
+esac
+if [ -n "${RADARMAP_PI_GATE:-}" ]; then
+    "$RADARMAP_PI_GATE" get-code > "$C/bundle.tgz.part" || transient "VPS не отдал код"
+else
+    ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 "$VPS" get-code \
+        > "$C/bundle.tgz.part" || transient "VPS не отдал код"
+fi
+gzip -t "$C/bundle.tgz.part" || transient "код с VPS пришёл битым"
+rm -rf "$C/next"
+mkdir "$C/next"
+tar -xzf "$C/bundle.tgz.part" -C "$C/next" --no-same-owner
+[ -f "$C/next/server/pi/pi_build.py" ] || { echo "в коде с VPS нет server/pi/pi_build.py" >&2; exit 1; }
+rm -rf "$C/prev"
+[ -d "$C/current" ] && mv "$C/current" "$C/prev"
+mv "$C/next" "$C/current"
+mv "$C/bundle.tgz.part" "$C/bundle.tgz"
+exec python3 "$C/current/server/pi/pi_build.py" "$@"

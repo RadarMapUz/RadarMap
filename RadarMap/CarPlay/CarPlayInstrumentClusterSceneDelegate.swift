@@ -274,6 +274,10 @@ struct CarPlayClusterView: View {
         .onChange(of: env.settings.mapAppearance) { _, appearance in
             model.refreshDaylight(appearance: appearance, sunDay: env.sunIsUp)
         }
+        // Основная сцена сменила решение (фары, тоннель) — приборка следом.
+        .onChange(of: CarThemeSource.shared.revision) {
+            model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
+        }
     }
 }
 
@@ -296,7 +300,7 @@ private struct CarPlayClusterMarks: View {
                 compass
             }
         }
-        .padding(8)
+        .padding(Theme.Space.gap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
     }

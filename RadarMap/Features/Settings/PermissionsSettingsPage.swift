@@ -115,7 +115,7 @@ struct PermissionsSettingsPage: View {
     /// Выданное — строка-факт без шеврона; проблема — оранжевым с подписью,
     /// что без неё не работает.
     private func row(_ icon: String, _ title: String, _ value: String, ok: Bool, caption: String?) -> some View {
-        RowContent(symbol: icon, tint: ok ? Theme.textSecondary : Theme.warning, title: title,
+        RowContent(symbol: icon, tone: ok ? nil : Theme.attentionTone, title: title,
                    titleWeight: .regular, caption: caption, value: value, valueKind: .choice,
                    valueTint: ok ? nil : Theme.warning)
     }

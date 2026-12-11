@@ -47,7 +47,7 @@ struct DesignCatalogView: View {
                         Text(verbatim: "Тема")
                     }
                     .pickerStyle(.segmented)
-                    .padding(16)
+                    .padding(Theme.Space.edge)
                     ForEach(schemes.list, id: \.self) { scheme in
                         DesignCatalogPage()
                             .environment(\.colorScheme, scheme)
@@ -70,9 +70,9 @@ struct DesignCatalogPage: View {
     @State private var chartDay: Date?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: Theme.Space.section) {
             Text(verbatim: scheme == .dark ? "Ночь" : "День")
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
             touchSection
             buttonsSection
@@ -86,13 +86,13 @@ struct DesignCatalogPage: View {
             chartsSection
             paletteSection
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.background)
         .sheet(isPresented: $showsShortSheet) {
             MapShortSheet(title: "Пробки") {
                 Text(verbatim: "Короткий лист: высота по содержимому, «Готово» справа.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
             }
             .environment(\.colorScheme, scheme)
@@ -108,12 +108,12 @@ struct DesignCatalogPage: View {
                 CatalogItem(Self.title(role), when: Self.when(role)) {
                     Button {} label: {
                         Text(verbatim: Self.feel(role))
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                             .background(Theme.surface,
-                                        in: RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+                                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                                 .strokeBorder(Theme.stroke, lineWidth: 1))
                     }
                     .buttonStyle(PressableStyle(role))
@@ -159,7 +159,7 @@ struct DesignCatalogPage: View {
     // MARK: - Кнопки
 
     private var buttonsSection: some View {
-        CatalogSection("Кнопки", note: "Высота 52, радиус cornerMedium. Жёлтая — одна на экран.") {
+        CatalogSection("Кнопки", note: "Высота 52, радиус cornerInner (12). Жёлтая — одна на экран.") {
             CatalogItem("PrimaryButton", when: "Единственное главное действие экрана. Вибрация средняя.") {
                 PrimaryButton(title: "Поехали", systemImage: "play.fill") {}
             }
@@ -167,7 +167,7 @@ struct DesignCatalogPage: View {
                 PrimaryButton(title: "Удалить всю историю", systemImage: "trash", tint: Theme.dangerFill) {}
             }
             CatalogItem("QuietButton", when: "Тихий второй ответ: «Не сейчас»; .destructive — «Удалить…» перед подтверждением.") {
-                VStack(spacing: 12) {
+                VStack(spacing: Theme.Space.inset) {
                     QuietButton(title: "Не сейчас") {}
                     QuietButton(title: "Удалить", systemImage: "trash", role: .destructive) {}
                 }
@@ -179,7 +179,7 @@ struct DesignCatalogPage: View {
                 CloseButton {}
             }
             CatalogItem("SecondaryButton", when: "Второе действие рядом с главным; «Отмена» — touch: .cancel.") {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.inset) {
                     SecondaryButton(title: "Отмена", touch: .cancel) {}
                     PrimaryButton(title: "Готово", systemImage: "checkmark") {}
                 }
@@ -192,18 +192,18 @@ struct DesignCatalogPage: View {
     private var mapControlsSection: some View {
         CatalogSection("Над картой", note: "Сплошные поверхности: стекло над едущей картой запрещено.") {
             CatalogItem("CircleControl · controlCircle()", when: "Любой круг колонки карты, 44 pt.") {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.inset) {
                     CircleControl(systemName: "location.fill", tint: Theme.accent) {}
                     CircleControl(systemName: "plus") {}
                     CircleControl(systemName: "speaker.wave.2.fill") {}
                     CircleControlFace(systemName: "ellipsis")
                 }
             }
-            CatalogItem("IdleDock", when: "Низ простого экрана: поле «Куда едем?» 56 pt, квадрат «Итоги», чипы Дом/Работа — синим только догадка.") {
+            CatalogItem("IdleDock", when: "Низ простого экрана: поле «Куда едем?» 56 pt и плитка «Итоги» с подписью, ниже чипы мест с мини-плиткой тона; места, где стоим, нет.") {
                 IdleDockContent(chips: [.init(kind: .home, place: .init(lat: 41.3, lon: 69.2, title: nil),
-                                              guessed: true, minutes: 25),
+                                              guessed: true, minutes: 54),
                                         .init(kind: .work, place: nil, guessed: false, minutes: nil)],
-                                onSearch: {}, onStats: {}, onChip: { _ in }, onMyPlaces: {},
+                                onSearch: {}, onStats: {}, onChip: { _ in },
                                 onStopSuggesting: {})
             }
             CatalogItem("MapShortSheet", when: "Справка над картой на 2–5 строк: высота по содержимому.") {
@@ -262,9 +262,9 @@ struct DesignCatalogPage: View {
     private var panelsSection: some View {
         CatalogSection("Панели и карточки", note: "Тень — только на фоне-форме, никогда на составном виде.") {
             CatalogItem("statCard()", when: "Карточка контента «Итогов»: заливка surface и кромка, без тени.") {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     SectionHeader("Итоги")
-                    Text(verbatim: "128 км").font(.numeral(30, .heavy)).foregroundStyle(Theme.textPrimary)
+                    Text(verbatim: "128 км").font(.numeral(30, .bold)).foregroundStyle(Theme.textPrimary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .statCard()
@@ -280,7 +280,7 @@ struct DesignCatalogPage: View {
             }
             CatalogItem("CardHeader", when: "Заголовок внутри карточки: плашка 30, заголовок 15, подпись 12, справа аксессуар.") {
                 CardHeader(symbol: "clock", title: "Когда выезжать", caption: "по вашим поездкам") {
-                    Text(verbatim: "7 дней").font(.rounded(12)).foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: "7 дней").font(.ui(12)).foregroundStyle(Theme.textSecondary)
                 }
                 .statCard()
             }
@@ -288,12 +288,12 @@ struct DesignCatalogPage: View {
                 EmptyState(symbol: "tray", title: "Пока пусто",
                            message: "Здесь появятся поездки.", actionTitle: "Понятно", action: {})
             }
-            CatalogItem("SolidPanel", when: "Панель поверх живой карты: сплошная, с тенью у формы.") {
+            CatalogItem("SolidPanel", when: "Панель поверх живой карты: сплошная заливка и кромка 1 pt, без тени.") {
                 SolidPanel {
                     Text(verbatim: "Сплошная панель над картой")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                        .padding(16)
+                        .padding(Theme.Space.edge)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -303,22 +303,29 @@ struct DesignCatalogPage: View {
                              detail: "Камеры предупреждают и без сети.",
                              action: .init(title: "Повторить") {})
             }
+            CatalogItem("MapInfoCard", when: "Справка над картой в покое: одна строка, одна на экран.") {
+                MapInfoCard(action: .init(title: "Скачать", perform: {}), closeLabel: "Не сейчас", onClose: {}) {
+                    MapInfoGlyph(symbol: "arrow.down.circle.fill")
+                } texts: {
+                    MapInfoText(title: "Карта без интернета", titleLines: 2, details: ["Ташкент · 20,2 МБ"])
+                }
+            }
             CatalogItem("statePanel(_:)", when: "Блок состояния целиком: значок и текст несут смысл.") {
                 Label {
                     Text(verbatim: "Поездка записывается").foregroundStyle(Theme.textPrimary)
                 } icon: {
                     Image(systemName: "record.circle").foregroundStyle(Theme.success)
                 }
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .statePanel(Theme.success)
             }
             CatalogItem("MetricsCard · RatingRing", when: "Цифры периода; кольцо — рейтинг 0–100.") {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.inset) {
                     RatingRing(rating: 86, animated: false)
                         .frame(width: 84, height: 84)
                     MetricsCard(items: [
-                        .init(value: "128 км", label: "путь", icon: "road.lanes", tint: Theme.Icon.distance),
+                        .init(value: "128 км", label: "путь", icon: "road.lanes", tint: Theme.textSecondary),
                         .init(value: "3 ч", label: "за рулём", icon: "clock", tint: Theme.accent),
                     ])
                 }
@@ -331,7 +338,7 @@ struct DesignCatalogPage: View {
     private var chipsSection: some View {
         CatalogSection("Чипы и значки", note: "Выбранное — accentFill с белым; синий — не главное действие.") {
             CatalogItem("ChoiceChip", when: "Режим, формат, вариант: PressableStyle(.choice), рисунок 36, мишень 44.") {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.tight) {
                     ForEach(0..<3) { index in
                         ChoiceChip(title: LocalizedStringKey("\(VoiceMode.allCases[index].title)"),
                                    isSelected: chip == index) { chip = index }
@@ -339,37 +346,58 @@ struct DesignCatalogPage: View {
                 }
             }
             CatalogItem("ChoiceChip(style: .tile)", when: "Сетка выбора: глиф над подписью, высота 56.") {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.tight) {
                     ForEach(0..<3) { index in
                         ChoiceChip(title: LocalizedStringKey("\(VoiceMode.allCases[index].title)"),
-                                   systemImage: ["speaker.slash.fill", "speaker.wave.1.fill", "speaker.wave.3.fill"][index],
+                                   systemImage: VoiceMode.allCases[index].symbol,
                                    style: .tile, isSelected: chip == index) { chip = index }
                     }
                 }
             }
             CatalogItem("StatusTag", when: "Состояние, не нажимается: цвет и глиф по Theme.Level.") {
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Space.gap) {
                     StatusTag(title: "Просрочено", level: .alarm)
                     StatusTag(title: "Скоро", level: .attention)
                     StatusTag(title: "В норме", level: .normal)
                 }
             }
             CatalogItem("MapChip", when: "Чип над картой: нажимаемый 44 (кружок слева 8) и справочный 36 (слева 14).") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
                     MapChip(glyph: .accent("car.fill"), title: "Машина · 350 м") {}
                     MapChip(title: "12 мин · 4 км", caption: "через 18:40") {}
                     MapChip(glyph: .quiet("eye.fill"), title: "Видят: Мама")
                     MapChip(title: "Батарея садится")
                 }
             }
-            CatalogItem("IconBadge", when: "Знак строки: цвет по смыслу (Theme.Icon), круг quietFill.") {
-                HStack(spacing: 12) {
-                    IconBadge(symbol: "house.fill", tint: Theme.Icon.home)
-                    IconBadge(symbol: "briefcase.fill", tint: Theme.Icon.work)
-                    IconBadge(symbol: "clock", tint: Theme.accent)
-                    IconBadge(symbol: Icon.fines, tint: Theme.warning)
+            CatalogItem("IconBadge / IconTile", when: "Цветная плитка — только место, топливо, камера и «требует внимания»; остальное — нейтральная. Тон задаётся явно. Выбранный чип — белая плитка; тип камеры — монета цвета типа; неприменимое — тихий круг.") {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    HStack(spacing: Theme.Space.gap) {
+                        ForEach(IconTone.allCases, id: \.self) { tone in
+                            IconTile(symbol: Self.catalogSymbol(tone), tone: tone)
+                        }
+                    }
+                    HStack(spacing: Theme.Space.gap) {
+                        IconBadge(symbol: "camera.fill", size: RowMetrics.badge)
+                        IconBadge(symbol: "shield.lefthalf.filled", size: RowMetrics.badge, tone: .red)
+                        IconBadge(symbol: "house.fill", tint: Theme.textTertiary, size: RowMetrics.badge)
+                    }
+                    HStack(spacing: Theme.Space.gap) {
+                        ChoiceChip(title: "Метан", systemImage: "flame.fill", tone: Venue.Kind.cng.tone, isSelected: false) {}
+                        ChoiceChip(title: "Метан", systemImage: "flame.fill", tone: Venue.Kind.cng.tone, isSelected: true) {}
+                    }
                 }
             }
+        }
+    }
+
+    private static func catalogSymbol(_ tone: IconTone) -> String {
+        switch tone {
+        case .neutral: return "gearshape.fill"
+        case .blue: return "house.fill"
+        case .teal: return "flame.fill"
+        case .green: return "bolt.car.fill"
+        case .amber: return "briefcase.fill"
+        case .red: return Icon.ownCamera
         }
     }
 
@@ -378,7 +406,7 @@ struct DesignCatalogPage: View {
     private var signsSection: some View {
         CatalogSection("Знак ограничения", note: "Кегль и обводка — от диаметра; ≈ и пунктир — лимит предположен.") {
             CatalogItem("SpeedLimitSign", when: "HUD (42), карточка проезда (44).") {
-                HStack(spacing: 16) {
+                HStack(spacing: Theme.Space.edge) {
                     SpeedLimitSign(limit: 40)
                     SpeedLimitSign(limit: 60)
                     SpeedLimitSign(limit: 100, diameter: 52)
@@ -391,12 +419,12 @@ struct DesignCatalogPage: View {
     // MARK: - Маркеры камер
 
     private var markersSection: some View {
-        CatalogSection("Маркеры камер · вариант C «Точка»",
-                       note: "Камера вне пути — точка, на пути — булавка. Тренога — янтарный ромб. Красный — только тревога.") {
-            CatalogItem("CameraMarkerLook: все облики", when: "Ни одна камера не пропадает: спокойная — точка, но видна.") {
-                VStack(alignment: .leading, spacing: 12) {
+        CatalogSection("Маркеры камер · «Яркие камеры»",
+                       note: "Камера из базы — в цвете типа: диск вне пути, булавка на пути. Отметка водителей — ромб: свежая янтарная, погасшая серая. Тревога — красная, крупнее всех.") {
+            CatalogItem("CameraMarkerLook: все облики", when: "Ни одна камера не пропадает и не бывает серой; серой бывает только погасшая отметка водителей.") {
+                VStack(alignment: .leading, spacing: Theme.Space.inset) {
                     ForEach(Self.markerTypes, id: \.self) { kind in
-                        HStack(alignment: .bottom, spacing: 14) {
+                        HStack(alignment: .bottom, spacing: Theme.Space.inset) {
                             ForEach(CameraMarkerLook.rasters(kind.glyph), id: \.suffix) { look in
                                 Image(uiImage: CameraIconArt.marker(kind.glyph, look: look))
                             }
@@ -414,15 +442,15 @@ struct DesignCatalogPage: View {
     private var trafficSection: some View {
         CatalogSection("Пробки · «Сигнал»", note: "Днём тяжелее — темнее; «обычно» — смесь с полотном дороги.") {
             CatalogItem("TrafficPalette", when: "Слой пробок и полоса маршрута; не красный камеры.") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
                     ForEach(1...4, id: \.self) { level in
                         let pair = TrafficPalette.level(level)
                         let usual = TrafficPalette.usual(pair)
-                        HStack(spacing: 10) {
+                        HStack(spacing: Theme.Space.gap) {
                             Capsule().fill(Theme.adaptive(pair.day, pair.night)).frame(width: 80, height: 8)
                             Capsule().fill(Theme.adaptive(usual.day, usual.night)).frame(width: 56, height: 6)
                             Text(verbatim: ["свободно", "медленно", "пробка", "стоят"][level - 1])
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .regular))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -457,7 +485,7 @@ struct DesignCatalogPage: View {
                     .statCard()
             }
             CatalogItem("Chart + ChartStyle", when: "Линия профиля: площадь, сетка по Y, подписи 12, выбор — выноска.") {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.Space.inset) {
                     CardHeader(title: "Скорость по маршруту") { ChartHint() }
                     Chart {
                         ForEach(Self.demoSpeeds, id: \.km) { point in
@@ -501,7 +529,7 @@ struct DesignCatalogPage: View {
                 ])
             }
             CatalogItem("MeterBar", when: "Полоса прогресса вместо ProgressView(value:).") {
-                VStack(spacing: 10) {
+                VStack(spacing: Theme.Space.inset) {
                     MeterBar(value: 0.35)
                     MeterBar(value: 0.8, tint: Theme.danger)
                 }
@@ -513,16 +541,16 @@ struct DesignCatalogPage: View {
 
     private var paletteSection: some View {
         CatalogSection("Палитра Theme", note: "Цвета — только токены Theme; контраст проверяет PaletteTests.") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Theme.Space.gap)], spacing: Theme.Space.gap) {
                 ForEach(Self.swatches, id: \.name) { swatch in
-                    VStack(alignment: .leading, spacing: 4) {
-                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                        RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                             .fill(swatch.color)
                             .frame(height: 36)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                                 .strokeBorder(Theme.stroke, lineWidth: 1))
                         Text(verbatim: swatch.name)
-                            .font(.rounded(12, .medium))
+                            .font(.ui(12, .regular))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -553,13 +581,13 @@ private struct CatalogSection<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: title)
-                    .font(.rounded(19, .bold))
+                    .font(.ui(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(verbatim: note)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -581,13 +609,13 @@ private struct CatalogItem<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: name)
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.accent)
                 Text(verbatim: when)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

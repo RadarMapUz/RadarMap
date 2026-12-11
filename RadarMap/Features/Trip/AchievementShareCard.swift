@@ -6,8 +6,9 @@
 //
 //  Километрами и рейтингом делятся редко, а вот взятой планкой — охотно:
 //  это про человека, а не про цифру. Карточка живёт на общем каркасе
-//  (ShareCardShell), поэтому шапка, футер и оба формата у неё те же, что у
-//  поездки и периода, — три темы, один визуальный язык.
+//  (ShareCardShell): шапка, подвал и оба формата те же, что у поездки и
+//  периода. Значок — плоский круг без ореола; пожизненные цифры — одной
+//  строкой, а не плитками.
 //
 //  Делиться можно только ВЗЯТЫМ достижением: картинка «осталось 170 км»
 //  никому не интересна, а полоса прогресса наружу выглядит как жалоба.
@@ -23,53 +24,65 @@ struct AchievementShareCard: View {
 
     var body: some View {
         ShareCardShell(subtitle: String(localized: "Достижение"), format: format) {
-            Spacer(minLength: 24)
-
+            Spacer(minLength: Theme.Space.section)
             ZStack {
                 Circle()
-                    .fill(Theme.quietFill)
-                    .frame(width: 210, height: 210)
-                Circle()
-                    .fill(Theme.accent)
+                    .fill(Theme.accentFill)
                     .frame(width: 150, height: 150)
-                    .shadow(color: Theme.accent.opacity(0.55), radius: 26)
                 Image(systemName: badge.icon)
-                    .font(.system(size: 66, weight: .semibold))
-                    .foregroundStyle(Theme.background)
+                    .font(.uiFree(64, .semibold))
+                    .foregroundStyle(Theme.onAccentFill)
             }
-
+            .accessibilityHidden(true)
             Text(badge.title)
-                .font(.system(size: 40, weight: .heavy))
-                .foregroundStyle(.white)
+                .font(.uiFree(TypeRole.figure, .bold))
+                .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
-                .padding(.top, 24)
-                .padding(.horizontal, 32)
-
+                .padding(.top, Theme.Space.section)
+                .padding(.horizontal, Theme.Space.section)
             Text("Достижение получено")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-                .padding(.top, 6)
+                .font(.uiFree(19, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, Theme.Space.gap)
+            Spacer(minLength: Theme.Space.edge)
+            Text(facts)
+                .font(.uiFree(15))
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Theme.Space.section)
+                .padding(.bottom, Theme.Space.edge)
+        }
+    }
 
-            Spacer(minLength: 20)
+    /// «12 400 км всего · 350 проездов в лимите · 18 поездок подряд без штрафа»:
+    /// число — по локали приложения, слово — по правилам множественного числа.
+    private var facts: String {
+        [Formatting.distance(lifetime.distanceMeters) + " " + String(localized: "всего"),
+         Self.count(lifetime.camerasInLimit) + " " + Self.inLimitLabel(lifetime.camerasInLimit),
+         Self.count(lifetime.bestStreak) + " " + Self.streakLabel(lifetime.bestStreak)]
+            .joined(separator: " · ")
+    }
 
-            HStack(spacing: 0) {
-                ShareMetric(value: Formatting.distance(lifetime.distanceMeters),
-                            label: String(localized: "всего"),
-                            icon: "point.topleft.down.to.point.bottomright.curvepath",
-                            tint: Theme.success)
-                ShareMetricDivider()
-                ShareMetric(value: "\(lifetime.camerasInLimit)",
-                            label: String(localized: "проездов в лимите"),
-                            icon: "checkmark.shield.fill", tint: Theme.accent)
-                ShareMetricDivider()
-                ShareMetric(value: "\(lifetime.bestStreak)",
-                            label: String(localized: "поездок подряд без штрафа"),
-                            icon: Icon.record, tint: Theme.warning)
-            }
-            .shareMetricsTile()
-            .padding(.bottom, 4)
+    private static func count(_ value: Int) -> String {
+        Formatting.unbreakable(Formatting.decimal(Double(value), digits: 0))
+    }
+
+    static func inLimitLabel(_ count: Int) -> String {
+        switch PluralRu.form(count) {
+        case .one:  String(localized: "проезд в лимите")
+        case .few:  String(localized: "проезда в лимите")
+        case .many: String(localized: "проездов в лимите")
+        }
+    }
+
+    static func streakLabel(_ count: Int) -> String {
+        switch PluralRu.form(count) {
+        case .one:  String(localized: "поездка подряд без штрафа")
+        case .few:  String(localized: "поездки подряд без штрафа")
+        case .many: String(localized: "поездок подряд без штрафа")
         }
     }
 }

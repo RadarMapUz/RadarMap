@@ -16,24 +16,24 @@ struct ArrivalTargetQuestion: View {
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            HStack(alignment: .top, spacing: Theme.Space.inset) {
                 IconBadge(symbol: "clock.fill", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(String(format: String(localized: "Вам нужно быть на работе к %@?"),
                                 Formatting.clock(minuteOfDay: minute)))
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Тогда в дороге будет видно, успеваете ли: «с запасом» или «впритык». Срок останется на телефоне.")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 10) {
-                SecondaryButton(title: "Нет", touch: .cancel) { onAnswer(false) }
-                SecondaryButton(title: "Да", systemImage: "checkmark") { onAnswer(true) }
+            HStack(spacing: Theme.Space.gap) {
+                PillButton(title: String(localized: "Нет"), style: .quiet, fill: true, touch: .cancel) { onAnswer(false) }
+                PillButton(title: String(localized: "Да"), systemImage: "checkmark", fill: true) { onAnswer(true) }
             }
         }
         .statCard()
@@ -46,23 +46,23 @@ struct DepartureReminderOffer: View {
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            HStack(alignment: .top, spacing: Theme.Space.inset) {
                 IconBadge(symbol: "bell.fill", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text("Напоминать, когда выезжать?")
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "По будням, за %lld мин до выезда — только когда выехать в другое время выгоднее или нужно успеть к сроку. По вашим поездкам, на телефоне."),
                                 AppConfig.departureReminderLeadMinutes))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 10) {
-                SecondaryButton(title: "Не нужно") { onAnswer(false) }
-                SecondaryButton(title: "Напоминать", systemImage: "bell") { onAnswer(true) }
+            HStack(spacing: Theme.Space.gap) {
+                PillButton(title: String(localized: "Не нужно"), style: .quiet, fill: true) { onAnswer(false) }
+                PillButton(title: String(localized: "Напоминать"), systemImage: "bell", fill: true) { onAnswer(true) }
             }
         }
         .statCard()

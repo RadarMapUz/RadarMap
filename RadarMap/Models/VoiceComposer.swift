@@ -12,7 +12,7 @@
 //  никогда: «metr» + «dan» на стыке звучит как два человека, поэтому
 //  суффиксная форма — отдельный отрывок.
 //
-//  nil означает «целиком собрать нельзя» (расстояние вне записанных ступеней,
+//  nil означает «целиком собрать нельзя» (расстояние без ступени,
 //  скорость за 299, секунды без минут) — тогда фраза идёт синтезатором вся.
 //  Половины фразы записью не бывает.
 //
@@ -139,6 +139,11 @@ nonisolated enum VoiceComposer {
         case .reportQueuedServer:     return ["p.server_down", .comma, "w.send_later"]
         case .offline:                return ["p.offline"]
         case .tooOften:               return ["p.too_often"]
+        case .reportTooSoon:          return ["p.report_too_soon"]
+        case .reportTooSoonQueued:    return ["p.report_too_soon_queued"]
+        case .reportTooManyActive:    return ["p.report_too_many_active"]
+        case .reportDailyCap:         return ["p.report_daily_cap"]
+        case .reportIpCap:            return ["p.report_ip_cap"]
         case .reportRefused:          return ["p.report_refused"]
         case .serverDown:             return ["p.server_down"]
         case .reportsDisabled:        return ["p.reports_disabled"]
@@ -230,12 +235,11 @@ nonisolated enum VoiceComposer {
 /// новая ступень значит новый отрывок у диктора, поэтому список живёт здесь,
 /// рядом со сценарием, а не в AppConfig.
 ///
-/// Ступени — то, что приложение произносит на самом деле: камера округляет
-/// до 50 м ближе 400 м и до 100 м дальше (радиус не больше 1,5 км), манёвр —
-/// до 50/100 м в пределах 900 м, лимит впереди — до 50 м в 100–400 м,
-/// пробка — до 100 м в пределах 1,5 км. Километры говорят так, как говорят
-/// навигаторы: «километр», «полтора километра»; 1,2 км звучит как километр
-/// (ошибка округления ≤ 25 %, иначе фраза идёт синтезатором).
+/// Ступени — ядро записи (решение владельца 10.12): 50, 100, 200…500 м и
+/// километр. Расстояние называется ближайшей ступенью ВНИЗ: названное
+/// никогда не больше настоящего, камера не ближе, чем сказал голос. Ошибка
+/// больше трети (800–900 м) — фразу целиком читает
+/// синтезатор, точным числом.
 nonisolated enum VoiceDistance {
 
     enum Form: Sendable {
@@ -248,18 +252,16 @@ nonisolated enum VoiceDistance {
         case about
     }
 
-    static let steps = [50, 100, 150, 200, 250, 300, 350, 400, 500, 600, 700, 800, 900, 1000, 1500]
+    static let steps = [50, 100, 200, 300, 400, 500, 1000]
 
     /// Наибольшая допустимая ошибка ступени относительно расстояния.
-    static let maxRelativeError = 0.25
+    static let maxRelativeError = 0.34
 
-    /// Ближайшая записанная ступень или nil (дальше 25 % от любой).
+    /// Наибольшая ступень не дальше `meters` или nil (ошибка больше трети).
     static func step(for meters: Int) -> Int? {
-        guard meters > 0, let best = steps.min(by: { abs($0 - meters) < abs($1 - meters) }) else {
-            return nil
-        }
-        guard Double(abs(best - meters)) <= Double(meters) * maxRelativeError else { return nil }
-        return best
+        guard meters > 0, let below = steps.last(where: { $0 <= meters }) else { return nil }
+        guard Double(meters - below) <= Double(meters) * maxRelativeError else { return nil }
+        return below
     }
 
     static func segment(meters: Int, form: Form) -> SegmentID? {

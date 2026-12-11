@@ -57,6 +57,10 @@ final class SpeedLimitService {
     /// решает, кричать ли о камере: иначе один шумный фикс на «превысил на 1 км»
     /// поднимал спокойный анонс до сирены.
     private(set) var isOverspeedingSustained = false
+    /// Порог превышения на последнем тике (OverspeedThreshold.line); nil — лимита
+    /// нет. Только для гистерезиса заливки прибора (TripScreenLayout.speedIsOver):
+    /// без наблюдения — читают его те же вью, что уже перерисовывает скорость.
+    @ObservationIgnored private(set) var overspeedLine: Double?
 
     /// Голос «Превышение скорости» — подключается в AppEnvironment.
     @ObservationIgnored var onOverspeed: (() -> Void)? {
@@ -111,15 +115,41 @@ final class SpeedLimitService {
         self.settings = settings
     }
 
-    /// Лимит дороги у произвольной точки (карточка камеры). nil — данных нет.
+    /// Итоговый известный лимит в точке камеры: берём более строгий из OSM и
+    /// собственного лимита камеры, когда есть оба.
+    ///
+    /// Почему минимум:
+    /// • на трассах OSM держит 100 сквозь сёла, а камера стоит на 60/70 —
+    ///   меньшее значение предупредит до штрафа;
+    /// • в областных центрах в OSM встречаются устаревшие теги 70 до реформы
+    ///   апреля 2023 года, а камера знает 60;
+    /// • в зонах 30/40/50 у школ и на официальных снижениях 80 (Камчик)
+    ///   собственный лимит камеры может быть выше — тогда побеждает OSM.
+    nonisolated static func effectiveLimit(roadLimit: Int?, cameraLimit: Int?) -> Int? {
+        switch (roadLimit, cameraLimit) {
+        case (let road?, let cam?): return min(road, cam)
+        case (let road?, nil):      return road
+        case (nil, let cam?):       return cam
+        case (nil, nil):            return nil
+        }
+    }
+
+    /// Лимит дороги у произвольной точки (без данных конкретной камеры). nil — данных нет.
     func limit(near coordinate: CLLocationCoordinate2D) -> Int? {
         index?.limit(near: coordinate)
     }
 
-    /// То же, но с предположением по классу дороги, когда OSM молчит.
+    /// Известный лимит в точке камеры: OSM + собственный `speedLimit` камеры.
+    /// Без догадок по классу дороги (для карточки камеры и баннера CarPlay).
+    func knownLimit(for camera: Camera) -> Int? {
+        Self.effectiveLimit(roadLimit: index?.limit(near: camera.coordinate),
+                            cameraLimit: camera.speedLimit)
+    }
+
+    /// То же, но с предположением по классу дороги, когда и OSM, и камера молчат.
     /// Возвращает и признак «предположено» — его обязан показать вызывающий.
     func limit(for camera: Camera) -> (kmh: Int, isAssumed: Bool)? {
-        if let known = index?.limit(near: camera.coordinate) { return (known, false) }
+        if let known = knownLimit(for: camera) { return (known, false) }
         guard let assumed = camera.roadClass.assumedLimitKmhOffline else { return nil }
         return (assumed, true)
     }
@@ -341,8 +371,18 @@ final class SpeedLimitService {
     /// ему нужно знать, скажем ли мы о камере.
     func update(coordinate: CLLocationCoordinate2D, course: CLLocationDirection,
                 speedKmh: Double, fallbackClass: RoadClass = .unknown,
-                inSettlement: Bool = true, cameraAhead: Bool = false) {
-        guard settings.speedLimitsEnabled, let index else {
+                inSettlement: Bool = true, cameraAhead: Bool = false,
+                cameraLimit: Int? = nil) {
+        guard settings.speedLimitsEnabled else {
+            currentLimit = nil; isCurrentLimitAssumed = false; clearOverspeed()
+            overspeedRun.reset()
+            currentRoadHit = nil
+            return
+        }
+        // Лимит камеры действует только пока камера реально впереди в радиусе
+        // оповещения: после проезда возвращаемся к лимиту самой дороги.
+        let effectiveCameraLimit = cameraAhead ? cameraLimit : nil
+        guard index != nil || effectiveCameraLimit != nil else {
             currentLimit = nil; isCurrentLimitAssumed = false; clearOverspeed()
             overspeedRun.reset()
             currentRoadHit = nil
@@ -355,22 +395,32 @@ final class SpeedLimitService {
         // найденную дорогу: стоя мы с неё не съехали, и снап картинки не
         // должен отлипать на каждом светофоре.
         if speedKmh >= 8, course >= 0 {
-            if let hit = index.matchHit(coordinate, courseDegrees: course) {
+            if let hit = index?.matchHit(coordinate, courseDegrees: course) {
                 currentRoadHit = hit
-                if hit.limit != currentLimit { currentLimit = hit.limit }
+                let resolved = Self.effectiveLimit(roadLimit: hit.limit,
+                                                   cameraLimit: effectiveCameraLimit) ?? hit.limit
+                if resolved != currentLimit { currentLimit = resolved }
                 if isCurrentLimitAssumed { isCurrentLimitAssumed = false }
                 missCount = 0
             } else {
                 currentRoadHit = nil
-                missCount += 1
-                if missCount >= 4 {
-                    // Данных по дороге нет — предполагаем по классу. Раньше
-                    // здесь наступал nil, и вместе с ним пропадали превышение,
-                    // рейтинг и голос о камере в режиме по умолчанию.
-                    let assumed = fallbackClass.assumedLimitKmh(inSettlement: inSettlement)
-                    if assumed != currentLimit { currentLimit = assumed }
-                    if isCurrentLimitAssumed != (assumed != nil) {
-                        isCurrentLimitAssumed = assumed != nil
+                if let camLimit = effectiveCameraLimit {
+                    // В OSM maxspeed нет (половина камер страны), но база знает
+                    // лимит самой камеры — показываем его сразу без догадки «≈».
+                    if camLimit != currentLimit { currentLimit = camLimit }
+                    if isCurrentLimitAssumed { isCurrentLimitAssumed = false }
+                    missCount = 0
+                } else {
+                    missCount += 1
+                    if missCount >= 4 {
+                        // Данных по дороге нет — предполагаем по классу. Раньше
+                        // здесь наступал nil, и вместе с ним пропадали превышение,
+                        // рейтинг и голос о камере в режиме по умолчанию.
+                        let assumed = fallbackClass.assumedLimitKmh(inSettlement: inSettlement)
+                        if assumed != currentLimit { currentLimit = assumed }
+                        if isCurrentLimitAssumed != (assumed != nil) {
+                            isCurrentLimitAssumed = assumed != nil
+                        }
                     }
                 }
             }
@@ -393,6 +443,7 @@ final class SpeedLimitService {
         let line = OverspeedThreshold.line(limitKmh: limit, cameraAhead: cameraAhead,
                                            userTolerance: settings.overspeedTolerance)
         let over = speedKmh > line
+        overspeedLine = line
         if over != isOverspeeding { isOverspeeding = over }
         overspeedRun.note(kmh: speedKmh, over: over, at: now)
 
@@ -520,6 +571,7 @@ final class SpeedLimitService {
     /// Флаги — только на изменение: @Observable будит подписчиков на каждую
     /// запись, а тик без лимита на дороге без maxspeed — почти каждый тик.
     private func clearOverspeed() {
+        overspeedLine = nil
         if isOverspeeding { isOverspeeding = false }
         if isOverspeedingSustained { isOverspeedingSustained = false }
     }

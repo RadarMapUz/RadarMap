@@ -35,7 +35,7 @@ struct WatchHUDView: View {
     // MARK: - Поездка
 
     private var tripHUD: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Theme.Space.tight) {
             if session.isLinkLost {
                 lostRow
             } else {
@@ -46,7 +46,7 @@ struct WatchHUDView: View {
             Spacer(minLength: 0)
             reportButton
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Theme.Space.tight)
         .animation(.easeOut(duration: 0.25), value: session.alertLevel)
     }
 
@@ -54,14 +54,17 @@ struct WatchHUDView: View {
     @ViewBuilder
     private var cameraRow: some View {
         if let distance = session.distanceMeters {
-            HStack(spacing: 8) {
-                // Значок «Монета» типа (29.C) — как на карте и в HUD телефона, по
-                // правилам C (93): графит камеры, янтарный ромб треноги и
-                // радара, красный — только у самой камеры.
+            HStack(spacing: Theme.Space.gap) {
+                // Значок «Монета» типа (29.C) — как на карте и в HUD телефона
+                // (CameraEmblem): цвет типа, ромб треноги и радара — янтарный
+                // свежей отметки или графитовый погасшей, у самой камеры —
+                // облик тревоги.
                 let glyph = CameraGlyph(symbol: session.cameraSymbol) ?? .camera
                 let alert = AlertLadder.tone(level: session.alertLevel) == .atCamera
-                CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert, dark: true)),
-                               ink: color(CameraEmblem.ink(glyph, alert: alert)), side: 30)
+                let live = session.cameraLive
+                CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert, active: live)),
+                               ink: color(CameraEmblem.ink(glyph, alert: alert, active: live)),
+                               rim: color(CameraEmblem.rim(glyph, alert: alert, active: live)), side: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(distanceText(distance))
                         .font(.widgetNumeral(38))
@@ -70,14 +73,14 @@ struct WatchHUDView: View {
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     Text(session.cameraTitle ?? String(localized: "до камеры"))
-                        .font(.widget(15, .medium))
+                        .font(.widget(15, .semibold))
                         .foregroundStyle(WatchTheme.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
         } else {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 Image(systemName: "checkmark.shield.fill")
                     .font(.widget(15, .bold))
                     .foregroundStyle(WatchTheme.onFill)
@@ -96,8 +99,8 @@ struct WatchHUDView: View {
 
     /// Нет связи с iPhone: время последних данных, расстояния нет.
     private var lostRow: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+            HStack(spacing: Theme.Space.tight) {
                 Image(systemName: "iphone.slash")
                     .font(.widget(15, .bold))
                     .foregroundStyle(WatchTheme.warning)
@@ -123,9 +126,9 @@ struct WatchHUDView: View {
     /// Скорость (в тревоге или при превышении) слева, знак ограничения справа.
     /// Высота строки постоянная: знак держит её и без скорости.
     private var speedRow: some View {
-        HStack(alignment: .center, spacing: 6) {
+        HStack(alignment: .center, spacing: Theme.Space.tight) {
             if let speed = session.speedKmh, !session.isLinkLost {
-                HStack(alignment: .lastTextBaseline, spacing: 3) {
+                HStack(alignment: .lastTextBaseline, spacing: Theme.Space.tight) {
                     Text("\(speed)")
                         .font(.widgetNumeral(30))
                         .monospacedDigit()
@@ -153,18 +156,18 @@ struct WatchHUDView: View {
         Button {
             if session.report == .undoable { session.cancelReport() } else { session.sendReport() }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Theme.Space.tight) {
                 Image(systemName: reportSymbol)
                     .font(.widget(15, .bold))
                     .accessibilityHidden(true)
                 reportTitle
-                    .font(.widget(15, .heavy))
+                    .font(.widget(15, .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(reportForeground)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(reportFill, in: Capsule())
+            .background(reportFill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(.plain)
         // Двойное касание пальцами — тоже «Радар!» (watchOS 11): меньше
@@ -178,7 +181,7 @@ struct WatchHUDView: View {
     // MARK: - Ожидание
 
     private var idleView: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Space.gap) {
             Image(systemName: "car.fill")
                 .font(.widget(30))
                 .foregroundStyle(WatchTheme.secondary)
@@ -192,7 +195,7 @@ struct WatchHUDView: View {
                 .foregroundStyle(WatchTheme.secondary)
                 .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Theme.Space.gap)
     }
 
     // MARK: - Помощники
@@ -264,7 +267,7 @@ private struct WatchLimitSign: View {
 
     var body: some View {
         Text("\(limit)")
-            .font(.widgetFigure(size * 0.42, .heavy, rounded: true))
+            .font(.widgetFigure(size * 0.42, .bold, rounded: true))
             .foregroundStyle(WatchTheme.signInk)
             .minimumScaleFactor(0.6)
             .frame(width: size, height: size)

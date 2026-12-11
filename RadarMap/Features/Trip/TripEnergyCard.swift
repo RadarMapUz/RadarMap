@@ -46,28 +46,28 @@ struct TripEnergyCard: View {
                                       : EnergyText.dayLine(use))
         let formula = EnergyText.formula(use, model: model)
         let notes = EnergyText.notes(use, model: model)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
+        return VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            HStack(alignment: .top, spacing: Theme.Space.inset) {
                 IconBadge(symbol: model.usesBattery ? Icon.charge : Icon.fuel, tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(headline)
                         .font(.numeral(19, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(fuels, id: \.self) { fuel in
                         Text(EnergyText.part(fuel, of: use))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if atCurrentPrice {
                         Text("по нынешней цене")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     if use.beyondRangeTrips > 0 {
                         Label("Длиннее реального запаса — нужна зарядка в пути.", systemImage: "bolt.car.fill")
-                            .font(.rounded(12, .semibold))
+                            .font(.ui(12, .semibold))
                             .foregroundStyle(Theme.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -80,24 +80,24 @@ struct TripEnergyCard: View {
                 Button {
                     withMotion(Motion.standard) { expanded.toggle() }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Theme.Space.tight) {
                         Label("Как посчитано", systemImage: "function")
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.down")
                             .rotationEffect(.degrees(expanded ? 180 : 0))
                             .accessibilityHidden(true)
                     }
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
                 }
                 .buttonStyle(PressableStyle(.row))
                 .accessibilityValue(expanded ? Text("раскрыто") : Text("свёрнуто"))
                 if expanded {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         ForEach(Array((formula + notes).enumerated()), id: \.offset) { _, line in
                             Text(line)
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -106,7 +106,7 @@ struct TripEnergyCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard(padding: 14)
         #if DEBUG
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-energyFormula") { expanded = true } }
         #endif
@@ -134,20 +134,20 @@ struct PeriodEnergyRow: View {
 
     var body: some View {
         let lines = Self.lines(use, model: model, current: atCurrentPrice, journal: journal)
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: model.usesBattery ? Icon.charge : Icon.fuel, tint: Theme.textSecondary, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(lines.title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(lines.detail)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach([lines.estimate, lines.allPetrol, lines.measured].compactMap { $0 }, id: \.self) { extra in
                     Text(extra)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -155,12 +155,12 @@ struct PeriodEnergyRow: View {
             Spacer(minLength: 0)
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard(padding: 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: EnergyText.spoken(
             [lines.title, lines.detail, lines.estimate, lines.allPetrol, lines.measured].compactMap { $0 }.joined(separator: ". "))))

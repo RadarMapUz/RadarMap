@@ -18,6 +18,7 @@
 //
 
 import CarPlay
+import CoreLocation
 import SwiftUI
 import os
 
@@ -56,6 +57,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// этап, который на нём показан (CarPlaySceneDelegate+Report).
     var reportBanner: CPNavigationAlert?
     var reportShown: (serial: Int, sent: Bool)?
+    /// «Радар!» нажат поверх баннера камеры: выбор и «Отменить» встают над ней.
+    var reportOverCamera = false
+    /// Карточка «не ушло» какого черновика уже показана баннером.
+    var reportNoticeSerial: Int?
     /// Открыта сетка «Пост ДПС / ДТП» (до iOS 27).
     var reportGridOpen = false
     /// Вопрос ждёт остановки: скорость — не наблюдаемое событие, проверяем
@@ -69,8 +74,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Клавиатура сейчас недоступна (на ходу в большинстве машин). Поиск по
     /// адресу тогда — только на стоянке (Руководство CarPlay, стр. 25, 51).
     var keyboardLimited = false
-    /// Поездка и маршрут на прошлой сверке шаблона — по их началу снимаем
-    /// поправку «+ / −» (DriveCamera.biasResets).
+    /// Поездка и маршрут на прошлой сверке шаблона: по началу поездки
+    /// снимаем поправку «+ / −» (DriveCamera.biasResets).
     var lastNavigation: (trip: Bool, route: Bool) = (false, false)
     /// «■» на ходу, пока на экране камера: вопрос «Завершить?» ждёт её конца.
     var endConfirmAskedAt: Date?
@@ -146,6 +151,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         _ = HitchWatch.drain()
         HitchWatch.setCounting(true)
         connectedAt = Date()
+        seatedAt = nil
+        destinationAlert = nil
         // Новая сцена выбора ещё не показала: флаг старой сцены, чей
         // didDisconnect пришёл позже и вышел как устаревший, здесь снимается.
         env.route.choiceShownInCar = false
@@ -344,6 +351,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         CarThemeSource.shared.signal(dark: dark, fromMain: true)
         model.carIsDark = dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
+        // Плитки «Поиска на ходу» нарисованы под прежнюю тему.
+        movingList?.updateSections([movingSection()])
     }
 
     /// Сторож застывшего окна. 11.10 кнопки шаблона жили, а картинка в окне
@@ -476,6 +485,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         set { Self.destinationOfferedAt = newValue ? Date() : nil }
     }
     var offerTask: Task<Void, Never>?
+    /// Где сели: первая точка после подключения. Догадка смотрит от неё, а
+    /// не от точки, где машина уже на ходу (DestinationGuess.origin).
+    var seatedAt: CLLocationCoordinate2D?
+    /// Баннер «Куда едем?» на экране: снятый системой — вернётся.
+    var destinationAlert: CPNavigationAlert?
 
     // MARK: - Выбор маршрута после остановки
 

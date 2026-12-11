@@ -132,7 +132,7 @@ struct FinesScreen: View {
         let counted = items.filter(\.pass.countsTowardFines)
         let possibleSum = counted.reduce(0.0) { $0 + $1.fine }
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
                 summaryCard(ledger, possibleSum: possibleSum, possibleCount: counted.count)
                 Picker("", selection: $tab) {
                     Text("Могут прийти").tag(FinesTab.possible)
@@ -147,7 +147,7 @@ struct FinesScreen: View {
                 }
                 footnote
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .backport.scrollEdgeEffectStyle(.hard, for: .top)
         .background(Theme.background)
@@ -168,14 +168,7 @@ struct FinesScreen: View {
             }
         }
         .navigationDestination(item: $selectedPass) { passPage($0) }
-        .navigationDestination(isPresented: $explainerOpen) {
-            ScrollView {
-                FinesExplainer(interval: explainerInterval).padding(16)
-            }
-            .background(Theme.background)
-            .navigationTitle("Как считаем")
-            .navigationBarTitleDisplayMode(.inline)
-        }
+        .navigationDestination(isPresented: $explainerOpen) { ItogiMethodPage() }
         .sheet(item: $entry) { request in FineEntrySheet(request: request) }
         .onAppear {
             // Один раз на показ экрана, а не на каждый возврат из проезда.
@@ -195,16 +188,9 @@ struct FinesScreen: View {
         }
     }
 
-    /// Проезд — следующим уровнем стека, с окном оценки для «А если бы».
-    @ViewBuilder private func passPage(_ payload: PassMapPayload) -> some View {
-        switch request.window {
-        case .period(let period, let anchor):
-            PassDetailView(pass: payload.pass, track: payload.record.trackPoints, record: payload.record,
-                           days: env.trip.days, interval: period.interval(containing: anchor),
-                           period: period)
-        case .recent:
-            PassDetailView(pass: payload.pass, track: payload.record.trackPoints, record: payload.record)
-        }
+    /// Проезд — следующим уровнем стека.
+    private func passPage(_ payload: PassMapPayload) -> some View {
+        PassDetailView(pass: payload.pass, track: payload.record.trackPoints, record: payload.record)
     }
 
     // MARK: - Шапка
@@ -235,15 +221,15 @@ struct FinesScreen: View {
     /// Одна шапка на обе вкладки: оценка крупно, факты постановлений мелко.
     private func summaryCard(_ ledger: FineLedger, possibleSum: Double, possibleCount: Int) -> some View {
         let owes = ledger.toPay > 0 || ledger.unknownAmountCount > 0
-        return VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text("Могут прийти")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                 // Оценка — тем же форматом, что в «Итогах» (Formatting.money):
                 // одно число не пишется на двух экранах по-разному.
                 Text(possibleSum > 0 ? "≈\u{00A0}" + Formatting.money(possibleSum) : String(localized: "ничего"))
-                    .font(.numeral(30, .heavy))
+                    .font(.numeral(30, .bold))
                     .foregroundStyle(possibleSum > 0 ? Theme.danger : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
@@ -252,17 +238,17 @@ struct FinesScreen: View {
                       ? String(format: String(localized: "оценка по %@"), ItogiWords.passesDative(possibleCount))
                       : String(localized: "оценка по проездам с достоверным лимитом"))
                      + " · " + windowTitle)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(windowSource)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if owes || ledger.arrivedCount > 0 {
                 Divider().overlay(Theme.stroke)
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: Theme.Space.edge) {
                     if owes {
                         figure(title: String(localized: "К оплате"),
                                value: ledger.toPay > 0 ? FineFormat.money(ledger.toPay)
@@ -302,18 +288,18 @@ struct FinesScreen: View {
     }
 
     private func figure(title: String, value: String, caption: String?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(title)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
             Text(value)
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if let caption {
                 Text(caption)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -340,27 +326,18 @@ struct FinesScreen: View {
         }
     }
 
+    /// Одна сноска на экран (docs/design_language.md, 4.9): что суммы —
+    /// оценка, а не постановления, и где хранятся штрафы. Номер машины не
+    /// уходит никуда — это сказано в форме, где его вводят.
     private var footnote: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Где хранится — по iCloud: штрафы уходят в личный iCloud, когда он включён.
-            (env.cloud.isEnabled ? Text("Хранится на телефоне и в вашем iCloud")
-                                 : Text("Хранится только на телефоне"))
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
-            // Штрафы уходят в личный iCloud, когда он включён (CloudKind.fine);
-            // госномер — никогда (deviceOnlySettingKeys).
-            SettingsExplainer([
-                "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении.",
-                "«Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом. Рейтинг от отметок не меняется.",
-                env.cloud.isEnabled
-                    ? "Штрафы хранятся на телефоне и в вашем iCloud — у разработчика их нет. Номер машины никуда не отправляется."
-                    : "Штрафы хранятся только на телефоне. Номер машины никуда не отправляется.",
-            ])
-            .statCard()
-        }
-        .padding(.top, 4)
+        (env.cloud.isEnabled
+            ? Text("Суммы — оценка, а не постановления. Штрафы хранятся на телефоне и в вашем iCloud.")
+            : Text("Суммы — оценка, а не постановления. Штрафы хранятся только на телефоне."))
+            .font(.ui(12, .semibold))
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.Space.tight)
     }
 
     // MARK: - Оплатить

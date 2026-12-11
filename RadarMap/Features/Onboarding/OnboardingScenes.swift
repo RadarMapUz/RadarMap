@@ -41,7 +41,7 @@ struct OnboardingRoadScene: View {
                   seconds: seconds, moving: moving)
         }
         .frame(height: 340)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .accessibilityHidden(true)
     }
 
@@ -59,7 +59,7 @@ struct OnboardingRoadScene: View {
         let plate = moving ? min(1, min(p, 1 - p) / 0.03) : 1
         return GeometryReader { geo in
             ZStack {
-                RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                     .fill(Theme.Scene.grass)
                 trees(seconds: seconds, size: geo.size)
                 RoadStripe(phase: CGFloat(-seconds * 90))
@@ -100,53 +100,53 @@ struct OnboardingRoadScene: View {
     }
 
     private func voice(on: Bool, moving: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             OnboardingVoiceBars(playing: on)
             // Настоящая фраза у камеры при превышении (VoiceText.camera с
             // хвостом скорости и лимита): в сцене 72 при лимите 60 (B1).
             Text("«Камера, 300 метров. Ваша скорость 72, лимит 60»")
-                .font(.rounded(14, .semibold)) // lint:allow рисунок
+                .font(.ui(14, .semibold)) // lint:allow рисунок
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Theme.textPrimary)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, Theme.Space.inset).padding(.vertical, Theme.Space.gap)
         // Фраза в две строки — скруглённая плашка, а не капсула.
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-        .padding(.horizontal, 16)
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+        .padding(.horizontal, Theme.Space.edge)
         .scaleEffect(on ? 1 : 0.85, anchor: .bottom)
         .opacity(on ? 1 : 0)
         .motionAnimation(moving ? .spring(response: 0.3, dampingFraction: 0.7) : nil, value: on)
     }
 
     private func plateView(meters: Double, speed: Int, passed: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             if passed {
                 Image(systemName: "checkmark.seal.fill")
-                    .font(.rounded(24))
+                    .font(.ui(24))
                     .foregroundStyle(Theme.success)
                 Text("Проехали в лимите")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
             } else {
                 CameraIcon(kind: .stationaryCamera, side: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: Formatting.distance((meters / 10).rounded() * 10))
-                        .font(.numeral(20, .heavy).monospacedDigit()) // lint:allow рисунок
+                        .font(.numeral(20, .bold).monospacedDigit()) // lint:allow рисунок
                         .foregroundStyle(meters < 310 ? Theme.danger : Theme.textPrimary)
-                    Text("до камеры").font(.rounded(11)).foregroundStyle(Theme.textSecondary) // lint:allow рисунок
+                    Text("до камеры").font(.ui(11)).foregroundStyle(Theme.textSecondary) // lint:allow рисунок
                 }
             }
             Spacer(minLength: 0)
             SpeedLimitSign(limit: 60, diameter: 30)
             Text(verbatim: "\(speed)")
-                .font(.numeral(20, .heavy).monospacedDigit()) // lint:allow рисунок
+                .font(.numeral(20, .bold).monospacedDigit()) // lint:allow рисунок
                 .foregroundStyle(speed > 60 ? Theme.danger : Theme.textPrimary)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Theme.Space.inset)
         .frame(height: 56)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-        .padding(.horizontal, 14)
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+        .padding(.horizontal, Theme.Space.inset)
     }
 }
 
@@ -169,7 +169,7 @@ private struct CameraMark: View {
             }
             if ghost {
                 Text("?")
-                    .font(.rounded(11, .heavy)).foregroundStyle(.white) // lint:allow рисунок
+                    .font(.ui(11, .bold)).foregroundStyle(.white) // lint:allow рисунок
                     .frame(width: 18, height: 18)
                     .background(Theme.Types.post, in: Circle())
                     .overlay(Circle().strokeBorder(Theme.onAccentFill, lineWidth: 1.5))

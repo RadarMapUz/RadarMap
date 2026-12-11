@@ -9,8 +9,9 @@
 //  приложение может сказать (`eventSpace`, границы — те же, что у кода,
 //  который говорит), собираем каждое событие `VoiceComposer`-ом и берём
 //  объединение. Поэтому в сценарии нет ни одного отрывка, который никогда не
-//  прозвучит, и нет фразы, для которой отрывка не хватит, — оба утверждения
-//  проверяет VoiceComposerTests.
+//  прозвучит, и нет фразы, для которой отрывка не хватит (кроме расстояний
+//  без ступени — их читает синтезатор), — оба утверждения проверяет
+//  VoiceComposerTests.
 //
 //  Тексты узбекских отрывков совпадают с переводом в каталоге строк: диктор
 //  произносит ровно то, что приложение пишет на экране и что сегодня читает
@@ -29,9 +30,46 @@ nonisolated enum VoiceScript {
     /// Наибольший съезд кольца, у которого есть запись.
     static let maxRoundaboutExit = 8
 
+    // MARK: - Ядро
+
+    /// Ядро узбекского голоса (решение владельца 10.12): отрывки, которыми
+    /// говорят наборы ElevenLabs. Остальное остаётся в сценарии для студии,
+    /// а фраза, которой нужен отрывок вне ядра, звучит синтезатором целиком.
+    /// `tools/voice_kit/core_uz.txt` — экспорт этого списка.
+    static let core: Set<SegmentID> = {
+        var ids: Set<SegmentID> = [
+            "kind.accident", "kind.camera", "kind.dps_post", "kind.mobile_radar", "kind.radar", "kind.tripod",
+            "side.ahead", "side.ahead_left", "side.ahead_right",
+            "w.on_route", "w.speed_limit", "w.here", "w.your_speed", "w.limit",
+            "p.overspeed",
+            "man.turn_left", "man.turn_right", "man.slight_left", "man.slight_right",
+            "man.keep_left", "man.keep_right", "man.uturn", "man.roundabout",
+            "man.exit.1", "man.exit.2", "man.exit.3", "man.arrived",
+            "p.trip_started", "p.trip_ended", "p.rerouted", "p.route_finished",
+            "p.report_accepted", "p.report_confirmed", "p.thanks", "p.offline", "p.tripod_often",
+        ]
+        for value in Array(1...9) + Array(stride(from: 10, through: 100, by: 10)) {
+            ids.insert(SegmentID("num.\(value)"))
+        }
+        for step in VoiceDistance.steps {
+            ids.insert(SegmentID("dist.\(step)"))
+            ids.insert(SegmentID("dist.\(step).after"))
+        }
+        return ids
+    }()
+
+    /// Без чего набор языка не полный: у узбекского — ядро, у русского
+    /// (набора нет) — весь сценарий.
+    static func required(_ language: VoiceLanguage) -> Set<SegmentID> {
+        switch language {
+        case .uz: return core
+        case .ru: return Set(inventory(.ru))
+        }
+    }
+
     /// Границы того, что приложение говорит. Сверяются с AppConfig в тестах:
-    /// вырастет радиус камеры или окно пробки — тест покажет, каких ступеней
-    /// не хватит, раньше водителя.
+    /// вырастет радиус камеры или окно пробки — тест покажет это раньше
+    /// водителя. Расстояние без ступени записи звучит синтезатором.
     enum Bounds {
         /// Камера: `AppConfig.maxDynamicRadius`.
         static let cameraMaxMeters = 1500
@@ -289,11 +327,7 @@ nonisolated enum VoiceScript {
     }
 
     private static func uzbekDistance(_ meters: Int) -> String {
-        switch meters {
-        case 1000: return "bir kilometr"
-        case 1500: return "bir yarim kilometr"
-        default:   return uzbekNumber(meters) + " metr"
-        }
+        meters == 1000 ? "bir kilometr" : uzbekNumber(meters) + " metr"
     }
 
     static let uzbek: [SegmentID: String] = {
@@ -371,6 +405,11 @@ nonisolated enum VoiceScript {
             "p.report_not_driving": "Belgi harakat paytida qoʻyiladi",
             "p.offline": "Aloqa yoʻq",
             "p.too_often": "Juda tez-tez, bir daqiqa kuting",
+            "p.report_too_soon": "Hozirgina belgilangan, bir-ikki daqiqa kuting",
+            "p.report_too_soon_queued": "Hozirgina belgilangan — bir-ikki daqiqadan soʻng yuboraman",
+            "p.report_too_many_active": "Xaritada belgilaringiz allaqachon koʻp",
+            "p.report_daily_cap": "Bugungi belgilar limiti tugadi",
+            "p.report_ip_cap": "Bu tarmoqdan belgilar juda koʻp",
             "p.report_refused": "Server belgini rad etdi",
             "p.server_down": "Server javob bermayapti",
             "p.reports_disabled": "Belgilar hozir oʻchirilgan",
@@ -413,19 +452,11 @@ nonisolated enum VoiceScript {
     private static let ruDistances: [Int: (String, String)] = [
         50: ("пятьдесят метров", "около пятидесяти метров"),
         100: ("сто метров", "около ста метров"),
-        150: ("сто пятьдесят метров", "около ста пятидесяти метров"),
         200: ("двести метров", "около двухсот метров"),
-        250: ("двести пятьдесят метров", "около двухсот пятидесяти метров"),
         300: ("триста метров", "около трёхсот метров"),
-        350: ("триста пятьдесят метров", "около трёхсот пятидесяти метров"),
         400: ("четыреста метров", "около четырёхсот метров"),
         500: ("пятьсот метров", "около пятисот метров"),
-        600: ("шестьсот метров", "около шестисот метров"),
-        700: ("семьсот метров", "около семисот метров"),
-        800: ("восемьсот метров", "около восьмисот метров"),
-        900: ("девятьсот метров", "около девятисот метров"),
         1000: ("один километр", "около километра"),
-        1500: ("полтора километра", "около полутора километров"),
     ]
 
     static let russian: [SegmentID: String] = {
@@ -514,6 +545,11 @@ nonisolated enum VoiceScript {
             "p.report_not_driving": "Отметка ставится в движении",
             "p.offline": "Нет связи",
             "p.too_often": "Слишком часто, подождите минуту",
+            "p.report_too_soon": "Только что отмечали, подождите пару минут",
+            "p.report_too_soon_queued": "Только что отмечали — отправлю через пару минут",
+            "p.report_too_many_active": "Ваших отметок на карте уже много",
+            "p.report_daily_cap": "На сегодня лимит отметок исчерпан",
+            "p.report_ip_cap": "С этой сети слишком много отметок",
             "p.report_refused": "Сервер отклонил отметку",
             "p.server_down": "Сервер не отвечает",
             "p.reports_disabled": "Отметки сейчас выключены",

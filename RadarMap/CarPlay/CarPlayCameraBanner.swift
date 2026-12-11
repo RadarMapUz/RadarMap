@@ -80,6 +80,14 @@ nonisolated enum CarPlayCameraBannerText {
                                     grace: TimeInterval = AppConfig.carPlayCameraBannerGraceSeconds) -> Bool {
         sameCamera && lostFor < grace
     }
+
+    /// Показать ли снова баннер той же камеры, которого нет на экране. Закрыт
+    /// водителем — нет; истёк на том же экране — нет; экран сменился или
+    /// баннер уступил выбору отметки водителя (снят ради более важного) — да:
+    /// камера впереди не должна пропадать на весь подъезд (10.12).
+    static func reshows(closedByDriver: Bool, sameScreen: Bool, displaced: Bool) -> Bool {
+        !closedByDriver && (!sameScreen || displaced)
+    }
 }
 
 extension CarPlayCameraCue {
@@ -217,9 +225,15 @@ final class CarPlayCameraBanner {
             }
             // Закрыт водителем — о той же камере не напоминаем; истёк на том
             // же экране — тоже. Экран сменился (вернулись к RadarMap после
-            // истёкшего уведомления, ушли в музыку) — показываем заново.
-            if !showing, banners.wasClosedByDriver(alert) || presentedOnScreen == onScreen { return }
+            // истёкшего уведомления, ушли в музыку) или баннер уступил выбору
+            // отметки водителя — показываем заново.
+            if !showing, !CarPlayCameraBannerText.reshows(closedByDriver: banners.wasClosedByDriver(alert),
+                                                          sameScreen: presentedOnScreen == onScreen,
+                                                          displaced: banners.wasDisplaced(alert)) { return }
         }
+        // Экран держит выбор отметки водителя — камера встанет после него;
+        // собирать баннер на каждом тике до тех пор незачем.
+        if let showing = banners.showingKind, showing > .camera { return }
 
         let text = text(for: camera, distance: distance)
         let art = art(for: camera, distance: distance)
@@ -263,7 +277,7 @@ final class CarPlayCameraBanner {
 
     private func text(for camera: Camera, distance: Double) -> CarPlayCameraBannerText.Text {
         if limit?.cameraID != camera.id {
-            limit = (camera.id, env.speedLimits.limit(near: camera.coordinate))
+            limit = (camera.id, env.speedLimits.knownLimit(for: camera))
         }
         // Минуты отметки обновляются вместе с расстоянием (не чаще раза в
         // секунду, shouldUpdate) — отдельного таймера баннеру не нужно.
@@ -286,7 +300,7 @@ final class CarPlayCameraBanner {
     private func art(for camera: Camera, distance: Double) -> CarPlayCameraBannerLook.Art? {
         guard #available(iOS 27.0, *) else { return nil }
         if limit?.cameraID != camera.id {
-            limit = (camera.id, env.speedLimits.limit(near: camera.coordinate))
+            limit = (camera.id, env.speedLimits.knownLimit(for: camera))
         }
         return CarPlayCameraBannerLook.art(limit: limit?.value, distance: distance,
                                            radius: env.location.effectiveAlertRadius)

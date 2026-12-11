@@ -21,7 +21,7 @@ extension MapScreen {
     /// отметить треногу пропадал ровно тогда, когда мимо треноги едешь. Прятать
     /// нужно хром (легенду, быстрые цели, бар действий), а не органы управления.
     var controlColumn: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: AppConfig.mapColumnSpacing) {
             if mode.keepsMapToolsInMenu {
                 tripControls
             } else {
@@ -32,23 +32,15 @@ extension MapScreen {
         .motionAnimation(Motion.standard, value: mode.keepsMapToolsInMenu)
     }
 
-    /// В поездке — «…», ориентация и звук (каркасы 2, 3); в навигации между
-    /// ними круг «Весь маршрут» — из листа «Слои» он ушёл сюда. Слои, поиск и
-    /// разделы приложения — строками «…». Компас — только когда карту
-    /// повернули руками. Порядок тот же, что в покое: рука ищет кнопку там,
-    /// где её только что видела.
+    /// В поездке — ровно три круга (docs/design_language.md, 4.2): «…»,
+    /// «к себе/ориентация» (одно касание — «север / по курсу»; дубль 17:
+    /// отдельного компаса нет) и звук. «Весь маршрут» и балл пробок — не
+    /// кругами: первый — строкой «…», второй — в покое. Порядок тот же, что
+    /// в покое: рука ищет кнопку там, где её только что видела.
     @ViewBuilder var tripControls: some View {
-        let extras = TripScreenLayout.columnExtras(
-            slots: columnSlots, fixed: AppConfig.mapColumnFixedButtons(navigating: mode == .navigating),
-            candidates: (map.isRotated ? [(.compass, 1)] : []) + trafficScoreCandidate)
         tripMenu
-        if mode == .navigating { routeOverviewButton }
         orientationControl
-        if extras.contains(.compass) {
-            MapCompassButton(map: map)
-        }
-        if extras.contains(.trafficScore) { trafficScoreChip }
-        MapMuteButton(map: map, onMenu: toggleQuickToggles)
+        MapMuteButton(map: map)
     }
 
     /// «Весь маршрут» — пока маршрут есть.
@@ -106,7 +98,7 @@ extension MapScreen {
             MapZoomButtons(map: map)
                 .transition(.scale.combined(with: .opacity))
         }
-        MapMuteButton(map: map, onMenu: toggleQuickToggles)
+        MapMuteButton(map: map)
         // Жёлтой кнопки «Радар здесь» здесь БОЛЬШЕ НЕТ: в поездке их было
         // две с разным поведением, осталась та, что в панели поездки
         // (отправка одним тапом с последующим уточнением).
@@ -129,8 +121,7 @@ extension MapScreen {
     /// верхнего края нижних (обе кромки уже мерятся для схемы). Пишет число
     /// мест только при его смене — см. `columnSlots`.
     func updateColumnSlots() {
-        let measured = topPanelEdge > 0 && bottomPanelEdge > 0
-        let room = measured ? bottomPanelEdge - topPanelEdge : nil
+        let room = TripScreenLayout.columnRoom(top: topPanelEdge, bottom: bottomPanelEdge)
         let slots = TripScreenLayout.columnSlots(room: room)
         if slots != columnSlots { columnSlots = slots }
         // Просвет целиком — для карточки «Карта по пути» (CorridorOfferPlacement).

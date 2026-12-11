@@ -221,37 +221,8 @@ final class RatingBreakdownTests: XCTestCase {
 
     // MARK: - «А если бы в лимите»
 
-    func testRatingIfCleanRaisesRating() {
-        let violation = pass(1, speed: 88, limit: 60)      // +28 → −25 балла
-        let trip = record(daysAgo: 1, km: 20, score: 75, passes: [violation])
-        let days = TripDayBook.rebuilt(from: [trip], calendar: utc)
 
-        let improved = RatingBreakdown.ratingIfClean(pass: violation, record: trip,
-                                                     days: days, in: month)
-        XCTAssertEqual(improved, 100, "единственное нарушение — рейтинг стал бы идеальным")
-    }
 
-    /// Чистый проезд ничего не меняет — предлагать «а если бы» нечего.
-    func testRatingIfCleanNilForCleanPass() {
-        let clean = pass(1, speed: 61, limit: 60)
-        let trip = record(daysAgo: 1, km: 20, score: 100, passes: [clean])
-        let days = TripDayBook.rebuilt(from: [trip], calendar: utc)
-        XCTAssertNil(RatingBreakdown.ratingIfClean(pass: clean, record: trip,
-                                                   days: days, in: month))
-    }
-
-    /// Улучшение одной поездки не может опустить рейтинг периода.
-    func testRatingIfCleanNeverLowersRating() {
-        let violation = pass(1, speed: 105, limit: 60)
-        let bad = record(daysAgo: 1, km: 30, score: 60, passes: [violation])
-        let good = record(daysAgo: 2, km: 10, score: 95)
-        let days = TripDayBook.rebuilt(from: [bad, good], calendar: utc)
-        let summary = TripHistory.summary(days: days, history: [bad, good], period: .month,
-                                          anchor: now, calendar: utc)
-        let improved = RatingBreakdown.ratingIfClean(pass: violation, record: bad,
-                                                     days: days, in: month)
-        XCTAssertGreaterThanOrEqual(improved ?? 0, summary.rating ?? 0)
-    }
 
     // MARK: - Ваша норма
 
@@ -301,48 +272,5 @@ final class RatingBreakdownTests: XCTestCase {
 
     // MARK: - Штрафы
 
-    /// Сумма камер-источников == общий риск за то же окно.
-    func testFineSourcesSumToPeriodRisk() {
-        let history = [
-            record(daysAgo: 1, km: 10, score: 60, passes: [
-                pass(1, speed: 88, limit: 60, location: "Юнусабад"),
-                pass(1, speed: 92, limit: 60, location: "Юнусабад"),
-                pass(2, speed: 64, limit: 60, location: "Чиланзар"),   // +4 — в допуске
-            ]),
-            record(daysAgo: 2, km: 10, score: 60, passes: [
-                pass(3, speed: 115, limit: 60, location: "Мирзо-Улугбек", daysAgo: 2),
-            ]),
-        ]
-        let days = TripDayBook.rebuilt(from: history, calendar: utc)
-        let summary = TripHistory.summary(days: days, history: history, period: .month,
-                                          anchor: now, calendar: utc)
-        let sources = RatingBreakdown.fineSources(records: history, in: month)
 
-        XCTAssertEqual(sources.reduce(0) { $0 + $1.sum }, summary.fineRisk, accuracy: 0.5)
-        // Самая дорогая камера — первой. Два проезда по 5 БРВ (+28 и +32)
-        // дороже одного на 9 БРВ (+55): сортировка по СУММЕ, а не по тяжести.
-        XCTAssertEqual(sources.first?.location, "Юнусабад")
-        XCTAssertEqual(sources.first?.times, 2, "повторные проезды одной камеры — одна строка")
-        XCTAssertEqual(sources.first?.sum ?? 0, 10 * FineSchedule.brv, accuracy: 1)
-        XCTAssertEqual(sources.last?.location, "Мирзо-Улугбек")
-        // Проезд в допуске строки не создаёт.
-        XCTAssertNil(sources.first { $0.location == "Чиланзар" })
-    }
-
-    /// «Откуда сумма» по тем же правилам, что дневные сводки: «не пришёл» и
-    /// предположенный лимит денег не дают (ревью 19.10 — шапка показывала
-    /// «0 штрафов», а строки ниже — суммы).
-    func testFineSourcesSkipDismissedAndAssumedLimits() {
-        var dismissed = pass(1, speed: 92, limit: 60, location: "Юнусабад")
-        dismissed.fineDismissed = true
-        var assumed = pass(2, speed: 92, limit: 60, location: "Чиланзар")
-        assumed.limitAssumed = true
-        let history = [record(daysAgo: 1, km: 10, score: 60, passes: [dismissed, assumed])]
-        let days = TripDayBook.rebuilt(from: history, calendar: utc)
-        let summary = TripHistory.summary(days: days, history: history, period: .month,
-                                          anchor: now, calendar: utc)
-        let sources = RatingBreakdown.fineSources(records: history, in: month)
-        XCTAssertTrue(sources.isEmpty)
-        XCTAssertEqual(summary.fineRisk, 0)
-    }
 }

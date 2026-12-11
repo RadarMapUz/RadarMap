@@ -13,7 +13,7 @@ struct RouteBuildCard: View {
     @Environment(AppEnvironment.self) private var env
     let onRetry: (RouteBuildFlow.Target) -> Void
 
-    private let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
 
     var body: some View {
         Group {
@@ -32,17 +32,17 @@ struct RouteBuildCard: View {
     }
 
     private func working(_ target: RouteBuildFlow.Target, stage: RouteBuildFlow.Stage, slow: Bool) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             ProgressView()
                 .controlSize(.regular)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: String(format: String(localized: "Строим маршрут: %@"), target.name))
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text(verbatim: slow ? String(localized: "Сеть медленная, ещё немного…") : stage.title)
-                    .font(.dense(12, .medium))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(slow ? Theme.warning : Theme.textSecondary)
                     .lineLimit(1)
                     .contentTransition(.opacity)
@@ -52,19 +52,19 @@ struct RouteBuildCard: View {
                 env.route.cancelBuild()
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         .mapSurface(shape)
         .accessibilityElement(children: .contain)
     }
 
     private func failed(_ target: RouteBuildFlow.Target, failure: RouteBuildFlow.Failure) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.dense(19, .semibold))
                 .foregroundStyle(Theme.warning)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: failure.title ?? env.route.errorMessage ?? String(localized: "Маршрут не построен"))
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -72,7 +72,7 @@ struct RouteBuildCard: View {
                     .minimumScaleFactor(0.85)
                 if let hint = failure.hint {
                     Text(verbatim: hint)
-                        .font(.dense(12, .medium))
+                        .font(.dense(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                 }
@@ -83,8 +83,8 @@ struct RouteBuildCard: View {
             }
             CloseButton { env.route.dismissBuildFailure() }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         .mapSurface(shape)
         .accessibilityElement(children: .contain)
     }

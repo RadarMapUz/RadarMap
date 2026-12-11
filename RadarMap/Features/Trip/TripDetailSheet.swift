@@ -57,39 +57,39 @@ struct PassRow: View {
     var points: Int? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: RowMetrics.gap) {
             CameraIcon(kind: pass.kind, side: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 Text(points.map { Formatting.clock(pass.date) + " · "
                         + String(format: String(localized: "%@ к баллу"), "−\($0)") }
                      ?? Formatting.clock(pass.date))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(.ui(15))
+                    .foregroundStyle(Theme.textSecondary)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             // Мини-знак лимита — сразу видно, честно проехал или нет.
             if let limit = pass.limitKmh {
                 SpeedLimitSign(limit: limit, diameter: 26)
             }
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: Theme.Space.tight) {
                 // Округление, а не усечение: тот же проезд открывается на
                 // экране «Проезд камеры», и две разные цифры об одной скорости
                 // выглядят как ошибка приложения.
-                HStack(spacing: 4) {
+                HStack(spacing: Theme.Space.tight) {
                     // Глиф состояния — второй носитель рядом с цветом: красный
                     // и зелёный при дейтеранопии сливаются (см. Theme.symbol).
                     if let symbol = PassStyle.symbol(speed: pass.speedKmh, limit: pass.limitKmh) {
-                        Image(systemName: symbol).font(.rounded(12, .bold))
+                        Image(systemName: symbol).font(.ui(12, .bold))
                     }
                     // Десятые у границы (PassVerdict.speedText): «65» бывало и
                     // жёлтым, и красным.
                     Text(String(format: String(localized: "%@ км/ч"),
                                 PassVerdict.speedText(speedKmh: pass.speedKmh, limitKmh: pass.limitKmh)))
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                 }
                 .foregroundStyle(PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh))
                 // Превышение попало в штрафную ступень — показываем цену
@@ -103,15 +103,15 @@ struct PassRow: View {
                             // У одного проезда — «штраф ≈» (аудит 05.11, п. 3).
                             Text(String(format: String(localized: "штраф ≈ %@"),
                                         Formatting.money(fine)))
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .semibold))
                                 .foregroundStyle(Theme.danger)
                         case .paid:
                             Text(String(localized: "штраф пришёл"))
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .semibold))
                                 .foregroundStyle(Theme.warning)
                         case .dismissed:
                             Text(String(localized: "штраф не пришёл"))
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .regular))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -119,13 +119,13 @@ struct PassRow: View {
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
         // Без своей карточки: строки лежат в общей (passCard) — тень на
         // каждой строке пересчитывалась при прокрутке (6.5).
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, RowMetrics.horizontal).padding(.vertical, RowMetrics.vertical)
     }
 }
 
@@ -309,7 +309,7 @@ struct TripDetailContent: View {
         let items = penalties
         ScrollView {
             ScrollViewReader { proxy in
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Space.edge) {
                 factsHeader
                 mapSection
                 scoreCard(items)
@@ -327,7 +327,7 @@ struct TripDetailContent: View {
                 }
                 TripStopsSection(record: record) { dismiss() }
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
             #if DEBUG
             .onAppear {
                 // Скриншот-автоматизация: прокрутить к графику скорости.
@@ -402,26 +402,26 @@ struct TripDetailContent: View {
             rest.append(String(format: String(localized: "заряда −%lld %%"), drop))
         }
         let tail = rest.isEmpty ? "" : " · " + rest.joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(Formatting.clock(record.startedAt) + " → " + Formatting.clock(record.endedAt))
-                .font(.rounded(12, .medium))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
                 Text(parts.number)
-                    .font(.numeral(38, .heavy))
+                    .font(.numeral(38, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(parts.unit)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
             (Text(Formatting.unbreakable(Formatting.duration(record.movingDuration)))
-                .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                .font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
              + Text(" " + String(localized: "за рулём") + tail).foregroundStyle(Theme.textSecondary))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Theme.Space.tight)
         .accessibilityElement(children: .combine)
     }
 
@@ -433,14 +433,14 @@ struct TripDetailContent: View {
             // Картинка, а не живая карта: жестов здесь нет, а полсотни
             // SwiftUI-кружков с цифрами стоили прокрутке как карта. Легенда —
             // под картинкой: подписи снимка рисует MapKit, сдвинуть их нельзя.
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 MapPictureView(key: "trip|\(record.id)|\(record.passed.count)",
                                picture: tripPicture(points), height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                         .strokeBorder(Theme.stroke, lineWidth: 1))
                 mapLegend
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
             }
         } else {
             // Трек старой поездки удалён — балл и проезды остаются (окно 6б).
@@ -484,8 +484,8 @@ struct TripDetailContent: View {
         return picture
     }
 
-    /// «превышение 1 · в лимите 2 · лимит неизвестен 0» — те же слова, что в
-    /// списке камер ниже.
+    /// «превышение 1 · в лимите 2» — те же слова, что в списке камер ниже;
+    /// нулей в легенде нет.
     @ViewBuilder private var mapLegend: some View {
         let tally = record.cameraTally
         if !record.passed.isEmpty {
@@ -494,50 +494,51 @@ struct TripDetailContent: View {
                                                      "\(PassVerdict.over.word) \(tally.over)") : nil,
                 tally.edge > 0 ? ChartLegendItem.dot(PassVerdict.edge.mark,
                                                      "\(PassVerdict.edge.word) \(tally.edge)") : nil,
-                ChartLegendItem.dot(PassVerdict.clean.mark, "\(PassVerdict.clean.word) \(tally.clean)"),
-                ChartLegendItem.dot(Theme.textTertiary, "\(PassVerdict.unknown.word) \(tally.unknown)"),
+                tally.clean > 0 ? ChartLegendItem.dot(PassVerdict.clean.mark,
+                                                      "\(PassVerdict.clean.word) \(tally.clean)") : nil,
+                tally.unknown > 0 ? ChartLegendItem.dot(Theme.textTertiary,
+                                                        "\(PassVerdict.unknown.word) \(tally.unknown)") : nil,
             ].compactMap { $0 })
         }
     }
 
     // MARK: Балл поездки
 
-    /// Свой балл и его арифметика «100 − 25 − 6 = 69» — потом вклад в
-    /// рейтинг окна. Камеры, снявшие баллы, — в списке камер (там же их
+    /// Свой балл одной записью «69 · хорошо», вычеты, вклад в рейтинг окна и
+    /// арифметика «100 − 25 − 6 = 69» последней строкой. Камеры, снявшие баллы, — в списке камер (там же их
     /// «−25 к баллу»), здесь — только то, что не про камеру.
     @ViewBuilder private func scoreCard(_ items: [DrivingScore.Penalty]) -> some View {
         if let score = record.score.map({ Int($0) }) {
             let other = items.filter { $0.passID == nil }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 16) {
-                    RatingRing(rating: score, compact: true)
-                        .frame(width: 56, height: 56)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(String(format: String(localized: "Балл поездки %lld"), score))
-                            .font(.rounded(19, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text(ItogiRating.Level(rating: score).title)
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.score(score))
-                        if let formula = Self.formula(items, score: score) {
-                            Text(verbatim: formula)
-                                .font(.rounded(12, .medium).monospacedDigit())
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
+            let formula = Self.formula(items, score: score)
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
+                // Балл — одной записью; кольцо — только в разборе рейтинга и на
+                // картинке для шеринга, арифметика — строкой под вычетами.
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
+                    Text("Балл поездки")
+                        .font(.ui(TypeRole.heading, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer(minLength: Theme.Space.gap)
+                    ScoreWord(score: score, size: TypeRole.heading)
                 }
-                if !other.isEmpty || rating != nil {
-                    VStack(spacing: 0) {
+                if !other.isEmpty || rating != nil || formula != nil {
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(other) { item in
                             Divider().overlay(Theme.stroke)
                             penaltyContent(item)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, Theme.Space.inset)
                         }
                         if let rating {
                             Divider().overlay(Theme.stroke)
                             ratingLine(rating)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, Theme.Space.inset)
+                        }
+                        if let formula {
+                            Divider().overlay(Theme.stroke)
+                            Text(verbatim: formula)
+                                .font(.ui(15).monospacedDigit())
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.top, Theme.Space.inset)
                         }
                     }
                 }
@@ -559,25 +560,24 @@ struct TripDetailContent: View {
     private func penaltyContent(_ item: DrivingScore.Penalty) -> some View {
         // Отрицательные баллы = «вернули» (потолок штрафа) — плюсом.
         let returned = item.points < 0
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .top, spacing: RowMetrics.gap) {
             IconBadge(symbol: item.icon, tint: Theme.textSecondary, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(item.title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 if let detail = item.detail {
                     Text(detail)
-                        .font(.rounded(12))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             Text(returned ? "+\(-item.points)" : "−\(item.points)")
-                .font(.rounded(15, .heavy).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(returned ? Theme.success : Theme.textPrimary)
-                .padding(.top, 4)
         }
         .accessibilityElement(children: .combine)
     }
@@ -585,23 +585,23 @@ struct TripDetailContent: View {
     /// «В рейтинге недели −1,6» — что поездка сняла с окна; длинные весят больше.
     private func ratingLine(_ rating: TripRatingContext) -> some View {
         let item = rating.contribution
-        return HStack(spacing: 12) {
+        return HStack(spacing: RowMetrics.gap) {
             IconBadge(symbol: Icon.contribution, tint: Theme.textSecondary, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(Self.contributionTitle(rating.period))
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(String(format: String(localized: "длинные поездки весят больше: %1$@ из %2$@ %3$@"),
                             Formatting.distance(item.distanceMeters),
                             Formatting.distance(rating.periodDistance),
                             rating.periodCaption))
-                    .font(.rounded(12))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             Text(Formatting.points(item.points))
-                .font(.rounded(15, .heavy).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
         .accessibilityElement(children: .combine)
@@ -618,15 +618,15 @@ struct TripDetailContent: View {
     // MARK: Деньги
 
     /// «Штраф может прийти ≈ 2 200 000» — отдельной строкой: оценка по
-    /// ступеням FineSchedule, не постановление. Пришедший — «Штраф пришёл».
+    /// ступеням FineSchedule (сноска о постановлениях — одна, на «Штрафах»).
+    /// Пришедший — «Штраф пришёл».
     @ViewBuilder private var moneyRow: some View {
         let risk = TripHistory.fineRisk(of: record.passed)
         let paid = record.passed.compactMap { $0.fineOutcome == .paid ? $0.paidAmount : nil }.reduce(0, +)
         if risk > 0 {
             RowGroup(items: [ListRowItem(
-                id: "risk", symbol: Icon.fines, tint: Theme.danger,
-                title: String(format: String(localized: "Штраф может прийти ≈ %@"), Formatting.money(risk)),
-                caption: String(localized: "оценка по проездам поездки · не постановление"))])
+                id: "risk", symbol: Icon.fines, tone: Theme.attentionTone,
+                title: String(format: String(localized: "Штраф может прийти ≈ %@"), Formatting.money(risk)))])
         } else if paid > 0 {
             RowGroup(items: [ListRowItem(
                 id: "paid", symbol: Icon.fines,
@@ -657,7 +657,7 @@ struct TripDetailContent: View {
         var points: [UUID: Int] = [:]
         for item in items { if let id = item.passID { points[id, default: 0] += item.points } }
         let showsRisk = record.passed.filter(Self.isFined).count > 1
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: Theme.Space.gap) {
             GroupTitle(title: String(format: String(localized: "Камеры · %lld"), passes.count))
             LazyVStack(spacing: 0) {
                 ForEach(Array(passes.enumerated()), id: \.element.id) { index, pass in
@@ -666,7 +666,7 @@ struct TripDetailContent: View {
                                   points: points[pass.id].flatMap { $0 > 0 ? $0 : nil })
                 }
             }
-            .statCard(padding: 0, radius: Theme.cornerMedium)
+            .statCard(padding: 0)
         }
     }
 

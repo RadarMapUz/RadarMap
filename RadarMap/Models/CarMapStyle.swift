@@ -83,7 +83,7 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
         var small: Double
         var route: Double
         /// Значки камер, их пометки, точка обзора и ореол тревоги
-        /// (CameraMarkerLook.iconScale: с нижним пределом глифа и точки).
+        /// (CameraMarkerLook.iconScale: с нижним пределом глифа).
         var markers: Double
         /// Подпись «400 м» у тревожной камеры; nil — не показывается.
         var cameraLabel: CameraLabel?
@@ -121,8 +121,10 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
         scale(for: surface).map { $0.cameraLabel != nil } ?? true
     }
 
-    /// Светлая кайма линии маршрута (Р4) — на экране машины и плитке.
-    static func routeCasing(daylight: Bool) -> UInt32 {
-        daylight ? AppConfig.carPlayRouteCasing.day : AppConfig.carPlayRouteCasing.night
+    /// Подпись у пробки на линии маршрута («ещё 650 м», JamEndLabel) — только
+    /// экран машины: на плитке и приборке карта мала, плашка закрыла бы саму
+    /// пробку, а время в пути с пробками система и так показывает.
+    static func showsJamLabel(on surface: CarPlaySurface) -> Bool {
+        surface == .car
     }
 }

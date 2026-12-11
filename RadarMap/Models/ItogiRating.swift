@@ -191,26 +191,6 @@ nonisolated enum ItogiRating {
 
     // MARK: - Карточка периода «поделиться»
 
-    /// Строка-вердикт карточки периода, которую отправляют наружу. «Ни одного
-    /// превышения» — только когда нечего сказать ни про штраф, ни про «на
-    /// грани»: до ревью 05.11 `cleanPasses > 0` включал «на грани», и наружу
-    /// уходила зелёная печать при снятых баллах (а при превышениях без
-    /// названия камеры — тоже она).
-    enum ShareChip: Equatable, Sendable {
-        case risk(place: String)
-        case overspeed(Int)
-        case edge(Int)
-        case clean
-    }
-
-    static func shareChip(_ summary: PeriodSummary) -> ShareChip? {
-        if summary.overPasses > 0 {
-            return summary.topOverLocation.map { .risk(place: $0) } ?? .overspeed(summary.overPasses)
-        }
-        if summary.edgePasses > 0 { return .edge(summary.edgePasses) }
-        return summary.cleanPasses > 0 ? .clean : nil
-    }
-
     /// Поездка окна, где резкая езда сняла больше всего: остаток недобора
     /// балла сверх камер (с потолком), как в RatingBreakdown.sources. nil —
     /// резкой езды не было ни в одной.

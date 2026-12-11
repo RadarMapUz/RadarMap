@@ -26,14 +26,15 @@ enum EngineCarScale {
     static let smallLabelLayers = ["highway-shield", "place-other", "place-village", "place-town",
                                    "place-city", "place-city-capital", "radar-poi-fuel",
                                    MapDetailLayers.landmarkRow]
-    /// Значки, растущие с мелкими подписями: номер трассы стоит внутри щита,
-    /// значок ориентира — над своей подписью.
-    static let shieldLayers = ["highway-shield", MapDetailLayers.landmarkRow]
+    /// Значки, растущие с мелкими подписями: значок ориентира — над своей
+    /// подписью. Щит номера трассы растягивается под текст сам (icon-text-fit):
+    /// множитель значка увеличил бы его второй раз.
+    static let shieldLayers = [MapDetailLayers.landmarkRow]
     /// Слои линии маршрута — все вместе, пары окна и остатка одной ширины
     /// (иначе на стыке ступенька).
     static let routeLayers = ["route-traveled", "route-glow", "route-near-glow", "route-case", "route-near-case",
-                              "route", "route-near", "route-traffic", "route-maneuver", "route-near-maneuver",
-                              "route-core", "route-near-core"]
+                              "route", "route-near", "route-traffic", "route-maneuver", "route-near-maneuver"]
+        + EngineMapStyle.routeZoneLayerIDs
 
     static func apply(_ scale: CarMapStyle.Scale, in style: MLNStyle) {
         for (ids, factor) in [(labelLayers, scale.streets), (smallLabelLayers, scale.small)] where factor != 1 {
@@ -47,6 +48,11 @@ enum EngineCarScale {
                 guard let layer = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer else { continue }
                 layer.iconScale = scaled(layer.iconScale, by: scale.small)
             }
+        }
+        // Подпись у пробки — кеглем подписей улиц машины (плашка растёт с текстом).
+        if scale.streets != 1,
+           let jam = style.layer(withIdentifier: EngineMapStyle.jamLabelLayerID) as? MLNSymbolStyleLayer {
+            jam.textFontSize = scaled(jam.textFontSize, by: scale.streets)
         }
         applyMarkers(scale, in: style)
         applyRoadSigns(in: style)
@@ -65,12 +71,11 @@ enum EngineCarScale {
 
     /// Стрелки полос и светофоры машины (план 03.12, 6.2 и 5.4): камера на
     /// 30–50 км/ч держит z16,0–17,3 — стрелки с carLaneArrowsMinZoom (их
-    /// размер по полосе и там — make_style.arrow_size), значок узла раньше,
-    /// светофор крупнее телефонного.
+    /// размер по полосе и там — make_style.arrow_size), светофор крупнее
+    /// телефонного. Порог значка узла с 10.12 общий (ownTrafficLight).
     private static func applyRoadSigns(in style: MLNStyle) {
         style.layer(withIdentifier: EngineLaneArrowsOrder.prefix)?.minimumZoomLevel =
             Float(AppConfig.carLaneArrowsMinZoom)
-        style.layer(withIdentifier: "radar-signal-node")?.minimumZoomLevel = Float(AppConfig.carSignalNodeMinZoom)
         for id in EngineModernStyle.signalLayers {
             guard let layer = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer else { continue }
             layer.iconScale = scaled(layer.iconScale, by: AppConfig.carSignalScale)
@@ -78,26 +83,24 @@ enum EngineCarScale {
     }
 
     /// Значки камер по экрану (Р7, план 29.11): мельче телефонных, с нижним
-    /// пределом глифа и точки (CameraMarkerLook.iconScale) — порядок ярусов и
+    /// пределом глифа (CameraMarkerLook.iconScale) — порядок ярусов и
     /// раскладка (allow-overlap, sort-key) прежние, камера не исчезает.
     /// Подпись «400 м» — своим кеглем или скрыта (плитка: число в приборе).
     private static func applyMarkers(_ scale: CarMapStyle.Scale, in style: MLNStyle) {
         if scale.markers != 1 {
-            // Правило то же, что у телефона (CameraMarkerZoom), со своим порогом
-            // диска, без роста вблизи и с множителем облика — свойство точки `iconScale`
+            // Правило то же, что у телефона (CameraMarkerZoom), без роста вблизи и
+            // с множителем облика — свойство точки `iconScale`
             // (EngineMapView.cameraAttributes): пометка берёт множитель своего
             // значка, её icon-offset движок домножает на icon-size, и она
             // остаётся на голове.
-            let glyphFrom = CameraMarkerZoom.glyphMinZoom(markers: scale.markers)
             let grows = CameraMarkerZoom.grows(markers: scale.markers)
-            if let icons = style.layer(withIdentifier: "camera-icons") as? MLNSymbolStyleLayer {
-                icons.iconImageName = NSExpression(mglJSONObject: CameraMarkerZoom.iconImage(glyphFrom: glyphFrom))
-                icons.iconScale = NSExpression(mglJSONObject: CameraMarkerZoom.iconSize(glyphFrom: glyphFrom,
-                                                                                          grows: grows))
+            (style.layer(withIdentifier: "camera-icons") as? MLNSymbolStyleLayer)?.iconScale =
+                NSExpression(mglJSONObject: CameraMarkerZoom.iconSize(grows: grows))
+            for id in CameraMarkerLook.badgeLayers {
+                (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconScale =
+                    NSExpression(mglJSONObject: CameraMarkerZoom.badgeSize(grows: grows))
             }
-            (style.layer(withIdentifier: "camera-badges") as? MLNSymbolStyleLayer)?.iconScale =
-                NSExpression(mglJSONObject: CameraMarkerZoom.badgeSize(grows: grows))
-            // Спокойная точка обзора — непрозрачная и с кантом по теме, не серое пятно (5.4).
+            // Обзорная точка — своим радиусом и кантом машины (CameraMarkerZoom.dot).
             if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
                 dot.circleRadius = NSExpression(mglJSONObject: CameraMarkerZoom.dotRadius(markers: scale.markers))
                 dot.circleOpacity = NSExpression(mglJSONObject: CameraMarkerZoom.dotOpacity(markers: scale.markers))

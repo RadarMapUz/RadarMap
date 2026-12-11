@@ -50,11 +50,11 @@ def parse_key(key):
     return z, x, y
 
 
-def bucket_of(z, x, y):
-    """Имя корзины тайла: предок на BUCKET_ZOOM либо LOW для мелких зумов."""
-    if z < BUCKET_ZOOM:
+def bucket_of(z, x, y, bucket_zoom=BUCKET_ZOOM):
+    """Имя корзины тайла: предок на bucket_zoom либо LOW для мелких зумов."""
+    if z < bucket_zoom:
         return LOW
-    shift = z - BUCKET_ZOOM
+    shift = z - bucket_zoom
     return f"{x >> shift}_{y >> shift}"
 
 
@@ -91,13 +91,13 @@ def parse(data):
     return version, {key: digests[i * 32:(i + 1) * 32] for i, key in enumerate(keys)}
 
 
-def buckets_for(tiles, version):
+def buckets_for(tiles, version, bucket_zoom=BUCKET_ZOOM):
     """tiles — {"z/x/y": "sha256 hex"} → {имя корзины: байты RMTI}."""
     grouped = {}
     for key, digest_hex in tiles.items():
         z, x, y = parse_key(key)
         digest = bytes.fromhex(digest_hex)
-        grouped.setdefault(bucket_of(z, x, y), []).append((packed(z, x, y), digest))
+        grouped.setdefault(bucket_of(z, x, y, bucket_zoom), []).append((packed(z, x, y), digest))
     return {name: serialize(version, entries) for name, entries in grouped.items()}
 
 
@@ -110,25 +110,35 @@ def tiles_from_payload(payload):
 
 def build(version, sets, out_dir):
     """sets — {имя набора: {"path": каталог тайлов, "ext": расширение,
-    "tiles": {ключ: sha}}}. Пишет корзины в out_dir/idx/<набор>/ и
-    возвращает полезную нагрузку корня (её подписывают снаружи)."""
+    "tiles": {ключ: sha}, "bucketZoom": зум клетки (необязательно)}}. Пишет
+    корзины в out_dir/idx/<набор>/ и возвращает полезную нагрузку корня (её
+    подписывают снаружи).
+
+    Свой зум клетки — у рельефа (build_dem.py): его тайлы кончаются на z10, и
+    по общей клетке z10 каждый тайл лёг бы в свою корзину — полторы тысячи
+    файлов и строк корня по одной записи. Поле пишется в корень, только если
+    отличается от общего: корень наборов mvt/omt остаётся байт в байт прежним,
+    а старые приложения лишний ключ просто не читают."""
     root = {"version": version, "bucketZoom": BUCKET_ZOOM, "sets": {}}
     for name in sorted(sets):
         spec = sets[name]
         target = os.path.join(out_dir, "idx", name)
         os.makedirs(target, exist_ok=True)
         hashes = {}
-        for bucket, blob in sorted(buckets_for(spec["tiles"], version).items()):
+        bucket_zoom = spec.get("bucketZoom", BUCKET_ZOOM)
+        for bucket, blob in sorted(buckets_for(spec["tiles"], version, bucket_zoom).items()):
             with open(os.path.join(target, bucket + ".bin"), "wb") as handle:
                 handle.write(blob)
             hashes[bucket] = hashlib.sha256(blob).hexdigest()
         root["sets"][name] = {"path": spec["path"], "ext": spec["ext"],
                               "tiles": len(spec["tiles"]), "buckets": hashes}
+        if bucket_zoom != BUCKET_ZOOM:
+            root["sets"][name]["bucketZoom"] = bucket_zoom
     return root
 
 
 def main(argv):
-    """tile_buckets.py <версия> <каталог-выход> <набор>=<payload.json>:<путь>:<ext> ...
+    """tile_buckets.py <версия> <каталог-выход> <набор>=<payload.json>:<путь>:<ext>[:<зум клетки>] ...
 
     Пишет <выход>/idx/... и <выход>/tiles_root_payload.json."""
     if len(argv) < 4:
@@ -139,10 +149,12 @@ def main(argv):
     sets = {}
     for spec in argv[3:]:
         name, rest = spec.split("=", 1)
-        payload_path, path, ext = rest.split(":")
+        payload_path, path, ext, *zoom = rest.split(":")
         with open(payload_path, encoding="utf-8") as handle:
             sets[name] = {"path": path, "ext": ext,
                           "tiles": tiles_from_payload(json.load(handle))}
+        if zoom:
+            sets[name]["bucketZoom"] = int(zoom[0])
     root = build(version, sets, out_dir)
     with open(os.path.join(out_dir, "tiles_root_payload.json"), "w", encoding="utf-8") as handle:
         json.dump(root, handle, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

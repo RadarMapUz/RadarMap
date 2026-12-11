@@ -56,10 +56,17 @@ struct NearestCameraReadout: View {
         let alerting = Self.isAlerting(distance: distance, radius: radius,
                                        positionCoarse: location.isPositionCoarse,
                                        approaching: location.isApproachingCamera)
-        return HStack(spacing: 8) {
+        // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
+        _ = env.cameras.liveLookRevision
+        let now = Date()
+        return HStack(spacing: Theme.Space.gap) {
             CameraCoinView(glyph: camera.kind.glyph,
-                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting),
-                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius, alerting: alerting),
+                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting,
+                                                            now: now),
+                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius, alerting: alerting,
+                                                            now: now),
+                           rim: SpeedHUDView.proximityRim(distance, camera, radius: radius, alerting: alerting,
+                                                          now: now),
                            side: 30, shadow: false)
             Text(Formatting.distance(distance))
                 .font(.denseNumeral(19, .bold))
@@ -69,7 +76,7 @@ struct NearestCameraReadout: View {
                 .foregroundStyle(alerting ? Theme.danger : Theme.textPrimary)
                 .liveNumber()
             SpeedHUDView.caption(for: camera, location: location)
-                .font(.dense(15, .medium))
+                .font(.dense(15, .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
             // Мёртвая зона: почти по курсу — строго вверх, без дрожи.
@@ -90,7 +97,7 @@ struct NearestCameraReadout: View {
     private func stale(_ location: LocationService) -> some View {
         // Фиксов нет: показывать старое расстояние как живое — врать водителю.
         // Причину и кнопку уже показывает плашка над картой — здесь коротко.
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             Image(systemName: location.isAuthorized ? Icon.noGPSSignal : Icon.noLocationAccess)
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.warning)
@@ -106,14 +113,14 @@ struct NearestCameraReadout: View {
     // MARK: - Камер нет
 
     private var clear: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.tight) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text("Камер рядом нет")
-                .font(.dense(15, .medium))
+                .font(.dense(15, .regular))
                 .foregroundStyle(Theme.textSecondary)
         }
-        .padding(.leading, 7)
+        .padding(.leading, Theme.Space.gap)
     }
 }

@@ -13,8 +13,8 @@ extension View {
     /// Рамка чипа вокруг своего содержимого (кружок, живой прибор, кнопка внутри).
     /// `trailing` уменьшают, когда справа стоит своя мишень 44 с пустым полем.
     func mapChip(glyph hasGlyph: Bool = false, tappable: Bool = false,
-                 trailing: CGFloat = 14) -> some View {
-        padding(.leading, hasGlyph ? 8 : 14)
+                 trailing: CGFloat = Theme.Space.inset) -> some View {
+        padding(.leading, hasGlyph ? Theme.Space.gap : Theme.Space.inset)
             .padding(.trailing, trailing)
             .frame(minHeight: tappable ? Theme.controlSize : 36)
             .mapSurface(Capsule())
@@ -49,7 +49,7 @@ struct MapChip: View {
     }
 
     private var chip: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             if let glyph {
                 Image(systemName: glyph.systemName)
                     .font(.dense(12, .bold))

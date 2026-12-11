@@ -2,8 +2,10 @@
 //  CarPlayOverlay.swift
 //  RadarMap
 //
-//  HUD поверх карты/схемы CarPlay: док (скорость | камера | прибытие),
-//  баннеры манёвра и приближения, чип жары.
+//  HUD поверх карты CarPlay: док (прибор скорости, прибытие или поездка),
+//  своя карточка манёвра без сессии, плашки состояния и улица без маршрута.
+//  Токены, превышение, порядок прибытия и единицы — те же, что на телефоне
+//  (docs/design_language.md, 4.3).
 //
 //  Отдельная вью — это изолятор пер-тиковых чтений, тот же принцип, что
 //  MapTickGates на телефоне: скорость, дистанции и уровень тревоги меняются
@@ -45,7 +47,7 @@ struct CarPlayOverlay: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: Theme.Space.gap) {
                 // Ведение уступлено другому навигатору (Р8): его поворот на
                 // экране машины главнее нашего — линия и время остаются.
                 if showsManeuver, isGuiding, !env.isGuidanceYielded,
@@ -81,8 +83,8 @@ struct CarPlayOverlay: View {
         // отличие от карты под ним); `.safeAreaPadding()` без длины добавлял
         // к ней ещё системные ~16 pt с каждой стороны — на 800×480 это треть
         // высоты баннера манёвра (10.7).
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.inset)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safe = $0 }
         .motionAnimation(Motion.standard, value: env.route.isActive)
@@ -129,7 +131,7 @@ struct CarPlayOverlay: View {
                                           hasGhost: env.commuteLive.display != nil,
                                           tripActive: env.location.isTripActive,
                                           fitsSecond: Self.fitsRoute(hudWidth: width) && secondFits)
-        return HStack(alignment: .bottom, spacing: 10) {
+        return HStack(alignment: .bottom, spacing: Theme.Space.gap) {
             // Плашка улицы (29.F) — в левом углу (29.11): середина низа —
             // машине, и улица не шире места левее неё (carDock).
             CarStreetSlot(model: street, bottom: bottom)
@@ -142,7 +144,7 @@ struct CarPlayOverlay: View {
                 // Дорога на работу без маршрута (8.8.3б): прибытие по своим
                 // поездкам — на месте капсулы прибытия маршрута; подпись —
                 // не шире места правее машины.
-                pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 28 - 50 }) }
+                pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 2 * Theme.Space.inset }) }
                     .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if items.contains(.trip) {
@@ -159,33 +161,34 @@ struct CarPlayOverlay: View {
                     .driveFrameProbe("скорость", surface: CarPlaySurface.car.healthTag)
             }
         }
-        // Левее кнопок карты: HUD уже отступил на безопасную зону и 14 pt,
-        // добираем до ширины колонки кнопок и 8 pt воздуха.
+        // Левее кнопок карты: HUD уже отступил на безопасную зону и поле,
+        // добираем до ширины колонки кнопок и зазора.
         .padding(.trailing, dockTrailingPadding)
         .frame(height: AppConfig.carPlayDockHeight, alignment: .bottom)
     }
 
-    private var dockTrailingPadding: CGFloat { max(0, buttonInsets.trailing + 8 - safe.trailing - 14) }
+    private var dockTrailingPadding: CGFloat { max(0, buttonInsets.trailing + Theme.Space.gap - safe.trailing - Theme.Space.inset) }
 
     /// Где машина и что рядом с ней влезает: окно — HUD с его полями и
     /// безопасной зоной, машина — по центру окна (карта под HUD на всё окно).
     private var bottomRow: CarStreetSlot.Bottom {
         let window = Double(width + safe.leading + safe.trailing)
-        let leading = Double(safe.leading) + 14
-        let trailing = Double(safe.trailing) + 14 + Double(dockTrailingPadding)
+        let leading = Double(safe.leading) + Double(Theme.Space.inset)
+        let trailing = Double(safe.trailing) + Double(Theme.Space.inset) + Double(dockTrailingPadding)
         let cursorWidth = env.settings.cursorStyle.screenWidth
         return CarStreetSlot.Bottom(window: window, leading: leading, trailing: trailing, cursorWidth: cursorWidth)
     }
 
-    /// Общая подложка капсулы низа — та же, что у круга скорости и плашек
-    /// (`carPanel`). Размер — по содержимому (`fixedSize`): обрезать текст ради
+    /// Общая подложка панели низа — та же, что у прибора скорости и плашек
+    /// (`carPanel`), r20 (docs/design_language.md, 4.3: токены те же, что на
+    /// телефоне). Размер — по содержимому (`fixedSize`): обрезать текст ради
     /// ровной сетки нельзя.
     private func pill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .fixedSize()
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .carPanel(Capsule())
+            .padding(.horizontal, Theme.Space.inset)
+            .padding(.vertical, Theme.Space.inset)
+            .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
     /// Влезает ли вторая капсула рядом с кругом скорости: ширина HUD без его
@@ -198,37 +201,23 @@ struct CarPlayOverlay: View {
         Double(hudWidth) - 28 >= AppConfig.carPlayDockPillsWidth
     }
 
-    /// Значок карточки: квадрат со скруглением, глиф по центру. Один на все
-    /// карточки низа — камера, состояние, прибытие читаются как семья.
-    static func glyphTile(_ symbol: String, fill: some ShapeStyle, glyph: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.dense(19, .bold))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(glyph)
-            .frame(width: 40, height: 40)
-            .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-    }
-
     /// Призрак: «9:12» крупно, «Работа · +4 мин к обычному» мелко — те же
     /// слова, что на панели поездки телефона (GhostText).
     private func ghostCell(_ ghost: CommuteLiveService.Display, maxWidth: CGFloat? = nil) -> some View {
-        HStack(spacing: 10) {
-            Self.glyphTile(GhostText.symbol(ghost), fill: Theme.quietFill, glyph: Theme.accent)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: Formatting.clock(ghost.arrival))
-                    .font(.denseNumeral(24, .heavy).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
-                // Длинная подпись («Работа · на 12 мин позже 9:00 · пробка») не
-                // раздвигает док под кнопки карты: потолок ширины капсулы.
-                Text(verbatim: GhostText.caption(ghost))
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(GhostText.tint(ghost))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: min(AppConfig.carPlayGhostCaptionMaxWidth, max(0, maxWidth ?? .infinity)),
-                           alignment: .leading)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: Formatting.clock(ghost.arrival))
+                .font(.denseNumeral(30, .bold).monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+                .contentTransition(.numericText())
+            // Длинная подпись («Работа · на 12 мин позже 9:00 · пробка») не
+            // раздвигает док под кнопки карты: потолок ширины, перенос строки.
+            Text(verbatim: GhostText.caption(ghost))
+                .font(.dense(15, .regular))
+                .foregroundStyle(GhostText.tint(ghost))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: min(AppConfig.carPlayGhostCaptionMaxWidth, max(0, maxWidth ?? .infinity)),
+                       alignment: .leading)
         }
     }
 
@@ -243,31 +232,26 @@ struct CarPlayOverlay: View {
     /// Синяя карточка с белым текстом — та же, что на телефоне (вариант А,
     /// 10.10): манёвр узнаётся одним видом на обоих экранах.
     private func maneuverBanner(step: RouteStep) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
+            // Стрелка без подложки: синяя карточка сама и есть фон (принцип 3).
             Image(systemName: step.icon)
-                .font(.dense(24, .bold))
+                .font(.dense(30, .bold))
                 .foregroundStyle(Theme.onAccentFill)
-                .frame(width: 50, height: 50)
-                .background(Theme.onAccentFill.opacity(0.18),
-                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 0) {
                 CarManeuverDistance()
                 Text(step.compactInstruction)
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.onAccentFillSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         .frame(maxWidth: 360, alignment: .leading)
         .layoutPriority(0)
-        // Подъём карточки без размытия (см. круг скорости).
-        .background {
-            CarPlayLift(shape: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous), fill: Theme.accentFill)
-        }
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-            .stroke(Theme.onAccentFill.opacity(0.12), lineWidth: 1))
+        .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous), fill: Theme.accentFill)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -298,11 +282,13 @@ private struct CarStreetSlot: View {
         // Знак «Ограничение 40 через 200 м» стоит левее машины (EngineCarDecor),
         // под HUD: плашка улицы, пока он есть, уже или уходит.
         let street = bottom.layout(limitBadge: env.speedLimits.limitAheadCue != nil).streetWidth
+        // Улица — по правилу телефона (4.3, дубль 21): с маршрутом её называет
+        // инструкция манёвра, без маршрута — строка 19.
         if let street {
-            StreetNamePill(name: model?.streetName, large: true)
+            StreetNamePill(name: env.route.isActive ? nil : model?.streetName, large: true)
                 .driveFrameProbe("улица", surface: CarPlaySurface.car.healthTag)
                 .frame(maxWidth: CGFloat(street), alignment: .leading)
-                .padding(.bottom, 6)
+                .padding(.bottom, Theme.Space.tight)
         }
     }
 }
@@ -313,71 +299,73 @@ private struct CarStreetSlot: View {
 // Пока их читало тело HUD, каждый фикс пересобирал весь HUD — док, капсулы,
 // баннер, плашку улицы и чипы состояний; теперь фикс трогает только эти листья.
 
-/// Скорость в круге со знаком ограничения.
+/// Прибор скорости со знаком ограничения.
 private struct CarSpeedBadge: View {
     @Environment(AppEnvironment.self) private var env
+    /// Заливка была на прошлом кадре — гистерезис (TripScreenLayout.speedIsOver).
+    @State private var wasOver = false
 
-    /// Скорость в круге и знак ограничения поверх его угла — сравнение
-    /// «еду / можно» одним взглядом, как на приборке. Кольцо круга греется
-    /// по превышению: цвет цифры — не единственный носитель.
+    /// Прибор скорости — квадрат r20 со знаком ограничения на углу:
+    /// сравнение «еду / можно» одним взглядом, как на приборке. Превышение —
+    /// красная заливка прибора с белыми цифрами, как на телефоне
+    /// (docs/design_language.md, 4.3): без колец и «горит». «км/ч» под цифрой.
     var body: some View {
         let limit = env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil
+        let over = isOver
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         return ZStack(alignment: .topTrailing) {
-            // Одна цифра 46 в круге 78 со знаком на углу (каркас C1): «км/ч»
-            // под ней — подпись, которую за рулём не читают, а цифру она мельчила.
-            Text("\(Int(env.location.speedKmh.rounded()))")
-                .font(.denseNumeral(46, .heavy).monospacedDigit())
-                .foregroundStyle(speedColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-                .liveNumber()
-                .padding(.horizontal, 6)
-                .frame(width: 78, height: 78)
-                // Подъём — без размытия (аудит 05.11, №4): тень CA без пути — проход
-                // вне экрана на каждом кадре карты машины под HUD (до 30 к/с).
-                .carPanel(Circle())
-                .overlay { if isOver { Circle().strokeBorder(Theme.danger, lineWidth: 3) } }
-                .accessibilityLabel(Text(String(format: String(localized: "%lld км/ч"),
-                                                Int(env.location.speedKmh.rounded()))))
+            VStack(spacing: 0) {
+                // Прибор ровно 78: по нему док отмеряет место
+                // (carPlaySpeedBadgeWidth) — трёхзначная скорость сжимается
+                // в нём, а не раздвигает док на машину.
+                Text("\(Int(env.location.speedKmh.rounded()))")
+                    .font(.denseNumeral(46, .bold).monospacedDigit())
+                    .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .liveNumber()
+                Text("км/ч")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, Theme.Space.tight)
+            .frame(width: 78, height: 78)
+            // Подъём — без размытия (аудит 05.11, №4): тень CA без пути — проход
+            // вне экрана на каждом кадре карты машины под HUD (до 30 к/с).
+            .carPanel(shape, fill: over ? Theme.dangerFill : Theme.surface)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(String(format: String(localized: "%lld км/ч"),
+                                            Int(env.location.speedKmh.rounded()))))
             if let limit {
-                // Свечение — кольцом без размытия (аудит 05.11, №4): тень на
-                // круге знака пересчитывалась на каждом кадре карты под ним.
                 SpeedLimitSign(limit: limit, diameter: 42,
                                isAssumed: env.speedLimits.isCurrentLimitAssumed)
                     .background {
-                        // «Горит» — два кольца с убывающей непрозрачностью за
-                        // бортиком знака, без размытия; в норме — тонкая кромка.
-                        if isOver {
-                            ZStack {
-                                Circle().stroke(Theme.danger.opacity(0.5), lineWidth: 3).padding(-2.5)
-                                Circle().stroke(Theme.danger.opacity(0.22), lineWidth: 3).padding(-5.5)
-                            }
-                        } else {
-                            Circle().stroke(Color.black.opacity(0.22), lineWidth: 1.5).padding(-1) // lint:allow тёмная обводка рисунка точки
-                        }
+                        Circle().stroke(Color.black.opacity(0.22), lineWidth: 1.5).padding(-1) // lint:allow тёмная обводка рисунка точки
                     }
-                    .offset(x: 16, y: -12)
+                    .offset(x: Theme.Space.edge, y: -Theme.Space.inset)
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        // Знак выступает за круг — место под него, чтобы капсула камеры не
+        // Знак выступает за прибор — место под него, чтобы панель рядом не
         // легла на знак.
-        .padding(.trailing, limit == nil ? 0 : 16)
-        .padding(.top, limit == nil ? 0 : 12)
+        .padding(.trailing, limit == nil ? 0 : Theme.Space.edge)
+        .padding(.top, limit == nil ? 0 : Theme.Space.inset)
         .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)
+        .onChange(of: over, initial: true) { _, now in if now != wasOver { wasOver = now } }
     }
 
-    /// Превышение — то же правило, что у знака рядом, плитки и телефона
-    /// (`OverspeedThreshold.showsOverspeed`): до 22.10 цифра здесь красилась
-    /// по штрафной шкале, и при 64 в зоне 60 знак был красным, а цифра белой.
+    /// Превышение — то же правило с гистерезисом, что у телефона и плитки
+    /// (TripScreenLayout.speedIsOver): до 22.10 цифра здесь красилась по
+    /// штрафной шкале, и при 64 в зоне 60 знак был красным, а цифра белой.
     private var isOver: Bool {
-        OverspeedThreshold.showsOverspeed(
+        TripScreenLayout.speedIsOver(
+            speedKmh: env.location.speedKmh, line: env.speedLimits.overspeedLine,
             limitShown: env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil,
-            isOverspeeding: env.speedLimits.isOverspeeding)
+            isOverspeeding: env.speedLimits.isOverspeeding, wasOver: wasOver,
+            isSignalStale: env.location.isSignalStale)
     }
-
-    /// Цвет скорости: обычный в рамках лимита, красный при превышении.
-    private var speedColor: Color { isOver ? Theme.danger : Theme.textPrimary }
 }
 
 /// Расстояние до манёвра в карточке манёвра.
@@ -386,45 +374,41 @@ private struct CarManeuverDistance: View {
 
     var body: some View {
         Text(Formatting.distance(env.route.nextStepDistance))
-            .font(.denseNumeral(24, .heavy).monospacedDigit())
+            .font(.denseNumeral(30, .bold).monospacedDigit())
             .foregroundStyle(Theme.onAccentFill)
             .liveNumber()
     }
 }
 
-/// Капсула прибытия: сколько ехать, во сколько и камеры впереди.
+/// Панель прибытия: во сколько, сколько ехать и камеры впереди.
 private struct CarEtaCell: View {
     @Environment(AppEnvironment.self) private var env
-    /// Сжатая (окно 800 pt): без значка и камер — время и строка под ним.
+    /// Сжатая (окно 800 pt): без камер — время и строка под ним.
     var compact = false
 
-    /// Прибытие. Главное число — СКОЛЬКО ЕХАТЬ: это первый вопрос водителя, и
-    /// именно его Apple с Google держат героем. Время прибытия и остаток —
-    /// строкой ниже; камеры впереди — значком с числом.
+    /// Прибытие — время первым, остаток вторым, как на телефоне
+    /// (docs/design_language.md, 4.3 и дубль 20): «11:46» и «24 мин · 18 км»
+    /// в локали приложения. Камеры впереди — числом со значком.
     var body: some View {
         let _ = Perf.event(Perf.Name.carEta)
-        HStack(spacing: 10) {
-            if !compact {
-                CarPlayOverlay.glyphTile("flag.checkered", fill: Theme.quietFill, glyph: Theme.success)
-            }
-            VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 0) {
+            // Прибытие меняется раз в минуту — numericText можно.
+            Text(verbatim: env.route.arrivalText)
+                .font(.denseNumeral(30, .bold).monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+                .contentTransition(.numericText())
+            HStack(spacing: Theme.Space.gap) {
                 // Остаток считается на каждом фиксе из темпа и пробок: минута
-                // дрожит туда-обратно, а в последнюю идут секунды — numericText
-                // крутил бы размытие на каждом тике.
-                Text(Formatting.duration(env.route.remainingTime))
-                    .font(.denseNumeral(24, .heavy).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
+                // дрожит туда-обратно — numericText крутил бы размытие на тике.
+                Text(verbatim: "\(Formatting.duration(env.route.remainingTime)) · \(Formatting.distance(env.route.remainingDistance))")
+                    .font(.dense(15, .regular).monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
                     .liveNumber()
-                HStack(spacing: 6) {
-                    Text(verbatim: "\(env.route.arrivalText) · \(Formatting.distance(env.route.remainingDistance))")
-                        .font(.dense(12, .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.textSecondary)
-                    if !compact, camerasAhead > 0 {
-                        Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 15, weight: .bold) }
-                            .font(.dense(12, .bold).monospacedDigit())
-                            .foregroundStyle(Theme.Types.camera)
-                            .labelStyle(.titleAndIcon)
-                    }
+                if !compact, camerasAhead > 0 {
+                    Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 15, weight: .bold) }
+                        .font(.dense(15, .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.Types.camera)
+                        .labelStyle(.titleAndIcon)
                 }
             }
         }
@@ -438,25 +422,20 @@ private struct CarEtaCell: View {
 
 }
 
-/// Капсула поездки без маршрута (09.12): «12,4 км» крупно, «в пути 24 мин» под
-/// ним; целиком — ещё значок и «камер: N» (пройденные за поездку). Текст не
-/// шире ступени капсулы (`CarPlaySurface.tripTextWidth`) — по ней же док
-/// отмеряет место погоде и не лезет на машину.
+/// Панель поездки без маршрута (09.12): «12,4 км» и «в пути 24 мин» под ним;
+/// целиком — ещё «камер: N» (пройденные за поездку). Текст не шире ступени
+/// панели (`CarPlaySurface.tripTextWidth`) — по ней же док отмеряет место
+/// погоде и не лезет на машину.
 private struct CarTripCell: View {
     @Environment(AppEnvironment.self) private var env
-    /// Сжатая (окно около 800 pt): без значка и камер.
+    /// Сжатая (окно около 800 pt): без камер.
     var compact = false
 
     var body: some View {
         let textWidth = CGFloat(CarPlaySurface.tripTextWidth(compact ? .compact : .full))
-        HStack(spacing: 10) {
-            if !compact {
-                CarPlayOverlay.glyphTile("road.lanes", fill: Theme.quietFill, glyph: Theme.Icon.distance)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                CarTripDistance(maxWidth: textWidth)
-                CarTripCaption(cameras: compact ? nil : env.trip.camerasPassed, maxWidth: textWidth)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            CarTripDistance(maxWidth: textWidth)
+            CarTripCaption(cameras: compact ? nil : env.trip.camerasPassed, maxWidth: textWidth)
         }
     }
 }
@@ -468,10 +447,9 @@ private struct CarTripDistance: View {
 
     var body: some View {
         Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
-            .font(.denseNumeral(24, .heavy).monospacedDigit())
+            .font(.dense(19, .semibold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
             .liveNumber()
             .frame(maxWidth: maxWidth, alignment: .leading)
     }
@@ -491,10 +469,10 @@ private struct CarTripCaption: View {
         if let started = env.trip.startedAt {
             Text(verbatim: TripProgressText.caption(elapsed: max(0, Date().timeIntervalSince(started)),
                                                     cameras: cameras))
-                .font(.dense(12, .semibold).monospacedDigit())
+                .font(.dense(15, .regular).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: maxWidth, alignment: .leading)
         }
     }

@@ -48,7 +48,7 @@ enum CarPlayBannerArt {
         ring.stroke()
         let text = "\(limit)" as NSString
         let size = diameter * (limit >= 100 ? 0.34 : 0.42)
-        let attributes = roundedAttributes(size: size, weight: .heavy, color: .black)
+        let attributes = roundedAttributes(size: size, weight: .bold, color: .black)
         let drawn = text.size(withAttributes: attributes)
         text.draw(at: CGPoint(x: circle.midX - drawn.width / 2, y: circle.midY - drawn.height / 2),
                   withAttributes: attributes)
@@ -75,7 +75,7 @@ enum CarPlayBannerArt {
         // Значок «Монета» (29.C) — тот же, что на карте и телефоне.
         guard let cg = UIGraphicsGetCurrentContext() else { return }
         CameraCoin.draw(type.glyph, in: cg, disc: circle,
-                        fill: Theme.rgb(CameraEmblem.fill(type.glyph, alert: true, dark: false)).cgColor,
+                        fill: Theme.rgb(CameraEmblem.fill(type.glyph, alert: true)).cgColor,
                         ink: Theme.rgb(CameraEmblem.ink(type.glyph, alert: true)).cgColor,
                         rim: UIColor.white.cgColor, shadow: false)
     }
@@ -105,13 +105,13 @@ enum CarPlayBannerArt {
                                width: max(0, size.width - lead.maxX - gap), height: barHeight)
             guard track.width > barHeight else { return }
             (onDark ? UIColor(white: 1, alpha: 0.22) : UIColor(white: 0, alpha: 0.12)).setFill()
-            UIBezierPath(roundedRect: track, cornerRadius: barHeight / 2).fill()
+            UIBezierPath(roundedRect: track, cornerRadius: barHeight / 2).fill()  // lint:allow капсула полосы в растре баннера
             let share = CGFloat(art.step) / CGFloat(max(1, art.steps))
             // Пустой полосы не бывает: баннер есть — камера уже в радиусе.
             let filled = CGRect(x: track.minX, y: track.minY,
                                 width: max(barHeight, track.width * share), height: barHeight)
-            Theme.rgb(CameraEmblem.fill(type.glyph, alert: true, dark: false)).setFill()
-            UIBezierPath(roundedRect: filled, cornerRadius: barHeight / 2).fill()
+            Theme.rgb(CameraEmblem.fill(type.glyph, alert: true)).setFill()
+            UIBezierPath(roundedRect: filled, cornerRadius: barHeight / 2).fill()  // lint:allow капсула полосы в растре баннера
         }
     }
 

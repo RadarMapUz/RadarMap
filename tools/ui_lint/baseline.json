@@ -1,20 +1,20 @@
 {
   "counts": {
-    "plain_buttons": 47,
-    "radius_literals": 42,
-    "raw_curves": 41,
-    "system_fonts": 55
+    "plain_buttons": 6,
+    "radius_literals": 7,
+    "raw_curves": 31,
+    "system_fonts": 32
   },
   "shares": {
-    "bold_weight.total": 58.4,
-    "small_type.CarPlay": 27.3,
-    "small_type.DesignSystem": 40.0,
-    "small_type.Fines": 61.5,
-    "small_type.Map": 44.1,
-    "small_type.Onboarding": 37.5,
-    "small_type.Search": 32.7,
-    "small_type.Settings": 35.7,
-    "small_type.Trip": 48.2,
-    "small_type.total": 44.1
+    "bold_weight.total": 59.5,
+    "small_type.CarPlay": 29.6,
+    "small_type.DesignSystem": 48.3,
+    "small_type.Fines": 76.7,
+    "small_type.Map": 28.3,
+    "small_type.Onboarding": 34.2,
+    "small_type.Search": 15.4,
+    "small_type.Settings": 42.1,
+    "small_type.Trip": 42.3,
+    "small_type.total": 38.9
   }
 }

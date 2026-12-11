@@ -31,7 +31,7 @@ final class MapState {
     /// не синтезировать isolated deinit вовсе.
     nonisolated deinit {}
     /// Улица под значком «я» в поездке (29.F, EngineStreetProbe) — для
-    /// плашки внизу; читает только PhoneStreetNamePill.
+    /// строки в панели поездки без маршрута; читает только её лист (TripLiveBar).
     var streetName: String?
     var selectedCamera: Camera?          // открытый попап детали
     /// Касание линии пробок — лист о ней (33H).
@@ -41,7 +41,6 @@ final class MapState {
     /// Лист «Пробки»: легенда и балл города (касание чипа балла, 33H).
     var showTrafficLegend = false
     var highlightedID: Int?              // подсвеченный маркер на карте
-    var showNearbySheet = false
     var showSearch = false
     var showSettings = false
     var showStats = false
@@ -65,6 +64,23 @@ final class MapState {
     /// этап 45). Пишет только RoadPromptDriver; читают панель поездки и
     /// карточка вне поездки — не тело MapScreen.
     var roadPrompt: RoadPromptShown?
+    /// Стоим в поездке (гистерезис TripMenuSlots.parked) — «Настройки» в «…».
+    /// Пишет только TripParkedDriver; nil — ещё не знаем (вне экрана, после
+    /// конца поездки).
+    var tripParked: Bool?
+    /// «Стоим» кадра поездки (`cameraDirector.standing`: кадр замер или
+    /// поездка началась стоя) — единственный источник для строки «Куда
+    /// едем?». Пишет тело карты
+    /// (`noteFrameParked`) только на смене; nil — вне поездки.
+    private(set) var frameParked: Bool?
+    @ObservationIgnored private var frameParkedLatest: Bool?
+    /// То же значение без наблюдения: тело карты сверяется с ним, а не с полем.
+    @ObservationIgnored private var frameParkedApplied: Bool?
+    @ObservationIgnored private var frameParkedScheduled = false
+    /// Строка «Куда едем?» на экране: появляется, когда кадр заморожен,
+    /// уходит по гистерезису (TripScreenLayout.whereToRow). Пишет только
+    /// TripParkedDriver.
+    var whereToShown: Bool?
     /// Часы вопросов со сроком экрана и остаток объезда, снятого с экрана
     /// (RoadPromptDriver). Вне наблюдения: пишутся в обработчиках, вью их не ждут.
     @ObservationIgnored var promptClocks: [String: RoadPromptClock] = [:]
@@ -74,6 +90,28 @@ final class MapState {
     var muteNoticeSerial: Int?
     /// Лист «Новые камеры на ваших дорогах» с плашки над картой (08.12).
     var showCameraNews = false
+
+    // MARK: Справка над картой в покое (MapCardQueue, 11.12)
+
+    /// Что выбрала верхняя очередь — видно оно или ждёт. Пишет только
+    /// сторож очереди (MapStatusBanner в роли `reportsOnly`), при смене.
+    var topCardWanted: MapTopQueue.Item?
+    /// «Машина · 350 м» и «Карта без интернета» хотят на экран. Пишет только
+    /// MapCardWantsReporter, при смене.
+    var parkedCarWanted = false
+    var offlineOfferWanted = false
+    /// Загрузка идёт или оборвалась (MapCardQueue.Wants.offlineBusy).
+    var offlineOfferBusy = false
+    /// Верхние плашки, закрытые крестиком (ключ — причина, а не вид). В памяти
+    /// сцены, а не в Storage: состояния недолгие, а лишний ключ — навсегда.
+    var dismissedNotices: Set<String> = []
+    /// Области, про которые на «Карту без интернета» уже ответили (копия Storage:
+    /// он не наблюдаемый, а карточка должна уйти сразу).
+    var offlineAnsweredRegions = OfflineOffer.decodeRegions(Storage.string(.offlineOfferRegions))
+    #if DEBUG
+    /// Ответ на демо-карточку `-demoOfflineOffer`: только на этот запуск.
+    var offlineDemoAnswered = false
+    #endif
 
     /// Круг звука выключил звук — встаёт плашка «Вернуть».
     func noteMutedByCircle() {
@@ -129,13 +167,11 @@ final class MapState {
     /// Масштаб кнопками «+ / −» поверх автозума: шаг — вдвое, плюс — ближе.
     /// Автозум по скорости остаётся: кнопка сдвигает его, а не выключает.
     private(set) var zoomBias: Double = 0
-    /// Сглаживание камеры поездки (DriveCamera). Шаг делает вид карты на
-    /// своём пересчёте; состояние не наблюдаемое и перерисовку не вызывает.
-    @ObservationIgnored var cameraSmoother = DriveCamera.Smoother()
-    /// Кадр на стоянке (DriveCamera.Parking, 85): входы кадра стоя держатся.
-    @ObservationIgnored var cameraParking = DriveCamera.Parking()
-    /// Вид на остановке (StopView, 29.D): «стоим» с гистерезисом и развилка,
-    /// взятая в кадр стоя; пишет тело карты на тике, как `declutter`.
+    /// Кадр поездки (DriveCamera.Director): стоянка, ступень зума, развилка,
+    /// камера впереди, сглаживание. Шаг делает вид карты на своём пересчёте;
+    /// состояние не наблюдаемое и перерисовку не вызывает.
+    @ObservationIgnored var cameraDirector = DriveCamera.Director()
+    /// «Стоим» для деталей карты (StopView, 29.D); пишет тело карты на тике.
     @ObservationIgnored var stopView = StopView.Tracker()
     /// Прошлое решение «что показывать» было «подъезд к цели» — гистерезис
     /// MapDetailPolicy (29.H); пишет тело карты на тике, как `declutter`.
@@ -144,6 +180,25 @@ final class MapState {
     /// (тогда приближает сам вид, а не охват слежения).
     private(set) var zoomCommand = 0
     private(set) var lastZoomDelta: Double = 0
+
+    /// Тело карты отмечает «кадр стоит» на каждом своём проходе; поле меняется
+    /// после прохода и только на смене — тело не пишет наблюдаемое на ходу.
+    func noteFrameParked(_ parked: Bool?) {
+        frameParkedLatest = parked
+        guard parked != frameParkedApplied, !frameParkedScheduled else { return }
+        frameParkedScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            frameParkedScheduled = false
+            frameParkedApplied = frameParkedLatest
+            if frameParked != frameParkedLatest { frameParked = frameParkedLatest }
+        }
+    }
+
+    /// Поправка «+ / −» живёт от старта до конца поездки (DriveCamera.phoneBiasResets).
+    func resetZoomBias() {
+        zoomBias = 0
+    }
 
     func zoomStep(_ delta: Double) {
         zoomBias = min(3, max(-3, zoomBias + delta))
@@ -179,6 +234,7 @@ final class MapState {
     /// Тап по компасу: север вверх, слежение за машиной.
     func showNorth(coordinate: CLLocationCoordinate2D?, inTrip: Bool) {
         orientationChosenByHand = true
+        orientationChosenInTrip = inTrip
         apply(orientation: .following, coordinate: coordinate, course: -1, inTrip: inTrip)
     }
 
@@ -190,6 +246,13 @@ final class MapState {
     /// же правилом: выбранное человеком сильнее режима и держится до
     /// следующего выбора (plan_app_ui.md, У10).
     private(set) var orientationChosenByHand = false
+    /// Выбор сделан в поездке. Поездке подчиняется только он: «север»,
+    /// нажатый на стоянке между поездками, следующую поездку не держит.
+    private(set) var orientationChosenInTrip = false
+    /// Ручной выбор, который действует на поездку (`tripHandChoice`).
+    var tripHandChoice: Bool {
+        Self.tripHandChoice(chosenByHand: orientationChosenByHand, chosenInTrip: orientationChosenInTrip)
+    }
 
     /// Что делать с ориентацией на старте и стопе поездки; `nil` — не трогать.
     ///
@@ -201,6 +264,40 @@ final class MapState {
                                                     chosenByHand: Bool) -> Orientation? {
         if chosenByHand, current != .free { return nil }
         return active ? .heading : .following
+    }
+
+    /// Экран появился или сцена ожила, а поездка УЖЕ идёт (старт из машины,
+    /// Siri, автостарт в кармане, перезапуск): смены `isTripActive` экран не
+    /// видел, и карта оставалась на севере всю поездку (поездка 10.12).
+    /// Только из «север вверху» и только без ручного выбора: отодвинутую
+    /// рукой карту возвращение в приложение не дёргает.
+    nonisolated static func orientationOnAppear(isTripActive: Bool, current: Orientation,
+                                                chosenByHand: Bool) -> Orientation? {
+        guard isTripActive, current == .following, !chosenByHand else { return nil }
+        return .heading
+    }
+
+    /// Ручным для поездки считается только выбор внутри неё (ревью 10.12):
+    /// выбор со стоянки переживал старт, и поездка ехала севером вверх.
+    nonisolated static func tripHandChoice(chosenByHand: Bool, chosenInTrip: Bool) -> Bool {
+        chosenByHand && chosenInTrip
+    }
+
+    /// Старт поездки (до решения об ориентации) и её конец (после): выбор
+    /// прошлой поездки или стоянки следующую поездку не держит.
+    private func resetOrientationChoice() {
+        orientationChosenByHand = false
+        orientationChosenInTrip = false
+    }
+
+    /// Поездка началась или кончилась: какую ориентацию поставить (nil — не
+    /// трогать). Ручным считается только выбор внутри поездки: на старте он
+    /// снимается ДО решения, на стопе — после (выбор в поездке держится до её конца).
+    func orientationForTripChange(active: Bool) -> Orientation? {
+        if active { resetOrientationChoice() }
+        let next = Self.orientationOnTripChange(active: active, current: orientation, chosenByHand: tripHandChoice)
+        if !active { resetOrientationChoice() }
+        return next
     }
 
     /// Куда повёрнут «верх экрана» карты, градусы от севера; nil — неизвестно
@@ -432,6 +529,7 @@ final class MapState {
         }
         let next: Orientation = orientation == .following ? .heading : .following
         orientationChosenByHand = true   // дальше режим её не перебивает
+        orientationChosenInTrip = inTrip
         apply(orientation: next, coordinate: coordinate, course: course, inTrip: inTrip)
     }
 

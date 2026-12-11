@@ -29,28 +29,28 @@ struct OnboardingPermissionStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let number = OnboardingPermissions.number(of: step, motionRelevant: motionRelevant) {
-                Text("Шаг \(number.index) из \(number.total)")
-                    .font(.rounded(12, .semibold))
+                Text("Разрешение \(number.index) из \(number.total)")
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, Theme.Space.tight)
             }
             Text(title)
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 8)
+                .padding(.bottom, Theme.Space.gap)
             if let lead {
                 Text(lead)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, Theme.Space.inset)
             }
             content
-            Spacer(minLength: 16)
+            Spacer(minLength: Theme.Space.edge)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.top, Theme.Space.section)
     }
 
     // MARK: - Тексты шага
@@ -91,12 +91,12 @@ struct OnboardingPermissionStep: View {
     @ViewBuilder private var content: some View {
         switch step {
         case .location:
-            preciseNote.padding(.bottom, 14)
+            preciseNote.padding(.bottom, Theme.Space.inset)
             dialog(SystemDialogPicture(title: words.locationTitle,
                                        message: compact ? nil : Self.usage("NSLocationWhenInUseUsageDescription"),
                                        precise: words.precise,
                                        buttons: words.locationButtons, pick: words.locationPick))
-            privacyNote.padding(.top, 14)
+            privacyNote.padding(.top, Theme.Space.inset)
         case .always:
             dialog(SystemDialogPicture(title: words.alwaysTitle,
                                        message: compact ? nil
@@ -112,23 +112,23 @@ struct OnboardingPermissionStep: View {
         case .settings(let reason):
             settingsPath(reason)
         case .done:
-            VStack(spacing: 10) {
+            VStack(spacing: Theme.Space.gap) {
                 ForEach(summary) { row in
-                    HStack(spacing: 12) {
-                        IconBadge(symbol: row.icon, tint: Theme.accent, size: RowMetrics.badge)
+                    HStack(spacing: Theme.Space.inset) {
+                        IconBadge(symbol: row.icon, size: RowMetrics.badge)
                         Text(row.title)
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         Image(systemName: row.granted ? "checkmark.circle.fill" : "minus.circle")
-                            .font(.rounded(19))
+                            .font(.ui(19))
                             .foregroundStyle(row.granted ? Theme.success : Theme.textTertiary)
                             .accessibilityLabel(row.granted ? Text("Разрешено") : Text("Не разрешено"))
                     }
                     .frame(minHeight: Theme.controlSize)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Space.edge)
             .statCard(padding: 0)
         }
     }
@@ -136,14 +136,14 @@ struct OnboardingPermissionStep: View {
     /// «Высокоточно» не выключать: без него точность — километры, а коридор
     /// камер считает метры. Код точность не перепроверяет — защита здесь.
     private var preciseNote: some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: "scope", tint: Theme.warning, size: RowMetrics.badge)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: Theme.Space.inset) {
+            IconBadge(symbol: "scope", size: RowMetrics.badge, tone: Theme.attentionTone)
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text("Плашку «\(words.precise)» не трогайте")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Без неё точность — километры, и камеру впереди не определить")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -152,15 +152,15 @@ struct OnboardingPermissionStep: View {
 
     private var privacyNote: some View {
         Label("История, дом и работа остаются на этом iPhone", systemImage: "lock.shield.fill")
-            .font(.rounded(12, .medium))
+            .font(.ui(12, .regular))
             .foregroundStyle(Theme.textSecondary)
     }
 
     private func dialog(_ picture: SystemDialogPicture) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Space.gap) {
             picture
             Text("Окно iOS — на языке системы")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity)
@@ -178,7 +178,7 @@ struct OnboardingPermissionStep: View {
         case .deviceLimited:
             ["\(words.settingsApp) → \(words.settingsPrivacyPath)", "\(words.settingsLocationServices) — \(words.on)"]
         }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Theme.Space.gap) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     if index > 0 {
@@ -186,12 +186,12 @@ struct OnboardingPermissionStep: View {
                     }
                     HStack(spacing: RowMetrics.gap) {
                         Text(verbatim: "\(index + 1)")
-                            .font(.rounded(15, .bold).monospacedDigit())
+                            .font(.ui(15, .bold).monospacedDigit())
                             .foregroundStyle(Theme.accent)
                             .frame(width: RowMetrics.badge, height: RowMetrics.badge)
                             .background(Theme.quietFill, in: Circle())
                         Text(verbatim: line)
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -200,11 +200,11 @@ struct OnboardingPermissionStep: View {
                     .frame(minHeight: Theme.controlSize)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Theme.Space.tight)
             .statCard(padding: 0)
             Text(reason == .deviceLimited ? "Слова в Настройках — системные"
                                           : "Страница приложения в Настройках открывается сразу, слова там системные")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -244,38 +244,39 @@ struct SystemDialogPicture: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Space.tight) {
                 Text(verbatim: title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 if let message {
                     Text(verbatim: message)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(3)
                 }
                 if let precise {
                     ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                             .fill(Theme.Scene.grass)
                         Image(systemName: "location.fill")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.accent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         Text(verbatim: precise)
-                            .font(.rounded(12, .semibold))
+                            .font(.ui(12, .semibold))
                             .foregroundStyle(Theme.textPrimary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Theme.surface, in: Capsule())
-                            .padding(6)
+                            .padding(.horizontal, Theme.Space.gap)
+                            .padding(.vertical, Theme.Space.tight)
+                            .background(Theme.surface,
+                                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                            .padding(Theme.Space.tight)
                     }
                     .frame(height: 64)
                 }
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(14)
+            .padding(Theme.Space.inset)
             Divider().overlay(Theme.stroke)
             if horizontal {
                 HStack(spacing: 0) {
@@ -293,30 +294,26 @@ struct SystemDialogPicture: View {
             }
         }
         .frame(maxWidth: 290)
-        .background {
-            RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-                .fill(Theme.surface)
-                .shadow(color: Theme.shadowInk.opacity(0.1), radius: 8, y: 2)
-        }
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: ([title] + buttons).joined(separator: ". ")))
     }
 
     private func button(_ title: String, picked: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.gap) {
             Text(verbatim: title)
-                .font(.rounded(15, picked ? .bold : .regular))
+                .font(.ui(15, picked ? .bold : .regular))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if picked {
                 Image(systemName: "arrow.left")
-                    .font(.rounded(12, .bold))
+                    .font(.ui(12, .bold))
                     .accessibilityHidden(true)
             }
         }
         .foregroundStyle(Theme.accent)
         .frame(maxWidth: .infinity, minHeight: 40)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Theme.Space.gap)
         .background(picked ? Theme.accent.opacity(0.12) : Color.clear)
     }
 }

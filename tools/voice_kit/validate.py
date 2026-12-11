@@ -3,11 +3,14 @@
 
     python3 validate.py recordings/            # сценарий script_uz.csv рядом
     python3 validate.py recordings/ --script script_uz.csv
+    python3 validate.py recordings/ --core     # набор только из ядра (core_uz.txt)
 
 Ловит то, из-за чего склейка зазвучит плохо или не зазвучит вовсе:
 нет файла или лишний файл, не тот формат (нужен WAV 48 кГц / 24 бит / моно),
 клиппинг и пик без запаса, громкость мимо −16 LUFS, тишина по краям больше
-50 мс, подозрительная длина. Код выхода 1 — есть ошибки; предупреждения
+50 мс, подозрительная длина. С `--core` обязательно только ядро
+(core_uz.txt — экспорт VoiceScript.core): нет отрывка вне ядра — не ошибка,
+такая фраза звучит синтезатором. Код выхода 1 — есть ошибки; предупреждения
 читать глазами.
 
 Только стандартная библиотека.
@@ -51,6 +54,16 @@ def read_script(path):
         if not ID_PATTERN.match(row.get("id", "")):
             raise ValueError("плохой id в сценарии: %r" % row.get("id"))
     return rows
+
+
+def read_core(path):
+    """Ядро: id по строке (core_uz.txt)."""
+    with open(path, encoding="utf-8") as f:
+        ids = [line.strip() for line in f if line.strip()]
+    for segment in ids:
+        if not ID_PATTERN.match(segment):
+            raise ValueError("плохой id в ядре: %r" % segment)
+    return set(ids)
 
 
 def expected_seconds(text):
@@ -111,10 +124,12 @@ def check_file(segment, path, text=""):
     return issues
 
 
-def validate(directory, script_rows):
-    """Все проблемы папки: пропуски, лишние файлы, проблемы каждого файла."""
+def validate(directory, script_rows, core=None):
+    """Все проблемы папки: пропуски, лишние файлы, проблемы каждого файла.
+    `core` — множество id: обязательны только они, остальное сценария — по желанию."""
     issues = []
     wanted = {row["id"]: row for row in script_rows}
+    required = set(wanted) if core is None else set(core)
     present = {}
     for name in sorted(os.listdir(directory)):
         if name.startswith("."):
@@ -126,14 +141,18 @@ def validate(directory, script_rows):
         if ext != ".wav":
             issues.append(Issue(name, "ошибка", "расширение — строчными: .wav"))
         present[stem] = os.path.join(directory, name)
+    for segment in sorted(required - set(wanted)):
+        issues.append(Issue(segment, "ошибка", "в ядре, но нет в сценарии — core_uz.txt устарел"))
     for segment in wanted:
-        if segment not in present:
+        if segment in required and segment not in present:
             issues.append(Issue(segment, "ошибка", "нет файла %s.wav" % segment))
     for segment in present:
         if segment not in wanted:
             issues.append(Issue(segment, "ошибка", "лишний файл: такого отрывка нет в сценарии"))
+        elif segment not in required:
+            issues.append(Issue(segment, "предупреждение", "вне ядра — в набор не пойдёт"))
     for segment, path in sorted(present.items()):
-        if segment in wanted:
+        if segment in wanted and segment in required:
             issues.extend(check_file(segment, path, wanted[segment].get("text", "")))
     return issues
 
@@ -143,14 +162,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Проверка записей диктора")
     parser.add_argument("directory", help="папка с WAV, имя файла = id отрывка")
     parser.add_argument("--script", default=os.path.join(here, "script_uz.csv"))
+    parser.add_argument("--core", action="store_true", help="обязательно только ядро (наборы ElevenLabs)")
+    parser.add_argument("--core-list", default=os.path.join(here, "core_uz.txt"))
     args = parser.parse_args(argv)
     rows = read_script(args.script)
-    issues = validate(args.directory, rows)
+    core = read_core(args.core_list) if args.core else None
+    issues = validate(args.directory, rows, core)
     errors = [i for i in issues if i.level == "ошибка"]
     for issue in issues:
         print("%-14s %-28s %s" % (issue.level, issue.segment, issue.message))
-    print("отрывков в сценарии: %d, ошибок: %d, предупреждений: %d"
-          % (len(rows), len(errors), len(issues) - len(errors)))
+    print("отрывков в сценарии: %d%s, ошибок: %d, предупреждений: %d"
+          % (len(rows), " (обязательно ядро: %d)" % len(core) if core is not None else "",
+             len(errors), len(issues) - len(errors)))
     return 1 if errors else 0
 
 

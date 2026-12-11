@@ -31,28 +31,28 @@ struct MetricsCard: View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { Divider().overlay(Theme.stroke) }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.Space.inset) {
                     cell(row[0])
                     if row.count > 1 { cell(row[1]) } else { Color.clear.frame(maxWidth: .infinity) }
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, Theme.Space.inset)
             }
         }
-        .padding(.vertical, -4)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .padding(.vertical, -Theme.Space.tight)
+        .statCard(padding: 16)
     }
 
     private func cell(_ item: Item) -> some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: Theme.Space.gap) {
             IconBadge(symbol: item.icon, tint: item.tint, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(item.value)
                     .font(.numeral(19, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(item.label)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -61,36 +61,5 @@ struct MetricsCard: View {
         // VoiceOver: «64,3 км, пройдено пути» одной фразой.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(item.value), \(item.label)"))
-    }
-}
-
-/// Метрика для шеринг-карточек (белый текст на тёмном фоне) + разделитель.
-struct ShareMetric: View {
-    let value: String
-    let label: String
-    /// Иконка над числом — метрика читается без чтения подписи.
-    var icon: String? = nil
-    var tint: Color = Theme.accent
-
-    var body: some View {
-        VStack(spacing: 4) {
-            if let icon {
-                SymbolIcon(icon, size: 13, weight: .bold)
-                    .foregroundStyle(tint)
-            }
-            Text(value)
-                .font(.numeralFree(22, .heavy))
-                .foregroundStyle(.white)  // lint:allow карточка шеринга, тёмный фон
-            Text(label)
-                .font(.rounded(12, .medium))
-                .foregroundStyle(.white.opacity(0.5))  // lint:allow карточка шеринга, тёмный фон
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct ShareMetricDivider: View {
-    var body: some View {
-        Rectangle().fill(Theme.onAccentFill.opacity(0.12)).frame(width: 1, height: 44)
     }
 }

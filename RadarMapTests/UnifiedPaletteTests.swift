@@ -72,6 +72,7 @@ final class UnifiedPaletteTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(contrast(MapIconColors.signalStop, MapIconColors.signalBody), 3, "красный огонь")
         XCTAssertGreaterThanOrEqual(contrast(MapIconColors.signalGo, MapIconColors.signalBody), 3, "зелёный огонь")
+        XCTAssertGreaterThanOrEqual(contrast(MapIconColors.signalCaution, MapIconColors.signalBody), 3, "жёлтый огонь")
         // Красный огонь светофора не читается красным камеры.
         XCTAssertGreaterThanOrEqual(deltaE(MapIconColors.signalStop, CameraGlyph.camera.fillRGB), 25, "огонь ≈ камера")
         XCTAssertGreaterThanOrEqual(contrast(MapIconColors.ink, 0xFFFFFF), 4.5, "подпись на белой пилюле")
@@ -84,7 +85,6 @@ final class UnifiedPaletteTests: XCTestCase {
         XCTAssertEqual(MapIconColors.warning, hex(Theme.warning, .light))
         XCTAssertEqual(MapIconColors.success, hex(Theme.successFill, .light))
         XCTAssertEqual(MapIconColors.ink, hex(Theme.textPrimary, .light))
-        XCTAssertEqual(MapIconColors.ghost, hex(Theme.Types.post, .light))
     }
 
     // MARK: - Один источник
@@ -93,31 +93,22 @@ final class UnifiedPaletteTests: XCTestCase {
     /// того же источника — а не свои почти такие же.
     func testEngineAndModelColoursComeFromTheTokens() {
         XCTAssertEqual(EngineMapStyle.hotspotHex, RouteColors.hex(hex(Theme.warning, .dark)), "зона треноги — warning")
-        XCTAssertEqual(CompassRing.northRGB, hex(Theme.accent, .dark), "север — accent")
         XCTAssertEqual(Drive3D.day.fill, hex(Theme.route, .light), "лента 3D днём — маршрут")
         XCTAssertEqual(Drive3D.night.fill, hex(Theme.accentFill, .dark), "лента 3D ночью — accentFill")
         XCTAssertEqual(CameraZone.Colors.day.hex, hex(Theme.Types.camera, .light), "зона камеры — красный камеры")
-        XCTAssertEqual(CameraMarkerLook.calmNightInkRGB, hex(Theme.alertSurface, .dark))
+        XCTAssertEqual(CameraMarkerLook.nightInkRGB, hex(Theme.alertSurface, .dark))
     }
 
     // MARK: - Гармония
 
-    /// Ночь без неона: ни один цвет интерфейса, «Итогов» и пробок ночью не
-    /// насыщеннее OKLCH C 0,18 (состояния — ≤ 0,165). До 10.11 концы колец
-    /// «риск» и «пробег» были 0,20–0,25 — кислотнее красного камеры.
+    /// Ночь без неона: ни один цвет интерфейса и пробок ночью не насыщеннее
+    /// OKLCH C 0,18 (состояния — ≤ 0,165).
     func testNightIsNotNeon() {
         var night: [(String, UInt32)] = [
             ("accent", hex(Theme.accent, .dark)), ("warning", hex(Theme.warning, .dark)),
             ("danger", hex(Theme.danger, .dark)), ("success", hex(Theme.success, .dark)),
             ("route", hex(Theme.route, .dark)),
-            ("commute", hex(Theme.Stats.commute, .dark)), ("commuteTop", hex(Theme.Stats.commuteTop, .dark)),
-            ("commuteText", hex(Theme.Stats.commuteText, .dark)), ("other", hex(Theme.Stats.other, .dark)),
-            ("otherTop", hex(Theme.Stats.otherTop, .dark)), ("otherText", hex(Theme.Stats.otherText, .dark)),
         ]
-        for (name, ring) in [("calm", WidgetPalette.ringCalm), ("watch", WidgetPalette.ringWatch),
-                             ("risk", WidgetPalette.ringRisk), ("road", WidgetPalette.ringRoad)] {
-            night += ring.dark.map { ("ring \(name)", $0) }
-        }
         let c = TrafficPalette.active
         night += [("free", c.free.night), ("slow", c.slow.night), ("jam", c.jam.night), ("stand", c.stand.night)]
         for (name, value) in night {
@@ -125,46 +116,21 @@ final class UnifiedPaletteTests: XCTestCase {
         }
     }
 
-    /// Подписи «Итогов» — текст (≥ 4,5:1 на карточке и фоне), столбики —
-    /// графика (≥ 3:1 на карточке), в обеих темах.
-    func testStatsColoursAreReadable() {
-        for style in [UIUserInterfaceStyle.light, .dark] {
-            let theme = style == .light ? "днём" : "ночью"
-            let surface = hex(Theme.surface, style), background = hex(Theme.background, style)
-            for (name, colour) in [("commuteText", Theme.Stats.commuteText), ("otherText", Theme.Stats.otherText)] {
-                XCTAssertGreaterThanOrEqual(contrast(hex(colour, style), surface), 4.5, "\(name) на карточке \(theme)")
-                XCTAssertGreaterThanOrEqual(contrast(hex(colour, style), background), 4.5, "\(name) на фоне \(theme)")
-            }
-            for (name, colour) in [("commute", Theme.Stats.commute), ("other", Theme.Stats.other)] {
-                XCTAssertGreaterThanOrEqual(contrast(hex(colour, style), surface), 3, "\(name) на карточке \(theme)")
-            }
+    /// Плитки значков ночью не неон. Подложка — тинт (≤ 0,12), глиф без
+    /// плитки (чип дока) — под общим потолком 0,18. Глиф на своей тёмной
+    /// подложке — до 0,21: это штрих в 15 pt внутри тусклого тинта того же
+    /// тона, неон даёт насыщенная площадь, а не линия; так стоит зелёный
+    /// утверждённого стиля D (0,20). Без подложки тот же тон
+    /// приглушён до 0,18 (`inkPair`).
+    func testTileTonesAreNotNeonAtNight() {
+        for tone in IconTone.allCases {
+            XCTAssertLessThanOrEqual(oklchChroma(tone.fillPair.dark), 0.12,
+                                     "подложка \(tone) ночью — не тинт (#\(String(tone.fillPair.dark, radix: 16)))")
+            XCTAssertLessThanOrEqual(oklchChroma(tone.glyphPair.dark), 0.21,
+                                     "глиф \(tone) ночью — неон (#\(String(tone.glyphPair.dark, radix: 16)))")
+            XCTAssertLessThanOrEqual(oklchChroma(tone.inkPair.dark), 0.18,
+                                     "чернила \(tone) ночью — неон (#\(String(tone.inkPair.dark, radix: 16)))")
         }
-    }
-
-    /// Календарь колец следует теме (до 10.11 был прибит тёмным и днём
-    /// оставался чёрным листом): подложка — карточка темы, дуги ≥ 3:1 к ней,
-    /// числа дней и подписи ≥ 4,5:1, «сегодня» — onAction на жёлтом.
-    func testRingsCalendarFollowsTheTheme() {
-        let rings: [(String, [Color])] = [("calm", Theme.Stats.ringCalm), ("watch", Theme.Stats.ringWatch),
-                                          ("risk", Theme.Stats.ringRisk), ("road", Theme.Stats.ringRoad)]
-        for style in [UIUserInterfaceStyle.light, .dark] {
-            let theme = style == .light ? "днём" : "ночью"
-            let ground = hex(Theme.Stats.ringGround, style)
-            XCTAssertEqual(ground, hex(Theme.surface, style), "подложка календаря \(theme)")
-            for (name, colours) in rings {
-                for colour in colours {
-                    XCTAssertGreaterThanOrEqual(contrast(hex(colour, style), ground), 3, "кольцо \(name) \(theme)")
-                }
-            }
-            for (name, colour) in [("primary", Theme.textPrimary), ("secondary", Theme.textSecondary),
-                                   ("tertiary", Theme.textTertiary)] {
-                XCTAssertGreaterThanOrEqual(contrast(hex(colour, style), ground), 4.5, "\(name) \(theme)")
-            }
-            XCTAssertGreaterThanOrEqual(contrast(hex(Theme.onAction, style), hex(Theme.action, style)), 4.5,
-                                        "«сегодня» \(theme)")
-        }
-        XCTAssertGreaterThan(luminance(hex(Theme.Stats.ringGround, .light)), 0.8, "днём подложка светлая")
-        XCTAssertLessThan(luminance(hex(Theme.Stats.ringGround, .dark)), 0.05, "ночью — графит")
     }
 
     /// Тёмными при любой теме прибиты только тревога, шеринг, заставка

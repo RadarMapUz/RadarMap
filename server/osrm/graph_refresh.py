@@ -60,7 +60,8 @@ LEGACY_SETS = [os.path.expanduser(p) for p in (
 GEOFABRIK = "https://download.geofabrik.de/asia/uzbekistan-latest.osm.pbf"
 MIN_PBF_BYTES = 50_000_000
 NAME = "uzbekistan"
-PLATFORM = "linux/amd64"
+# На Pi сборка и аудит идут родным arm64 (pi_build.py ставит linux/arm64).
+PLATFORM = os.environ.get("RADARMAP_OSRM_PLATFORM", "linux/amd64")
 
 VPS = os.environ.get("RADARMAP_VPS", "radarmap-vps")
 MLD_ROOT = "/opt/radarmap/osrm-mld"
@@ -502,6 +503,7 @@ def find_baseline(kind, exclude_date):
 def docker_up(name, path, kind, port):
     subprocess.run(["docker", "rm", "-f", name], capture_output=True)
     cmd = ["docker", "run", "-d", "--rm", "--name", name, "--platform", PLATFORM,
+           *shlex.split(os.environ.get("RADARMAP_OSRM_DOCKER_ARGS", "")),
            "-p", f"127.0.0.1:{port}:5000", "-v", f"{path}:/data:ro", image_digest(),
            "osrm-routed", "--algorithm", kind, "--mmap", "1"]
     if kind == "mld":

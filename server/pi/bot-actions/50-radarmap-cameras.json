@@ -1,0 +1,9 @@
+{
+  "id": "radarmap-cameras",
+  "title": "📡 Обновить радары",
+  "confirm": "Вытянуть свежий реестр радаров с egov на VPS и сравнить с боевой базой? Живая база не меняется: подпись и выкладка — на маке.",
+  "command": [
+    "/usr/local/sbin/radarmap-pi-build",
+    "cameras"
+  ]
+}

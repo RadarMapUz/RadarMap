@@ -49,7 +49,12 @@ nonisolated enum MapDetailLayers {
     static let carDetailLayers = carStreetLabels + [landmarkRow] + carCrowns
 
     /// Ряды значков заведений основы — по порядку важности.
-    static let placeRows = ["poi-level-1", "poi-level-2", "poi-level-3", "poi-railway"]
+    static let placeRows = ["poi-level-1", "poi-level-2", "poi-level-3"]
+    /// Ориентиры города (make_style ORIENTATION_LAYERS, 11.12): метро и его
+    /// входы, вокзалы, стадионы, торговые центры, базары. Видны всегда, когда
+    /// видны заведения: показать ларёк и спрятать метро рядом с ним — карта,
+    /// по которой место не узнать.
+    static let orientation = ["poi-landmark", "poi-sight", "poi-railway", "poi-metro-entrance"]
     static let houseNumbers = ["housenumber"]
     /// Заправки слоя тайлов (все в кадре).
     static let fuel = ["radar-poi-fuel"]
@@ -60,7 +65,8 @@ nonisolated enum MapDetailLayers {
 
     /// Все слои, которыми распоряжается решение: видимость остальных оно не
     /// трогает.
-    static let managed: Set<String> = Set(decor + placeRows + houseNumbers + fuel + parkingAreas + parkingIcons)
+    static let managed: Set<String> = Set(decor + placeRows + orientation + houseNumbers + fuel + parkingAreas
+                                          + parkingIcons)
 
     /// Экран машины и плитка (40J, исследование 40F, D11–D12). Подземные
     /// переходы и дорожки — и стоя: на каждом светофоре сиреневые полосы
@@ -102,6 +108,7 @@ nonisolated enum MapDetailLayers {
         if d.decor { out.formUnion(decor) }
         if d.flatTrees { out.formUnion(flatTrees) }
         out.formUnion(placeRows.prefix(rows(d.places)))
+        if d.places != .none { out.formUnion(orientation) }
         if d.landmarks != .none { out.insert(landmarkRow) }
         if d.houseNumbers { out.formUnion(houseNumbers) }
         if d.fuel == .nearby { out.formUnion(fuel) }
@@ -119,11 +126,20 @@ nonisolated enum MapDetailLayers {
         return out
     }
 
+    /// Слой, который карта при загрузке стиля кладёт под линию маршрута
+    /// (EngineStopDetail): ряды заведений. Ориентиры — нет: их место над
+    /// подписями улиц и махаллей задаёт стиль (make_style ORIENTATION_ABOVE),
+    /// а с линии маршрута их и так снимают заслонки route-label-guard.
+    static func liesUnderRoute(_ id: String) -> Bool {
+        id.hasPrefix("poi-level")
+    }
+
     /// Ряды значков, вернувшиеся на карту поездки (стоим, у цели): их карта
     /// не кладёт под «я» (EngineStopDetail, 29.D). Вне поездки телефона — пусто:
     /// там значки как были, без круга у машины.
     static func tripPlaceRows(_ d: MapDetailPolicy.Decision) -> [String] {
-        d.mode == .browse ? [] : Array(placeRows.prefix(rows(d.places)))
+        guard d.mode != .browse, d.places != .none else { return [] }
+        return orientation + placeRows.prefix(rows(d.places))
     }
 
     // MARK: - Ориентиры и кроны в стиле машины

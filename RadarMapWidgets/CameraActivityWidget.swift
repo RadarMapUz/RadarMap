@@ -49,7 +49,7 @@ private struct LimitSign: View {
 
     var body: some View {
         Text("\(limit)")
-            .font(.widgetFigure(size * 0.42, .heavy, rounded: true))
+            .font(.widgetFigure(size * 0.42, .bold, rounded: true))
             .foregroundStyle(SW.signInk)
             .minimumScaleFactor(0.6)
             .frame(width: size, height: size)
@@ -102,12 +102,12 @@ struct CameraActivityWidget: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     ActivityStatusIcon(state: context.state, isStale: context.isStale, side: 36, symbolSize: 15)
-                        .padding(.leading, 4)
+                        .padding(.leading, Theme.Space.tight)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     // Без сигнала расстояние уже неправда — его нет вовсе,
                     // как и на локскрине (ревью 19.10: остров держал «300 м»).
-                    HStack(spacing: 6) {
+                    HStack(spacing: Theme.Space.tight) {
                         if case .camera(_, let distance) = mode {
                             Text(format(distance))
                                 .font(.widgetNumeral(24))
@@ -125,7 +125,7 @@ struct CameraActivityWidget: Widget {
                     // на экране блокировки. Развёрнутый остров открывается
                     // долгим нажатием, на ходу «Радар!» — Пункт управления,
                     // кнопка действия или Siri.
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         ModeLine(mode: mode)
                             .font(.widget(15, .semibold))
                             .foregroundStyle(WTheme.secondary)
@@ -199,11 +199,12 @@ private struct IslandIcon: View {
         }
     }
 
-    /// Далеко — свой светлый тон значка (графит на чёрном не виден), ближе —
-    /// янтарь, у камеры — красный.
+    /// Цвет здесь — уровень: далеко — нейтральный светлый тон (у поста и
+    /// «прочего» — цвет типа, у треноги — светлый графит), ближе — янтарь, у
+    /// камеры — красный (CameraEmblem.islandInk).
     private func ink(_ glyph: CameraGlyph) -> Color {
         switch AlertLadder.tone(level: state.alertLevel) {
-        case .neutral: return SW.fixed(CameraEmblem.bareInk(glyph, alert: false))
+        case .neutral: return SW.fixed(CameraEmblem.islandInk(glyph))
         case .near, .atCamera: return WTheme.level(state.alertLevel)
         }
     }
@@ -222,11 +223,16 @@ private struct ActivityStatusIcon: View {
         switch ActivityMode(state, isStale: isStale) {
         case .camera:
             if let glyph = CameraGlyph(symbol: state.nearestSymbol) {
-                // Правила C (93) на тёмной подложке: графит камеры, янтарный ромб
-                // треноги и радара, красный — только у самой камеры.
+                // Камера из базы — цвет типа, тренога и радар — янтарный ромб
+                // свежей отметки или графитовый погасшей, у самой камеры —
+                // красный тревоги (CameraEmblem).
                 let alert = AlertLadder.tone(level: state.alertLevel) == .atCamera
-                CameraCoinView(glyph: glyph, fill: SW.fixed(CameraEmblem.fill(glyph, alert: alert, dark: true)),
-                               ink: SW.fixed(CameraEmblem.ink(glyph, alert: alert)), rim: WTheme.onFill, side: side)
+                let active = state.liveActive == true
+                CameraCoinView(glyph: glyph, fill: SW.fixed(CameraEmblem.fill(glyph, alert: alert, active: active)),
+                               ink: SW.fixed(CameraEmblem.ink(glyph, alert: alert, active: active)),
+                               rim: alert || !active ? WTheme.onFill
+                                   : SW.fixed(CameraEmblem.rim(glyph, alert: alert, active: active)),
+                               side: side)
             } else {
                 disc(state.nearestSymbol, fill: WTheme.cameraFill)
             }
@@ -267,58 +273,50 @@ private struct ActivityContent: View {
     }
 }
 
-/// Финальный кадр: чем кончилась поездка. Держится десять минут. Балл —
-/// словами «балл 85 из 100», без колец: легенды к ним здесь нет (каркас D12).
+/// Финальный кадр: чем кончилась поездка. Держится десять минут. По смыслу
+/// это «Поездка сохранена» приложения: километры, время за рулём и вердикт у
+/// камер словом — тем же, что в «Итогах» и виджете. Денег и балла здесь нет:
+/// сумма — только в «Итогах», балл — в карточке поездки.
 private struct TripFinishView: View {
     let finish: CameraActivityAttributes.TripFinish
     let compact: Bool
 
+    /// В малом месте (Smart Stack часов, машина) — без «за рулём»: там и так
+    /// тесно, а узбекская строка длиннее.
     private var numbers: String {
-        "\(format(finish.distanceMeters)) · \(String(format: String(localized: "%lld мин"), finish.minutes))"
+        let head = "\(format(finish.distanceMeters)) · \(String(format: String(localized: "%lld мин"), finish.minutes))"
+        return compact ? head : head + " " + String(localized: "за рулём")
+    }
+
+    private var verdict: CameraVerdict? {
+        CameraVerdict.of(judged: finish.judgedPasses ?? 0, over: finish.overPasses ?? 0)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+        VStack(alignment: .leading, spacing: compact ? 0 : Theme.Space.tight) {
             Text("Поездка сохранена")
                 .font(.widget(compact ? 12 : 15, .semibold))
                 .foregroundStyle(WTheme.secondary)
                 .lineLimit(1)
             Text(verbatim: numbers)
-                .font(.widgetNumeral(compact ? 19 : 24))
+                .font(.widgetNumeral(compact ? 19 : 24, .bold))
                 .foregroundStyle(WTheme.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            HStack(spacing: 4) {
-                if let score = finish.score {
-                    Text(String(format: String(localized: "балл %lld из 100"), score))
-                        .foregroundStyle(SW.fixed(scoreHex(score)))
+            if let verdict {
+                HStack(spacing: Theme.Space.tight) {
+                    Image(systemName: verdict.symbol)
+                        .foregroundStyle(verdict.isClean ? WTheme.clear : WTheme.camera)
+                    Text(verbatim: verdict.title)
+                        .foregroundStyle(WTheme.primary)
                 }
-                if !compact {
-                    if finish.fineRisk > 0 {
-                        Text(verbatim: "· " + String(format: String(localized: "могут прийти %@"),
-                                                     SW.moneyText(finish.fineRisk)))
-                            .foregroundStyle(WTheme.camera)
-                    } else {
-                        Text(verbatim: "· " + String(localized: "без штрафов"))
-                            .foregroundStyle(WTheme.secondary)
-                    }
-                }
+                .font(.widget(compact ? 12 : 15, .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
-            .font(.widget(compact ? 12 : 15, .semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(compact ? 10 : 14)
-    }
-
-    /// Цвет балла — те же ступени, что в «Итогах», ночные значения.
-    private func scoreHex(_ score: Int) -> UInt32 {
-        switch WidgetPalette.scoreTier(score) {
-        case 2: return WidgetPalette.success.dark
-        case 1: return WidgetPalette.warning.dark
-        default: return WidgetPalette.danger.dark
-        }
+        .padding(compact ? Theme.Space.gap : Theme.Space.inset)
     }
 }
 
@@ -331,9 +329,9 @@ private struct SmallActivityView: View {
 
     var body: some View {
         let mode = ActivityMode(state, isStale: isStale)
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             ActivityStatusIcon(state: state, isStale: isStale, side: 28, symbolSize: 13)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 if case .camera(let title, let distance) = mode {
                     Text(format(distance))
                         .font(.widgetNumeral(24))
@@ -355,7 +353,7 @@ private struct SmallActivityView: View {
                 LimitSign(limit: limit, size: 28)
             }
         }
-        .padding(10)
+        .padding(Theme.Space.gap)
     }
 }
 
@@ -382,13 +380,13 @@ private struct LockScreenView: View {
     var isStale = false
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Space.gap) {
             row
             // Без сигнала кнопок нет: где мы — неизвестно, и «Радар!» встал
             // бы не там (а отказ «нет позиции» — лишний звук).
             if !isStale { ActivityButtons(state: state) }
         }
-        .padding(12)
+        .padding(Theme.Space.inset)
     }
 
     /// Полоса видна — строку прибытия не ставим: плашка не выше 160 pt.
@@ -397,12 +395,12 @@ private struct LockScreenView: View {
     }
 
     private var row: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Theme.Space.inset) {
             // Без сигнала — не красная камера: цифры под ней уже неправда,
             // и значок говорит о GPS, а не о камере впереди.
             ActivityStatusIcon(state: state, isStale: isStale, side: 42, symbolSize: 19)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 switch ActivityMode(state, isStale: isStale) {
                 case .noSignal:
                     Text("Нет сигнала GPS")
@@ -451,7 +449,7 @@ private struct ActivityButtons: View {
     private var muted: Bool { state.muted == true }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             // Отметка ушла и её ещё можно отменить (8 с) — на месте
             // «Радар!» встаёт «Отменить»: та же широкая кнопка под пальцем.
             if state.reportUndo == true {
@@ -476,7 +474,7 @@ private struct ActivityButtons: View {
                     .font(.widget(15, .bold))
                     .foregroundStyle(muted ? WTheme.warning : WTheme.primary)
                     .frame(width: 56, height: height)
-                    .background(WTheme.quiet, in: Capsule())
+                    .background(WTheme.quiet, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(muted ? Text("Включить звук") : Text("Выключить звук"))
@@ -484,18 +482,18 @@ private struct ActivityButtons: View {
     }
 
     private func label<Title: View>(symbol: String, fill: Color, @ViewBuilder title: () -> Title) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.tight) {
             Image(systemName: symbol)
                 .font(.widget(15, .bold))
                 .accessibilityHidden(true)
             title()
-                .font(.widget(15, .heavy))
+                .font(.widget(15, .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .foregroundStyle(WTheme.primary)
         .frame(maxWidth: .infinity, minHeight: height)
-        .background(fill, in: Capsule())
+        .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 
     private var reportSymbol: String {
@@ -528,7 +526,7 @@ private struct GhostLine: View {
 
     var body: some View {
         if let clock = state.etaClock, let caption = state.etaCaption {
-            HStack(spacing: 4) {
+            HStack(spacing: Theme.Space.tight) {
                 Text(clock, style: .time)
                     .monospacedDigit()
                     .foregroundStyle(WTheme.primary)

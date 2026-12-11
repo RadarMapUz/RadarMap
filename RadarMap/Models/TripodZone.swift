@@ -35,6 +35,29 @@ import MapKit
 
 nonisolated enum TripodZone {
 
+    /// Сила слоёв зоны по теме асфальта, на котором она лежит
+    /// (DriveAsphalt.routeDaylight): на светлом полотне тише, на тёмном —
+    /// сильнее; днём на тёмном асфальте машины и поездки — тёмная сила.
+    struct Strength: Equatable, Sendable {
+        let hatch: (confirmed: Double, unconfirmed: Double)
+        let calm: Double
+        let flat: (confirmed: Double, unconfirmed: Double)
+
+        static let light = Strength(hatch: (0.75, 0.55), calm: 0.5, flat: (0.32, 0.18))
+        static let dark = Strength(hatch: (0.85, 0.6), calm: 0.55, flat: (0.4, 0.22))
+
+        static func pick(daylight: Bool) -> Strength { daylight ? light : dark }
+
+        /// Сила слоя выражением стиля по теме полотна; `of` — выражение силы темы.
+        static func json(_ surface: DriveAsphalt.SurfaceTheme, _ of: (Strength) -> Any) -> Any {
+            DriveAsphalt.byZoom(surface) { of(pick(daylight: $0)) }
+        }
+
+        static func == (a: Strength, b: Strength) -> Bool {
+            a.hatch == b.hatch && a.calm == b.calm && a.flat == b.flat
+        }
+    }
+
     enum Grade: String, Sendable, CaseIterable {
         case confirmed, unconfirmed, hotspot
     }

@@ -63,6 +63,7 @@ enum Storage {
         case offlineOfferRegions    // области, по которым на предложение уже ответили (id через запятую)
         case mergeSuggestDismissedID // id поездки, для которой «Объединить?» отклонили
         case pendingReports         // отметки, ждущие связи (ReportQueue)
+        case reportQueueNotBefore   // сервер ответил «рано»: очередь отметок ждёт до этого момента
         case myReports              // свои отметки и их судьба (счётчик в Итогах)
         case pendingVotes           // голоса «на месте / уже нет», ждущие связи (VoteQueue)
         case undeliveredReports     // отметок протухло в очереди, а водителю ещё не сказали

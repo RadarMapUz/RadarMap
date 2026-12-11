@@ -55,6 +55,17 @@ nonisolated enum CarPlayInfo {
         return age >= 0 && age < window
     }
 
+    /// «Куда едем?» ещё ждёт показа: не показан и окно «сели и поехали» от
+    /// подключения не вышло. До 09.12 была одна попытка через 4 с — без
+    /// первого фикса или уже на ходу она пропадала до возврата к карте, и
+    /// водитель баннер не видел никогда.
+    static func destinationOfferPending(offered: Bool, connectedAt: Date?, now: Date,
+                                        window: TimeInterval = AppConfig.carPlayDestinationOfferWindow) -> Bool {
+        guard !offered, let connectedAt else { return false }
+        let age = now.timeIntervalSince(connectedAt)
+        return age >= 0 && age < window
+    }
+
     /// Варианты строки баннера: целиком, а не влезет — один заголовок.
     static func bannerVariants(title: String, message: String) -> [String] {
         message.isEmpty ? [title] : [title + ". " + message, title]

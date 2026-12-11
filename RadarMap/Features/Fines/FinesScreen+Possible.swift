@@ -49,16 +49,6 @@ extension FinesScreen {
             .sorted { $0.pass.date > $1.pass.date }
     }
 
-    /// Окно справки «откуда сумма»: тот же интервал, что у строк.
-    var explainerInterval: DateInterval {
-        switch request.window {
-        case .period(let period, let anchor): return period.interval(containing: anchor)
-        case .recent:
-            return DateInterval(start: Date().addingTimeInterval(-Double(AppConfig.fineExpiresDays) * 86_400),
-                                end: Date())
-        }
-    }
-
     @ViewBuilder func possibleTab(_ items: [FineItem], sum: Double) -> some View {
         if items.isEmpty {
             emptyPossible
@@ -67,10 +57,10 @@ extension FinesScreen {
                 Label(String(format: String(localized: "В «Итогах» за период — %@: часть поездок старше сохранённых, их строк здесь нет"),
                              Formatting.money(periodRisk)),
                       systemImage: "internaldrive")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
             }
             ActionRowGroup(data: items) { possibleRow($0) }
         }
@@ -83,7 +73,7 @@ extension FinesScreen {
     }
 
     private var emptyPossible: some View {
-        EmptyState(symbol: "checkmark.shield.fill", tint: Theme.success,
+        EmptyState(symbol: "checkmark.shield.fill",
                    title: String(localized: "Проездов с риском штрафа нет"),
                    message: String(localized: "Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня."))
     }
@@ -126,7 +116,7 @@ extension FinesScreen {
             // SwiftUI ненадёжны.
             RowFooter {
                 Text(amountText(item))
-                    .font(.rounded(15, .bold).monospacedDigit())
+                    .font(.ui(15, .bold).monospacedDigit())
                     .strikethrough(outcome == .dismissed)
                     .foregroundStyle(outcome == .pending ? Theme.danger
                                      : outcome == .paid ? Theme.textPrimary
@@ -134,7 +124,7 @@ extension FinesScreen {
                 if expired {
                     Text(String(format: String(localized: "Прошло больше %lld дней — обычно уже не приходит"),
                                 AppConfig.fineExpiresDays))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -159,13 +149,13 @@ extension FinesScreen {
             // Сверен с внесённым постановлением: судьбу правит вкладка
             // «Пришли», иначе штраф и проезд разошлись бы.
             Label("Постановление внесено — во вкладке «Пришли»", systemImage: Icon.fines)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         } else {
             switch outcome {
             case .pending:
                 // Две равные кнопки: ни одна не выглядит уже выбранной.
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Space.gap) {
                     PillButton(title: String(localized: "Пришёл"), fill: true) {
                         entry = FineEntryRequest(pass: item.pass, tripID: item.record.id)
                     }
@@ -175,7 +165,7 @@ extension FinesScreen {
                 }
             case .paid:
                 Text("Пришёл — постановление не внесено")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                 outcomeButton(item, set: .pending, title: String(localized: "Вернуть"),
                               hint: String(localized: "Вернуть штраф в сумму"))

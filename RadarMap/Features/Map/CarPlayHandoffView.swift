@@ -40,14 +40,14 @@ struct CarPlayHandoffView: View {
             VStack(spacing: 0) {
                 Spacer()
 
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.inset) {
                     Image(systemName: "car.front.waves.up.fill")
                         .font(.dense(24, .semibold))
                         .foregroundStyle(Theme.accent)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         Text("Едем в CarPlay")
-                            .font(.dense(24, .heavy))
+                            .font(.dense(24, .bold))
                             .foregroundStyle(Theme.textPrimary)
                         Text("Карта и предупреждения — на экране машины.\nТелефон отдыхает и не греется.")
                             .font(.dense(15))
@@ -60,15 +60,15 @@ struct CarPlayHandoffView: View {
                 .accessibilityElement(children: .combine)
 
                 HandoffStatus()
-                    .padding(.top, 24)
+                    .padding(.top, Theme.Space.section)
 
                 Spacer()
 
                 SecondaryButton(title: "Открыть карту на телефоне", systemImage: "iphone", action: onShowMap)
                     .frame(maxWidth: 340)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, Theme.Space.section)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Theme.Space.section)
         }
         // Тёмная тема — у самой поверхности: фон чёрный всегда.
         .environment(\.colorScheme, .dark)
@@ -114,8 +114,7 @@ private struct HandoffStatus: View {
                     .frame(minHeight: Theme.controlSize)
                 }
             } else {
-                RowContent(symbol: "car.fill", tint: Theme.accent,
-                           title: env.settings.tripStartMode.usesMotion
+                RowContent(symbol: "car.fill", title: env.settings.tripStartMode.usesMotion
                                ? String(localized: "Поездка начнётся сама, когда тронетесь")
                                : String(localized: "Начните поездку кнопкой на экране машины"),
                            titleWeight: .regular)
@@ -125,7 +124,7 @@ private struct HandoffStatus: View {
             }
         }
         .frame(maxWidth: 340)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
     private var divider: some View {
@@ -141,16 +140,16 @@ private struct HandoffArrival: View {
 
     var body: some View {
         if scenePhase != .background {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(verbatim: env.route.destinationName.isEmpty
                          ? String(localized: "Прибытие")
                          : String(format: String(localized: "Прибытие · %@"), env.route.destinationName))
-                        .font(.dense(12, .medium))
+                        .font(.dense(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                     Text(verbatim: env.route.arrivalText)
-                        .font(.dense(38, .heavy).monospacedDigit())
+                        .font(.dense(38, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                 }
                 Spacer(minLength: 0)
@@ -183,8 +182,11 @@ private struct HandoffCamera: View {
         } else if let camera = env.location.displayNearestCamera,
                   let distance = env.location.displayDistanceToNearest,
                   distance <= AppConfig.carPlayNearestCameraMeters {
+            // Отметка погасла по времени без нового фикса — значок перекрасится.
+            let _ = env.cameras.liveLookRevision
             RowContent(symbol: camera.kind.symbolName,
-                       tint: env.location.isApproachingCamera ? Theme.danger : Theme.Types.camera,
+                       tone: .red,
+                       cameraActive: camera.isActiveLiveMark(now: Date()),
                        title: String(format: String(localized: "%1$@ через %2$@"),
                                      camera.kind.shortName, Formatting.distance(distance)),
                        caption: String(localized: "Голос предупредит заранее"))
@@ -193,8 +195,7 @@ private struct HandoffCamera: View {
                 .frame(minHeight: Theme.controlSize)
                 .liveNumber()
         } else {
-            RowContent(symbol: "checkmark.shield.fill", tint: Theme.success,
-                       title: String(localized: "Камер рядом нет"))
+            RowContent(symbol: "checkmark.shield.fill", title: String(localized: "Камер рядом нет"))
                 .padding(.horizontal, RowMetrics.horizontal)
                 .padding(.vertical, RowMetrics.vertical)
                 .frame(minHeight: Theme.controlSize)

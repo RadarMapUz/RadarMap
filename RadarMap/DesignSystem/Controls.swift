@@ -22,23 +22,24 @@ struct QuietButton: View {
 
     var body: some View {
         Button(role: role, action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(19, .semibold, density: density))
+            .font(.ui(TypeRole.heading, .semibold, density: density))
             .foregroundStyle(role == .destructive ? Theme.danger : Theme.textPrimary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
+            .padding(.vertical, Theme.Space.edge)
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(touch))
     }
 }
 
 /// Действие внутри карточки или строки: «Оплатить», «Поправить», «Вернуть».
+/// Вложенное — радиус `cornerInner`; капсула только у чипов выбора.
 /// `.quiet` — тот же размер, текст `textPrimary`: второй ответ рядом с главным.
 struct PillButton: View {
     enum Style { case accent, quiet }
@@ -62,14 +63,14 @@ struct PillButton: View {
                     Text(title)
                 }
             }
-            .font(.rounded(15, .semibold, density: density))
+            .font(.ui(15, .semibold, density: density))
             .foregroundStyle(style == .accent ? Theme.accent : Theme.textPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Theme.Space.edge)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: Theme.controlSize)
-            .background(Theme.quietFill, in: Capsule())
-            .contentShape(Capsule())
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(touch))
         .disabled(isBusy)
@@ -102,10 +103,15 @@ struct ChoiceChip: View {
 
     let title: LocalizedStringKey
     var systemImage: String? = nil
+    /// Значок в мини-плитке тона (виды мест «Рядом»); nil — глиф цветом текста.
+    var tone: IconTone? = nil
     var style: Style = .chip
     let isSelected: Bool
     let action: () -> Void
     @Environment(\.typeDensity) private var density
+
+    /// Мини-плитка в капсуле 36: поля по 7 сверху и снизу.
+    static let chipTile: CGFloat = 22
 
     var body: some View {
         let ink = isSelected ? Theme.onAccentFill : Theme.textPrimary
@@ -113,28 +119,33 @@ struct ChoiceChip: View {
         Button(action: action) {
             switch style {
             case .chip:
-                HStack(spacing: 6) {
-                    if let systemImage { Image(systemName: systemImage) }
+                HStack(spacing: tone == nil ? Theme.Space.tight : Theme.Space.gap) {
+                    if let systemImage, let tone {
+                        IconTile(symbol: systemImage, tone: tone, size: Self.chipTile, onAccent: isSelected)
+                    } else if let systemImage {
+                        Image(systemName: systemImage)
+                    }
                     Text(title)
                 }
-                .font(.rounded(15, .semibold, density: density))
+                .font(.ui(15, .semibold, density: density))
                 .foregroundStyle(ink)
-                .padding(.horizontal, 14)
+                .padding(.leading, tone == nil ? Theme.Space.inset : Theme.Space.gap)
+                .padding(.trailing, Theme.Space.inset)
                 .frame(minHeight: 36)
                 .background(fill, in: Capsule())
                 .frame(minHeight: Theme.controlSize)
                 .contentShape(Rectangle())
             case .tile:
-                VStack(spacing: 4) {
+                VStack(spacing: Theme.Space.tight) {
                     if let systemImage {
-                        Image(systemName: systemImage).font(.rounded(19, .semibold, density: density))
+                        Image(systemName: systemImage).font(.ui(19, .semibold, density: density))
                     }
-                    Text(title).font(.rounded(12, .semibold, density: density))
+                    Text(title).font(.ui(12, .semibold, density: density))
                 }
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             }
         }
         .buttonStyle(PressableStyle(.choice))
@@ -149,14 +160,14 @@ struct StatusTag: View {
     @Environment(\.typeDensity) private var density
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Space.tight) {
             if let glyph = Theme.symbol(level) { Image(systemName: glyph) }
             Text(title)
         }
-        .font(.rounded(12, .semibold, density: density))
+        .font(.ui(12, .semibold, density: density))
         .foregroundStyle(Theme.role(level))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Theme.quietFill, in: Capsule())
+        .padding(.horizontal, Theme.Space.gap)
+        .padding(.vertical, Theme.Space.tight)
+        .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
     }
 }

@@ -2,15 +2,16 @@
 //  WeatherTodayViews.swift
 //  RadarMap
 //
-//  Погода главного экрана (план 03.12, этап 3): чип у HUD — значок на цветной
-//  плашке и «−2°» — и карточка одной строкой «Сегодня гололёд · до 10:00».
-//  Сплошная поверхность с тенью у формы, без стекла: под ними живая карта.
+//  Погода главного экрана: карточка «Ливень · 6° / до 14:00 · на дорогах вода»
+//  до «Понятно», потом чип «6°» в строке камеры — одна погода за раз
+//  (docs/design_language.md, 4.1). Значок — квадратная плитка: круг со
+//  значком на этой карте — камера.
 //
 
 import SwiftUI
 
-/// Значок погоды на плашке тона: холод — голубой, предупреждение — янтарный,
-/// без явления — нейтральный.
+/// Значок погоды на квадратной плитке тона: холод — голубой, предупреждение —
+/// янтарный, без явления — нейтральный.
 struct WeatherGlyph: View {
     let symbol: String
     let tint: Color
@@ -19,10 +20,11 @@ struct WeatherGlyph: View {
     var body: some View {
         Image(systemName: symbol)
             .symbolRenderingMode(.monochrome)
-            .font(.roundedFree(size * 0.5, .semibold))
+            .font(.uiFree(size * 0.5, .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(Theme.weatherPlate(tint), in: Circle())
+            .background(Theme.weatherPlate(tint),
+                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -37,10 +39,12 @@ struct WeatherGlyph: View {
 
 struct WeatherTodayChip: View {
     @Environment(AppEnvironment.self) private var env
+    /// Карточка погоды на экране — чипа нет: градусы несёт она.
+    var cardShown = false
 
     var body: some View {
         let weather = env.weatherToday
-        if weather.isEnabled, weather.showsChip, let reading = weather.reading {
+        if !cardShown, weather.isEnabled, weather.showsChip, let reading = weather.reading {
             let hazard = reading.main?.hazard
             let symbol = hazard.map(WeatherToday.symbol) ?? WeatherToday.symbol(code: reading.code,
                                                                                daylight: env.interfaceIsDaylight)
@@ -48,7 +52,7 @@ struct WeatherTodayChip: View {
             Button {
                 if reopens { withMotion(.easeOut(duration: 0.2)) { weather.reopenCard() } }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.gap) {
                     WeatherGlyph(symbol: symbol, tint: WeatherGlyph.tint(hazard))
                     if let temperature = reading.temperature {
                         Text(WeatherToday.degrees(temperature))
@@ -59,7 +63,7 @@ struct WeatherTodayChip: View {
                 }
                 // Справка высотой 36, вровень с чипом камеры; когда чип
                 // открывает карточку, мишень 44 — шире рамки, не выше вида.
-                .mapChip(glyph: true, trailing: reading.temperature == nil ? 8 : 14)
+                .mapChip(glyph: true, trailing: reading.temperature == nil ? Theme.Space.gap : Theme.Space.inset)
                 .contentShape(Rectangle().inset(by: -(Theme.controlSize - 36) / 2))
             }
             .buttonStyle(PressableStyle())
@@ -77,7 +81,9 @@ struct WeatherTodayChip: View {
     }
 }
 
-/// «Сегодня гололёд» / «до 10:00 · тормозной путь длиннее» и «Понятно».
+/// «Ливень · 6°» / «до 14:00 · на дорогах вода» и крестик «Понятно» — одна
+/// строка справки (MapInfoCard): подпись не переносится, кнопка словом не
+/// отнимает у неё ширину.
 struct WeatherTodayCard: View {
     @Environment(AppEnvironment.self) private var env
 
@@ -85,37 +91,13 @@ struct WeatherTodayCard: View {
         let weather = env.weatherToday
         if weather.isEnabled, let window = weather.card {
             let now = Date()
-            HStack(spacing: 12) {
-                WeatherGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard),
-                             size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(window.title(now: now))
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    let detail = window.detail(now: now, generated: weather.generated ?? now)
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .font(.dense(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(2)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                Button {
-                    withMotion(.easeOut(duration: 0.2)) { weather.dismissCard() }
-                } label: {
-                    Text("Понятно")
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Theme.controlSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle(.cancel))
+            MapInfoCard(closeLabel: "Понятно",
+                        onClose: { withMotion(.easeOut(duration: 0.2)) { weather.dismissCard() } }) {
+                MapInfoGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard))
+            } texts: {
+                MapInfoText(title: window.cardTitle(now: now, current: weather.reading?.temperature),
+                            details: window.detailVariants(now: now, generated: weather.generated ?? now))
             }
-            .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 6)
-            .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }

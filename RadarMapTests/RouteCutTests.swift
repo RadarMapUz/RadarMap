@@ -175,7 +175,6 @@ final class RouteCutTests: XCTestCase {
         XCTAssertEqual(paint.body, [RouteCut.Stop(at: 0, colour: .clear),
                                     RouteCut.Stop(at: 0.25, colour: colours.body)])
         XCTAssertEqual(paint.casing.last?.colour, colours.casing)
-        XCTAssertEqual(paint.core.last?.colour, colours.core)
         XCTAssertEqual(paint.maneuver, [RouteCut.Stop(at: 0, colour: .clear)])
     }
 
@@ -186,6 +185,36 @@ final class RouteCutTests: XCTestCase {
         XCTAssertEqual(paint.body, [RouteCut.Stop(at: 0, colour: .clear),
                                     RouteCut.Stop(at: 0.25, colour: colours.body),
                                     RouteCut.Stop(at: 0.5, colour: .clear)])
+    }
+
+    /// Зоны замера камер (10.12) — краской окна, как пробки: пройденное до
+    /// среза прозрачно (машина внутри зоны — жила начинается под ней), цель и
+    /// остальные — своими слоями, сила — в альфе; за краем показанного окна —
+    /// ничего (там рисует остаток).
+    func testCameraZonesArePaintedFromTheCut() {
+        let window = RouteCut.Window(start: 0, end: 256)
+        let zones = [CameraZone.RouteSpan(from: 0, to: 96, target: true),
+                     CameraZone.RouteSpan(from: 160, to: 224, target: false),
+                     CameraZone.RouteSpan(from: 240, to: 320, target: false)]
+        let paint = RouteCut.paint(window: window, cut: 64, drawEnd: 248, traffic: [], maneuver: nil,
+                                   zones: zones, colours: colours)
+        XCTAssertEqual(paint.zoneTarget, [RouteCut.Stop(at: 0, colour: .clear),
+                                          RouteCut.Stop(at: 0.25, colour: colours.zoneTarget),
+                                          RouteCut.Stop(at: 0.375, colour: .clear)])
+        XCTAssertEqual(paint.zoneOther, [RouteCut.Stop(at: 0, colour: .clear),
+                                         RouteCut.Stop(at: 160.0 / 256, colour: colours.zoneOther),
+                                         RouteCut.Stop(at: 224.0 / 256, colour: .clear),
+                                         RouteCut.Stop(at: 240.0 / 256, colour: colours.zoneOther),
+                                         RouteCut.Stop(at: 248.0 / 256, colour: .clear)])
+        XCTAssertEqual(colours.zoneOther.a, AppConfig.cameraZoneRouteOpacity.other)
+        // Срез прошёл зону целиком — её нет.
+        let passed = RouteCut.paint(window: window, cut: 100, drawEnd: 248, traffic: [], maneuver: nil,
+                                    zones: [zones[0]], colours: colours)
+        XCTAssertEqual(passed.zoneTarget, [RouteCut.Stop(at: 0, colour: .clear)])
+        // Без зон — прозрачно, как было.
+        let none = RouteCut.paint(window: window, cut: 64, drawEnd: 248, traffic: [], maneuver: nil, colours: colours)
+        XCTAssertEqual(none.zoneTarget, [RouteCut.Stop(at: 0, colour: .clear)])
+        XCTAssertEqual(none.zoneOther, [RouteCut.Stop(at: 0, colour: .clear)])
     }
 
     func testTrafficAndManeuverLandOnTheirPlace() {
@@ -206,15 +235,15 @@ final class RouteCutTests: XCTestCase {
         XCTAssertEqual(passed.maneuver, [RouteCut.Stop(at: 0, colour: .clear)])
     }
 
-    /// «Обычно в этот час» (6.3) в окне у машины — бледным, не цветом живой пробки.
-    func testUsualPieceIsPaleInTheWindow() {
+    /// «Обычно в этот час» на линию не идёт (09.12): кусок остаётся синим.
+    func testUsualPieceDoesNotPaintTheLine() {
         let window = RouteCut.Window(start: 0, end: 256)
         let usual = RouteTraffic.Piece(level: 3, coordinates: [], from: 128, to: 192, usual: true)
         let paint = RouteCut.paint(window: window, cut: 64, drawEnd: 256, traffic: [usual],
                                    maneuver: nil, colours: colours)
-        XCTAssertEqual(paint.body[2], RouteCut.Stop(at: 0.5, colour: colours.usualJam))
-        XCTAssertNotEqual(colours.usualJam, colours.jam)
-        XCTAssertNotEqual(colours.usualSlow, colours.slow)
+        XCTAssertEqual(paint.body, [RouteCut.Stop(at: 0, colour: .clear), RouteCut.Stop(at: 0.25, colour: colours.body)])
+        let live = RouteTraffic.Piece(level: 2, coordinates: [], from: 0, to: 40)
+        XCTAssertEqual(RouteTraffic.live([usual, live]), [live])
     }
 
     func testCutPastTheWindowPaintsNothing() {

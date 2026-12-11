@@ -14,8 +14,9 @@
 //      приближение, подпись с расстоянием у её значка на карте и, на iOS 27,
 //      строка «📷 400 м» в оценках поездки (CPRouteDetail);
 //    • своя камера (голос о ней молчит, CameraFamiliarity) — ни баннера, ни
-//      подписи: только значок с галочкой, как и на телефоне. Тревожный облик
-//      значка ей тоже не нужен — с ним пропала бы галочка.
+//      подписи, но значок тревоги, как у всех, с галочкой рядом и зона камеры
+//      на линии, как на телефоне (09.12): до этого в 19 м она была
+//      графитовой точкой, а в доке — красной.
 //  Решение «есть ли тревога» по-прежнему принимают гейты оповещений
 //  (LocationService.isApproachingCamera: в радиусе, т. е. уровень ≥ 1, на
 //  скорости от directionalMinSpeedKmh и с живым сигналом); здесь — только
@@ -41,8 +42,8 @@ nonisolated enum CarPlayCameraCue {
 
     /// `approaching` — решение гейтов (LocationService.isApproachingCamera).
     static func decide(cameraID: Int?, approaching: Bool, familiar: Bool) -> Cue {
-        guard approaching, let cameraID, !familiar else { return .none }
-        return Cue(banner: true, mapAlertID: cameraID, distanceLabel: true)
+        guard approaching, let cameraID else { return .none }
+        return Cue(banner: !familiar, mapAlertID: cameraID, distanceLabel: !familiar)
     }
 
     /// Что стоит в доке справа внизу. Камеры среди этого нет никогда.

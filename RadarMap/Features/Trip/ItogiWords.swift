@@ -13,12 +13,6 @@ import SwiftUI
 /// `Formatting.camerasLabel`: plural-вариация каталога обязана печатать
 /// число, а здесь их два в одной фразе.
 enum ItogiWords {
-    /// «2 превышения из 14 проездов».
-    static func overOfPasses(over: Int, passes: Int) -> String {
-        String(format: String(localized: "%1$lld %2$@ из %3$lld %4$@"),
-               over, overLabel(over), passes, passesGenitive(passes))
-    }
-
     /// «2 штрафа».
     static func fines(_ count: Int) -> String {
         let word: String
@@ -47,11 +41,6 @@ enum ItogiWords {
     /// После «из»: «из 1 проезда», «из 14 проездов».
     static func passesGenitive(_ count: Int) -> String {
         PluralRu.form(count) == .one ? String(localized: "проезда") : String(localized: "проездов")
-    }
-
-    /// После «по»: «по 1 поездке», «по 8 поездкам».
-    static func tripsDative(_ count: Int) -> String {
-        PluralRu.form(count) == .one ? String(localized: "поездке") : String(localized: "поездкам")
     }
 
     /// «серия 1 неделя», «серия 3 недели», «серия 5 недель».
@@ -134,8 +123,8 @@ struct ItogiPreviewFrame<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) { content }
-                .padding(16)
+            VStack(spacing: Theme.Space.edge) { content }
+                .padding(Theme.Space.edge)
         }
         .frame(width: 375, height: 812)
         .background(Theme.background)
@@ -150,7 +139,7 @@ struct ItogiPreviewFrame<Content: View>: View {
     ItogiPreviewFrame(locale: "ru", scheme: .dark) {
         ItogiPeriodHero(period: .week, distanceMeters: screen.summary.distance,
                         movingDuration: screen.summary.movingDuration, trips: screen.summary.trips,
-                        comparison: "на 18 км больше обычной недели", jamSeconds: 7_800, onJams: {},
+                        verdict: TripStatsSheet.verdict(screen.summary),
                         bars: screen.bars, unit: screen.barUnit,
                         selectedDay: $day,
                         dayFacts: { TripStatsSheet.dayFacts($0, days: TripDayBook.rebuilt(from: ItogiPreviewData.records)) }) {

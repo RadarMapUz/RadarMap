@@ -102,7 +102,7 @@ nonisolated enum CarPlayReportImage {
     }
 
     private static func textAttributes(size: CGFloat, color: UIColor) -> [NSAttributedString.Key: Any] {
-        let base = UIFont.systemFont(ofSize: size, weight: .heavy)
+        let base = UIFont.systemFont(ofSize: size, weight: .bold)
         let font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
         return [.font: font, .foregroundColor: color]
     }

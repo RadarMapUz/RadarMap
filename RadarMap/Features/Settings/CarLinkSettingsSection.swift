@@ -17,16 +17,16 @@ struct CarOnlyOfferSection: View {
         let _ = env.carOnlyOfferRevision
         if env.offersCarOnlyMode {
             Section {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.Space.inset) {
                     CardHeader(symbol: "car.fill", title: String(localized: "Начинать поездку только в машине?"))
                     Text("Поездка начнётся при подключении к машине и закончится при отключении. Такси и автобус не запишутся, а о камерах вне машины уведомления не придут.")
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     PrimaryButton(title: "Включить") { env.answerCarOnlyOffer(accept: true) }
                     SecondaryButton(title: "Не сейчас", touch: .cancel) { env.answerCarOnlyOffer(accept: false) }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, Theme.Space.tight)
             }
         }
     }
@@ -67,15 +67,15 @@ struct CarLinkDevicesSection: View {
                     settings.carDevices.append(CarAudioDevice(uid: port.uid, name: port.name))
                     env.carLink.chosenChanged()
                 } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Theme.Space.gap) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             row(Text(verbatim: port.name),
                                 symbol: CarLink.looksLikeHeadphones(port.name)
                                     ? "headphones" : "dot.radiowaves.left.and.right")
                                 .foregroundStyle(Theme.textPrimary)
                             if CarLink.looksLikeHeadphones(port.name) {
                                 Text("Похоже на наушники — с ними поездка начнётся и в такси")
-                                    .font(.rounded(12))
+                                    .font(.ui(12))
                                     .foregroundStyle(Theme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -87,15 +87,10 @@ struct CarLinkDevicesSection: View {
             }
             if chosen.isEmpty, connected.isEmpty {
                 Text("Сядьте в машину, подключите телефон к магнитоле по Bluetooth — она появится здесь.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            SettingsExplainer([
-                "CarPlay будит приложение сам — поездка начинается сразу при подключении.",
-                "Bluetooth приложение не будит: iOS сообщает о магнитоле, только когда приложение уже проснулось. Обычно это первые полкилометра пути — первая камера у дома может прийти уведомлением, а не голосом.",
-                "Отключились — поездка закончится через две минуты. Заправка и магазин по пути останутся одной поездкой.",
-            ])
         } header: {
             FormHeader("Моя машина")
         } footer: {
@@ -107,7 +102,7 @@ struct CarLinkDevicesSection: View {
     /// Строка «значок + имя» в одну линию (Label внутри LabeledContent
     /// ставил значок над текстом).
     private func row(_ title: Text, symbol: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             Image(systemName: symbol)
                 .foregroundStyle(Theme.accent)
                 .frame(width: 28)

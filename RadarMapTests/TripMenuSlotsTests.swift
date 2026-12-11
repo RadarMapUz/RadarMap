@@ -2,8 +2,9 @@
 //  TripMenuSlotsTests.swift
 //  RadarMapTests
 //
-//  Меню «…» плитками (этап 45): места постоянные, неприменимое бледнеет,
-//  а не исчезает, третий ряд — только на стоянке.
+//  Меню «…» (docs/design_language.md, 4.4): в покое — только то, чего нет на
+//  экране, неприменимое скрыто, а не бледное; в поездке — свой набор, строка
+//  не меняет смысл по ситуации.
 //
 
 import XCTest
@@ -13,96 +14,188 @@ final class TripMenuSlotsTests: XCTestCase {
 
     private typealias Slots = TripMenuSlots
 
-    /// На ходу — шесть плиток в одном и том же порядке при любом состоянии.
-    func testSixFixedSlotsOnTheMove() {
-        let situations = [Slots.Situation(),
-                          Slots.Situation(hasRoute: true, canShareArrival: true),
-                          Slots.Situation(hasRoute: true, isSharingArrival: true),
-                          Slots.Situation(offersGoingHome: true)]
-        for situation in situations {
-            XCTAssertEqual(Slots.tiles(situation).map(\.slot),
-                           [.layers, .search, .myPlaces, .along, .cameras, .share], "\(situation)")
+    // MARK: - Покой
+
+    /// Покой при автостарте: Слои, Мои места, Добавить камеру, запасной
+    /// старт с подписью, Настройки — и ничего из дока, поиска или карты.
+    func testIdleShowsOnlyWhatIsNotOnScreen() {
+        let tiles = Slots.tiles(.init(dock: .init(tripStartsItself: true), canStartTrip: true))
+        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .startTrip, .soundToggles, .settings])
+        XCTAssertEqual(tiles.first { $0.action == .myPlaces }?.note, .places)
+        XCTAssertEqual(tiles.first { $0.action == .startTrip }?.note, .startsItself)
+        XCTAssertTrue(tiles.allSatisfy(\.enabled), "в покое бледных строк нет")
+        for gone: Slots.Action in [.shareArrival, .alongRoute, .routeOverview, .passenger] {
+            XCTAssertFalse(tiles.contains { $0.action == gone }, "\(gone) — уже на экране или без смысла в покое")
         }
     }
 
-    /// Стоим — третий ряд снизу, первые два не сдвигаются.
-    func testParkedAddsThirdRowBelow() {
-        let moving = Slots.tiles(Slots.Situation(hasRoute: true))
-        let parked = Slots.tiles(Slots.Situation(hasRoute: true, parked: true))
-        XCTAssertEqual(parked.count, 9)
-        XCTAssertEqual(Array(parked.prefix(6)), moving)
-        XCTAssertEqual(parked.suffix(3).map(\.action), [.stats, .addCamera, .settings])
+    /// Ручной старт: «Начать поездку» — кнопкой дока, в «Ещё» второй нет (дубль 6).
+    /// Кнопки в доке нет (карточка «Поездка сохранена») — строка возвращается.
+    func testStartTripLivesInOnePlace() {
+        let manual = Slots.tiles(.init(dock: .init(startButton: true), canStartTrip: true))
+        XCTAssertFalse(manual.contains { $0.action == .startTrip })
+        let noButton = Slots.tiles(.init(dock: .init(startButton: false, tripStartsItself: false), canStartTrip: true))
+        let start = noButton.first { $0.action == .startTrip }
+        XCTAssertNotNil(start)
+        XCTAssertNil(start?.note, "ручной старт — без «обычно начинается сама»")
+        XCTAssertFalse(Slots.tiles(.init(dock: .init(tripStartsItself: true), canStartTrip: false))
+            .contains { $0.action == .startTrip }, "поездка уже идёт")
     }
 
-    /// Поиск уже в доке — первая плитка «Настройки», и в третьем ряду их нет.
-    func testSettingsReplaceSearchWhenDockIsOnScreen() {
-        let idle = Slots.tiles(Slots.Situation(parked: true, searchOnScreen: true))
-        XCTAssertEqual(idle.first?.action, .layers)
-        XCTAssertEqual(idle[1].slot, .search)
-        XCTAssertEqual(idle[1].action, .settings)
-        XCTAssertEqual(idle.map(\.action).filter { $0 == .settings }.count, 1)
-        XCTAssertEqual(idle.suffix(2).map(\.action), [.stats, .addCamera])
-        XCTAssertFalse(idle.contains { $0.action == .search })
-
-        let moving = Slots.tiles(Slots.Situation(searchOnScreen: true))
-        XCTAssertEqual(moving.map(\.slot), [.layers, .search, .myPlaces, .along, .cameras, .share])
-        XCTAssertEqual(moving[1].action, .settings)
-
-        // В поездке дока нет — поиск остаётся на своём месте.
-        XCTAssertEqual(Slots.tiles(Slots.Situation(hasRoute: true))[1].action, .search)
+    /// «Еду домой» в покое не действует (ждёт поездку) — строки нет, даже
+    /// если флаг пришёл.
+    func testIdleHasNoGoingHome() {
+        let tiles = Slots.tiles(.init(dock: .init(startButton: true), offersGoingHome: true))
+        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .soundToggles, .settings])
     }
 
-    /// Без маршрута «По пути» — заправки рядом, «Камеры впереди» — ближайшие.
-    func testRouteDependentActions() {
-        let route = Slots.tiles(Slots.Situation(hasRoute: true))
-        XCTAssertEqual(route[3].action, .alongRoute)
-        XCTAssertEqual(route[4].action, .routeCameras)
-        let free = Slots.tiles(Slots.Situation())
-        XCTAssertEqual(free[3].action, .nearbyStops)
-        XCTAssertEqual(free[4].action, .nearbyCameras)
-        XCTAssertTrue(free.allSatisfy { $0.slot == .share || $0.enabled })
+    /// Подсказка «Похоже, вы едете» с кнопкой старта на экране — строки
+    /// старта в «Ещё» нет: один вход в старт.
+    func testDrivingHintTakesTheStart() {
+        let hint = Slots.tiles(.init(dock: .init(tripStartsItself: true, drivingHint: true), canStartTrip: true))
+        XCTAssertFalse(hint.contains { $0.action == .startTrip })
+        let calm = Slots.tiles(.init(dock: .init(tripStartsItself: true, drivingHint: false), canStartTrip: true))
+        XCTAssertTrue(calm.contains { $0.action == .startTrip })
     }
 
-    /// «Поделиться»: прибытием с маршрутом, «Еду домой» без него, иначе
-    /// бледная — но на своём месте.
-    func testShareTileNeverDisappears() {
-        let pale = Slots.tiles(Slots.Situation())[5]
-        XCTAssertEqual(pale.slot, .share)
-        XCTAssertFalse(pale.enabled)
-        XCTAssertEqual(pale.hint, .needsRoute, "бледная — с причиной, а не молча")
-
-        let home = Slots.tiles(Slots.Situation(offersGoingHome: true))[5]
-        XCTAssertEqual(home.action, .goingHome)
-        XCTAssertTrue(home.enabled)
-
-        let arrival = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true))[5]
-        XCTAssertEqual(arrival.action, .shareArrival)
-        XCTAssertTrue(arrival.enabled)
-
-        let noServer = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: false))[5]
-        XCTAssertEqual(noServer.action, .shareArrival)
-        XCTAssertFalse(noServer.enabled)
-        XCTAssertEqual(noServer.hint, .unavailable)
-        XCTAssertNil(arrival.hint)
-
-        let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true))[5]
-        XCTAssertEqual(live.action, .stopSharing)
-        XCTAssertTrue(live.enabled)
+    /// Покою не важны скорость и третий ряд: строки те же на ходу пассажиром.
+    func testIdleIgnoresParked() {
+        let still = Slots.tiles(.init(dock: .init(), parked: true, canStartTrip: true))
+        let moving = Slots.tiles(.init(dock: .init(), parked: false, canStartTrip: true))
+        XCTAssertEqual(still, moving)
     }
 
-    /// С маршрутом и уместным «Еду домой» — выбор из двух: прежнее меню
-    /// давало оба пункта, и ни один не теряется.
+    // MARK: - Поездка
+
+    /// Поездка без маршрута — звук и «Я пассажир»; без «По пути», «Весь
+    /// маршрут» и мёртвого «Поделиться» (дубли 5, 7, 8). Ни поиска, ни мест.
+    func testTripWithoutRouteHidesRouteRows() {
+        XCTAssertEqual(Slots.tiles(.init()).map(\.action), [.soundToggles, .passenger])
+        XCTAssertEqual(Slots.tiles(.init(offersGoingHome: true)).map(\.action),
+                       [.goingHome, .soundToggles, .passenger])
+        let parked = Slots.tiles(.init(parked: true))
+        XCTAssertEqual(parked.map(\.action), [.soundToggles, .settings, .passenger])
+        XCTAssertEqual(parked.last?.note, .notSaved)
+    }
+
+    /// С маршрутом — По пути, Поделиться прибытием, Весь маршрут, Звук и
+    /// сигнал, Я пассажир (4.4).
+    func testTripWithRouteRows() {
+        let tiles = Slots.tiles(.init(hasRoute: true, canShareArrival: true))
+        XCTAssertEqual(tiles.map(\.action), [.alongRoute, .shareArrival, .routeOverview, .soundToggles, .passenger])
+    }
+
+    /// «Я пассажир» — всегда последней строкой: единственный вход пассажира в
+    /// едущей машине. На ходу — двумя касаниями, стоя — одним; «Настройки» —
+    /// только стоя, над ним.
+    func testPassengerIsLastAndTwoStepOnTheMove() {
+        let moving = Slots.tiles(.init(hasRoute: true))
+        let parked = Slots.tiles(.init(hasRoute: true, parked: true))
+        XCTAssertEqual(moving.last?.action, .passenger)
+        XCTAssertEqual(moving.last?.twoStep, true)
+        XCTAssertFalse(moving.contains { $0.action == .settings })
+        XCTAssertEqual(parked.suffix(2).map(\.action), [.settings, .passenger])
+        XCTAssertEqual(parked.last?.twoStep, false)
+        XCTAssertEqual(Array(parked.prefix(moving.count - 1)), Array(moving.dropLast()), "верхние строки на местах")
+    }
+
+    /// Двухшаговое «Я пассажир»: первое касание спрашивает, второе в течение
+    /// 3 с выполняет, опоздавшее — снова спрашивает; стоя — сразу.
+    func testPassengerTapNeedsASecondTouchWithinTheWindow() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(PassengerTap.decide(twoStep: false, armedAt: nil, now: t0, window: 3), .confirm)
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: nil, now: t0, window: 3), .arm)
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: t0, now: t0.addingTimeInterval(2.9), window: 3),
+                       .confirm)
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: t0, now: t0.addingTimeInterval(3.5), window: 3),
+                       .arm, "опоздал — снова вопрос")
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: t0, now: t0.addingTimeInterval(-1), window: 3),
+                       .arm, "часы назад — не подтверждение")
+    }
+
+    /// Строки не меняют смысл по ситуации: у каждого места одно действие
+    /// (кроме «Поделиться», где выбор — одна строка).
+    func testEverySlotKeepsItsMeaning() {
+        let situations: [Slots.Situation] = [
+            .init(), .init(hasRoute: true, canShareArrival: true), .init(parked: true),
+            .init(hasRoute: true, parked: true), .init(isTripActive: false, hasRoute: true, parked: true),
+        ]
+        var meaning: [Slots.Slot: Slots.Action] = [:]
+        for situation in situations {
+            for tile in Slots.tiles(situation) where tile.slot != .share {
+                if let known = meaning[tile.slot] { XCTAssertEqual(known, tile.action, "\(tile.slot)") }
+                meaning[tile.slot] = tile.action
+            }
+        }
+    }
+
+    /// Меню открыто стоя — «Настройки» на месте, пока не поехали быстрее
+    /// порога; маршрут — живой.
+    func testOpenMenuKeepsItsTilesInPlace() {
+        let opened = Slots.Opened(parked: true)
+        let moved = Slots.Situation(parked: false)
+        XCTAssertEqual(Slots.tiles(Slots.situation(moved, opened: opened, speedKmh: 10)),
+                       Slots.tiles(.init(parked: true)), "тронулись до 10 км/ч — строки на местах")
+        var routed = moved
+        routed.hasRoute = true
+        XCTAssertTrue(Slots.situation(routed, opened: opened, speedKmh: 10).hasRoute)
+        XCTAssertEqual(Slots.situation(moved, opened: nil, speedKmh: 10), moved)
+    }
+
+    /// Поехали быстрее 20 км/ч при открытом меню — «Настройки» гаснут.
+    func testOpenMenuDropsSettingsOnTheMove() {
+        let fast = Slots.situation(.init(parked: false), opened: .init(parked: true),
+                                   speedKmh: AppConfig.speakSpeedThresholdKmh)
+        XCTAssertFalse(fast.parked)
+        XCTAssertFalse(Slots.tiles(fast).contains { $0.action == .settings })
+    }
+
+    /// Док — живой: построили маршрут при открытом меню, дока нет — меню выбора.
+    func testDockIsLive() {
+        let opened = Slots.Opened(parked: true)
+        let idle = Slots.situation(.init(dock: .init()), opened: opened, speedKmh: 0)
+        XCTAssertNotNil(idle.dock)
+        let routed = Slots.situation(.init(isTripActive: false, hasRoute: true), opened: opened, speedKmh: 0)
+        XCTAssertTrue(Slots.tiles(routed).contains { $0.action == .alongRoute })
+    }
+
+    /// «Поделиться» с маршрутом: прибытием; без сервера — бледная с причиной.
+    func testShareWithRoute() {
+        func share(_ s: Slots.Situation) -> Slots.Tile? { Slots.tiles(s).first { $0.slot == .share } }
+        let arrival = share(.init(hasRoute: true, canShareArrival: true))
+        XCTAssertEqual(arrival?.action, .shareArrival)
+        XCTAssertNil(arrival?.note)
+
+        let noServer = share(.init(hasRoute: true, canShareArrival: false))
+        XCTAssertEqual(noServer?.action, .shareArrival)
+        XCTAssertEqual(noServer?.enabled, false)
+        XCTAssertEqual(noServer?.note, .unavailable)
+
+        XCTAssertEqual(share(.init(hasRoute: true, isSharingArrival: true))?.action, .stopSharing)
+    }
+
+    /// С маршрутом и уместным «Еду домой» — выбор из двух, ни один не теряется.
     func testShareChoiceKeepsGoingHomeWithRoute() {
-        let both = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true, offersGoingHome: true))[5]
-        XCTAssertEqual(both.action, .shareChoice(arrivalEnabled: true, sharing: false))
-        XCTAssertTrue(both.enabled)
-        let noServer = Slots.tiles(Slots.Situation(hasRoute: true, offersGoingHome: true))[5]
-        XCTAssertEqual(noServer.action, .shareChoice(arrivalEnabled: false, sharing: false))
-        let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true, offersGoingHome: true))[5]
-        XCTAssertEqual(live.action, .shareChoice(arrivalEnabled: true, sharing: true))
+        func share(_ s: Slots.Situation) -> Slots.Action? { Slots.tiles(s).first { $0.slot == .share }?.action }
+        XCTAssertEqual(share(.init(hasRoute: true, canShareArrival: true, offersGoingHome: true)),
+                       .shareChoice(arrivalEnabled: true, sharing: false))
+        XCTAssertEqual(share(.init(hasRoute: true, offersGoingHome: true)),
+                       .shareChoice(arrivalEnabled: false, sharing: false))
+        XCTAssertEqual(share(.init(hasRoute: true, isSharingArrival: true, offersGoingHome: true)),
+                       .shareChoice(arrivalEnabled: true, sharing: true))
     }
 
-    /// Третий ряд не мигает у 20 км/ч: встаёт ниже 15, уходит от 20.
+    /// Видят близкие — пауза вместо «Еду домой»; с маршрутом — в выборе.
+    func testFamilyPauseLivesInTheShareRow() {
+        func share(_ s: Slots.Situation) -> Slots.Action? { Slots.tiles(s).first { $0.slot == .share }?.action }
+        XCTAssertEqual(share(.init(offersGoingHome: true, familyWatching: true)), .pauseFamily)
+        XCTAssertEqual(share(.init(familyWatching: true)), .pauseFamily,
+                       "видят по «каждой поездке» — пауза и без «Еду домой»")
+        XCTAssertEqual(share(.init(hasRoute: true, canShareArrival: true, familyWatching: true)),
+                       .shareChoice(arrivalEnabled: true, sharing: false, watching: true))
+    }
+
+    /// «Стоим» не мигает у 20 км/ч: встаёт ниже 15, уходит от 20.
     func testParkedRowHysteresis() {
         XCTAssertFalse(Slots.parked(speedKmh: 17, wasParked: false, enter: 15, leave: 20))
         XCTAssertTrue(Slots.parked(speedKmh: 14, wasParked: false, enter: 15, leave: 20))
@@ -110,16 +203,15 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertFalse(Slots.parked(speedKmh: 21, wasParked: true, enter: 15, leave: 20))
     }
 
-    /// Запасной старт: строка «Начать поездку» в покое (любой режим старта),
-    /// в поездке её нет; первые шесть строк не сдвигаются.
-    func testStartTripRowOnlyWithoutTrip() {
-        let idle = Slots.tiles(Slots.Situation(parked: true, searchOnScreen: true, canStartTrip: true))
-        XCTAssertEqual(idle.filter { $0.action == .startTrip }.count, 1)
-        XCTAssertEqual(idle[6].action, .startTrip)
-        XCTAssertEqual(Array(idle.prefix(6)), Array(Slots.tiles(Slots.Situation(parked: true, searchOnScreen: true)).prefix(6)))
-        let trip = Slots.tiles(Slots.Situation(hasRoute: true, parked: true, canStartTrip: false))
-        XCTAssertFalse(trip.contains { $0.action == .startTrip })
-        let movingIdle = Slots.tiles(Slots.Situation(canStartTrip: true))
-        XCTAssertFalse(movingIdle.contains { $0.action == .startTrip }, "на ходу — «Похоже, вы едете»")
+    /// Выбор маршрута (поездки нет, дока нет): у панели свой «Поехали» —
+    /// строки старта нет; точка на карте без маршрута — есть. В поездке старта нет.
+    func testChoosingAndStartTrip() {
+        let choosing = Slots.tiles(.init(isTripActive: false, hasRoute: true, canShareArrival: true,
+                                         canStartTrip: true))
+        XCTAssertEqual(choosing.map(\.action),
+                       [.layers, .alongRoute, .shareArrival, .myPlaces, .addCamera, .soundToggles, .settings])
+        let point = Slots.tiles(.init(isTripActive: false, canStartTrip: true))
+        XCTAssertEqual(point.filter { $0.action == .startTrip }.count, 1)
+        XCTAssertFalse(Slots.tiles(.init(parked: true)).contains { $0.action == .startTrip })
     }
 }

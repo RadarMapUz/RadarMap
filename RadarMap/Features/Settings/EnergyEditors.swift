@@ -20,35 +20,36 @@ import SwiftUI
 /// синей кромкой и галочкой; голосом — «выбрано».
 struct EnergyChoiceCard: View {
     let symbol: String
+    var tone: IconTone? = nil
     let title: String
     var subtitle: String? = nil
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         Button(action: action) {
             HStack(spacing: RowMetrics.gap) {
-                IconBadge(symbol: symbol, tint: selected ? Theme.accent : Theme.textSecondary, size: RowMetrics.badge)
-                VStack(alignment: .leading, spacing: 2) {
+                IconBadge(symbol: symbol, size: RowMetrics.badge, tone: tone)
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(title)
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(selected ? Theme.accent : Theme.textTertiary)
                     .accessibilityHidden(true)
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surface, in: shape)
             .overlay(shape.strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2 : 1))
@@ -76,9 +77,9 @@ struct EnergyNumberCard: View {
         let energy = settings.vehicleEnergy
         let value = number.value(in: settings.fuelProfile)
         let verdict = EnergyHints.check(value, number.hint(energy))
-        VStack(alignment: .leading, spacing: 8) {
-            GroupTitle(title: title ?? EnergyText.title(number, energy: energy))
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            FieldLabel(title: title ?? EnergyText.title(number, energy: energy))
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
                 NumberField(placeholder: EnergyText.placeholder(number, energy: energy),
                             decimals: number.decimals, value: value, alignment: .leading) {
                     settings.update(number, to: $0)
@@ -86,24 +87,24 @@ struct EnergyNumberCard: View {
                     .font(.numeral(30, .bold))
                     .accessibilityLabel(Text(verbatim: EnergyText.spokenTitle(number, energy: energy)))
                 Text(EnergyText.unit(number))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize()
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.vertical, Theme.Space.inset)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .strokeBorder(verdict == .ok ? Theme.stroke : Theme.warning, lineWidth: 1))
             if verdict != .ok {
                 Label(EnergyText.warning(verdict, number: number), systemImage: "exclamationmark.circle")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let hint = EnergyText.hint(number, energy: energy) {
                 Text(hint)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -121,10 +122,10 @@ struct EnergyRangeEditor: View {
     var body: some View {
         let settings = env.settings
         let profile = settings.fuelProfile
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
             EnergyNumberCard(number: .passport)
-            VStack(alignment: .leading, spacing: 8) {
-                GroupTitle(title: String(localized: "Цикл из паспорта"))
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                FieldLabel(title: String(localized: "Цикл из паспорта"))
                 Picker(String(localized: "Цикл из паспорта"), selection: Binding(
                     get: { profile.evCycle ?? .cltc },
                     set: { cycle in
@@ -136,7 +137,7 @@ struct EnergyRangeEditor: View {
                 }
                 .pickerStyle(.segmented)
                 Text("У китайских машин обычно CLTC, у европейских — WLTP. Он есть в документах или на сайте производителя.")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -146,7 +147,7 @@ struct EnergyRangeEditor: View {
                                  title: String(localized: "Свой реальный запас в городе"))
             }
             Label("Зимой запас меньше на 20–30 % — учтите, если считаете по зиме.", systemImage: "snowflake")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -154,10 +155,10 @@ struct EnergyRangeEditor: View {
 
     @ViewBuilder private func realCard(_ profile: FuelProfile) -> some View {
         if let real = profile.realRangeKm {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text("В городе реально")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                     // «≈» не отрывается от числа: «≈ / 90 км» на двух строках
                     // читалось как обрыв (снимок 21.10).
@@ -165,11 +166,11 @@ struct EnergyRangeEditor: View {
                         .font(.numeral(30, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(EnergyText.realSource(profile))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 if (profile.evRealKm ?? 0) > 0 {
                     PillButton(title: String(localized: "Как в паспорте")) { env.settings.update(.realRange, to: 0) }
                 } else if !editsReal {
@@ -190,14 +191,14 @@ struct EnergyElectricityEditor: View {
     var body: some View {
         let profile = env.settings.fuelProfile
         let kWh = profile.kWhPer100
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: "≈\u{00A0}" + EnergyText.per100(kWh.value, .electricity))
                     .font(.numeral(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(EnergyText.kWhSource(profile))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(kWh.isEstimate ? Theme.warning : Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

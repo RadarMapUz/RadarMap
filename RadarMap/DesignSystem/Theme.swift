@@ -173,18 +173,14 @@ enum Theme {
     /// Линия маршрута — одна на движке (телефон и машина) и на картинках
     /// «Итогов». Числа — в `RouteColors`: стиль движка — JSON и берёт их
     /// строкой оттуда же, второго списка цветов нет.
-    /// Ночью с 21.10 чуть светлее (#5B9BFF → #66A3FF): на графите магистрали
-    /// линия держала 2,8:1 — ниже 3:1, которые нужны линии на дороге.
+    /// Ночью (и на тёмном асфальте машины днём) с 09.12 — #709DFF: синее
+    /// прежнего голубого #66A3FF, ≥ 3:1 к тёмному асфальту машины и ночи.
     nonisolated static let route = adaptive(RouteColors.body.day, RouteColors.body.night)
     /// Кайма линии: тёмно-синяя днём (с 21.10; белая сливалась со светло-
     /// серым полотном — 1,4–2,1:1) и тёмно-синяя ночью.
     static let routeCasing = adaptive(RouteColors.casing.day, RouteColors.casing.night)
     /// Пройденная часть маршрута — бледнее: она уже не решение, а память.
     static let routeTraveled = adaptive(RouteColors.traveled.day, RouteColors.traveled.night)
-    /// Светлая середина линии — белым поверх тела (и поверх цвета пробки).
-    static let routeCore = adaptive(0xFFFFFF, 0xFFFFFF,
-                                    lightAlpha: RouteColors.coreAlpha.day,
-                                    darkAlpha: RouteColors.coreAlpha.night)
     /// Пробка и «медленно» на линии маршрута (те же, что слой пробок).
     static let routeSlow = adaptive(RouteColors.slow.day, RouteColors.slow.night)
     static let routeJam = adaptive(RouteColors.jam.day, RouteColors.jam.night)
@@ -199,22 +195,14 @@ enum Theme {
     static let routeAlternativeCasing = adaptive(RouteColors.alternativeCasing.day,
                                                  RouteColors.alternativeCasing.night)
 
-    /// Цвета знаков-иконок (`IconBadge`) — по СМЫСЛУ цифры рядом. Глаз ищет
-    /// «время» и «деньги» по цвету раньше, чем прочтёт подпись, поэтому смысл
-    /// красится одинаково на всех экранах. Глиф на своей плашке и на карточке
-    /// держит ≥ 3:1 в обеих темах (PaletteTests).
+    /// Цвет смысла у значка и цифры: деньги и Работа — янтарь, оценка —
+    /// зелёный, камера — красный, скорость — графит. Время и
+    /// расстояние цвета не получают (docs/design_language.md, 2.4).
     enum Icon {
-        // Четыре смысла и графит вместо девяти оттенков радуги (31D): время,
-        // путь и дом — синий, деньги и работа — янтарный, оценка — зелёный,
-        // камера — красный, скорость — графит. «Серия» была #C2410C — на ΔE 15
-        // от красного камеры, то есть читалась камерой.
-        static let time     = Theme.accent
-        static let distance = Theme.accent
         static let speed    = Theme.textSecondary
         static let money    = Theme.warning
         static let rating   = Theme.success
         static let camera   = Theme.danger
-        static let home     = Theme.accent
         static let work     = Theme.warning
         static let streak   = Theme.warning
     }
@@ -301,54 +289,29 @@ enum Theme {
         DrivingScore.tier(for: value) == 1 ? warningMark : score(value)
     }
 
-    // MARK: - Статистика
-
-    /// Свой набор «Итогов»: фиолетовый и мятный не спорят с синим маршрутом,
-    /// жёлтым действием и красной камерой.
-    enum Stats {
-        static let commute = adaptive(WidgetPalette.statsCommute)
-        static let commuteTop = adaptive(0x8266FF, 0xB8A8FF)
-        static let commuteText = adaptive(0x4A2FE0, 0xB8A8FF)
-        static let other = adaptive(WidgetPalette.statsOther)
-        static let otherTop = adaptive(0x22C79A, 0x86F2D2)
-        static let otherText = adaptive(0x067A5B, 0x63EBC2)
-        /// Подложка календаря колец — карточка темы: на тёплом сером фоне листа
-        /// дневные «спокойное» и «внимание» не держат 3:1.
-        static let ringGround = Theme.surface
-        static let ringCalm = ring(WidgetPalette.ringCalm)
-        static let ringWatch = ring(WidgetPalette.ringWatch)
-        static let ringRisk = ring(WidgetPalette.ringRisk)
-        static let ringRoad = ring(WidgetPalette.ringRoad)
-        /// Непройденная часть кольца — тот же цвет, бледно.
-        static let ringTrackOpacity = 0.2
-
-        private static func ring(_ gradient: WidgetPalette.Gradient) -> [Color] {
-            zip(gradient.light, gradient.dark).map { adaptive($0, $1) }
-        }
-    }
-
     // MARK: - Типы камер
     //
     // Маркер — цветной круг с белым кантом (читается на любой подложке).
-    // Стационарные камеры — один значок (29.C2); тренога и передвижной радар
-    // — янтарный ромб (90, 93); свои цвет и глиф у поста ДПС, ДТП и «прочего».
-    // Глиф на заливке — не ниже 4,5:1. Красный камеры (`camera`) с 93 вне
-    // карты значит тревогу: спокойная камера — графит (CameraType.tint).
+    // Стационарные камеры — один значок (29.C2) красного цвета камеры; свои
+    // цвет и глиф у поста ДПС, ДТП и «прочего»; тренога и передвижной радар —
+    // графитовый ромб (09.12, «серые — треноги, остальные — яркими»). Глиф на
+    // заливке — не ниже 4,5:1. Тревогу отличают размер, ореол и окно тревоги.
 
     enum Types {
-        /// Красный камеры — тревога (Shared/CameraGlyph.fillRGB).
+        /// Красный камеры (Shared/CameraGlyph.fillRGB).
         static let camera      = Color(uiColor: rgb(CameraGlyph.camera.fillRGB))
-        /// Пост ДПС.
+        /// Пост ДПС — фиолетовый.
         static let post        = Color(uiColor: rgb(CameraGlyph.post.fillRGB))
         /// ДТП — событие, а не характеристика точки: цвет опасности. На
         /// маркере — постоянный (дневной danger): ночной #FF7A70 с белым
         /// глифом не дотягивал до 4,5:1 (29.C).
         static let accident    = Color(uiColor: rgb(CameraGlyph.accident.fillRGB))
-        /// Неизвестный тип — графит потемнее поста, белый глиф 6:1.
+        /// Неизвестный тип — бирюзовый, белый глиф 5:1.
         static let other       = Color(uiColor: rgb(CameraGlyph.other.fillRGB))
-        /// Тренога и передвижной радар (90, 93, вариант C) — янтарный ромб с
-        /// тёмным глифом. Не `Theme.action`: жёлтый кнопки — одно действие.
+        /// Тренога и передвижной радар, погасшая отметка — графитовый ромб с белым глифом.
         static let live        = Color(uiColor: rgb(CameraGlyph.tripod.fillRGB))
+        /// Свежая отметка водителей — янтарный ромб с тёмным глифом (CameraEmblem).
+        static let liveActive  = Color(uiColor: rgb(CameraEmblem.liveActiveRGB))
         /// Кольцо маркера.
         static let ring        = Color.white
     }
@@ -364,18 +327,11 @@ enum Theme {
 
     // MARK: - Глубина
     //
-    // С 31D карточку от фона отделяют перепад светлоты (белая карточка на
-    // тёплом сером) и волосяная кромка — без мягкой тени и без градиента
-    // заливки, как в «Настройках» iOS. Тень у каждой карточки — первый
-    // признак сгенерированного интерфейса; над картой тень остаётся, потому
-    // что карта пёстрая и без неё панель тонет.
+    // Теней нет (docs/design_language.md, принцип 3): поверхность отделяют
+    // кромка 1 pt (`edgePanel`, `edgeControl`) и отличие от фона.
 
-    /// Тень панели над картой: днём заметнее, чем нужно карточке, ночью — отрыв
-    /// от тёмной карты.
-    static let panelShadow = adaptive(0x0B1B33, 0x000000, lightAlpha: 0.14, darkAlpha: 0.30)
-    /// Чёрный для теней и рисунка (виньетка, кромка значка) — один на всё,
-    /// вместо сырого `.black` в экранах.
-    static let shadowInk = Color(uiColor: rgb(0x000000))
+    /// Чёрный рисунка (виньетка снимка карты) — вместо сырого `.black`.
+    static let blackInk = Color(uiColor: rgb(0x000000))
 
     static let textPrimary   = adaptive(WidgetPalette.primary)
     static let textSecondary = adaptive(WidgetPalette.secondary)
@@ -391,8 +347,12 @@ enum Theme {
 
     /// Кромка панели: карточка, бар действий, панель слоёв.
     static let edgePanel = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
-    /// Кромка круглой кнопки поверх карты.
+    /// Кромка круглой кнопки (экран тревоги, вставки).
     static let edgeControl = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.16)
+    /// Кромка панели и круга ПОВЕРХ КАРТЫ — телефон и машина. Белая панель на
+    /// светлой земле карты отличается от неё на 1,1:1, и кромка 8–10 % её не
+    /// отделяла; 18 % днём держит ≥ 1,3:1 (PaletteTests), ночью — как прежде.
+    static let edgeOverMap = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.18, darkAlpha: 0.14)
 
     // MARK: - Плашки
 
@@ -423,33 +383,38 @@ enum Theme {
     /// Полоска маршрута без данных о пробках.
     static let trafficUnknown = adaptive(0xCFCFCB, 0x4A4A4A)
 
-    // MARK: - Сетка отступов
+    // MARK: - Сетка (docs/design_language.md, 2.1)
     //
-    // Шаг — ДВА пункта, и это не введено сейчас, а обнаружено: из двадцати двух
-    // значений отступа в коде карты все, кроме десяти, уже были чётными. Те
-    // десять (3, 5, 7, 9, 11, 15) подтянуты вверх до ближайшего чётного —
-    // каждое на пункт.
+    // Шаг 8, внутри компонента — половина шага. Других отступов нет: 2, 3, 5,
+    // 6, 10, 14, 18 и 20 запрещены (DesignLintTests, R9).
+    enum Space {
+        /// От числа до подписи под ним; половина шага внутри компонента.
+        static let tight: CGFloat = 4
+        /// Между панелями над картой, между кругами, между элементами в ряду,
+        /// от заголовка группы до карточки.
+        static let gap: CGFloat = 8
+        /// Поле внутри панели или карточки; строка — `edge` × `inset`.
+        static let inset: CGFloat = 12
+        /// От края экрана или листа до панели или карточки.
+        static let edge: CGFloat = 16
+        /// Между группами в листе, над заголовком группы.
+        static let section: CGFloat = 24
+    }
+
+    // MARK: - Радиусы: три значения (docs/design_language.md, 2.2)
     //
-    // Константы под каждое значение здесь не заводятся намеренно: отступ
-    // читается на месте («8 между иконкой и текстом») и словарь из пятнадцати
-    // имён сделал бы вёрстку менее понятной, а не более. Система здесь — это
-    // ПРАВИЛО, а не набор токенов: нечётного отступа не бывает.
-    nonisolated static let spacingStep: CGFloat = 2
+    // Вложенный радиус концентричен внешнему: 20 − 8 (поле) = 12. Круг — только
+    // у кнопок карты и монеты камеры, капсула — только у чипов выбора. Других
+    // радиусов нет (DesignLintTests, R5).
 
-    /// Радиус ПАНЕЛИ поверх карты — один на все. Их было три (22, 26, 24):
-    /// разница в четыре пункта читается небрежностью, а не замыслом.
-    static let cornerPanel: CGFloat  = 24
-    static let cornerLarge: CGFloat  = 24
-    static let cornerMedium: CGFloat = 16
-    static let cornerSmall: CGFloat  = 12
-    /// Элементы мельче 28 pt: ячейки полос, образцы легенды.
-    static let cornerTiny: CGFloat   = 6
-
-    /// Скругление кнопки действия. Число из системы выпадало (12 и 16 рядом,
-    /// а тут 14) и стояло сырым в двух местах — «Радар!» и «Стоп». Оно названо,
-    /// а не подтянуто к соседям: подтягивать значит двигать вёрстку, и это
-    /// решение принимается с телефоном в руках, а не компилятором.
-    static let cornerControl: CGFloat = 14
+    /// Всё, что лежит прямо на карте или на фоне листа: панели, верхняя
+    /// карточка, док, «Ещё», карточки в листах, строка объявления.
+    static let cornerPanel: CGFloat = 20
+    /// Вложенное в панель: поле поиска, «Стоп», «Радар!», `PrimaryButton`,
+    /// плитка 56 в доке, карта внутри карточки.
+    static let cornerInner: CGFloat = 12
+    /// Мелочь: плитка значка 30 и 22, ряд полос, тег, столбик графика.
+    static let cornerSmall: CGFloat = 8
 
     /// Круглая кнопка поверх карты — ОДИН размер на всю колонку.
     ///
@@ -461,6 +426,30 @@ enum Theme {
 }
 
 // MARK: - Типографика (SF Pro; Rounded — только крупные цифры)
+//
+// Роли кеглей и три веса — docs/design_language.md, 2.3. Весов три: `.bold`
+// (числа и заголовки от 24), `.semibold` (текст и кнопки), `.regular`
+// (вторичное). `.heavy`, `.medium` и `.black` запрещены (DesignLintTests, R7).
+
+/// Кегль по роли — та же шкала `Font.typeSteps`, но названная тем, что набрано.
+nonisolated enum TypeRole {
+    /// Скорость (телефон и машина), число-герой «Итогов». Bold.
+    static let hero: CGFloat = 46
+    /// Расстояние до манёвра, число-герой виджета. Bold.
+    static let maneuver: CGFloat = 38
+    /// Время прибытия, расстояние до камеры в поездке. Bold.
+    static let figure: CGFloat = 30
+    /// Заголовок листа (`SheetHeader`). Bold.
+    static let sheetTitle: CGFloat = 24
+    /// Инструкция манёвра, улица, заголовок панели и группы, поле поиска,
+    /// кнопки. Semibold.
+    static let heading: CGFloat = 19
+    /// Заголовок строки и значение-факт — semibold; вторичный текст, подпись
+    /// под строкой, значение выбора — regular.
+    static let body: CGFloat = 15
+    /// Только оси графиков и одна сноска на страницу. Semibold.
+    static let axis: CGFloat = 12
+}
 
 /// Где стоит текст: экран чтения растёт с системным кеглем заметно, панель
 /// поверх карты — почти нет.
@@ -489,7 +478,7 @@ extension Font {
     // след истории: каждый новый элемент подбирал себе размер на глаз рядом с
     // соседом, и разница в один пункт не значила ничего.
     //
-    // Прижим делает сама `rounded`, а не 550 мест вызова. Так шкала перестаёт
+    // Прижим делает сама `ui`, а не 550 мест вызова. Так шкала перестаёт
     // быть договорённостью, которую можно забыть: девятнадцатого кегля больше
     // не существует, каким бы числом его ни попросили.
     //
@@ -602,7 +591,7 @@ extension Font {
 
     #if canImport(UIKit)
     /// Коэффициент считается ОДИН раз на изменение настройки, а не на каждый
-    /// `Text`: `rounded` зовут сотни раз за кадр, и поход в UIKit на каждый из
+    /// `Text`: `ui` зовут сотни раз за кадр, и поход в UIKit на каждый из
     /// них свёл бы на нет работу по изоляции пересборок.
     @MainActor private static var factorCache: (category: UIContentSizeCategory,
                                                 value: Double)?
@@ -625,13 +614,9 @@ extension Font {
         #endif
     }
 
-    /// Текст интерфейса — SF Pro по шкале.
-    ///
-    /// Имя историческое: до 31D весь текст набирался SF Pro Rounded, и это
-    /// главное, что делало картинку «игрушечной» рядом с Яндексом и Apple
-    /// Maps. Переименование тронуло бы ~550 строк в каждом экране ради слова —
-    /// функция сохранила имя, но Rounded здесь больше нет.
-    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+    /// Текст интерфейса — SF Pro по шкале, плотность экрана чтения. До 10.12
+    /// звалась `rounded`, хотя Rounded здесь нет с 31D.
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         scaled(size, weight, .default, .reading)
     }
 
@@ -641,8 +626,8 @@ extension Font {
         scaled(size, weight, .default, .dense)
     }
 
-    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular,
-                        density: TypeDensity) -> Font {
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular,
+                   density: TypeDensity) -> Font {
         scaled(size, weight, .default, density)
     }
 
@@ -677,7 +662,7 @@ extension Font {
     /// Исключение честное: на схеме кегль вычисляется (`11 * strokeScale`), и
     /// прижим к ступеням превратил бы плавный зум в скачки размера. Шкала
     /// описывает интерфейс, а не рисунок карты.
-    nonisolated static func roundedFree(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+    nonisolated static func uiFree(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
 }
@@ -689,21 +674,15 @@ extension CameraType {
     /// (EngineMapStyle.typeHex) и растры значков (CameraIconArt).
     nonisolated var markerRGB: UInt32 { glyph.fillRGB }
 
-    /// Заливка значка вне тревоги — правила варианта C (CameraEmblem, 93):
-    /// стационарная камера — графит (день/ночь, как булавка на карте),
-    /// тренога и передвижной радар — янтарь, пост и ДТП — свои. Красный камеры
-    /// — только в тревоге (`alertTint`): до 93 он был у всех камер и вне карты,
-    /// и красный перестал значить «опасность рядом».
-    var tint: Color {
-        Theme.adaptive(CameraEmblem.fill(glyph, alert: false, dark: false),
-                       CameraEmblem.fill(glyph, alert: false, dark: true))
-    }
+    /// Заливка значка вне тревоги (CameraEmblem, 09.12 «Да, везде»): камера из
+    /// базы — цвет своего типа, тренога и передвижной радар — графит.
+    var tint: Color { Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: false))) }
 
-    /// Цвет значка НА заливке `tint`: белый на тёмных, тёмный на янтаре (≥ 4,5:1).
+    /// Цвет значка НА заливке `tint` — белый (≥ 4,5:1).
     var glyphTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.ink(glyph, alert: false))) }
 
     /// Заливка значка в тревоге: красный камеры, у ДТП — свой красный.
-    var alertTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: true, dark: false))) }
+    var alertTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: true))) }
 
     /// Глиф на `alertTint` — белый.
     var alertGlyphTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.ink(glyph, alert: true))) }
@@ -810,9 +789,12 @@ nonisolated enum RouteColors {
     /// Днём с 27.10 (31D) — тот же азурный, что `Theme.accent` (#0B62D0):
     /// прежний #2A6FF0 стоял рядом со своим синим интерфейса вторым, чуть
     /// другим синим. Кайма темнее (#0A3F8F), чтобы тело и кайма различались
-    /// (ΔE 21; с прежней каймой было бы 8). Ночной не тронут — он и так в том
-    /// же тоне, что ночной accent.
-    static let body: Pair = (0x0B62D0, 0x66A3FF)
+    /// (ΔE 21; с прежней каймой было бы 8).
+    /// Ночной с 09.12 — #709DFF (владелец не принял голубой #66A3FF с белой
+    /// жилой и белой каймой в машине): синее и насыщеннее, ≥ 3:1 к тёмному
+    /// асфальту машины (стиль A днём и ночью) и ночи телефона; кайма тёмная
+    /// везде — и в машине.
+    static let body: Pair = (0x0B62D0, 0x709DFF)
     static let casing: Pair = (0x0A3F8F, 0x0E1A33)
     /// Пройденное (28.D): серо-синее, бледнее линии впереди, но читается на
     /// полотне любого класса. Ночной 0x4A5568 сливался с графитом улиц
@@ -824,8 +806,6 @@ nonisolated enum RouteColors {
     /// Свечение под линией (29.F): днём на светлой земле — лёгкий ореол,
     /// ночью и на тёмном асфальте поездки — заметнее (линия «светится»).
     static let glowOpacity: (day: Double, night: Double) = (0.28, 0.55)
-    /// Светлая середина: белый с этой непрозрачностью поверх тела.
-    static let coreAlpha: (day: Double, night: Double) = (0.38, 0.32)
     /// Стрелки направления вдоль линии: белая заливка с каймой линии.
     static let arrow: UInt32 = 0xFFFFFF
     /// Пробки: свободно / медленно / пробка — из выбранной палитры пробок
@@ -833,17 +813,12 @@ nonisolated enum RouteColors {
     static var free: Pair { TrafficPalette.active.free }
     static var slow: Pair { TrafficPalette.active.slow }
     static var jam: Pair { TrafficPalette.active.jam }
-    /// «Обычно в этот час» на линии (6.3) — тот же бледный цвет, что у
-    /// «обычно» на улицах.
-    static var usualSlow: Pair { TrafficPalette.usual(slow) }
-    static var usualJam: Pair { TrafficPalette.usual(jam) }
 
-    /// Цвет куска пробок на линии по признакам `level` (2/3) и `usual` (1 —
-    /// «обычно»). «Свободно» здесь нет: свободно и «нет данных» — линия синяя.
+    /// Цвет куска пробок на линии по `level`: 3 — стоим, иначе медленно. На
+    /// линии только живые данные (09.12): «обычно в этот час» бурело на
+    /// синем и читалось пробкой — его место на улицах обзора, не на маршруте.
     static func trafficLine(daylight: Bool) -> [Any] {
-        ["case", ["==", ["get", "usual"], 1],
-         ["match", ["get", "level"], 3, pick(usualJam, daylight: daylight), pick(usualSlow, daylight: daylight)],
-         ["match", ["get", "level"], 3, pick(jam, daylight: daylight), pick(slow, daylight: daylight)]]
+        ["match", ["get", "level"], 3, pick(jam, daylight: daylight), pick(slow, daylight: daylight)]
     }
     /// Другие варианты маршрута при выборе (27.D): тот же синий род, но
     /// бледнее и без насыщенности — выбранный остаётся главным предметом
@@ -858,11 +833,6 @@ nonisolated enum RouteColors {
 
     /// «#rrggbb» — язык стиля движка.
     static func hex(_ value: UInt32) -> String { String(format: "#%06x", value & 0xFFFFFF) }
-
-    /// «rgba(255,255,255,a)» — светлая середина для стиля движка.
-    static func core(daylight: Bool) -> String {
-        "rgba(255,255,255,\(daylight ? coreAlpha.day : coreAlpha.night))"
-    }
 }
 
 /// Заливки значков, которые приложение рисует для карты движка (UIKit,
@@ -872,19 +842,23 @@ nonisolated enum MapIconColors {
     /// Графит предметов карты: светофор, заправка, места, «газа нет». Совпадает
     /// со спрайтом выпуска (server/omt/make_arrows.py), поэтому своё число.
     static let graphite: UInt32 = 0x3B4047
-    /// Корпус светофора — тёмный графит в обе темы (владелец, 09.12: тёмная
-    /// капсула с двумя крупными огнями читается издалека).
+    /// Корпус светофора — тёмный графит в обе темы (владелец, 09.12: тёмный
+    /// корпус с крупными огнями читается издалека).
     static let signalBody: UInt32 = CameraEmblem.graphiteNight
-    /// Огни — светлые пары «опасно» и «норма»: ≥ 3:1 к корпусу, красный — на
-    /// ΔE ≥ 25 от красного камеры.
+    /// Огни — светлые пары «опасно», «внимание» и «норма»: ≥ 3:1 к корпусу,
+    /// красный — на ΔE ≥ 25 от красного камеры.
     static let signalStop: UInt32 = WidgetPalette.danger.dark
+    static let signalCaution: UInt32 = WidgetPalette.warning.dark
     static let signalGo: UInt32 = WidgetPalette.success.dark
+    /// Козырёк над огнём — чуть светлее корпуса: деталь, не четвёртый огонь.
+    static let signalVisor: UInt32 = 0x4A535F
     /// Светлая кромка ночью отделяет тёмный корпус от тёмной карты.
     static let signalNightRim: UInt32 = 0xE3E7ED
 
-    /// Светофор по теме: корпус и огни одни, кромка днём белая, ночью светлая.
-    static func signal(daylight: Bool) -> (body: UInt32, rim: UInt32, stop: UInt32, go: UInt32) {
-        (signalBody, daylight ? 0xFFFFFF : signalNightRim, signalStop, signalGo)
+    /// Светофор по теме: корпус, огни и козырьки одни, кромка днём белая, ночью светлая.
+    static func signal(daylight: Bool)
+        -> (body: UInt32, rim: UInt32, visor: UInt32, stop: UInt32, caution: UInt32, go: UInt32) {
+        (signalBody, daylight ? 0xFFFFFF : signalNightRim, signalVisor, signalStop, signalCaution, signalGo)
     }
     /// «STOP» — приглушённый красный знака, на ΔE 32 от красного камеры:
     /// дорожный знак на карте не должен читаться камерой.
@@ -898,10 +872,10 @@ nonisolated enum MapIconColors {
     static let warning: UInt32 = WidgetPalette.warning.light
     /// «Норма» под белым знаком: своя камера, «газ есть».
     static let success: UInt32 = WidgetPalette.successFill.light
-    /// Значок «?» неподтверждённой отметки — графит поста (CameraGlyph).
-    static let ghost: UInt32 = CameraGlyph.post.fillRGB
-    /// Отметка водителей на карте (90): янтарь ромба треноги и передвижного
-    /// радара, на обзоре — цвет точки. Глиф на нём — `liveInk`.
+    /// Значок «?» неподтверждённой отметки — графит: это слух, не камера.
+    static let ghost: UInt32 = 0x46525E
+    /// Отметка водителей: графит ромба треноги и передвижного радара (вне
+    /// карты; на ночной карте ромб светлее — CameraMarkerLook). Глиф — `liveInk`.
     static let live: UInt32 = CameraGlyph.tripod.fillRGB
     static let liveInk: UInt32 = CameraGlyph.tripod.inkRGB
     /// Текст на белой пилюле значка — `textPrimary` дня.

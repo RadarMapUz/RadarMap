@@ -30,14 +30,10 @@ struct PrivacySettingsPage: View {
                     .onChange(of: settings.lockScreenPrivate) { _, _ in
                         env.lockScreenPrivacyChanged()
                     }
-                SettingsExplainer([
-                    "Статистика раз в сутки: поездки, километры, оповещения, проезды камер, отметки, открытые экраны; модель телефона, версии iOS и приложения, доступ к геопозиции и номер устройства, который сам меняется раз в 30 дней. Без маршрутов, координат и времени событий.",
-                    "Для пробок уходят куски пути около километра: точки с временем от начала куска и скоростью. Без устройства и без времени суток; первые и последние 400 м поездки и всё ближе 300 м от дома и работы не уходят никогда.",
-                    "На оповещения о камерах ни то ни другое не влияет.",
-                ])
                 SettingsExternalRow(title: String(localized: "Политика конфиденциальности"),
                                     url: AppConfig.privacyPolicyURL)
             }
+            SettingsHelpLink(topic: "privacy")
         }
         .settingsPage("Конфиденциальность")
     }
@@ -110,9 +106,9 @@ struct DatabaseSettingsPage: View {
                 Button {
                     Task { await env.sync.check(force: true) }
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.Space.gap) {
                         Text("Проверить обновления")
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         syncStatusView
                     }
                     .contentShape(Rectangle())
@@ -138,10 +134,10 @@ struct DatabaseSettingsPage: View {
             ProgressView().controlSize(.small)
         case .upToDate:
             Label("Актуальна", systemImage: "checkmark.circle.fill")
-                .font(.rounded(12)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
+                .font(.ui(12)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
         case .updated:
             Label("Обновлено", systemImage: "arrow.down.circle.fill")
-                .font(.rounded(12)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
+                .font(.ui(12)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
         case .failed, .idle:
             EmptyView()
         }
@@ -151,7 +147,7 @@ struct DatabaseSettingsPage: View {
     private var syncFailureView: some View {
         let failure = env.sync.failure ?? .network
         return Label { Text(verbatim: failure.message) } icon: { Image(systemName: failure.symbol) }
-            .font(.rounded(12)).foregroundStyle(Theme.warning).labelStyle(.titleAndIcon)
+            .font(.ui(12)).foregroundStyle(Theme.warning).labelStyle(.titleAndIcon)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -171,7 +167,7 @@ struct HiddenCamerasPage: View {
             if !restored.isEmpty {
                 Section {
                     HStack(spacing: RowMetrics.gap) {
-                        RowContent(symbol: "checkmark.circle.fill", tint: Theme.success,
+                        RowContent(symbol: "checkmark.circle.fill",
                                    title: String(format: String(localized: "Вернули: %lld"), restored.count),
                                    titleWeight: .regular)
                         PillButton(title: String(localized: "Отменить")) {
@@ -189,7 +185,7 @@ struct HiddenCamerasPage: View {
             } else if !cameras.isEmpty {
                 Section {
                     ForEach(cameras) { camera in
-                        HStack(spacing: 12) {
+                        HStack(spacing: Theme.Space.inset) {
                             CameraIcon(kind: camera.kind, side: 30)
                             RowContent(title: camera.displayTitle, titleWeight: .regular,
                                        caption: camera.kind.displayName)

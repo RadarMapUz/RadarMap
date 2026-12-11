@@ -2488,9 +2488,6 @@ class MouthAreaTests(unittest.TestCase):
         strip = self.ring(110, 15)                # 1650 м², полоса вдоль проспекта
         self.assertFalse(build_roads._mouth_fits(legs, strip))
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SurfaceTests(unittest.TestCase):
     """Контур полотна считается в сборке, а не в браузере на каждый кадр."""
@@ -3212,10 +3209,8 @@ class JunctionOutlineTests(unittest.TestCase):
         self.assertEqual((len(outer), len(holes)), (1, 1))
         self.assertAlmostEqual(-build_roads._ring_area([p for p, _l in holes[0]]), 400.0, places=6)
 
-    def test_chain_of_nodes_along_a_street_is_not_one_area(self):
-        # Ряд примыканий вдоль улицы — не один перекрёсток: объединением такой
-        # кластер не строится (площадь легла бы на всю улицу), а контуры его
-        # узлов по отдельности встают встык по середине кусков, не внахлёст.
+    def chain_arms(self):
+        """Четыре примыкания к улице в 10 м через 25 м — цепочка узлов."""
         arms = {}
         keys = [build_roads._node_key(self.p(x, 0)) for x in (0, 25, 50, 75)]
         for i, x in enumerate((0, 25, 50, 75)):
@@ -3229,6 +3224,13 @@ class JunctionOutlineTests(unittest.TestCase):
         for legs in arms.values():
             for leg in legs:
                 leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_chain_of_nodes_along_a_street_is_not_one_area(self):
+        # Ряд примыканий вдоль улицы — не один перекрёсток: объединением такой
+        # кластер не строится (площадь легла бы на всю улицу), а контуры его
+        # узлов по отдельности встают встык по середине кусков, не внахлёст.
+        arms = self.chain_arms()
         chain = [leg for legs in arms.values() for leg in legs]
         self.assertTrue(build_roads._is_chain(chain))
         self.assertFalse(build_roads._is_chain(build_roads.cluster_junctions(self.crossing())[0]))
@@ -3246,6 +3248,212 @@ class JunctionOutlineTests(unittest.TestCase):
                         edge = min(build_roads._distance_to_segment(q, a, b)
                                    for a, b in zip(other, other[1:] + other[:1]))
                         self.assertLess(edge, 0.5, "площади соседних узлов внахлёст")
+
+    def test_chain_without_mouth_outline_is_built_node_by_node(self):
+        # Цепочка, у которой не вышел контур по устьям, уходила в оболочку —
+        # асфальтовую полосу на всю улицу между узлами без примыканий и
+        # бордюров (Х. Джураева, 41.24249, 69.25594; разворот на Абдуллы
+        # Кадыри, 41.32157, 69.28098). Теперь — фигура на каждый узел.
+        arms = self.chain_arms()
+        chain = [leg for legs in arms.values() for leg in legs]
+        self.assertIsNone(build_roads._mouth_figure(chain))
+        areas = [ring for kind, _flags, ring in build_roads._junction_figures(chain, set())
+                 if kind == build_roads.AREA_JUNCTION]
+        self.assertEqual(len(areas), len(arms))
+        for ring in areas:
+            xs = [self.xy(q)[0] for q in ring]
+            self.assertLess(max(xs) - min(xs), 25.0, "фигура тянется вдоль улицы через соседний узел")
+            self.assertGreater(max(self.xy(q)[1] for q in ring), 6.0, "примыкание не вошло в фигуру")
+
+    def overpass_over_street(self, upper_bridge):
+        """Улица 14 м по оси x на земле и узел съезда на эстакаде над ней в 10 м:
+        upper_bridge — ноги верхнего узла на мосту (False — торец моста)."""
+        key = build_roads._node_key
+        low, high = self.p(0, 0), self.p(2, 10)
+        arms = {
+            key(low): [
+                build_roads.Leg(low, self.p(5, 0), 14.0, 3, far=key(self.p(150, 0)), length=150),
+                build_roads.Leg(low, self.p(-5, 0), 14.0, 3, far=key(self.p(-150, 0)), length=150),
+                build_roads.Leg(low, self.p(0, -5), 7.0, 4, far=key(self.p(0, -90)), length=90)],
+            key(high): [
+                build_roads.Leg(high, self.p(2, 15), 11.0, 3, bridge=upper_bridge, far=key(self.p(2, 150)), length=140),
+                build_roads.Leg(high, self.p(2, 5), 11.0, 3, bridge=upper_bridge, far=key(self.p(2, -150)), length=160),
+                build_roads.Leg(high, self.p(7, 12), 4.0, 2, bridge=True, far=key(self.p(80, 40)), length=80)],
+        }
+        for legs in arms.values():
+            for leg in legs:
+                leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_overpass_node_is_not_one_junction_with_the_street_below(self):
+        # Узел эстакады над перекрёстком на земле в 10 м сводился с ним по
+        # расстоянию: площадь узла ложилась поверх моста и резала его
+        # (Бабура над Малой кольцевой, 41.26922, 69.26110).
+        groups = build_roads.cluster_junctions(self.overpass_over_street(True))
+        self.assertEqual(sorted(len(g) for g in groups), [3, 3])
+
+    def test_node_on_the_overpass_puts_no_area_on_the_ground(self):
+        # Площадь узла рисуется на земле, под мостами: узел развязки целиком
+        # на эстакаде заливал зазор между её настилами (Бабура, 41.26933,
+        # 69.26101 — клякса цвета проспекта над Малой кольцевой).
+        groups = build_roads.cluster_junctions(self.overpass_over_street(True))
+        upper = next(g for g in groups if all(leg.bridge for leg in g))
+        self.assertEqual(list(build_roads._junction_figures(upper, set())), [])
+        lower = next(g for g in groups if not any(leg.bridge for leg in g))
+        self.assertTrue(list(build_roads._junction_figures(lower, set())))
+
+    def test_bridge_end_still_joins_the_junction_on_the_ground(self):
+        # Торец моста (ноги и на мосту, и на земле) — на уровне земли.
+        arms = self.overpass_over_street(False)
+        groups = build_roads.cluster_junctions(arms)
+        self.assertEqual([len(g) for g in groups], [6])
+
+    def seam_arms(self, seams):
+        """Т-примыкание улицы к проспекту 14 м в (0, 0) плюс стыки (две ноги):
+        seams — [(x, y, (дальний x, y), (дальний x, y), ширины)]."""
+        key = build_roads._node_key
+        node = self.p(0, 0)
+        arms = {key(node): [
+            build_roads.Leg(node, self.p(5, 0), 14.0, 3, far=key(self.p(150, 0)), length=150),
+            build_roads.Leg(node, self.p(-5, 0), 14.0, 3, far=key(self.p(-150, 0)), length=150),
+            build_roads.Leg(node, self.p(0, 5), 7.0, 4, far=key(self.p(0, 90)), length=90)]}
+        for x, y, one, two, widths in seams:
+            at = self.p(x, y)
+            arms[key(at)] = [
+                build_roads.Leg(at, self.p(x + (one[0] - x) / 10, y + (one[1] - y) / 10), widths[0], 2,
+                                far=key(self.p(*one)), length=math.dist((x, y), one)),
+                build_roads.Leg(at, self.p(x + (two[0] - x) / 10, y + (two[1] - y) / 10), widths[1], 2,
+                                far=key(self.p(*two)), length=math.dist((x, y), two))]
+        for legs in arms.values():
+            for leg in legs:
+                leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_seam_of_a_road_passing_under_stays_out_of_the_junction(self):
+        # Стык ленты в тоннеле под перекрёстком (в 12 м, со сменой ширины)
+        # сводился с ним по близости, и площадь узла ложилась на тоннель
+        # (Айбек над Малой кольцевой, 41.2913, 69.2843).
+        arms = self.seam_arms([(3, 12, (-200, -80), (200, 100), (16.0, 11.0))])
+        self.assertEqual(sorted(len(g) for g in build_roads.cluster_junctions(arms)), [2, 3])
+
+    def test_plain_seam_on_the_avenue_does_not_stretch_the_junction(self):
+        # Стык ленты проспекта в 25 м за перекрёстком без смены ширины тянул
+        # площадь узла вдоль проспекта до себя (ТКАД у Охангарабо, 41.2454, 69.3439).
+        arms = self.seam_arms([(25, -1, (0, 0), (150, 0), (14.0, 14.0))])
+        groups = build_roads.cluster_junctions(arms)
+        self.assertEqual(sorted(len(g) for g in groups), [2, 3])
+
+    def test_seam_between_two_nodes_of_the_junction_belongs_to_it(self):
+        # Стык на куске между двумя узлами одного перекрёстка — его часть.
+        key = build_roads._node_key
+        arms = self.crossing(half=12.0, width=10.0)
+        a, b = self.p(-12, 12), self.p(12, 12)
+        mid = self.p(0, 12)
+        for at, other in ((a, b), (b, a)):
+            for leg in arms[key(at)]:
+                if leg.far == key(other):
+                    leg.far, leg.length = key(mid), 12.0
+        arms[key(mid)] = [build_roads.Leg(mid, self.p(5, 12), 10.0, 3, far=key(b), length=12.0),
+                          build_roads.Leg(mid, self.p(-5, 12), 10.0, 3, far=key(a), length=12.0)]
+        groups = build_roads.cluster_junctions(arms)
+        self.assertEqual([len(g) for g in groups], [18])
+
+    def test_nodes_in_cells_one_above_the_other_are_compared(self):
+        # Узел в клетке сетки над соседом и западнее его не сравнивался с ним
+        # вовсе (порядок индексов), и половины одного перекрёстка ложились
+        # двумя фигурами внахлёст.
+        cell = build_roads.JUNCTION_CLUSTER_METERS / build_roads.LAT_METERS
+        lat = (int(41.3404 / cell) + 1) * cell
+        lon = (int(69.336 / cell) + 0.5) * cell
+        low = (lon + 3e-5, lat - 2e-5)
+        high = (lon - 3e-5, lat + 1.5e-4)
+        key = build_roads._node_key
+
+        def legs(at, other):
+            return [build_roads.Leg(at, (at[0] + 1e-4, at[1]), 12.0, 3, far=key((at[0] + 2e-3, at[1])), length=160),
+                    build_roads.Leg(at, (at[0] - 1e-4, at[1]), 12.0, 3, far=key((at[0] - 2e-3, at[1])), length=160),
+                    build_roads.Leg(at, other, 8.0, 3, far=key(other), length=30)]
+        arms = {key(low): legs(low, high), key(high): legs(high, low)}
+        self.assertLess(build_roads.meters_between(low, high), build_roads.JUNCTION_CLUSTER_METERS)
+        self.assertEqual([len(g) for g in build_roads.cluster_junctions(arms)], [6])
+
+    def oblique_node(self, at, extra):
+        """Узел на проспекте 14 м (запад–восток) и узкие ноги extra: [(курс°, ширина)]."""
+        legs = [build_roads.Leg(at, (at[0] + 1e-4, at[1]), 14.0, 3),
+                build_roads.Leg(at, (at[0] - 1e-4, at[1]), 14.0, 3)]
+        for heading, width in extra:
+            rad = math.radians(heading)
+            legs.append(build_roads.Leg(at, (at[0] + 1e-4 * math.cos(rad) / math.cos(math.radians(at[1])),
+                                             at[1] + 1e-4 * math.sin(rad)), width, 4))
+        return legs
+
+    def test_oblique_narrow_cross_street_is_a_crossing_not_a_slip(self):
+        # Улица 7 м под 40° к проспекту уходит от узла в обе стороны: обе её
+        # ноги острым углом к проспекту и уже его, но это перекрёсток — его
+        # узлы-близнецы должны сводиться (23.10.2026, четыре фигуры внахлёст).
+        crossing = self.oblique_node(self.p(0, 0), [(40, 7.0), (220, 7.0)])
+        self.assertFalse(build_roads._is_slip_merge(crossing))
+        self.assertTrue(build_roads._is_crossing_node(crossing))
+        slip = self.oblique_node(self.p(0, 0), [(30, 4.0)])
+        self.assertTrue(build_roads._is_slip_merge(slip))
+        self.assertFalse(build_roads._is_crossing_node(slip))
+
+    def test_oblique_crossing_twins_are_linked(self):
+        # Две ленты проспекта в 10 м друг от друга, косая улица соединяет их
+        # куском 15 м — узлы одного перекрёстка.
+        key = build_roads._node_key
+        rad = math.radians(40)
+        a, b = self.p(0, 0), self.p(15 * math.cos(rad), 15 * math.sin(rad))
+        one = self.oblique_node(a, [(40, 7.0), (220, 7.0)])
+        two = self.oblique_node(b, [(40, 7.0), (220, 7.0)])
+        for leg in one + two:
+            leg.far, leg.length = key((leg[1][0] * 2 - leg[0][0], leg[1][1] * 2 - leg[0][1])), 150
+        one[2].far, one[2].length = key(b), 15
+        two[3].far, two[3].length = key(a), 15
+        spots = [(key(a), one), (key(b), two)]
+        self.assertEqual(build_roads._twin_links(spots), [(0, 1)])
+
+    def nose_hole(self, far_label, near_label=("side", 2)):
+        """Пустота-полоса 5 × 30 м вдоль x от 10 до 40 м от центра узла: края —
+        стороны лент 0 и 1 вдоль неё, концы — метки far_label и near_label."""
+        arms = [{"d": (1.0, 0.0)}, {"d": (1.0, 0.0)}, {"d": (0.0, 1.0)}, {"d": (0.0, 1.0)}]
+        hole = [((10, 2.5), ("side", 0)), ((25, 2.5), ("side", 0)), ((40, 2.5), far_label),
+                ((40, -2.5), ("side", 1)), ((25, -2.5), ("side", 1)), ((10, -2.5), near_label)]
+        return hole, arms
+
+    def test_median_nose_is_closed_by_a_fill_at_its_far_end(self):
+        for fill in (("mouth-bridge",), ("bridge",)):
+            hole, arms = self.nose_hole(fill)
+            self.assertTrue(build_roads._median_nose(hole, arms))
+
+    def test_strip_locked_by_a_u_turn_is_not_a_nose(self):
+        # Каратош: на дальнем конце полосы — лента разворота поперёк. Заливка
+        # щели у ближнего конца не делает её носом.
+        hole, arms = self.nose_hole(("side", 3), near_label=("bridge",))
+        self.assertFalse(build_roads._median_nose(hole, arms))
+        hole, arms = self.nose_hole(("side", 3), near_label=("mouth-bridge",))
+        self.assertFalse(build_roads._median_nose(hole, arms))
+
+    def test_mouth_of_staggered_carriageways_runs_across_the_street(self):
+        # Узлы двух лент проспекта вразбег вдоль улицы (на 8 м): устье,
+        # отложенное от каждого узла, шло косо через обе ленты и
+        # разделительную (Навои × Рашидов, 41.3188, 69.2712).
+        key = build_roads._node_key
+        north, south = self.p(0, 15), self.p(8, -15)
+
+        def leg(at, dx, dy, width, code=3):
+            return build_roads.Leg(at, (at[0] + dx * 1e-4, at[1] + dy * 1e-4), width, code,
+                                   far=key((at[0] + dx * 2e-3, at[1] + dy * 2e-3)), length=150)
+        legs = [leg(north, 1, 0, 8.0), leg(north, -1, 0, 8.0), leg(north, 0, 1, 9.0),
+                leg(south, 1, 0, 8.0), leg(south, -1, 0, 8.0), leg(south, 0, -1, 9.0)]
+        ring = build_roads.mouth_outline(legs)
+        self.assertIsNotNone(ring)
+        pts = [self.xy(q) for q in ring]
+        # Восточное устье: вершины восточнее обоих узлов лежат на одной вертикали.
+        east = sorted(x for x, _y in pts if x > 10.0)
+        self.assertTrue(east)
+        tip = [x for x in east if x > east[-1] - 0.5]
+        self.assertGreaterEqual(len(tip), 2, "устье лент разной длины — косая кромка")
 
     def median_locked_by_a_u_turn(self, apart):
         """Две ленты проспекта (оси в apart м) от перекрёстка с улицей до
@@ -4240,6 +4448,52 @@ class LargeJunctionContourTests(unittest.TestCase):
         lines = [line for kind, _f, line in made if kind == build_roads.AREA_DIVIDER]
         self.assertTrue(lines, "узкая часть дальше от узла — по-прежнему линия")
 
+    def test_tunnel_seams_stay_out_of_the_junction_above(self):
+        # Стыки Малой кольцевой в тоннеле под Айбеком (41.2913, 69.2843)
+        # сводились с перекрёстком над ними: площадь узла ложилась на тоннель,
+        # а разобранный узел сыпал осколками и зебрами посреди площади.
+        _centre, _chains, arms, _figures = self.build("oybek_tunnel")
+        for legs in build_roads.cluster_junctions(arms):
+            names = {getattr(leg, "name", "") for leg in legs}
+            self.assertFalse(len(legs) >= 3 and {"Oybek ko'chasi", "Kichik Halqa yo'li"} <= names,
+                             "узел над тоннелем свёлся со стыком в тоннеле")
+
+    def test_junction_does_not_run_along_the_ring_road_to_a_seam(self):
+        # ТКАД у Охангарабо (41.2454, 69.3439): стык ленты в 20–25 м за
+        # перекрёстком тянул площадь узла вдоль кольцевой через разделительную.
+        (lat, lon), _chains, _arms, figures = self.build("tkad_oxangrabo")
+        kx = build_roads.LAT_METERS * math.cos(math.radians(lat))
+        ux, uy = math.cos(math.radians(20)), math.sin(math.radians(20))
+        rings = [f[2] for f in figures if f[0] == build_roads.AREA_JUNCTION
+                 and build_roads._point_in_ring((lon, lat), f[2])]
+        self.assertTrue(rings)
+        for ring in rings:
+            along = [(p[0] - lon) * kx * ux + (p[1] - lat) * build_roads.LAT_METERS * uy for p in ring]
+            self.assertLess(max(along), 12.0, "площадь узла дотянулась до стыка за перекрёстком")
+
+    def test_slip_merges_are_not_twins_of_the_crossing(self):
+        # Нурафшон × Карасарай (41.3417, 69.2420): узлы вливания правоповоротных
+        # съездов в Карасарай в 25–30 м от центра сводились с перекрёстком как
+        # «близнецы», и площадь узла тянулась вдоль Карасарая, срезая хордой
+        # островки между съездами и перекрёстком.
+        (lat, lon), _chains, _arms, figures = self.build("nurafshon_qorasaroy")
+        rings = [f[2] for f in figures if f[0] == build_roads.AREA_JUNCTION
+                 and build_roads._point_in_ring((lon, lat), f[2])]
+        self.assertEqual(len(rings), 1)
+        north = [(p[1] - lat) * build_roads.LAT_METERS for p in rings[0]]
+        self.assertLess(max(map(abs, north)), 26.0, "площадь узла ушла вдоль Карасарая к съездам")
+
+    def test_median_noses_do_not_break_up_a_large_junction(self):
+        # Мирзо Улугбек × Паркент (41.3169, 69.3164): носы разделительных
+        # между лентами подходов, закрытые общим устьем, считались запертой
+        # полосой — объединение лент отказывало, и узел строился кусками по
+        # узлам со щелями между ними.
+        _centre, _chains, arms, _figures = self.build("ulugbek_parkent")
+        big = max(build_roads.cluster_junctions(arms), key=len)
+        report = {}
+        self.assertIsNotNone(build_roads.union_outline(big, [], report))
+        self.assertNotIn("hole", report)
+
 
 class JunctionMergeTests(unittest.TestCase):
     """Слияние площадей узла внахлёст (32C)."""
@@ -4389,3 +4643,82 @@ class JunctionMergeTests(unittest.TestCase):
                 y = (p[1] - node[1]) * build_roads.LAT_METERS
                 x = (p[0] - node[0]) * kx
                 self.assertFalse(abs(y) < 5.0 - 0.8 and abs(x) > 0.5, "бордюр поперёк устья подхода")
+
+    def test_oblique_crossing_on_curved_street_is_not_slip_merge(self):
+        # Сквозная улица с плавным изгибом 25° (0° и 155°) и косая поперечная (20° и 175°):
+        # лучи поперечной лежат в разных секторах сквозной — это перекрёсток, не вливание съезда.
+        node = (69.25, 41.30)
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.30))
+        def leg(deg, width):
+            rad = math.radians(deg)
+            return build_roads.Leg(node, (node[0] + math.sin(rad) * 30 / kx,
+                                          node[1] + math.cos(rad) * 30 / build_roads.LAT_METERS), width, 3)
+        legs = [leg(0, 12.0), leg(155, 12.0), leg(20, 7.0), leg(175, 7.0)]
+        self.assertFalse(build_roads._is_slip_merge(legs))
+
+    def test_leg_neighbour_smooths_micro_hook_but_stops_at_sharp_corner(self):
+        # Плавный 2-метровый микро-загиб на узле OSM (как Навои × Лабзак):
+        # направление подхода должно идти по 12-метровой хорде вдоль проспекта,
+        # а не стрелять под 45° в тротуар.
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        pt = lambda x, y: (69.26 + x / kx, 41.32 + y / build_roads.LAT_METERS)
+        hook = [pt(0, 0), pt(1.4, -1.4), pt(3.2, -2.2), pt(6.0, -2.5), pt(14.0, -2.5), pt(50.0, -2.5)]
+        nb = build_roads._leg_neighbour(hook, True)
+        dx = (nb[0] - hook[0][0]) * kx
+        dy = (nb[1] - hook[0][1]) * build_roads.LAT_METERS
+        angle = abs(math.degrees(math.atan2(dy, dx)))
+        self.assertLess(angle, 22.0, "хорда 8 м следует проспекту, а не 45°-загибу")
+
+        # Настоящий резкий поворот 90° через 6 м: не перескакиваем угол.
+        l_turn = [pt(0, 0), pt(6.0, 0), pt(6.0, 30.0)]
+        nb_turn = build_roads._leg_neighbour(l_turn, True)
+        self.assertAlmostEqual((nb_turn[0] - l_turn[1][0]) * kx, 0.0, delta=0.1)
+        self.assertAlmostEqual((nb_turn[1] - l_turn[1][1]) * build_roads.LAT_METERS, 0.0, delta=0.1)
+
+    def test_curved_arm_polygon_follows_bent_road_without_horn(self):
+        # Изогнутая на 35° широкая лента: полигон _curved_arm_polygon обязан
+        # идти вдоль реальной оси, а не выстреливать прямым прямоугольником.
+        pts = [(0.0, 0.0), (5.0, -3.5), (12.0, -4.5), (30.0, -4.5)]
+        made = build_roads._curved_arm_polygon(pts, half=6.0, end=20.0, index=0, cap_label=("cap", 0))
+        self.assertIsNotNone(made)
+        ring, labels, end_pt, end_d = made
+        self.assertEqual(len(ring), len(labels))
+        self.assertAlmostEqual(end_pt[1], -4.5, delta=0.1)
+        self.assertAlmostEqual(end_d[0], 1.0, delta=0.05)
+        # Край полигона не вылетает дальше полуширины от реальной оси y = -4,5.
+        self.assertGreater(min(y for _x, y in ring), -11.0)
+
+    def test_roundabout_cluster_never_fills_center_island(self):
+        # 4 узла кольца радиусом 18 м с флагом FLAG_RING: union_outline обязан
+        # вернуть None с report["hole"]=True, чтобы центр кольца не залился серым.
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.33))
+        pt = lambda x, y: (69.25 + x / kx, 41.33 + y / build_roads.LAT_METERS)
+        nodes = [pt(18, 0), pt(0, 18), pt(-18, 0), pt(0, -18)]
+        legs = []
+        for i in range(4):
+            a, b = nodes[i], nodes[(i + 1) % 4]
+            out = pt((a[0] - 69.25) * kx * 2.5, (a[1] - 41.33) * build_roads.LAT_METERS * 2.5)
+            legs.append(build_roads.Leg(a, b, 10.0, 3, far=build_roads._node_key(b), length=28.3, ring=True))
+            legs.append(build_roads.Leg(b, a, 10.0, 3, far=build_roads._node_key(a), length=28.3, ring=True))
+            legs.append(build_roads.Leg(a, out, 8.0, 3, length=30.0))
+        rep = {}
+        self.assertIsNone(build_roads.union_outline(legs, [], rep))
+        self.assertTrue(rep.get("hole"))
+
+    def test_mouth_fits_rejects_horned_outline_with_empty_sidewalk(self):
+        # Даже при малой площади контур, в котором больше 35 % пустого тротуара,
+        # не должен проходить _mouth_fits.
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        pt = lambda x, y: (69.26 + x / kx, 41.32 + y / build_roads.LAT_METERS)
+        legs = [
+            build_roads.Leg(pt(0, 0), pt(30, 0), 10.0, 3),
+            build_roads.Leg(pt(0, 0), pt(-30, 0), 10.0, 3),
+            build_roads.Leg(pt(0, 0), pt(0, 30), 8.0, 4),
+        ]
+        # Огромный «рог» на юг, где вообще нет дороги.
+        horned = [pt(-12, 6), pt(12, 6), pt(12, -26), pt(-12, -26)]
+        self.assertFalse(build_roads._mouth_fits(legs, horned))
+
+
+if __name__ == "__main__":
+    unittest.main()

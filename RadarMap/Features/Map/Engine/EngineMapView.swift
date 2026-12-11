@@ -44,18 +44,29 @@ struct EngineMapView: UIViewRepresentable {
     var coordinate: CLLocationCoordinate2D
     /// Курс, градусы. Отрицательный — курса нет, карту не крутим.
     var courseDegrees: Double
+    /// Поворот КАМЕРЫ, когда он не живой курс (по маршруту без курса,
+    /// RouteHeading); nil — как `courseDegrees`. Стрелка «я» его не берёт:
+    /// значок крутит только живой курс.
+    var cameraCourseDegrees: Double?
     /// Охват по высоте вида, метры.
     var spanMeters: Double
     var anchorY: Double = MapViewport.meY
     /// Наклон, градусы.
     var pitchDegrees: Double
     var daylight: Bool
+    /// Доля ночи в сумерках «Авто» (Dusk, EngineDusk); nil — сумерек нет.
+    var duskShare: Double? = nil
     /// Видимость домов. Геометрия уже входит в общий векторный тайл.
     var houses: Bool = false
     /// Камеры окрестности; `alert` — та, о которой сейчас предупреждаем.
     var cameras: [Camera]
     var cameraRevision: Int = 0
+    /// Отметка водителей погасла по времени (CameraRepository.liveLookRevision):
+    /// перекрасить значки без нового ответа сервера.
+    var liveLookRevision: Int = 0
     var limitRevision: Int = 0
+    /// Знаки лимита у дороги (EngineLimitSigns); nil — знаков на этой карте нет.
+    var limitSignIndex: LimitIndex?
     /// Камеры области и бюджет выборки: при переполнении — ближайшие к
     /// центру области (CameraRepository.cameras(in:limit:)).
     var cameraProvider: ((MKCoordinateRegion, Int) -> [Camera])?
@@ -66,9 +77,10 @@ struct EngineMapView: UIViewRepresentable {
     /// Камеры не на своей координате — на линии маршрута или на оси нашей
     /// дороги (CameraOnLine, 27.B). Только картинка; подпись — там же.
     var cameraPoints: [Int: CameraOnLine.Point] = [:]
-    /// Зона камеры на асфальте (CameraZone, 28.B): участок её проезжей части
-    /// перед ней у камеры, к которой едем. nil — не рисуем. Только картинка.
-    var cameraZone: CameraZone.Band?
+    /// Зона замера камеры (CameraZone, 28.B): с маршрутом — зоны всех камер
+    /// линии (рисует EngineRouteLine), без маршрута — цель HUD и осевая на
+    /// нашей половине, видна с первой тревоги (CameraZone.Latch). Только картинка.
+    var cameraZone: CameraZone.Shot = .none
     /// Участок треноги на асфальте (TripodZone, 83): штриховка своей проезжей
     /// части у ближайшей треноги или зоны «часто ставят». Только картинка.
     var tripodZone: TripodZone.Band?
@@ -156,9 +168,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Тот же набор пробок с сеткой поиска — для цвета САМОЙ линии маршрута
     /// (RouteTraffic, 25.D). nil — линия одного цвета (Theme.route).
     var trafficSnapshot: TrafficSnapshot?
-    /// «Обычно в этот час» с сеткой поиска — бледный цвет линии там, где
-    /// живых данных нет (RouteTraffic, 6.3). Его смена входит в `trafficRevision`.
-    var trafficUsual: TrafficSnapshot? = nil
+    /// Подпись у пробки на линии маршрута («ещё 650 м», JamEndLabel). Плитка
+    /// и приборка машины — без неё (CarMapStyle.showsJamLabel).
+    var jamLabel: Bool = true
     /// Язык подписей новой карты («ru» / «uz»). Меняется только с языком
     /// приложения, а тот применяется после перезапуска — перезагрузка стиля
     /// ради него не нужна.
@@ -167,8 +179,6 @@ struct EngineMapView: UIViewRepresentable {
     /// картинки в живом стиле, а не перезагрузка стиля: перезагрузка
     /// сбрасывает слои, маршрут и камеры ради значка в сорок пунктов.
     var cursorStyle: CursorStyle = .arrow
-    /// Кольцо компаса N/E/S/W вокруг машины (29.B) — только телефон в поездке; в машине кольца нет.
-    var compass: Bool = false
     /// Смена лимита на снижение впереди — знак «200 м · 40» у машины (29.B,
     /// LimitAhead.visual); nil — знака нет. Расстояние карта считает сама.
     var limitAhead: LimitAhead.Notice?
@@ -205,6 +215,13 @@ struct EngineMapView: UIViewRepresentable {
     /// Серые ромбы мест треног (план 03.12, этап 4): рисуются всегда, в движении
     /// и на горячем телефоне тоже — скрываются только круг зоны и подпись.
     var tripodPlaces: [TripodPlace] = []
+    /// «Карта проездов» в «Итогах» (HistoryMapContent): линии и точки камер
+    /// истории, кадр на них при открытии. nil — слоёв нет (главный экран, машина).
+    var history: HistoryMapContent?
+    /// Выбранная точка истории — крупнее, с кольцом толще.
+    var historySelectedID: Int?
+    /// Касание точки истории — её id.
+    var onSelectHistoryDot: (Int) -> Void = { _ in }
     /// Перенести центр в точку (счётчик, как у остальных команд): нужно
     /// крестику постановки камеры, который встаёт на точку долгого тапа.
     var centerCommand: Int = 0
@@ -244,6 +261,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Ореол точности у значка «я», м (AccuracyHalo.meters); < 0 — без ореола.
     /// Решение — в модели: телефон и полный экран машины, не плитка и не приборка.
     var accuracyHaloMeters: Double = -1
+    /// Водитель превышает лимит — кольцо вокруг значка «я» (SpeedRingGate держит выдержку).
+    /// Телефон в поездке и полный экран машины; плитка, приборка и устаревший сигнал — nil.
+    var speedRingOver: Bool?
     /// Плашка улицы (29.F): имя ленты под значком «я» в поездке, только на
     /// смене. nil — карта не спрашивает вовсе (выбор места, плитка).
     var onStreetName: ((String?) -> Void)?
@@ -333,8 +353,11 @@ struct EngineMapView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: MLNMapView, coordinator: Coordinator) {
         coordinator.routeLine.cancel()
+        coordinator.dusk.cancel()
+        coordinator.limitSigns.cancel()
         coordinator.driveRibbon.release()
         coordinator.stopMarkerLink()
+        coordinator.carDecor.cancelSpeedRecheck()
         view.delegate = nil
         (view as? EngineNativeMapView)?.onLayout = nil
     }
@@ -365,14 +388,24 @@ struct EngineMapView: UIViewRepresentable {
         private var lastFamiliarIDs: Set<Int> = []
         private var lastOwnReportIDs: Set<Int> = []
         private var lastNewIDs: Set<Int> = []
+        /// Ревизии, с которыми собран источник камер: отметка с тем же id, но
+        /// новым подтверждением или «Уже нет» равна прежней (Camera == по id),
+        /// и без них источник не пересобирался до смены тревоги или пути.
+        private var drawnCameraRevision = -1
+        private var drawnLiveLook = -1
         /// Тема, в которой собраны точки камер (графит спокойных — свой днём и ночью).
         private var camerasDaylight: Bool?
         /// Линия маршрута и срез пройденного под значком (27.A).
         fileprivate let routeLine = EngineRouteLine()
+        /// Подпись у пробки на линии маршрута (JamEndLabel).
+        private let jamLabel = EngineJamLabel()
         /// «Нужная полоса» на асфальте у манёвра (28.C).
         private let laneFocusLayers = EngineLaneFocus()
-        /// Зона камеры на асфальте (28.B).
+        /// Осевая зоны камеры без маршрута (28.B, 10.12).
         private let cameraZone = EngineCameraZone()
+        private var zoneLatch = CameraZone.Latch()
+        /// Зона, показанная на последнем применении (её обходит выноска манёвра).
+        private var shownZone: CameraZone.Band?
         /// Участок треноги на асфальте (83).
         private let tripodZone = EngineTripodZone()
         /// Стрелка манёвра на линии и выноска у точки манёвра (29.G).
@@ -380,15 +413,21 @@ struct EngineMapView: UIViewRepresentable {
         private let maneuverCallout = EngineManeuverCallout()
         /// Асфальт поездки и тема линии маршрута (29.B).
         private let driveAsphalt = EngineDriveAsphalt()
+        /// Сумерки «Авто» перекраской живого стиля (Dusk).
+        fileprivate let dusk = EngineDusk()
         /// Лента маршрута «Вождения 3D» (43).
         fileprivate let driveRibbon = EngineDriveRibbon()
         /// Кольцо компаса и знак лимита у машины (29.B).
-        private let carDecor = EngineCarDecor()
+        fileprivate let carDecor = EngineCarDecor()
         /// Значки «нужного сейчас» и цель в режиме прибытия (29.H).
         private let mapDetail = EngineMapDetail()
         /// Дымка у горизонта наклонной карты и имя улицы под значком (29.F).
         private let haze = EngineHorizonHaze()
         private let streetProbe = EngineStreetProbe()
+        /// Линии и точки «Карты проездов» и кадр, на который она уже вписана.
+        private let historyLayers = EngineHistoryLayers()
+        fileprivate let limitSigns = EngineLimitSigns()
+        private var historyFrameKey: [Double] = []
         private var positionHeading = 0.0
         /// Значок между фиксами: где машина СЕЙЧАС (MarkerPredictor). До 21.10
         /// стрелка плыла к последнему фиксу за интервал между фиксами и всегда
@@ -424,6 +463,8 @@ struct EngineMapView: UIViewRepresentable {
         private var browsing = false
         /// Наклон из модели на прошлом обновлении (см. наклон на свободной карте).
         private var lastModelPitch: Double?
+        /// Наклон и режим нагрева, о которых уже сказано в журнале (замер на телефоне).
+        private var loggedPitch: (degrees: Int, performance: PerformanceMode)?
         /// Последний кадр нарисован со всеми тайлами — лента 3D может щупать карту.
         private var framesComplete = false
         /// С какого момента кадры подряд не дорисованы (тайлы не пришли);
@@ -615,7 +656,10 @@ struct EngineMapView: UIViewRepresentable {
             layoutPositionView(in: mapView)
             haze.update(pitchDegrees: mapView.camera.pitch, daylight: current?.daylight ?? true,
                         drive3D: current.map(drive3DActive) ?? false, hidden: hazeHidden(current), in: mapView)
-            if let current, styleReady { updateCameras(current, in: mapView) }
+            if let current, styleReady {
+                updateCameras(current, in: mapView)
+                updateLimitSigns(current, in: mapView)
+            }
             // Масштаб меняет видимый ранг стрелок — и порог фильтра за срезом.
             if styleReady { routeLine.regionChanged(in: mapView) }
             current?.onHeading(mapView.direction)
@@ -806,31 +850,43 @@ struct EngineMapView: UIViewRepresentable {
             return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in }
         }
 
-        /// Значок светофора: графитовая капсула с тонкой светлой кромкой и двумя
-        /// крупными огнями — красный сверху, зелёный снизу (владелец, 09.12: три
-        /// мелкие точки 7×14 pt на z16 почти не читались). Без свечения и
-        /// градиентов; та же форма — в server/omt/make_arrows.py.
-        static let trafficLightSize = CGSize(width: 14, height: 26)
-        static let trafficLightRim: CGFloat = 1.2
+        /// Значок светофора — «Светофор 1 · корпус без стойки» (выбор владельца
+        /// 09.12): скруглённый графитовый корпус с кантом, три огня — красный,
+        /// жёлтый, зелёный — с козырьками. Без свечения и градиентов; тот же
+        /// рисунок — в server/omt/make_arrows.py (traffic_light).
+        static let trafficLightSize = CGSize(width: 14, height: 30)
+        /// Корпус (кант по его контуру, половина канта — снаружи) и радиус скругления.
+        /// Рамка — по корпусу с кантом: лишнее поле раздувало место значка в раскладке.
+        static let trafficLightHousing = CGRect(x: 1, y: 1.2, width: 12, height: 27.6)
+        static let trafficLightCorner: CGFloat = 4
+        static let trafficLightRim: CGFloat = 1.4
         /// Центры огней (pt от верхнего левого угла) и их диаметр.
-        static let trafficLightStopCenter = CGPoint(x: 7, y: 7.5)
-        static let trafficLightGoCenter = CGPoint(x: 7, y: 18.5)
-        static let trafficLightLamp: CGFloat = 8
+        static let trafficLightStopCenter = CGPoint(x: 7, y: 6.9)
+        static let trafficLightCautionCenter = CGPoint(x: 7, y: 15)
+        static let trafficLightGoCenter = CGPoint(x: 7, y: 23.1)
+        static let trafficLightLamp: CGFloat = 6
+        /// Козырёк — дуга над огнём (200°…340°, отсчёт по часовой от «вправо»).
+        static let trafficLightVisorGap: CGFloat = 1.05
+        static let trafficLightVisorWidth: CGFloat = 1.3
 
         static func trafficLightIcon(daylight: Bool = true) -> UIImage {
             let look = MapIconColors.signal(daylight: daylight)
-            let size = trafficLightSize, inset = trafficLightRim / 2
-            return UIGraphicsImageRenderer(size: size).image { _ in
-                let shell = UIBezierPath(roundedRect: CGRect(x: inset, y: inset, width: size.width - 2 * inset,
-                                                             height: size.height - 2 * inset),
-                                         cornerRadius: size.width / 2 - inset)
+            return UIGraphicsImageRenderer(size: trafficLightSize).image { _ in
+                let housing = UIBezierPath(roundedRect: trafficLightHousing, cornerRadius: trafficLightCorner)
                 Theme.rgb(look.body).setFill()
-                shell.fill()
-                Theme.rgb(look.rim).withAlphaComponent(0.9).setStroke()
-                shell.lineWidth = trafficLightRim
-                shell.stroke()
+                housing.fill()
+                Theme.rgb(look.rim).setStroke()
+                housing.lineWidth = trafficLightRim
+                housing.stroke()
                 let r = trafficLightLamp / 2
-                for (center, colour) in [(trafficLightStopCenter, look.stop), (trafficLightGoCenter, look.go)] {
+                for (center, colour) in [(trafficLightStopCenter, look.stop), (trafficLightCautionCenter, look.caution),
+                                         (trafficLightGoCenter, look.go)] {
+                    let visor = UIBezierPath(arcCenter: center, radius: r + trafficLightVisorGap,
+                                             startAngle: 200 * .pi / 180, endAngle: 340 * .pi / 180, clockwise: true)
+                    visor.lineWidth = trafficLightVisorWidth
+                    visor.lineCapStyle = .round
+                    Theme.rgb(look.visor).setStroke()
+                    visor.stroke()
                     Theme.rgb(colour).setFill()
                     UIBezierPath(ovalIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)).fill()
                 }
@@ -860,9 +916,9 @@ struct EngineMapView: UIViewRepresentable {
                 for (name, image) in Self.iconCache { style.setImage(image, forName: name) }
                 return
             }
-            // Вариант C «Точка» (владелец, 13.11; CameraMarkerLook): камера вне
-            // пути — точка, на пути — графитовая булавка, тревога — красная;
-            // тренога и передвижной радар — янтарный ромб. Цвет запекается в
+            // «Яркие камеры» (владелец, 09.12; CameraMarkerLook): камера из базы
+            // — диск и булавка цвета типа, тревога — красная булавка; тренога и
+            // передвижной радар — графитовый ромб. Цвет запекается в
             // пиксели: движок не применяет к картинке стиля template-режим
             // UIKit. Ореол тревоги — слои camera-halo / camera-halo-pin.
             for glyph in Self.markerGlyphs {
@@ -877,12 +933,12 @@ struct EngineMapView: UIViewRepresentable {
                 style.setImage(CameraIconArt.marker(.tripod, look: look),
                                forName: CameraMarkerLook.placeImageBase + look.suffix)
             }
-            // Светофор — графитовая капсула с двумя крупными огнями (владелец,
-            // 09.12; trafficLightIcon). Этим же
-            // значком рисует светофоры и новая карта: её слой получает своё имя
-            // при сборке стиля (EngineModernStyle.ownTrafficLight) — спрайт
-            // выпуска, пришедший позже, его не перебьёт. make_arrows.py рисует
-            // ту же форму для спрайта; прежний стиль берёт «radar-signal».
+            // Светофор — корпус с тремя огнями и козырьками (владелец, 09.12;
+            // trafficLightIcon). Этим же значком рисует светофоры и новая
+            // карта: её слой получает своё имя при сборке стиля
+            // (EngineModernStyle.ownTrafficLight) — спрайт выпуска, пришедший
+            // позже, его не перебьёт. make_arrows.py рисует тот же рисунок для
+            // спрайта; прежний стиль берёт «radar-signal».
             let signal = Self.trafficLightIcon()
             style.setImage(signal, forName: "radar-signal")
             style.setImage(signal, forName: EngineModernStyle.trafficLightImage)
@@ -972,15 +1028,19 @@ struct EngineMapView: UIViewRepresentable {
             routeVariants.styleLoaded()
             lastCameras = nil
             routeLine.styleLoaded()
+            jamLabel.styleLoaded()
             laneFocusLayers.styleLoaded()
             cameraZone.styleLoaded()
             tripodZone.styleLoaded()
             driveAsphalt.styleLoaded()
+            dusk.styleLoaded()
             driveRibbon.styleLoaded()
             framesComplete = false
             incompleteSince = nil
             mapDetail.styleLoaded()
             streetProbe.styleLoaded()
+            historyLayers.styleLoaded()
+            limitSigns.styleLoaded()
             if let scale = (pending ?? current)?.carScale { EngineCarScale.apply(scale, in: style) }
             carDetail = EngineCarScale.Detail()
             EngineLaneArrowsOrder.raise(in: style)
@@ -1032,6 +1092,10 @@ struct EngineMapView: UIViewRepresentable {
         /// Касание карты: камера под пальцем, иначе вариант маршрута (27.D).
         func handleTap(at point: CGPoint) {
             guard let view, let current else { return }
+            if current.history != nil, let id = historyLayers.dot(at: point, in: view) {
+                current.onSelectHistoryDot(id)
+                return
+            }
             let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
             let features = view.visibleFeatures(in: rect, styleLayerIdentifiers: ["camera-dot", "camera-icons"])
             // Булавка стоит остриём на точке камеры, а палец ложится на голову:
@@ -1247,6 +1311,48 @@ struct EngineMapView: UIViewRepresentable {
             return expression
         }
 
+        /// Наклон, который держит карта, и режим нагрева — строкой на смене,
+        /// когда наклон устоялся (без строки на каждый шаг плавного хода).
+        private func notePitch(_ model: EngineMapView) {
+            guard let previous = lastModelPitch, abs(previous - model.pitchDegrees) < 0.05 else { return }
+            let degrees = Int(model.pitchDegrees.rounded())
+            if let logged = loggedPitch, logged.degrees == degrees, logged.performance == model.performance { return }
+            loggedPitch = (degrees, model.performance)
+            Log.app.notice("карта \(model.healthTag ?? "телефон", privacy: .public): наклон \(degrees, privacy: .public)°, нагрев \(String(describing: model.performance), privacy: .public), кадров/с \(self.lastFPS ?? -1, privacy: .public)")
+        }
+
+        /// Сумерки уже перекрасили карту в тему модели — стиль этой темы ждёт
+        /// тихого момента (Dusk.handoverNow). Решение — по прошлой перекраске;
+        /// сама перекраска — после асфальта (paintDusk).
+        private func holdsThemeByDusk(_ model: EngineMapView) -> Bool {
+            guard dusk.isEngaged, lastDaylight != model.daylight, lastHouses == model.houses else { return false }
+            let share = model.performance == .full ? model.duskShare : nil
+            guard Dusk.handoverNow(ramping: share != nil, covered: model.covered, routeActive: model.route.count >= 2,
+                                   speedKmh: max(0, model.markerMotion?.speedMps ?? 0) * 3.6) else { return true }
+            Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): сумерки позади — стиль новой темы")
+            return false
+        }
+
+        /// Перекраска сумерек поверх загруженного стиля — после асфальта: его
+        /// снятие возвращает свои запомненные значения, и они перекрашиваются тут же.
+        private func paintDusk(_ model: EngineMapView, in view: MLNMapView) {
+            let share = model.performance == .full ? model.duskShare : nil
+            guard share != nil || dusk.isEngaged, let style = view.style, let release else { return }
+            let inputs = EngineDusk.Inputs(release: release, houses: lastHouses ?? model.houses,
+                                           places: lastPlaces ?? model.places, landmarks: model.landmarks,
+                                           offline: lastOffline, labelLanguage: model.labelLanguage)
+            let owned = driveAsphalt.ownedKeys
+            let painted = dusk.update(share: share, night: !model.daylight, baseNight: lastDaylight == false,
+                                      inputs: inputs, skip: owned, lightOwned: driveAsphalt.ownsLight,
+                                      in: style) { [weak self, weak view] in
+                guard let self, let view, let current = self.current else { return }
+                self.apply(current, to: view)
+            }
+            // Отпустить — когда нарисован ровно загруженный стиль и асфальт не
+            // держит значений, запомненных посреди сумерек (вернёт их — перекрасим).
+            if painted, share == nil, lastDaylight == model.daylight, owned.isEmpty { dusk.settle() }
+        }
+
         private func updateAppearance(_ model: EngineMapView, in style: MLNStyle) {
             if lastDaylight != model.daylight {
                 // Прежний стиль меняет тему перекраской, без перезагрузки: значки
@@ -1348,10 +1454,10 @@ struct EngineMapView: UIViewRepresentable {
             } else if reloadDeferredSince != nil {
                 reloadDeferredSince = nil
             }
-            if lastDaylight != model.daylight || lastHouses != model.houses {
-                // Новая карта меняет тему перезагрузкой: у основы сотня своих
-                // цветов, и перекрашивать её по слою незачем — день и ночь
-                // сменяются дважды в сутки.
+            if lastDaylight != model.daylight || lastHouses != model.houses,
+               !(modernLoaded && holdsThemeByDusk(model)) {
+                // Новая карта меняет тему перезагрузкой; в сумерках «Авто» её
+                // перекрашивает EngineDusk, и перезагрузка ждёт тихого момента.
                 if modernLoaded {
                     Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): стиль заново — день \(model.daylight, privacy: .public), дома \(model.houses, privacy: .public)")
                     loadStyle(model, in: view)
@@ -1371,7 +1477,8 @@ struct EngineMapView: UIViewRepresentable {
             // Только [0, 360): отрицательный курс движок молча не применяет,
             // и карта застывала после поворота налево через север (21.10).
             let heading = model.northUp ? 0
-                : EngineMapPresentation.cameraHeading(model.courseDegrees, current: view.direction)
+                : EngineMapPresentation.cameraHeading(model.cameraCourseDegrees ?? model.courseDegrees,
+                                                      current: view.direction)
             let ahead = DriveCamera.centreAhead(spanMeters: model.spanMeters, anchorY: model.anchorY,
                                                 pitchDegrees: model.pitchDegrees)
             // Значок и камера — по оценке «где машина сейчас», а не по фиксу.
@@ -1419,7 +1526,9 @@ struct EngineMapView: UIViewRepresentable {
                                      model.coordinate.latitude, model.coordinate.longitude)
                     >= (model.performance == .full ? AppConfig.engineCameraMoveThreshold
                                                    : AppConfig.engineCameraMoveThresholdWarm)
-                || GeoMath.angleDifference(previous.courseDegrees, model.courseDegrees) >= AppConfig.engineCameraHeadingThreshold
+                || GeoMath.angleDifference(previous.cameraCourseDegrees ?? previous.courseDegrees,
+                                           model.cameraCourseDegrees ?? model.courseDegrees)
+                    >= AppConfig.engineCameraHeadingThreshold
                 || abs(log2(max(1, previous.spanMeters) / max(1, model.spanMeters)))
                     >= AppConfig.engineCameraZoomThreshold
                 || previous.pitchDegrees != model.pitchDegrees || previous.anchorY != model.anchorY
@@ -1454,6 +1563,7 @@ struct EngineMapView: UIViewRepresentable {
                 entryUntil = 0
             }
             if overviewHeld { fitOverview(model, in: view) }
+            if let history = model.history { fitHistory(history, in: view) }
             // «+ / −» на свободной карте приближают сам вид; при слежении масштаб
             // уже учтён в охвате (spanMeters).
             if model.zoomCommand != lastZoomCommand {
@@ -1486,6 +1596,7 @@ struct EngineMapView: UIViewRepresentable {
                 view.setCamera(tilted, withDuration: 0.35,
                                animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
             }
+            notePitch(model)
             lastModelPitch = model.pitchDegrees
             if !browsing && changed {
                 lastFollowTime = followNow
@@ -1536,12 +1647,17 @@ struct EngineMapView: UIViewRepresentable {
             let threeD = drive3DActive(model)
             if let style = view.style {
                 driveAsphalt.update(active: asphalt, daylight: model.daylight, car: model.carStyle,
-                                    drive3D: threeD, in: style)
+                                    drive3D: threeD, styleDaylight: lastDaylight ?? model.daylight, in: style)
             }
-            let routeDaylight = threeD ? Drive3D.routeDaylight(daylight: model.daylight)
-                : model.carStyle?.routeDaylight(daylight: model.daylight, active: asphalt)
-                ?? DriveAsphalt.routeDaylight(daylight: model.daylight, active: asphalt)
+            if modernLoaded { paintDusk(model, in: view) }
+            let routeDaylight = DriveAsphalt.routeDaylight(daylight: model.daylight, active: asphalt,
+                                                           drive3D: threeD, car: model.carStyle)
             routeLine.update(model, routeDaylight: routeDaylight, in: view)
+            // Подпись у пробки — раз на применение модели (фикс), источник —
+            // только на смене подписи.
+            jamLabel.update(model.jamLabel && model.route.count >= 2 ? routeLine.jamInput : nil,
+                            routeDaylight: routeDaylight,
+                            point: routeLine.coordinate(along:), in: view)
             // Щупать тайлы — только при слежении, с 15-го и на дорисованном
             // кадре (Drive3D.canCompute): обзор и осмотр не дают лент дорог.
             let probeAllowed = Drive3D.canCompute(following: !browsing, zoom: view.zoomLevel,
@@ -1550,20 +1666,39 @@ struct EngineMapView: UIViewRepresentable {
                                traffic: routeLine.trafficPieces, trafficVersion: routeLine.trafficVersion,
                                routeDaylight: routeDaylight, in: view)
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
-            // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
+            // Осевая и зона треноги — в машине толще в меру линии маршрута (EngineCarScale).
             let routeScale = model.carScale?.route ?? 1
-            cameraZone.update(model.cameraZone, daylight: model.daylight, routeScale: routeScale, in: view)
-            tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
+            // Осевая без маршрута — с первой тревоги, пока камера — цель (CameraZone.Latch).
+            shownZone = zoneLatch.update(model.cameraZone, alertCameraID: model.alertCameraID)
+            // Осевая и зона треноги лежат на асфальте — его тема, как у линии:
+            // днём на тёмном асфальте машины дневной красный давал 1,9:1; у
+            // поездки телефона днём — по масштабу (до z15,5 полотно ещё светлое).
+            let surface = DriveAsphalt.surfaceTheme(daylight: model.daylight, active: asphalt,
+                                                    drive3D: threeD, car: model.carStyle)
+            cameraZone.update(shownZone, surface: surface, routeScale: routeScale, in: view)
+            tripodZone.update(model.tripodZone, surface: surface, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
                 marks: model.detailMarks,
                 halo: model.detail.destination == .arrival ? model.destination : nil,
                 approach: model.destinationApproach),
                 daylight: model.daylight, in: view)
+            historyLayers.update(model.history, selected: model.historySelectedID,
+                                 daylight: model.daylight, in: view)
+            updateLimitSigns(model, in: view)
             haze.update(pitchDegrees: view.camera.pitch, daylight: model.daylight, drive3D: drive3DActive(model),
                         hidden: hazeHidden(model), in: view)
             streetProbe.update(model, at: displayedPosition ?? model.coordinate, in: view)
             updateManeuverMarks(model, routeDaylight: routeDaylight, in: view)
+        }
+
+        /// Знаки лимита: пересчёт — по сдвигу области или машины, не на фиксе.
+        private func updateLimitSigns(_ model: EngineMapView, in view: MLNMapView) {
+            limitSigns.update(EngineLimitSigns.Input(
+                index: model.limitSignIndex, revision: model.limitRevision, region: Self.region(of: view),
+                zoom: view.zoomLevel, following: !browsing, driving: model.driving, route: model.route,
+                routeProgress: model.routeProgress, coordinate: model.coordinate, course: model.courseDegrees,
+                daylight: model.daylight, hot: model.performance != .full), in: view)
         }
 
         /// «Вождение 3D» на этой карте: поверхность, поездка и новая карта.
@@ -1603,7 +1738,7 @@ struct EngineMapView: UIViewRepresentable {
                             <= AppConfig.maneuverCalloutCameraNearMeters else { continue }
                     avoid.append(point)
                 }
-                avoid += model.cameraZone?.points.map(\.coordinate) ?? []
+                avoid += shownZone?.points.map(\.coordinate) ?? routeLine.targetZoneCoordinates
                 // Подъезд к повороту — стоп-линия и стрелки полос на асфальте
                 // (28.C): выноска их не закрывает, а встаёт сбоку.
                 for back in AppConfig.maneuverCalloutApproachMeters {
@@ -1636,7 +1771,11 @@ struct EngineMapView: UIViewRepresentable {
                                       "route-glow", EngineMapStyle.routeNearLayers.glow,
                                       // Шевроны пробок (33H): цвет линии остаётся, направление
                                       // на горячем телефоне — лишняя раскладка символов.
-                                      EngineMapStyle.trafficLayerIDs.chevrons]
+                                      EngineMapStyle.trafficLayerIDs.chevrons,
+                                      // Подпись у пробки: длину пробки и так видно цветом линии.
+                                      EngineMapStyle.jamLabelLayerID,
+                                      // Рельеф: проход подготовки высот на каждый тайл.
+                                      EngineModernStyle.reliefLayer]
             + EngineTripodZone.hotHidden
         /// Видны ТОЛЬКО на горячем телефоне: плоская лента зоны треноги вместо
         /// штриховки.
@@ -1733,8 +1872,7 @@ struct EngineMapView: UIViewRepresentable {
             // одностороннего — только стоя (MapDetailLayers.carHidden).
             if model.carStyle != nil { wanted.formUnion(MapDetailLayers.carHidden(model.detail)) }
             // «Вождение 3D» (43): тихий мир — без украшений на ходу и стоя.
-            // Без ленты (экран машины, плитка — Р4) блик линии остаётся.
-            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers(ribbon: model.drive3DRibbon)) }
+            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers) }
             // Машина (Р5): плоская зелень — и в «тихом мире» 3D, и на ходу.
             if model.carStyle != nil { wanted.subtract(MapDetailLayers.carShown(model.detail)) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }
@@ -2129,8 +2267,11 @@ struct EngineMapView: UIViewRepresentable {
                     || model.pathCameraIDs != lastPathIDs || model.familiarCameraIDs != lastFamiliarIDs
                     || model.ownReportIDs != lastOwnReportIDs || model.newCameraIDs != lastNewIDs
                     || model.cameraPoints != lastCameraPoints
+                    || model.cameraRevision != drawnCameraRevision || model.liveLookRevision != drawnLiveLook
                     || model.daylight != camerasDaylight else { return }
             lastCameras = cachedCameras
+            drawnCameraRevision = model.cameraRevision
+            drawnLiveLook = model.liveLookRevision
             lastAlertID = model.alertCameraID
             lastLimits = cachedLimits
             lastPathIDs = model.pathCameraIDs
@@ -2139,6 +2280,7 @@ struct EngineMapView: UIViewRepresentable {
             lastOwnReportIDs = model.ownReportIDs
             lastNewIDs = model.newCameraIDs
             camerasDaylight = model.daylight
+            let now = Date()
             let points = cachedCameras.map { camera in
                 let point = MLNPointFeature()
                 // Камера на пути — на линии маршрута (27.B); остальные — где стоят.
@@ -2150,7 +2292,7 @@ struct EngineMapView: UIViewRepresentable {
                                                          new: model.newCameraIDs,
                                                          daylight: model.daylight,
                                                          limit: cachedLimits[camera.id],
-                                                         markers: model.carScale?.markers ?? 1)
+                                                         markers: model.carScale?.markers ?? 1, now: now)
                 return point
             }
             (view.style?.source(withIdentifier: "cameras") as? MLNShapeSource)?.shape = MLNShapeCollectionFeature(shapes: points)
@@ -2215,6 +2357,26 @@ struct EngineMapView: UIViewRepresentable {
                            animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
         }
 
+        /// Кадр «Карты проездов» — один раз на рамку (HistoryMapContent.frame),
+        /// без анимации, север вверху. Дальше карта свободна: камера не следит
+        /// ни за чем, перезагрузка стиля и смена фильтра кадр не трогают.
+        private func fitHistory(_ history: HistoryMapContent, in view: MLNMapView) {
+            guard let rect = history.frame else { return }
+            let key = [rect.minX, rect.minY, rect.width, rect.height].map { $0.rounded() }
+            guard key != historyFrameKey else { return }
+            let size = view.bounds.size
+            let pad = AppConfig.historyFitPaddingPoints
+            guard let fit = RoutePreview.fit(rect, width: Double(size.width), height: Double(size.height),
+                                             padding: RoutePreview.Padding(top: pad, left: pad,
+                                                                           bottom: pad, right: pad)) else { return }
+            historyFrameKey = key
+            browsing = true
+            overviewHeld = false
+            let altitude = MLNAltitudeForZoomLevel(fit.zoom, 0, fit.center.latitude, size)
+            view.setCamera(MLNMapCamera(lookingAtCenter: fit.center, altitude: altitude, pitch: 0, heading: 0),
+                           animated: false)
+        }
+
         // MARK: - Стрелка
 
         /// Где стрелка нарисована сейчас (оценка на последнем кадре).
@@ -2269,12 +2431,14 @@ struct EngineMapView: UIViewRepresentable {
             let point = view.convert(coordinate, toPointTo: view)
             let angle = (positionHeading - view.direction) * .pi / 180
             let pitch = (current?.pitchDegrees ?? 0).rounded()
-            // Кольцо компаса и знак лимита (29.B) — до пропуска повтора: карта
+            // Знак лимита (29.B) — до пропуска повтора: карта
             // крутится вслед за курсом при неподвижной стрелке, а расстояние
             // до смены лимита идёт, пока стрелка стоит на месте экрана.
-            carDecor.layout(at: point, coordinate: coordinate, mapDirection: view.direction,
-                            pitchDegrees: pitch, compass: current?.compass ?? false,
+            carDecor.layout(at: point, coordinate: coordinate,
                             accuracyMeters: fedFix?.accuracyMeters ?? -1,
+                            speedOver: current?.speedRingOver,
+                            cursorSize: (current?.cursorStyle ?? lastCursor ?? .arrow).frameSize,
+                            cameraPitch: view.camera.pitch,
                             limit: current?.limitAhead, visible: current?.showsPosition ?? true, in: view)
             maneuverCallout.layout(cursor: point, visible: current?.showsPosition ?? true, in: view)
             if let shown = shownPosition,
@@ -2418,30 +2582,30 @@ struct EngineMapView: UIViewRepresentable {
                                        / (512 * max(1, spanMeters)))))
         }
 
-        /// Свойства точки камеры для слоёв стиля — облик варианта C «Точка»
+        /// Свойства точки камеры для слоёв стиля — облик «Яркие камеры»
         /// (CameraMarkerLook): уровень, значок, якорь, пометка и её место, цвет точки.
         /// - Parameter markers: множитель значков экрана (CarMapStyle.Scale.markers):
         ///   в `iconScale` — множитель этого облика с нижним пределом (CameraMarkerLook.iconScale),
         ///   его читают `icon-size` значка и пометки (EngineCarScale).
+        /// - Parameter now: момент сборки — по нему отметка водителей свежая или погасшая.
         static func cameraAttributes(_ camera: Camera, alert: Int?, path: Set<Int>, familiar: Set<Int>,
                                      own: Set<Int> = [], new: Set<Int> = [], daylight: Bool, limit: Int?,
-                                     markers: Double = 1) -> [String: Any] {
+                                     markers: Double = 1, now: Date = Date()) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
             let glyph = camera.kind.glyph
             let figure = CameraMarkerLook.figure(glyph)
             let isFamiliar = familiar.contains(camera.id)
-            // Свежесть (82): приглушена и неподтверждённая, и та, о которой сказали «Уже нет».
-            let faded = camera.mobileFresh.map(TripodFreshness.isFaded) ?? camera.isUnconfirmedMobile
-            let ghost = CameraMarkerLook.isGhost(unconfirmed: faded, own: own.contains(camera.id))
-            var out: [String: Any] = ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
+            // Две оси облика отметки водителей: свежесть — цвет (янтарь или
+            // графит), доверие — пунктир и «?». Не смешивать.
+            let active = camera.isActiveLiveMark(now: now)
+            let ghost = CameraMarkerLook.isGhost(unconfirmed: camera.isUnconfirmedLiveMark, own: own.contains(camera.id))
+            return ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
                     "sort": CameraMarkerLook.sortKey(tier, figure: figure),
-                    "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar),
-                    "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight,
-                                                  own: isFamiliar, ghost: ghost),
+                    "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight, active: active),
+                    "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost,
+                                                  active: active),
                     "anchor": CameraMarkerLook.anchor(figure, tier: tier),
-                    "badge": CameraMarkerLook.badge(figure: figure, tier: tier,
-                                                    unconfirmed: ghost && camera.isUnconfirmedMobile,
-                                                    familiar: isFamiliar),
+                    "badge": CameraMarkerLook.badge(unconfirmed: ghost, familiar: isFamiliar),
                     "place": CameraMarkerLook.badgePlace(figure, tier: tier),
                     "iconScale": CameraMarkerLook.iconScale(figure, tier: tier, markers: markers),
                     "limit": limit.map(String.init) ?? "",
@@ -2450,14 +2614,6 @@ struct EngineMapView: UIViewRepresentable {
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel)
                         ?? (new.contains(camera.id) ? String(localized: "новая") : ""),
                     "unconfirmed": ghost]
-            // Вблизи спокойная — диск с глифом (CameraMarkerZoom: телефон и машина),
-            // кант обзорной точки — по теме, как у растра.
-            out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
-            if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
-                out["near"] = near
-                out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
-            }
-            return out
         }
 
         static func cameraFeatures(_ cameras: [Camera], alert: Int?, path: Set<Int> = [],

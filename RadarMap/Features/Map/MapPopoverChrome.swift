@@ -36,12 +36,13 @@ struct MapPopoverHeader: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
+            // Заголовок панели — 19 bold, как у листов (4.4): 12 серым читался сноской.
             Text(title)
-                .font(.dense(12, .semibold))
-                .foregroundStyle(Theme.textSecondary)
+                .font(.dense(19, .bold))
+                .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             CloseButton(action: onClose)
         }
     }
@@ -61,7 +62,7 @@ struct MapPopoverGlyph: View {
             // Кегль от кружка, а не от шкалы: кружок не растёт с крупным
             // шрифтом (растёт подпись рядом), и значок по шкале вылезал бы
             // из него при uz XXL.
-            .font(.roundedFree(glyph, .semibold))
+            .font(.uiFree(glyph, .semibold))
             // Белое на accentFill (палитра А, PaletteTests).
             .foregroundStyle(isOn ? Theme.onAccentFill : Theme.textSecondary)
             .frame(width: size, height: size)

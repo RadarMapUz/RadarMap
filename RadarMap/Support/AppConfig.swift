@@ -269,9 +269,14 @@ nonisolated enum AppConfig {
     static let mapColumnSpacing: CGFloat = 12
     /// Обязательных кнопок в колонке — в покое и в поездке одни и те же
     /// («…», «к себе», звук; «Слои» с 08.12 — строка «…»): они не прячутся
-    /// никогда, и карточкам внизу нельзя загонять их под себя. В навигации
-    /// к ним добавляется «Весь маршрут» — см. `mapColumnFixedButtons(navigating:)`.
+    /// никогда, и карточкам внизу нельзя загонять их под себя. «Весь
+    /// маршрут» в поездке — строка «…» (docs/design_language.md, 4.2).
     static let mapColumnFixedButtons = 3
+    /// Заливка прибора красным гаснет только на столько км/ч ниже порога
+    /// превышения (TripScreenLayout.speedIsOver): GPS шумит 60↔61.
+    nonisolated static let overspeedFillReleaseKmh: Double = 2
+    /// «Я пассажир» на ходу ждёт второго касания столько секунд — как «Стоп».
+    nonisolated static let passengerConfirmSeconds: TimeInterval = 3
 
     /// «Приехали» в поездке сворачивается сама, когда поехали дальше (искать
     /// парковку): быстрее этого, км/ч, или дальше этого от цели, м. Иначе
@@ -279,9 +284,6 @@ nonisolated enum AppConfig {
     static let arrivalCardCollapseKmh: Double = 20
     static let arrivalCardCollapseMeters: Double = 300
 
-    static func mapColumnFixedButtons(navigating: Bool) -> Int {
-        mapColumnFixedButtons + (navigating ? 1 : 0)
-    }
     /// Меню на карте («Карта», «Оповещения») закрывается само через столько
     /// секунд без касаний внутри. Открытое, оно перехватывает касания всей
     /// карты (касание мимо только закрывает его — MapPopover), а водитель,
@@ -321,6 +323,23 @@ nonisolated enum AppConfig {
     /// ячейку и дробить трек на куски — за потолком рисуем по одной линии на
     /// поездку: карта важнее градусов.
     static let heatMaxLines = 400
+
+    /// Точка камеры на полноэкранной карте проездов: диаметр растёт с числом
+    /// проездов (где катаешься чаще — виднее) от 20 до 34 pt — крупнее она
+    /// закрывала бы соседние камеры и улицу под ними.
+    static let historyDotMinDiameter = 20.0
+    static let historyDotMaxDiameter = 34.0
+    static let historyDotStepPerPass = 2.5
+    /// Открытие на зоне риска: 1200 м — видно улицу и перекрёсток у камеры.
+    static let historyFocusMeters = 1200.0
+    /// Поля кадра «всё содержимое»: рамка уже с запасом, здесь — только чтобы
+    /// точка у края не резалась кромкой вида.
+    static let historyFitPaddingPoints = 16.0
+    /// Запас рамки карты проездов: доля стороны и пол в метрах (прежние 400
+    /// единиц MKMapPoint ≈ 45 м у Ташкента) — короткая поездка иначе
+    /// вырождается в точку; предел приближения держит routeOverviewMaxZoom.
+    static let historyFramePadding = 0.15
+    static let historyFrameMinPadMeters = 45.0
 
     /// Картинка карты в прокрутке (MapPicture): кадр не меньше этой стороны —
     /// короткая поездка иначе раздувалась до уровня подъезда.
@@ -782,6 +801,13 @@ nonisolated enum AppConfig {
     /// предлагать это место. Шире кластера: подсказка «Домой», когда ты во
     /// дворе дома, — худшая из возможных.
     nonisolated static let placeAtRadiusMeters: CLLocationDistance = 250
+    /// Чип места в доке возвращается, только когда отошли дальше этого:
+    /// грубая точка (шаг 50 м) у края 250 м прятала и возвращала чип
+    /// «Домой», и «Работа» прыгала под пальцем на его место.
+    nonisolated static let placeChipLeaveMeters: CLLocationDistance = 350
+    /// «Куда едем?» в поездке гадает от конца прошлой поездки, если старт
+    /// не дальше этого от него: автостарт ловит движение уже в квартале от дома.
+    nonisolated static let destinationPreviousEndRadiusMeters: CLLocationDistance = 1000
 
     /// Сколько РАЗНЫХ дней должны подтвердить место. Шесть заездов за одну
     /// субботу — это один день, а не привычка.
@@ -1383,6 +1409,8 @@ nonisolated enum AppConfig {
     static let metroNamesSourceURL = URL(
         string: "https://ru.wikipedia.org/wiki/%D0%A1%D0%BF%D0%B8%D1%81%D0%BE%D0%BA_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D0%B9_%D0%A2%D0%B0%D1%88%D0%BA%D0%B5%D0%BD%D1%82%D1%81%D0%BA%D0%BE%D0%B3%D0%BE_%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B5%D0%BD%D0%B0")!
     static let osmBrightURL = URL(string: "https://github.com/openmaptiles/osm-bright-gl-style")!
+    /// Рельеф: страница набора Terrain Tiles в реестре AWS Open Data.
+    static let terrainTilesURL = URL(string: "https://registry.opendata.aws/terrain-tiles/")!
     static let mapLibreURL = URL(string: "https://github.com/maplibre/maplibre-native")!
     static let notoFontsURL = URL(string: "https://github.com/openmaptiles/fonts")!
     static let odblURL = URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!
@@ -1486,7 +1514,7 @@ nonisolated enum AppConfig {
     /// Старые записи не переписываются и не перенумеровываются НИКОГДА: id камеры
     /// лежит в пользовательских данных (проезды в истории, «свои» камеры, скрытые),
     /// и сдвиг нумерации переклеил бы чужие проезды на чужие камеры.
-    static let bundledDBVersion = 14  // 3745 точек: v13 + 47 мест из реестра от 04.12.2026
+    static let bundledDBVersion = 15  // 3745 точек: v14 + лимиты скорости камер (merge_camera_limits.py)
     /// Число камер в обещании онбординга («3 600+»): встроенная база, вниз
     /// до сотни. Сторожит CameraCountClaimTests — новая база без правки здесь
     /// роняет тест, а не оставляет витрине устаревшую цифру.
@@ -1631,7 +1659,8 @@ nonisolated enum AppConfig {
     /// только что» (как CONFIRM_FRESH_MAX сервера).
     nonisolated static let tripodJustConfirmedMinutes = 10
     /// Без подтверждения столько минут — «не подтверждали N мин»: половина
-    /// срока после «Стоит» (90 мин) прошла, доверие заметно ниже.
+    /// срока после «Стоит» (90 мин) прошла, доверие заметно ниже. В тот же
+    /// момент значок отметки гаснет из янтаря в графит (TripodFreshness.isActive).
     nonisolated static let tripodStaleMinutes = 40
     /// Подтверждённую недавнее этого не спрашиваем «ещё стоит?».
     nonisolated static let tripodAskSkipFreshSeconds: TimeInterval = 10 * 60
@@ -1706,6 +1735,12 @@ nonisolated enum AppConfig {
     nonisolated static let reportChooseResumeSeconds: TimeInterval = 1.5
     /// Окно «Отменить» после отправки (спецификация владельца).
     nonisolated static let reportUndoSeconds: TimeInterval = 8
+    /// «Отменить», пережившая оповещение о камере, возвращается с остатком
+    /// окна, но не меньше этого — не меньше порога возврата вопроса
+    /// (`roadPromptMinReturnSeconds`), иначе она истекла бы под окном незаметно.
+    nonisolated static let reportUndoResumeSeconds: TimeInterval = 5
+    /// Карточка «не ушло» с причиной отказа сервера — столько на экране.
+    nonisolated static let reportFailureNoticeSeconds: TimeInterval = 5
     /// Сетка «Пост ДПС / ДТП» в машине до iOS 27: без выбора столько —
     /// закрыть, ничего не отправив (водитель уже сказал «не тренога»).
     static let reportGridIdleSeconds: TimeInterval = 10
@@ -1729,6 +1764,9 @@ nonisolated enum AppConfig {
     /// возвращается, только если от окна осталось не меньше системного
     /// минимума показа баннера (CPNavigationAlertMinimumDuration = 5).
     static let reportUndoBannerMinSeconds: TimeInterval = 5
+    /// «Отменить» в машине поверх баннера камеры — не дольше этого: потом
+    /// камера возвращается (окно отмены на телефоне и голосом идёт дальше).
+    nonisolated static let carPlayReportOverCameraUndoSeconds: TimeInterval = 5
     /// «Отменить» отметки, которую досылка шлёт прямо сейчас: ждём ответа не
     /// дольше этого (таймаут запроса), потом отзыв по id.
     static let reportQueuedCancelWaitSeconds: TimeInterval = 15
@@ -1736,6 +1774,20 @@ nonisolated enum AppConfig {
     /// улице и треногу не видели: вопрос «Тренога ещё стоит?» не задаём.
     /// Попутный и встречный спрашиваются оба (владелец, 02.11).
     nonisolated static let mobilePassSameAxisDegrees: Double = 50
+
+    // MARK: - Отметка: отказ сервера «рано» (429 too_soon, 10.12)
+
+    /// Старый сервер не говорит, сколько ждать после «рано», — ждём его
+    /// полную паузу (120 с от приёма прошлой отметки) с запасом.
+    nonisolated static let reportTooSoonFallbackSeconds: TimeInterval = 125
+    /// Запас к `retry_after` сервера: округление и дорога ответа.
+    nonisolated static let reportTooSoonMarginSeconds: TimeInterval = 3
+    /// Повтор после «рано» — не раньше этого, что бы ни сказал сервер:
+    /// второй отказ подряд через секунду — это залп.
+    nonisolated static let reportTooSoonRetryMinSeconds: TimeInterval = 5
+    /// Сколько раз отметка может услышать «рано», прежде чем очередь сдастся
+    /// и честно скажет «не ушла» (живой ответ — первый раз).
+    nonisolated static let reportTooSoonMaxAttempts = 4
 
     // MARK: - Удалённый конфиг («пульт»)
 
@@ -2159,6 +2211,59 @@ nonisolated enum AppConfig {
     nonisolated static let maneuverSlightMaxDegrees: Double = 60
     nonisolated static let maneuverTurnMaxDegrees: Double = 135
 
+    // MARK: - Врезка сложной развязки (JunctionInset, план 25.10)
+
+    /// Кольцо сложное с трёх съездов: на двух съезд виден и так.
+    nonisolated static let junctionInsetRingExits = 3
+    /// Перекрёсток сложный с трёх других дорог (не считая дороги подъезда)…
+    nonisolated static let junctionInsetOtherRoads = 3
+    /// …а с четырёх — при любом повороте: пять лучей поворотом «налево» не описать.
+    nonisolated static let junctionInsetBusyOtherRoads = 4
+    /// Соперник ближе этого к нашему выходу делает поворот неочевидным — тот же
+    /// запас, что у правила голоса (maneuverRivalMarginDegrees).
+    nonisolated static let junctionInsetRivalDegrees: Double = 35
+    /// Ближе этого врезка не появляется: на самом узле водитель смотрит на дорогу.
+    nonisolated static let junctionInsetMinShowMeters: CLLocationDistance = 40
+    /// Показанная врезка гаснет, только если узел ушёл дальше самого широкого
+    /// окна подъезда с этим запасом (перестроение отодвинуло манёвр).
+    nonisolated static let junctionInsetExitMarginMeters: CLLocationDistance = 100
+    /// Врезка появляется за столько метров до окна подъезда: кромка панелей
+    /// доходит до карты через склейку (MapInsetsGate), а с входа в окно
+    /// камера поездки уже не отъезжает — узел ушёл бы под врезку.
+    nonisolated static let junctionInsetShowLeadMeters: CLLocationDistance = 60
+    /// Снимок готовится заранее — за столько метров до окна подъезда.
+    nonisolated static let junctionInsetPrepareLeadMeters: CLLocationDistance = 300
+    /// Полоса под карточкой манёвра: доля ширины карточки, в пределах 140–190 pt —
+    /// узел читается, а впереди машины остаётся больше половины свободной карты.
+    nonisolated static let junctionInsetHeightShare = 0.46
+    nonisolated static let junctionInsetMinHeight = 140.0
+    nonisolated static let junctionInsetMaxHeight = 190.0
+    /// Метров от узла до верхнего края снимка: крестовина ~35 м в поперечнике
+    /// с подъездом, кольцо шире, съезд и эстакада тянутся на сотню метров.
+    nonisolated static let junctionInsetReachCrossroads: CLLocationDistance = 35
+    nonisolated static let junctionInsetReachRoundabout: CLLocationDistance = 50
+    nonisolated static let junctionInsetReachRamp: CLLocationDistance = 100
+    nonisolated static let junctionInsetReachMultiLevel: CLLocationDistance = 110
+    /// Масштаб снимка: не крупнее z18 (крупнее — один асфальт без узла), не
+    /// мельче z16 (мельче развязку уже показывает сама карта на подъезде).
+    nonisolated static let junctionInsetMaxZoom = 18.0
+    nonisolated static let junctionInsetMinZoom = 16.0
+    /// Курс подъезда — по последним 40 м линии до узла: курс одного отрезка
+    /// у самого узла уже поворачивает.
+    nonisolated static let junctionInsetCourseProbeMeters: CLLocationDistance = 40
+    /// Линия на снимке — с запасом за края полосы (её диагональ шире высоты).
+    nonisolated static let junctionInsetPathSpanFactor = 3.0
+    /// Стрелка манёвра: 30 м до узла и 30 м после (у съезда — 45: он отходит плавно).
+    nonisolated static let junctionInsetArrowBackMeters: CLLocationDistance = 30
+    nonisolated static let junctionInsetArrowAheadMeters: CLLocationDistance = 30
+    nonisolated static let junctionInsetArrowAheadRampMeters: CLLocationDistance = 45
+    /// Ключ снимка: курс с шагом 5° — дрожание курса подъезда снимок не переснимает.
+    nonisolated static let junctionInsetCourseStepDegrees = 5.0
+    /// Снимков в памяти: узел, следующий за ним и запас на перестроение.
+    nonisolated static let junctionInsetCacheSize = 6
+    /// Уровни дорог — в этом радиусе от узла (эстакада над перекрёстком).
+    nonisolated static let junctionInsetLevelRadiusMeters: CLLocationDistance = 60
+
     // MARK: - «Моя дорога» (MyRoad, 24.4)
 
     /// Цель — дом или работа, если ближе этого к сохранённому или выученному
@@ -2191,16 +2296,21 @@ nonisolated enum AppConfig {
     /// И не ближе к старту и к концу линии: у старта точка заставила бы
     /// развернуться, у конца — объехать квартал.
     nonisolated static let myRoadViaEdgeMeters: Double = 300
+    /// Запас до финиша (на длинных путях ≥ 1,8 км): последние 600 м остаются
+    /// свободными, чтобы опорная точка не спорила с разворотом и `approaches=curb`
+    /// и не загоняла маршрут в петлю через соседнюю махаллю.
+    nonisolated static let myRoadViaFinishEdgeMeters: Double = 600
     /// Не больше стольких точек: каждая — ограничение, и лишние делают
     /// маршрут хуже, а не точнее.
     nonisolated static let myRoadViaMax = 8
     /// Ни одной опорной точки ближе к дому и к работе (24.4, приватность).
     nonisolated static let myRoadPrivacyMeters: CLLocationDistance = 300
-    /// Точка ищет дорогу не дальше этого (OSRM `radiuses`): линия упрощена
-    /// (допуск 20 м) и снята по GPS с шумом 10–15 м, и при 50 м точка на
-    /// широком проспекте с дублёром не находила своей проезжей части (план
-    /// 29.11, 3.4). Подобрано без журнала владельца — сверить по нему.
-    nonisolated static let myRoadViaRadiusMeters = 80
+    /// Точка ищет дорогу не дальше этого (OSRM `radiuses`): для не привязанной
+    /// к оси дороги точки — 55 м (меньше прежних 80 м, которые затягивали точку
+    /// в соседний двор/махаллю); для точки, уже посаженной на ось магистрали
+    /// через `LimitIndex`, — 35 м.
+    nonisolated static let myRoadViaRadiusMeters = 55
+    nonisolated static let myRoadViaSnappedRadiusMeters = 35
     /// Маршрут через опорные точки лежит на своей линии, если его точки не
     /// дальше этого от неё (3.4). При 30 м своя дорога по широкому проспекту
     /// отбрасывалась: линия профиля — трек по GPS, упрощённый на 10 м, и до
@@ -2228,10 +2338,32 @@ nonisolated enum AppConfig {
     /// …и их не меньше двух: одна поездка в этот час — случай, не привычка.
     nonisolated static let myRoadPickMinRows = 2
     /// Допуск курса дороги у опорной точки (OSRM `bearings`).
-    nonisolated static let myRoadViaBearingRange = 45
+    nonisolated static let myRoadViaBearingRange = 35
     /// Маршрут через опорные точки длиннее линии своего пути на эту долю —
-    /// петля или разворот у точки, а не своя дорога.
+    /// петля или разворот у точки, а не своя дорога. Абсолютный потолок
+    /// `myRoadMaxExtraMeters` не даёт 14-километровой поездке спрятать
+    /// двухкилометровый крюк внутри 15 %.
     nonisolated static let myRoadMaxExtraShare = 0.15
+    nonisolated static let myRoadMaxExtraMeters: CLLocationDistance = 900
+    /// Петля / объезд квартала на маршруте: путь уходит на 350…3 000 м и
+    /// возвращается в пределах 70 м от точки, где уже был, уходя при этом в
+    /// сторону хотя бы на 90 м (и на исходной линии водителя этой петли нет).
+    nonisolated static let myRoadLoopSampleMeters: Double = 20
+    nonisolated static let myRoadLoopMinMeters: Double = 350
+    nonisolated static let myRoadLoopMaxMeters: Double = 3_000
+    nonisolated static let myRoadLoopCloseMeters: Double = 70
+    nonisolated static let myRoadLoopSpanMeters: Double = 90
+    /// Один непрерывный съезд с линии водителя (дальше `myRoadOverlapMeters`):
+    /// длиннее 450 м или крюк от 250 м в 1,6× длиннее хорды — это объезд через
+    /// махаллю, даже если общее перекрытие 14-километрового пути ещё > 80 %.
+    nonisolated static let myRoadMaxExcursionMeters: Double = 450
+    nonisolated static let myRoadExcursionDetourMinMeters: Double = 250
+    nonisolated static let myRoadExcursionDetourRatio: Double = 1.6
+    /// Радиус поиска «виновной» опорной точки рядом с петлёй/съездом для
+    /// повторной попытки без неё.
+    nonisolated static let myRoadCulpritSearchMeters: Double = 550
+    /// Радиус финишной зоны: петля у конца маршрута винит последнюю опорную точку.
+    nonisolated static let myRoadCulpritFinishMeters: Double = 950
     /// Вариантов на выбор не больше: своя дорога встаёт на место самого
     /// долгого варианта движка, плашек остаётся три.
     nonisolated static let myRoadMaxVariants = 3
@@ -2305,8 +2437,6 @@ nonisolated enum AppConfig {
     static let insightRatingStep = 3
     /// Сколько выводов показываем: больше трёх за раз никто не читает.
     static let insightsMaxCount = 3
-    /// Столько камер показываем в расшифровке штрафов.
-    static let fineSourcesVisibleRows = 5
     /// Столько мест «где теряете баллы» показываем сразу.
     static let hotspotsVisibleRows = 4
     /// По скольким прошлым окнам считаем «вашу норму» рейтинга.
@@ -2387,7 +2517,7 @@ nonisolated enum AppConfig {
     /// под машиной (кривая между нами — значит прямая уже врёт).
     nonisolated static let cameraOnRoadMaxAxisDegrees = 6.0
 
-    // MARK: - Зона камеры на асфальте (CameraZone, 28.B)
+    // MARK: - Зона замера камеры (CameraZone, 28.B; с 10.12 — на линии маршрута)
 
     /// Длина зоны перед камерой — РАВНА `passZoneMeters` (тест сторожит):
     /// лента показывает ровно тот участок, где приложение само берёт
@@ -2410,21 +2540,26 @@ nonisolated enum AppConfig {
     /// (`routePassedToleranceMeters`, 60): зона позади нас уже не нужна, а
     /// следующая камера ждала бы лишние 40 м.
     nonisolated static let cameraZonePassedMeters: CLLocationDistance = 20
-    /// Курс подъезда по маршруту — по последним метрам линии перед камерой:
-    /// поворот прямо у камеры не подменяет курс подъезда курсом выезда.
-    nonisolated static let cameraZoneHeadingMeters: CLLocationDistance = 20
-    /// Доля проезжей части под лентой: ширина в OSM — оценка (полосы по
-    /// тегу или по классу), а лента стоит на линии маршрута, не на оси
-    /// проезжей части. При 0,85 на Амира Темура (5 полос) она заходила на
-    /// газон разделителя (снимок 23.10); 0,75 лежит на асфальте.
-    nonisolated static let cameraZoneWidthShare = 0.75
-    /// Сдвиг ленты меньше этого источник не переписывает: без маршрута
+    /// Жила зоны на линии маршрута — доля ширины тела линии: у цели синие
+    /// края тела остаются видны (≈ 0,2 тела с каждой стороны) — линия
+    /// читается продолжением маршрута, а не пробкой во всю ширину; у
+    /// остальных камер маршрута — тоньше.
+    nonisolated static let cameraZoneRouteWidthShare: (target: Double, other: Double) = (0.6, 0.4)
+    /// Непрозрачность жилы: обе сплошные, цель отличается шириной. Красный
+    /// α 0,6 на синем теле давал цвет «стоим» (ΔE 13–16, ревью 10.12).
+    nonisolated static let cameraZoneRouteOpacity: (target: Double, other: Double) = (1, 1)
+    /// Сдвиг осевой (без маршрута) меньше этого источник не переписывает: без маршрута
     /// значок камеры на оси нашей дороги шевелится на доли метра с каждым
     /// фиксом, а запись источника будит перетайливание (аудит 11.10).
     nonisolated static let cameraZoneRewriteMeters: CLLocationDistance = 3
-    /// С этого масштаба лента видна: на обзоре участок в 80 м — точка под
-    /// значком, а в ведении по городу масштаб 17–18.
+    /// С этого масштаба зона видна: на обзоре участок в 80 м — точка под
+    /// значком, а в ведении по городу масштаб 16–18.
     nonisolated static let cameraZoneMinZoom = 15.0
+    /// Толщина пунктирной осевой без маршрута, точки, по масштабу (z15, z17,
+    /// z20); в машине умножается на толщину линии маршрута (CarMapStyle.Scale.route).
+    nonisolated static let cameraZoneAxisPoints: (z15: Double, z17: Double, z20: Double) = (2, 3, 4.5)
+    /// Штрих и промежуток осевой — в толщинах линии (line-dasharray).
+    nonisolated static let cameraZoneAxisDash: (dash: Double, gap: Double) = (2.5, 1.5)
 
     // MARK: - Участок треноги на асфальте (TripodZone, 83)
 
@@ -2603,9 +2738,16 @@ nonisolated enum AppConfig {
     /// «Куда едем?» в машине: через сколько после показа карты предложить
     /// (первый точный фикс) и сколько держать баннер.
     static let carPlayDestinationOfferDelay: TimeInterval = 4
-    /// «Куда едем?», не показанный при подключении (экран машины был занят),
-    /// ещё ждёт экрана столько — дальше это уже не «сели и поехали» (10.9).
-    static let carPlayDestinationOfferWindow: TimeInterval = 180
+    /// «Куда едем?», не показанный при подключении (экран машины занят, нет
+    /// фикса), ещё ждёт экрана столько — дальше это уже не «сели и поехали»
+    /// (10.9). С 09.12 — и на ходу (баннер без клавиатуры), 5 мин: в
+    /// подземной парковке первый фикс приходит не сразу.
+    static let carPlayDestinationOfferWindow: TimeInterval = 300
+    /// Шаг повторной попытки внутри окна.
+    static let carPlayDestinationOfferRetrySeconds: TimeInterval = 5
+    /// Баннер «Куда едем?» на ходу — только медленнее этого (выезд со двора,
+    /// светофор), а не на проспекте.
+    static let carPlayDestinationOfferMaxKmh: Double = 30
     static let carPlayDestinationOfferSeconds: TimeInterval = 12
 
     // MARK: - Выбор маршрута после остановки (CarPlayRouteChoiceOffer, 51)
@@ -2763,6 +2905,80 @@ nonisolated enum AppConfig {
     /// Как часто пробовать дорогу впереди.
     static let limitAheadCheckSeconds: TimeInterval = 3
 
+    // MARK: - Знаки лимита на карте (LimitSigns, EngineLimitSigns)
+
+    /// Знаки видны с этого масштаба: дальше они рябь поверх кварталов.
+    static let limitSignMinZoom: Double = 15
+    /// Шаг сетки повторов: вдоль дороги повтор — через 600–850 м.
+    static let limitSignRepeatMeters: Double = 600
+    /// Повтор — не ближе этого к любому знаку того же направления.
+    static let limitSignRepeatClearMeters: Double = 250
+    /// Знак смены — за узлом, а не в перекрёстке.
+    static let limitSignInsetMeters: Double = 15
+    /// Продолжение дороги в узле — поворот не круче; круче — это поворот на другую улицу.
+    static let limitSignContinueDegrees: Double = 45
+    /// Знак въезда — только у участка не короче: короткий съезд знаком не метим.
+    static let limitSignEntryMinMeters: Double = 150
+    /// Одинаковые знаки одного направления ближе — две проезжие части, знак один.
+    static let limitSignDedupeMeters: Double = 45
+    /// «То же направление» для отбора: разворот знака больше — встречный.
+    static let limitSignSameFacingDegrees: Double = 60
+    /// Сдвиг знака вправо от оси: у магистрали проезжая часть шире.
+    static let limitSignSideMajorMeters: Double = 11
+    static let limitSignSideMinorMeters: Double = 7
+    /// Потолок знаков: обзор области и путь впереди в поездке.
+    static let limitSignMaxInView = 40
+    static let limitSignMaxAhead = 8
+    /// Поездка: окно впереди и шаг проб (125 проб ≈ 13 мс вне main в плотном центре).
+    static let limitSignAheadMeters: Double = 2_500
+    static let limitSignProbeStepMeters: Double = 20
+    /// Новый лимит подтверждают столько проб подряд: одна — шум съезда.
+    static let limitSignConfirmProbes = 2
+    /// Участок без данных длиннее — лимит после него снова знак (въезд).
+    static let limitSignGapResetMeters: Double = 200
+    /// Поездка: пересчёт, когда машина сдвинулась на столько, а не на тике.
+    static let limitSignRecomputeMeters: Double = 150
+    /// Без маршрута: дорога под машиной — не дальше и по курсу не круче.
+    static let limitSignSnapMeters: Double = 30
+    static let limitSignMatchDegrees: Double = 40
+    /// Обзор: область с запасом на долю размера — сдвиг в запасе без пересчёта.
+    static let limitSignViewPadShare: Double = 0.5
+    /// Обзор: область больше — не z15, считать незачем.
+    static let limitSignMaxViewMeters: Double = 9_000
+    /// Знак на карте, pt: меньше значка камеры — красное главное на карте камера.
+    static let limitSignDiameter: CGFloat = 22
+    /// Знаки начинают считаться на полступени раньше порога слоя: на пороге
+    /// они проявляются, и пустой источник там означал бы щелчок.
+    static let limitSignZoomLead: Double = 0.5
+    /// Потолок посчитанной области обзора — предохранитель, не отбор: отбор
+    /// для экрана (limitSignMaxInView) делается по видимой области.
+    static let limitSignMaxInFrame = 400
+    /// Поля видимой области при отборе: знак у края не пропадает от сдвига на пару точек.
+    static let limitSignVisiblePadShare: Double = 0.15
+    /// Дороги берутся чуть шире посчитанной области: у узла на краю должны
+    /// быть все соседи, иначе смена у края выглядела бы как въезд.
+    static let limitSignRoadsPadShare: Double = 0.1
+    /// Азимут у конца дороги — по первым и последним метрам: последний
+    /// отрезок у перекрёстка бывает в метр длиной и смотрит куда угодно.
+    static let limitSignBearingProbeMeters: Double = 20
+    /// Широта отсчёта шага сетки повторов по долготе (Ташкент): сетка одна
+    /// на всю страну, шаг не зависит от того, где открыта карта.
+    static let limitSignGridLatitude: Double = 41.3
+    /// Встречная проезжая часть: параллельная дорога (±20° или встречно)
+    /// справа от знака ближе его сдвига плюс этот запас — знак стоял бы
+    /// между проезжими частями. Запас — половина разделительной полосы
+    /// и шум оси в данных.
+    static let limitSignWrongSideMarginMeters: Double = 15
+    static let limitSignParallelDegrees: Double = 20
+    /// Городской лимит по умолчанию в РУз (Ташкент и областные центры): на
+    /// въезде с неразмеченного переулка на обычную улицу «60» знак на карту не
+    /// лепим, чтобы не засорять экран красными кружками.
+    nonisolated static let limitSignDefaultCityKmh = 60
+    /// Соседняя дорога — сбоку (вбок дальше 3 м и не дальше 10 м вдоль), а не
+    /// продолжение той же дороги за узлом.
+    static let limitSignBesideMinMeters: Double = 3
+    static let limitSignBesideAlongMeters: Double = 10
+
     // MARK: - Часы прибытия (ArrivalClock, 37)
 
     /// Плашка Live Activity освежает прибытие на смене минуты — той же, что
@@ -2906,8 +3122,28 @@ nonisolated enum AppConfig {
     /// Тема по солнцу пересчитывается с этим шагом, пока на экран смотрят
     /// (телефон или машина) — AppEnvironment, один расчёт на все сцены.
     static let interfaceThemeRefreshSeconds: TimeInterval = 300
+    /// Сумерки карты в «Авто» (Dusk): подложка перетекает день ↔ ночь за это
+    /// время, середина — на восходе и закате, там же меняются панели.
+    static let duskWindowSeconds: TimeInterval = 24 * 60
+    /// Шаг перекраски в сумерках, с; вне сумерек — обычный такт темы.
+    static let duskStepSeconds: TimeInterval = 60
+    /// Переход одного шага на карте, с: шаг не щёлкает, а доплывает.
+    static let duskStepTransitionSeconds: TimeInterval = 2
     /// Где стоит «я» по высоте вида: ниже середины, впереди видно больше.
+    /// Обзор вне поездки; в поездке машина над нижней панелью (TripScreenLayout.phoneMeY).
     static let mapMeY: Double = 0.78
+    /// Курса нет — карта поворачивается по линии маршрута на столько метров
+    /// впереди машины (RouteHeading): ближе — шум излома под машиной, дальше —
+    /// поворот карты до поворота дороги.
+    static let routeHeadingAheadMeters: Double = 20
+    /// …и только пока машина не дальше этого от линии в точке прогресса:
+    /// съехали с маршрута — его направление уже не про нашу дорогу.
+    static let routeHeadingMaxOffsetMeters: Double = 30
+    /// Излом круче этого в окне (разворот) — направления по маршруту нет.
+    static let routeHeadingMaxTurnDegrees: Double = 120
+    /// Телефон в поездке: низ значка «я» на столько выше верха панели поездки
+    /// (TripScreenLayout.phoneMeY) — как зазор над полем HUD в машине.
+    static let phoneCarGapPoints: Double = 12
     /// Долгий тап по карте — точка с баром действий.
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).
@@ -3119,11 +3355,6 @@ nonisolated enum AppConfig {
     /// Сколько секунд подпись «© OpenStreetMap» видна при показе карты:
     /// правила OSMF разрешают свернуть её «после пяти секунд».
     static let mapAttributionSeconds: TimeInterval = 5
-    /// На сколько «i» с подписью поднимается в навигации: там внизу слева
-    /// стоит круг скорости (TripSpeedCluster, 62 pt + 10 pt отступа стека
-    /// нижних панелей). «i» встаёт НАД ним — не ближе к пальцу, чем
-    /// спидометр, и не под ним, как стояла подпись до 28.F.
-    static let mapAttributionSpeedLift: CGFloat = 76
     /// Строка лицензии не короче этого — оборвана по ширине и склеивается со
     /// следующей (LicenseText.reflow). Оригиналы свёрстаны под 72–80 знаков;
     /// строки короче 55 — копирайты и заголовки, их конец — конец мысли.
@@ -3319,54 +3550,59 @@ nonisolated enum AppConfig {
     /// фиксы — раз в секунду, когда на карту смотрят, см. GPSTiers.request).
     static let engineCameraDuration = 1.25
 
-    // MARK: - Камера поездки без «дыхания» (DriveCamera, 25.A)
+    // MARK: - Камера поездки: один наклон и три ступени (DriveCamera, 09.12)
     //
-    // Владелец, 21.10: «карта в CarPlay то уменьшается, то увеличивается».
-    // Замер на синтетических поездках (docs/drive_camera_2026-10-21.md): цель
-    // прыгала до z10,6–13 из-за камеры, которую только что проехали (на
-    // экране машины позади «я» до дока 50 точек — чтобы уложить туда камеру в
-    // 50 м, нужен вид области), и до z15 на 10 км/ч из-за камеры в 400 м.
+    // Владелец, 09.12: наклон «непрофессиональный», на остановке карта сама
+    // отдаляется и приближается. Как у Mapbox и Google: наклон — режим, а не
+    // функция скорости; зум меняется по событиям (поехал, магистраль, манёвр).
 
-    /// Удерживаемая камера не уводит кадр мельче этого масштаба: до
-    /// `driveKeepTownKmh` — городской предел, к `driveKeepRoadKmh` — трассовый.
-    /// Дальше камеру видно, когда до неё доедем, — лучше так, чем район.
-    static let driveKeepMinZoomTown = 15.5
-    static let driveKeepMinZoomRoad = 15.0
-    /// Машина внизу (29.11): точка позади не дальше этого — в строке машины,
-    /// «сбоку», и держится вбок (12.10, «136 м до камеры»); или половины
-    /// значка камеры (38 pt) в метрах, если она длиннее.
-    static let driveKeepBesideBehindMeters = 15.0
-    static let driveKeepBesideIconHalfPoints = 19.0
-    static let driveKeepTownKmh = 30.0
-    static let driveKeepRoadKmh = 60.0
-    /// Быстрее этого камера ПОЗАДИ или в стороне (уже проехали, а «ближайшей»
-    /// она остаётся ещё 60 м по маршруту или пока гейты выключены) в кадре не
-    /// удерживается.
-    static let driveKeepBehindMaxKmh = 5.0
+    /// Наклон в ведении — один на любой скорости и стоя, град. 55°, а не 45°
+    /// Mapbox/Google — решение владельца 09.12 («круче»); ниже потолка движка 58°.
+    static let driveFollowPitchDegrees: Double = 55
+    /// Пороги ступеней зума: быстрая дорога — выше этого, км/ч…
+    static let driveTierFastKmh = 50.0
+    /// …магистраль — выше этого.
+    static let driveTierHighwayKmh = 80.0
+    /// Вниз — на столько ниже порога ступени, км/ч.
+    static let driveTierDownHysteresisKmh = 10.0
+    /// Условие смены держится столько секунд подряд.
+    static let driveTierDwellSeconds: TimeInterval = 5
+    /// Ступень меняется не чаще раза за столько секунд.
+    static let driveTierMinIntervalSeconds: TimeInterval = 8
+    /// Масштаб ступеней. Телефон (760 pt, до нижней кромки HUD, при 55°):
+    /// город — порог полос z17, 394 м впереди; быстрая — 453 м; магистраль —
+    /// 557 м (20 с на 100 км/ч).
+    static let driveTierZoomPhone: (city: Double, fast: Double, highway: Double) = (17.0, 16.8, 16.5)
+    /// Плоский кадр телефона (3D выключено, жара) в городе не мельче этого:
+    /// светофоры подходов стиль рисует с 16,5 (make_style.SIGNAL_APPROACH_FROM).
+    static let drivePhoneFlatCityMinZoom = 16.5
+    /// Экран машины (471 pt, при 55°): город — что прежняя таблица давала на
+    /// 40 км/ч (z17,02 в прогоне до/после), 334 м впереди, полосы видны;
+    /// быстрая — 472 м (26 с на 65 км/ч); магистраль — 667 м (24 с на 100 км/ч).
+    static let driveTierZoomCar: (city: Double, fast: Double, highway: Double) = (17.0, 16.5, 16.0)
+    /// Выход из поворота: расстояние до манёвра выросло на столько, м, — это
+    /// уже следующий (шум позиции ±5–10 м).
+    static let driveManeuverExitRiseMeters = 30.0
+    /// Удерживаемая камера стала дальше на столько, м, — это уже другая.
+    static let driveKeepSwitchMeters = 75.0
+    /// Та же камера выпала из конуса (шум курса): удержание отъезда держится
+    /// по пройденному пути не дольше этого, с; свернули — снимается.
+    static let driveKeepCoastSeconds: TimeInterval = 3
     /// На ходу держится только камера в этом конусе вперёд (± градусов от хода).
     static let driveKeepMovingConeDegrees = 45.0
     /// Скорость смены масштаба, уровней в секунду: отъезд — не больше уровня
     /// за 8 с, приближение быстрее.
     static let driveZoomOutLevelsPerSecond = 1.0 / 8
     static let driveZoomInLevelsPerSecond = 0.4
-    /// Гистерезис цели: смена направления (приближались — отъезжаем и
-    /// наоборот) — только если цель ушла дальше этого, уровней…
-    static let driveZoomInDeadband = 0.3
-    static let driveZoomOutDeadband = 0.15
-    /// …и держится там столько секунд: приближение ждёт дольше — оно
-    /// для красоты, отъезд — для обзора.
-    static let driveZoomInDwell: TimeInterval = 3
-    static let driveZoomOutConfirm: TimeInterval = 0.75
-    /// Направление масштаба меняется не чаще раза за столько секунд.
-    static let driveZoomReversalLock: TimeInterval = 8
 
     // MARK: - Камера на стоянке (DriveCamera.Parking, 85)
     //
     // Владелец, 10.11: «при остановке болтается — карта сама увеличивается или
-    // уменьшается, шатается». Стоя входы кадра держатся (docs/drive_camera_2026-10-12.md).
+    // уменьшается, шатается». С 09.12 стоя заморожены масштаб и место машины,
+    // пока не тронулись; наклон — по правилу ведения.
 
     /// «Стоим» для кадра: не быстрее этого столько секунд. Выше шума доплера
-    /// на месте после Standstill (там ноль) и ниже узла 10 км/ч таблицы.
+    /// на месте после Standstill (там ноль).
     static let driveParkEnterKmh = 5.0
     static let driveParkEnterSeconds: TimeInterval = 1
     /// Тронулись: не медленнее этого столько секунд (два фикса раз в секунду) —
@@ -3375,73 +3611,76 @@ nonisolated enum AppConfig {
     static let driveParkExitSeconds: TimeInterval = 0.8
     /// …или один фикс быстрее этого.
     static let driveParkExitFastKmh = 12.0
-    /// Стоя развилка и удерживаемая точка обновляются, когда ушли дальше этого,
-    /// м, и держатся там `driveParkConfirmSeconds` (дальше тройного — сразу):
-    /// шум позиции стоя ±5–10 м, в городе до 20; смена маршрута или камеры — больше.
-    static let driveParkManeuverSlackMeters = 25.0
-    static let driveParkKeepSlackMeters = 25.0
-    static let driveParkConfirmSeconds: TimeInterval = 3
-    /// Конец пробки стоя — так же, с шагом пошире: его считают по рёбрам пробок.
-    static let driveParkJamSlackMeters = 50.0
 
-    // MARK: - Вид на остановке (StopView, 29.D)
+    // MARK: - «Стоим» для деталей карты (StopView, 29.D)
     //
-    // Владелец, 25.10: «при остановке показать нужные детали… умный». Стоя
-    // окно развилки было 150 м, а телефон видел впереди 134 м (SE — 92,
-    // машина — 105): поворот, ради которого стоим на светофоре в 200 м, был
-    // за краем экрана; значки заведений в поездке скрыты всегда.
+    // Владелец, 25.10: «при остановке показать нужные детали… умный». Кадр
+    // это не трогает (с 09.12 он стоя заморожен, DriveCamera.Parking).
 
-    /// «Стоим» — не быстрее этого, км/ч, столько секунд подряд. Тот же
-    /// гистерезис решает и что показать на карте (MapDetailPolicy, 29.H) —
-    /// окрестность и кадр меняются одним моментом, а пауза в 2 с на
+    /// «Стоим» — не быстрее этого, км/ч, столько секунд подряд. Гистерезис
+    /// решает, что показать на карте (MapDetailPolicy, 29.H): пауза в 2 с на
     /// перекрёстке не меняет ничего.
     static let stopViewEnterKmh = 4.0
     static let stopViewEnterSeconds: TimeInterval = 4
     /// Тронулись — проехали столько метров без новой остановки или
-    /// разогнались до этой скорости: вид на остановке снят. Метры, а не
+    /// разогнались до этой скорости: «стоим» снято. Метры, а не
     /// скорость, — пробка «рывками» (стоим 10 с, 4 с едем 20 км/ч, ~20 м)
-    /// не снимает вид на каждом рывке; старт от светофора — снимает на
+    /// не снимает его на каждом рывке; старт от светофора — снимает на
     /// 4–5-й секунде (25 км/ч при 1,5 м/с²).
     static let stopViewExitMeters: Double = 40
     static let stopViewExitKmh = 25.0
     /// Шаг времени для счёта пути не длиннее этого (пропуск фиксов).
     static let stopViewMaxStepSeconds: TimeInterval = 2
     /// Снова встать — не раньше, чем через столько секунд после старта:
-    /// город «светофор за светофором» не качает кадр туда-сюда.
+    /// город «светофор за светофором» не качает детали туда-сюда.
     static let stopViewReenterSeconds: TimeInterval = 12
-    /// Стоя развилка ближе этого — в кадре целиком (окно подъезда стоя —
-    /// 150 м). Окно держится и после старта, пока едем к той же развилке:
-    /// иначе кадр отъехал бы назад к «я», а через секунды снова к развилке.
-    static let stopViewManeuverMeters: Double = 250
-    /// Расстояние до удерживаемой развилки выросло на столько — это уже
-    /// другая развилка (прошлую проехали), удержание снято. Шум позиции стоя ±5 м.
-    static let stopViewManeuverRiseMeters: Double = 30
-    /// Обзор впереди стоя без развилки: перекрёсток, светофор и переход
-    /// впереди — в кадре (телефон / экран машины), не мельче полос (z17).
-    static let stopViewLookaheadPhone: Double = 180
-    static let stopViewLookaheadCar: Double = 140
-    /// Пробка на маршруте: машина в ней или она начинается не дальше этого…
+    /// Пробка на маршруте (StopView.jamEnd, предложение выбора в машине):
+    /// машина в ней или она начинается не дальше этого…
     static let stopViewJamStartMeters: Double = 60
-    /// …и тянется не меньше этого — тогда кадр до её конца…
+    /// …и тянется не меньше этого…
     static let stopViewJamMinMeters: Double = 120
-    /// …но не дальше этого.
+    /// …ищется не дальше этого.
     static let stopViewJamMaxMeters: Double = 400
-    /// Мельче этого вид на остановке не уходит — ни к развилке за обычным
-    /// окном, ни к концу пробки: на экране машины 250 м — это z15,8, район
-    /// вместо перекрёстка. Удерживаемая камера (Keep) — может, она старше.
-    static let stopViewMinZoomPhone = 16.3
-    static let stopViewMinZoomCar = 16.0
     /// Разрыв в пробке короче этого — та же пробка (одно свободное ребро на
     /// перекрёстке не делит её надвое).
     static let stopViewJamGapMeters: Double = 50
-    /// Запас обзора за концом пробки, м.
-    static let stopViewJamMarginMeters: Double = 50
     /// Значки заведений стоя — не ближе этого к машине: «я» с кольцом компаса
     /// ~80 pt, подпись значка — ещё строка-две под ним; на z17–17,6 это
     /// 25–40 м.
     static let stopViewCarClearMeters: Double = 40
     /// Круг у машины переписывается, когда она сдвинулась дальше этого.
     static let stopViewCarClearRewriteMeters: Double = 5
+
+    // MARK: - Подпись у пробки на маршруте (JamEndLabel)
+
+    /// Разрыв между кусками пробки короче этого — та же пробка: одно
+    /// свободное ребро на перекрёстке не делит её на две подписи (как
+    /// `stopViewJamGapMeters`).
+    static let jamLabelGapMeters: Double = 50
+    /// Пробка короче этого — без подписи: цвет на линии и так виден, а
+    /// «пробка 100 м» у каждого светофора — шум. Показанная держится до
+    /// `jamLabelKeepMeters`: новый набор пробок раз в 2 мин, отрезавший
+    /// ребро, не гасит её на 2 минуты.
+    static let jamLabelMinMeters: Double = 150
+    static let jamLabelKeepMeters: Double = 120
+    /// Пробка впереди подписывается не дальше этого (по линии до её начала):
+    /// дальше она и в кадр поездки не попадёт, и стоять в ней ещё не скоро.
+    /// Показанная гаснет за `jamLabelAheadKeepMeters` — машина, сдавшая
+    /// назад на шуме фикса у порога, не мигает подписью.
+    static let jamLabelAheadMeters: Double = 3000
+    static let jamLabelAheadKeepMeters: Double = 3300
+    /// Машина «в пробке», когда до её начала по линии меньше этого: машина,
+    /// вставшая в хвост, стоит у самого начала цвета, а не внутри; выйти
+    /// обратно в «впереди» — только отъехав назад вдвое дальше (шум).
+    static let jamLabelInsideLeadMeters: Double = 30
+    /// До конца пробки меньше этого — подпись гаснет: конец уже у значка.
+    /// Появиться заново внутри — только с `jamLabelInsideMinMeters`.
+    static let jamLabelInsideMinMeters: Double = 80
+    static let jamLabelInsideKeepMeters: Double = 40
+    /// Число на подписи меняется, когда расстояние ушло от показанного
+    /// дальше этой доли шага (50 м / 0,1 км): шум фикса у границы ступени
+    /// не перекидывает «600» ↔ «650» на каждом фиксе.
+    static let jamLabelStepHysteresis = 0.75
 
     // MARK: - Значок «я» между фиксами (MarkerPredictor, 25.B)
 
@@ -4286,10 +4525,7 @@ nonisolated enum AppConfig {
     static let maneuverCalloutMarginPoints = 8.0
     static let maneuverCalloutCursorRadius: CGFloat = 30
     static let maneuverCalloutCameraRadius: CGFloat = 22
-    /// Строка над нижней панелью — круг скорости (62 pt и поля) и плашка
-    /// улицы 29.F: выноска её не закрывает, высота строки, pt.
-    static let maneuverCalloutSpeedBlockHeight = 84.0
-    /// Над значком «я», камерами и кольцом компаса — но под знаком лимита
+    /// Над значком «я» и камерами — но под знаком лимита
     /// (zPosition: engineCursorZPosition − 30).
     static let maneuverCalloutZPosition: CGFloat = 370
     /// Камеры пути, которые выноска обходит: не дальше стольких метров от
@@ -4353,20 +4589,18 @@ nonisolated enum AppConfig {
     /// Смена асфальта на старте и конце поездки — переход цвета слоёв, с.
     /// Мгновенная перекраска всего полотна на старте читалась миганием.
     static let driveAsphaltTransitionSeconds: TimeInterval = 0.6
+    /// Середина перехода асфальта поездки днём к тёмному (make_style.py
+    /// DRIVE_ASPHALT, z15→16): выше — слои на асфальте ночной темой.
+    nonisolated static let driveAsphaltDarkFromZoom = 15.5
 
     /// Знак смены лимита у машины: ближе этого к точке смены — уже проехали, м.
     static let limitBadgeGoneMeters: Double = 12
     /// Отдалились от точки смены больше чем на это от ближайшего — проехали
     /// (шум GPS у знака в пару метров знак не гасит), м.
     static let limitBadgePassedSlackMeters: Double = 25
-    /// Знак у машины: от центра значка «я» до края знака по горизонтали, pt.
-    /// Больше радиуса кольца компаса (compassRadiusPoints) с запасом: знак
-    /// закрывал букву W.
+    /// Знак у машины: от центра значка «я» до края знака по горизонтали, pt —
+    /// шире значка машины с тенью (до 44 pt в длину).
     static let limitBadgeGapPoints: CGFloat = 44
-    /// Кольцо компаса вокруг машины: радиус и кегль букв, pt. Шире значка
-    /// машины с тенью (до 44 pt в длину) — кольцо обводит её, а не режет.
-    static let compassRadiusPoints: CGFloat = 34
-    static let compassLetterSize: CGFloat = 10
 
     /// Ореол точности GPS у значка «я»: показывать при погрешности хуже порога, м.
     static let accuracyHaloThresholdMeters: Double = 25
@@ -4378,6 +4612,18 @@ nonisolated enum AppConfig {
     /// Прозрачность заливки и кромки ореола (цвет — синий маршрута).
     static let accuracyHaloFillAlpha: CGFloat = 0.14
     static let accuracyHaloStrokeAlpha: CGFloat = 0.32
+
+    /// Кольцо превышения вокруг значка «я»: радиус в размерах значка (по длинной стороне),
+    /// толщина и подложка, pt; появление после и погасание после, с; плавность, с.
+    static let speedRingRadiusScale: CGFloat = 1.6
+    static let speedRingLineWidth: CGFloat = 2.5
+    static let speedRingCasingWidth: CGFloat = 4.5
+    static let speedRingCasingAlpha: CGFloat = 0.55
+    static let speedRingAppearSeconds: TimeInterval = 2
+    static let speedRingClearSeconds: TimeInterval = 2
+    static let speedRingFadeSeconds: TimeInterval = 0.25
+    /// Зазор между кольцом и знаком смены лимита, pt.
+    static let speedRingBadgeClearance: CGFloat = 6
 
     // MARK: - Нужное сейчас на карте (MapDetailPolicy, 29.H)
 
@@ -4466,9 +4712,9 @@ nonisolated enum AppConfig {
 
     /// Дымка у дальнего края наклонной карты (HorizonHaze): ниже этого
     /// наклона её нет, к hazeFullPitch — в полную силу, град. На снимках
-    /// поездки камера держит 35–45° (стоянка 35°, DriveCamera.standingPitch),
-    /// и при старте с 28° дымка там едва проступала; 20…45 — заметна уже
-    /// стоя, а вид сверху (горячий телефон, у манёвра) остаётся чистым.
+    /// поездки камера держит 55° (driveFollowPitchDegrees, с 09.12 и стоя),
+    /// и при старте с 28° дымка там едва проступала; к 45° — в полную силу,
+    /// а вид сверху (горячий телефон) остаётся чистым.
     static let hazeStartPitch: Double = 20
     static let hazeFullPitch: Double = 45
     /// Высота градиента долей высоты карты: при слабом и полном наклоне.
@@ -4492,9 +4738,6 @@ nonisolated enum AppConfig {
     static let carPlayLabelScale: Double = 1.4
     static let carPlaySmallLabelScale: Double = 1.25
     static let carPlayRouteWidthScale: Double = 1.35
-    /// Световое пятно под машиной в кольце компаса — плотность в центре
-    /// (29.F): заметно на тёмном асфальте, не спорит со значком и камерами.
-    static let compassPoolAlpha: CGFloat = 0.34
 
     // MARK: - Стиль карты в машине (CarMapStyle, 40J)
 
@@ -4505,15 +4748,14 @@ nonisolated enum AppConfig {
     /// ореоле цвета проспекта поездки (make_style drive_primary).
     static let carPlayCameraLabelDay: (text: UInt32, halo: UInt32) = (0xF2F4F7, 0x3F4859)
     /// Плитка главного экрана машины: наклон не круче этого (на малой плитке
-    /// 58° и объём закрывали дорогу), подписи чуть крупнее телефонных. 45°
-    /// (29.11): машина внизу, прибор правее неё — обзор вперёд даёт наклон.
-    static let carPlayDashboardMaxPitch: Double = 45
-    /// Плитка во «Вождении 3D» (48): 52°, а не 58° экрана машины. До 29.11 было
-    /// 45° — на 0,62 при 58° машина садилась на плашку прибора; с машиной
-    /// внизу и прибором правее неё (CarPlaySurface.tileLayout) это ушло, а
-    /// наклон Яндекса — 50–55°. Дома во «Вождении 3D» низкие (×0,45, ≤ 15 м) и
-    /// при 52° свою полосу не закрывают; горячий телефон — плоско, как прежде.
-    static let carPlayDashboard3DMaxPitch: Double = 52
+    /// 58° и объём закрывали дорогу), подписи чуть крупнее телефонных. 55°
+    /// (09.12): тот же угол ведения, что на телефоне и экране машины
+    /// (driveFollowPitchDegrees); до этого 45° (29.11).
+    static let carPlayDashboardMaxPitch: Double = 55
+    /// Плитка во «Вождении 3D» (48): с 09.12 тот же угол ведения 55° (было
+    /// 52°), а не 58° экрана машины. Дома во «Вождении 3D» низкие (×0,45,
+    /// ≤ 15 м) и свою полосу не закрывают; горячий телефон — плоско.
+    static let carPlayDashboard3DMaxPitch: Double = 55
     static let carPlayDashboardLabelScale: Double = 1.15
 
     // MARK: - Значки и линия маршрута в машине (план 29.11, этап 4, Р4 и Р7)
@@ -4531,23 +4773,12 @@ nonisolated enum AppConfig {
     /// тревога на плитке осталась бы 24, а булавка на пути выросла бы до неё
     /// же — ярусы слились бы; 20 держит и глиф, и порядок.
     static let carMarkerGlyphMinPoints: Double = 20
-    /// Нижний предел точки спокойной камеры, pt (Р7: 9 на плитке): точка не
-    /// исчезает на любом экране.
-    static let carMarkerDotMinPoints: Double = 9
     /// Наименьший зазор между булавкой на пути и диском спокойной камеры в
     /// машине, pt: ярусы различимы и на плитке.
     static let carMarkerTierGapPoints: Double = 2
     /// Радиус обзорной точки камеры (ниже z14,5) на экране машины — не
     /// меньше, pt: на плитке ×0,72 спокойная точка z12 стала бы 2 pt.
     static let carMarkerDotRadiusMinPoints: Double = 3
-    /// С этого зума спокойная камера в машине — диск с глифом, ниже — точка
-    /// с кантом (план 03.12, 5.4: серое пятно без глифа не читалось камерой).
-    static let carCalmGlyphMinZoom: Double = 15
-    /// То же на телефоне (CameraMarkerZoom): ниже — точка 11 pt. Целый зум:
-    /// layout-свойство с step по зуму (icon-image) у источника GeoJSON движок
-    /// считает на целом зуме тайла, и порог 16,5 сработал бы только с 17. На 16
-    /// соседние камеры проспекта обычно в 300+ pt.
-    static let phoneCalmGlyphMinZoom: Double = 16
     /// Вблизи значки камер плавно растут: ×1 на cameraGrowFromZoom →
     /// ×cameraGrowScale на cameraGrowToZoom, все ярусы одним множителем.
     static let cameraGrowFromZoom: Double = 17
@@ -4561,8 +4792,14 @@ nonisolated enum AppConfig {
     /// Стрелки полос в машине — с этого зума (make_style.CAR_ARROWS_FROM):
     /// машина на 30–50 км/ч держит z16,0–17,3, у телефона стрелки с 17.
     static let carLaneArrowsMinZoom: Double = 16.4
-    /// Значок светофора на узле в машине — с этого зума (телефон — с 16).
-    static let carSignalNodeMinZoom: Double = 15.5
+    /// Значок светофора на узле — с этого зума, и в машине, и на телефоне
+    /// (10.12; стиль — с 16): между 15,5 и 16,5 узел — единственный знак
+    /// светофора на перекрёстке.
+    static let signalNodeMinZoom: Double = 15.5
+    /// Значок узла — сбоку от центра перекрёстка, а не на нём: машина у
+    /// перекрёстка закрывала его. Низ-левый угол значка — на столько точек
+    /// правее и выше центра (больше полуширины самого широкого значка «я»).
+    static let signalNodeOffsetPoints: (dx: Double, dy: Double) = (18, -6)
     /// Светофор в машине крупнее телефонного.
     static let carSignalScale: Double = 1.2
     /// Светофор вблизи плавно растёт: ×1 на signalGrowFromZoom → ×signalGrowScale
@@ -4578,9 +4815,6 @@ nonisolated enum AppConfig {
     /// число уже в приборе.
     static let carPlayCameraLabelSize: Double = 13
     static let carPlayCameraLabelHalo: Double = 1.6
-    /// Светлая кайма линии маршрута в машине (Р4, «как у Яндекса»): тёмная
-    /// кайма телефона на тёмном асфальте машины сливалась с дорогой.
-    static let carPlayRouteCasing: (day: UInt32, night: UInt32) = (0xFFFFFF, 0xE3EAF4)
 
     // MARK: - Вождение 3D: лента маршрута во всю сторону (LanePath, 43)
 

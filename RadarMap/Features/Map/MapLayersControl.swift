@@ -73,17 +73,17 @@ struct MapLayersSheet: View {
                 divider
                 toggleRow(String(localized: "Здания"), Icon.buildingsLayer, isOn: $houses)
             }
-            .statCard(padding: 0, radius: Theme.cornerMedium)
+            .statCard(padding: 0)
 
             GroupTitle(title: String(localized: "В поездке"))
             toggleRow(String(localized: "Асфальт и полосы объёмом"), "road.lanes",
                       caption: String(localized: "Наклон в поездке подбирается по скорости сам"),
                       isOn: $drive3D)
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
 
             GroupTitle(title: String(localized: "Кнопки"))
             toggleRow(String(localized: "Масштаб +/−"), Icon.zoomButtons, isOn: $zoomButtons)
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -99,8 +99,8 @@ struct MapLayersSheet: View {
     private func toggleRow(_ title: String, _ icon: String, caption: String? = nil,
                            isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            RowContent(symbol: icon, tint: isOn.wrappedValue ? Theme.accent : Theme.textSecondary,
-                       title: title, titleWeight: .regular, caption: caption)
+            // Состояние — у переключателя, тон плитки — карта, не выбор.
+            RowContent(symbol: icon, title: title, titleWeight: .regular, caption: caption)
         }
         .padding(.horizontal, RowMetrics.horizontal)
         .padding(.vertical, RowMetrics.vertical)

@@ -21,7 +21,7 @@ extension MapScreen {
     /// панелей — у стопки с распоркой высота всегда во весь экран.
     @ViewBuilder
     var bottomPanels: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             RouteBuildCard { target in
                 buildRoute(to: CLLocationCoordinate2D(latitude: target.latitude, longitude: target.longitude),
                            name: target.name)
@@ -54,11 +54,6 @@ extension MapScreen {
                         }
                     },
                     radarNote: { reportReach(at: point.coordinate).note },
-                    onOwnCamera: {
-                        // Прицел встаёт на выбранную точку — пользователь при
-                        // желании доводит позицию вручную.
-                        startAddingPoint(at: point.coordinate)
-                    },
                     onCancel: {
                         withMotion { map.pressedPoint = nil }
                     }
@@ -179,10 +174,12 @@ extension MapScreen {
                         // перекрыто?» (20 с), подсказки уступают ему место: на SE
                         // с крупным шрифтом вопрос, «Машина», «Домой» и бар вместе
                         // загоняли обязательные кнопки колонки под карточку.
-                        // Машина и карта без интернета — после всех (26б, №11).
+                        // Машина и карта без интернета — после всех (26б, №11),
+                        // и по одной: справка над картой одна (MapCardQueue).
                         if slot.extras {
-                            ParkedCarChip(map: map)
-                            OfflineOfferCard(ownMap: true)
+                            let cards = idleCards
+                            if cards.parkedCar { ParkedCarChip(map: map) }
+                            if cards.offlineOffer { OfflineOfferCard(map: map, ownMap: true) }
                         }
                         // «Начать поездку» при ручном старте — кнопкой дока (1в).
                     case .none:
@@ -194,7 +191,7 @@ extension MapScreen {
                 // кнопки колонки под себя (CorridorOfferPlacement).
                 // Пока выбирают маршрут, док уступает место панели маршрута:
                 // два слоя по 140 pt зажимали карту маршрута (этап 31).
-                if mode.showsActionBar, !map.corridorCardShown, !env.route.isActive {
+                if dockShown {
                     actionBar
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             if abs(height - map.actionBarHeight) > 0.5 { map.actionBarHeight = height }
@@ -202,8 +199,8 @@ extension MapScreen {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            // В поездке: компактная строка (прибытие · остаток · камера · стоп) —
-            // максимум экрана отдан карте, и она не прячется вместе с кнопками.
+            // В поездке — одна нижняя панель (4.2): прибытие слева, «Стоп» и
+            // «Радар!» справа; максимум экрана отдан карте.
             //
             // ОДНА на все ветки и всегда последним ребёнком стопки. Точка на
             // карте или выбор типа отметки встают НАД ней: раньше долгий тап
@@ -211,18 +208,18 @@ extension MapScreen {
             // копией в другой ветке, SwiftUI считал их разными видами — на
             // 0,3 с анимации на экране было две панели и сбрасывался
             // взведённый «Стоп».
-            // «Сейчас видят: Мама» — над строкой поездки, пока ссылка живая (12б.6).
-            // Только в поездке — и демо для снимков тоже: капсула вне поездки
-            // висела под нижней панелью простого экрана (ревью 22).
-            if env.location.isTripActive { FamilyLiveChip() }
             if !map.isAddingCamera,
                TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown) {
-                TripLiveBar(
-                    map: map,
-                    onStop: { toggleTrip() },
-                    onLateShare: shareLate
-                )
+                TripLiveBar(map: map, onStop: { toggleTrip() }, onLateShare: shareLate)
             }
+        }
+        // «Стоим ли» — одно на экран (строка «Куда едем?» и «Настройки» в «…»):
+        // скорость читает пустая вью сбоку (правило 13).
+        .background { TripParkedDriver(map: map) }
+        // Хотят ли на экран машина и карта без интернета — пока их место
+        // внизу свободно от панелей; видны ли — решает MapCardQueue.
+        .background {
+            if extrasPlaceFree { MapCardWantsReporter(map: map) }
         }
         // Коридор длинного маршрута считается, пока экран на виду: новая
         // линия или Wi-Fi вместо сотовой — пересчёт (RouteCorridorService).
@@ -238,10 +235,28 @@ extension MapScreen {
                                 || (!promptsInTripBar && (map.pressedPoint != nil || reportPoint != nil)),
                              yieldsCorridor: tripEndRecord != nil || arrivalShown,
                              freesActionBar: mode.showsActionBar,
+                             newsAllowed: idleCards.newCameras,
                              floor: MapBottomSlot.promptFloor(arrival: arrivalShown,
                                                               tripEnd: tripEndRecord != nil,
                                                               driving: bottomHint == .driving))
         }
+    }
+
+    /// Место «машины» и «карты без интернета» не занято своими панелями:
+    /// прицел, точка на карте, выбор отметки, прибытие, панель поездки или
+    /// маршрута — та же цепочка, что в `bottomPanels`.
+    var extrasPlaceFree: Bool {
+        !map.isAddingCamera && map.pressedPoint == nil && reportPoint == nil && !arrivalShown
+            && !TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown)
+            && !(mode.showsRoutePanel && env.route.isActive)
+            && bottomHint == .destinations
+    }
+
+    /// Нижняя кромка панелей — верх нижней стопки с зазором.
+    func applyBottomEdge() {
+        bottomPanelEdge = bottomStackTop - Theme.Space.gap
+        applySketchInsets()
+        updateColumnSlots()
     }
 
     /// Карточки вне очереди, видимые рядом с вопросом на экране (26б).
@@ -271,28 +286,10 @@ extension MapScreen {
     }
 
     var bottomLayer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             Spacer()
-            // Скорость и лимит в навигации — внизу слева, над панелью поездки.
-            // Вне замера кромки: это угол, а не полоса поперёк экрана, и
-            // карта под ним видна справа.
-            // Плашка улицы (29.F) — в той же строке, по центру свободного места
-            // справа от скорости; без маршрута (скорость сверху) — по центру.
-            if mode.speedPlacement == .bottomLeading || env.location.isTripActive,
-               !arrivalShown, !map.isAddingCamera {
-                HStack(spacing: 8) {
-                    // Карточка камеры несёт скорость и знак сама (6б): одно
-                    // число в одном месте.
-                    if mode.speedPlacement == .bottomLeading, !alertPanelShown {
-                        hudGestures(SpeedHUDView())
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
-                    // Полоса хода маршрута с 29.G — в самой нижней панели, под
-                    // этой строкой: справа место больше не держим.
-                    PhoneStreetNamePill(map: map)
-                        .frame(maxWidth: .infinity)
-                }
-            }
+            // Над панелью поездки ничего не стоит (4.2): скорость и камера — в
+            // верхней карточке, улица — строкой в самой панели. Здесь машина.
             // Карточка камеры в навигации — над панелью поездки, а не поверх
             // неё: «Радар!» и «Стоп» остаются под рукой (каркас 6б). В своей
             // стопке без отступа: пустой гейт не оставляет зазора.
@@ -302,14 +299,13 @@ extension MapScreen {
                     // Рамка стопки — плитки «Ещё» встают над ней (этап 45).
                     .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.tripMenu: $0] }
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-                        bottomPanelEdge = $0 - 8
-                        applySketchInsets()
-                        updateColumnSlots()
+                        bottomStackTop = $0
+                        applyBottomEdge()
                     }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.bottom, Theme.Space.gap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .motionAnimation(Motion.standard, value: map.isAddingCamera)
         .motionAnimation(Motion.standard, value: map.pressedPoint)

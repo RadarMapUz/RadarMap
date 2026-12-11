@@ -64,12 +64,11 @@ struct MaintenancePage: View {
                     }
                 } header: {
                     FormHeader("Не отслеживаются")
-                } footer: {
-                    FormFooter("Нажмите, чтобы добавить в список.")
                 }
             }
             remindersSection
                 .id("reminders")
+            SettingsHelpLink(topic: "maintenance")
         }
         #if DEBUG
         .onAppear { debugLaunch(proxy) }
@@ -139,14 +138,14 @@ struct MaintenancePage: View {
             Button {
                 editsOdometer = true
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     HStack(alignment: .firstTextBaseline) {
                         // Тем же шрифтом, что и число: системный кегль рос на
                         // крупном шрифте вдвое, а число — по шкале приложения.
                         Text("Пробег")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textPrimary)
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         Text(Formatting.distance(odometer * 1000))
                             .font(.numeral(19, .bold).monospacedDigit())
                             .foregroundStyle(Theme.textPrimary)
@@ -154,7 +153,7 @@ struct MaintenancePage: View {
                     if added >= 1 {
                         Text(String(format: String(localized: "%@ — по поездкам после ввода"),
                                     Formatting.distance(added * 1000)))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -177,12 +176,6 @@ struct MaintenancePage: View {
                 get: { env.settings.maintenanceReminders },
                 set: { env.setMaintenanceReminders($0) }))
             if env.settings.maintenanceReminders { NotificationsOffNote() }
-            SettingsExplainer([
-                "Пробег — введённый вами плюс километры поездок после ввода. Поездки до ввода не считаются: они уже на приборке.",
-                "Срок — что наступит раньше: пробег или дата. «Скоро» — за 500 км или 14 дней.",
-                "Напоминание — одно на «скоро» и одно на «пора». Не в дороге: после стоянки днём или в 9:00.",
-                "Всё хранится только на телефоне.",
-            ])
         }
     }
 }
@@ -198,19 +191,19 @@ struct MaintenanceRow: View {
 
     var body: some View {
         let color = MaintenanceText.color(state.status)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             Button { onEdit(state.kind) } label: {
-                HStack(alignment: .top, spacing: 12) {
-                    IconBadge(symbol: state.kind.symbol,
-                              tint: state.status == .unknown ? Theme.accent : color, size: RowMetrics.badge)
-                    VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: Theme.Space.inset) {
+                    // Срочность говорит чип состояния; плитка нейтральная (этап 4 — «требует внимания»).
+                    IconBadge(symbol: state.kind.symbol, size: RowMetrics.badge, tone: .neutral)
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
                                 title
                                 Spacer(minLength: 0)
                                 MaintenanceChip(state: state)
                             }
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                                 title
                                 MaintenanceChip(state: state)
                             }
@@ -221,7 +214,7 @@ struct MaintenanceRow: View {
                                 .accessibilityHidden(true)
                         }
                         Text(MaintenanceText.detail(state))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -243,12 +236,12 @@ struct MaintenanceRow: View {
                                                 state.kind.title, doneTitle)))
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.Space.tight)
     }
 
     private var title: some View {
         Text(state.kind.title)
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }

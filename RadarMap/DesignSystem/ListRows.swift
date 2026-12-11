@@ -2,7 +2,7 @@
 //  ListRows.swift
 //  RadarMap
 //
-//  Одна строка на всё приложение (план 08.12, п. 1.5): значок в плашке ·
+//  Одна строка на всё приложение (план 08.12, п. 1.5): значок в плитке тона (IconTone) ·
 //  заголовок · подпись · значение · шеврон. Бывшая строка «Итогов», вынесена
 //  в систему; `ItogiRows.swift` держит только псевдонимы.
 //
@@ -36,6 +36,10 @@ enum RowValueKind {
 struct RowContent: View {
     var symbol: String? = nil
     var tint: Color = Theme.textSecondary
+    /// Тон плитки (IconTone) — только явно; без него плитка нейтральная.
+    var tone: IconTone? = nil
+    /// Свежая отметка водителей — значок типа янтарный (IconBadge.cameraActive).
+    var cameraActive = false
     let title: String
     var titleWeight: Font.Weight = .semibold
     var caption: String? = nil
@@ -46,24 +50,49 @@ struct RowContent: View {
     /// Раскрывашка: шеврон вниз, повёрнут, когда открыто; nil — переход.
     var expanded: Bool? = nil
 
+    /// Значение длиннее и без цифр — фраза: ей разрешено уйти под заголовок;
+    /// число («2,2 млн сум») остаётся справа и сжимается, как раньше.
+    private static let wordyValueLength = 8
+
     var body: some View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
-                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone, cameraActive: cameraActive)
             }
             if valueKind == .choice, let value {
                 // Выбор не сжимает заголовок в столбик по букве: не влез рядом
                 // с заголовком — уходит под него (снимок 08.12: «Д/о/м и
                 // р/а/б/о/т/а»). Меряется только заголовок со значением —
                 // длинная подпись ниже не гонит значение вниз.
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: RowMetrics.gap) {
                             titleText
-                            Spacer(minLength: 8)
+                            Spacer(minLength: Theme.Space.gap)
                             valueText(value).fixedSize()
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                            titleText
+                            valueText(value)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    captionText
+                }
+            } else if let value, value.count > Self.wordyValueLength,
+                      !value.contains(where: \.isNumber) {
+                // Значение-фраза («обо всех заранее») не рвёт заголовок посреди
+                // слова: не влезло рядом — уходит под заголовок (снимок 390 pt).
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: RowMetrics.gap) {
+                            titleText.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: Theme.Space.gap)
+                            valueText(value).lineLimit(1).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             titleText
                             valueText(value)
                                 .lineLimit(2)
@@ -75,7 +104,7 @@ struct RowContent: View {
                 }
             } else {
                 texts
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 if let value {
                     // Факт — число целиком: ему ширина в первую очередь.
                     valueText(value)
@@ -86,7 +115,7 @@ struct RowContent: View {
             }
             if chevron {
                 Image(systemName: expanded == nil ? "chevron.right" : "chevron.down")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .rotationEffect(.degrees(expanded == true ? 180 : 0))
                     .accessibilityHidden(true)
@@ -95,7 +124,7 @@ struct RowContent: View {
     }
 
     private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             titleText
             captionText
         }
@@ -103,7 +132,7 @@ struct RowContent: View {
 
     private var titleText: some View {
         Text(title)
-            .font(.rounded(15, titleWeight))
+            .font(.ui(TypeRole.body, titleWeight))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -112,7 +141,7 @@ struct RowContent: View {
     private var captionText: some View {
         if let caption, !caption.isEmpty {
             Text(caption)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -121,8 +150,8 @@ struct RowContent: View {
     private func valueText(_ value: String) -> some View {
         Text(value)
             .font(valueKind == .fact
-                  ? .rounded(15, .bold).monospacedDigit()
-                  : .rounded(15))
+                  ? .ui(15, .bold).monospacedDigit()
+                  : .ui(15))
             .foregroundStyle(valueTint ?? (valueKind == .fact ? Theme.textPrimary : Theme.textSecondary))
     }
 }
@@ -133,6 +162,7 @@ struct ListRowItem: Identifiable {
     let id: String
     let symbol: String
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
     var value: String? = nil
@@ -158,7 +188,7 @@ struct RowGroup: View {
                 ListRow(item: item)
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 }
 
@@ -182,7 +212,7 @@ struct ListRow: View {
     }
 
     private func content(chevron: Bool) -> some View {
-        RowContent(symbol: item.symbol, tint: item.tint, title: item.title,
+        RowContent(symbol: item.symbol, tint: item.tint, tone: item.tone, title: item.title,
                    caption: item.caption, value: item.value,
                    valueTint: item.valueTint, chevron: chevron, expanded: item.expanded)
             .padding(.horizontal, RowMetrics.horizontal)
@@ -192,18 +222,17 @@ struct ListRow: View {
     }
 }
 
-/// Заголовок группы на листе — подпись раздела, не крупнее заголовка строки.
+/// Заголовок группы на листе — 19 semibold (docs/design_language.md, 2.3):
+/// один вид у всех групп; над ним 24 до предыдущей карточки, под ним 8.
 struct GroupTitle: View {
     let title: String
 
     var body: some View {
         Text(title)
-            .font(.rounded(12, .semibold))
-            .foregroundStyle(Theme.textSecondary)
+            .font(.ui(TypeRole.heading, .semibold))
+            .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-            .padding(.top, 8)
-            .padding(.bottom, -6)
+            .padding(.top, Theme.Space.gap)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -212,6 +241,7 @@ struct GroupTitle: View {
 struct CardHeader<Accessory: View>: View {
     var symbol: String? = nil
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
     @ViewBuilder var accessory: Accessory
@@ -219,30 +249,31 @@ struct CardHeader<Accessory: View>: View {
     var body: some View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
-                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let caption, !caption.isEmpty {
                     Text(caption)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             accessory
         }
     }
 }
 
 extension CardHeader where Accessory == EmptyView {
-    init(symbol: String? = nil, tint: Color = Theme.textSecondary, title: String, caption: String? = nil) {
-        self.init(symbol: symbol, tint: tint, title: title, caption: caption) { EmptyView() }
+    init(symbol: String? = nil, tint: Color = Theme.textSecondary, tone: IconTone? = nil, title: String,
+         caption: String? = nil) {
+        self.init(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption) { EmptyView() }
     }
 }
 
@@ -251,6 +282,7 @@ extension CardHeader where Accessory == EmptyView {
 struct EmptyState: View {
     let symbol: String
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var message: String? = nil
     var actionTitle: LocalizedStringKey? = nil
@@ -258,15 +290,15 @@ struct EmptyState: View {
     var card: Bool = true
 
     var body: some View {
-        let stack = VStack(spacing: 10) {
-            IconBadge(symbol: symbol, tint: tint, size: 44)
+        let stack = VStack(spacing: Theme.Space.inset) {
+            IconBadge(symbol: symbol, tint: tint, size: 44, tone: tone)
             Text(title)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
             if let message, !message.isEmpty {
                 Text(message)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
             }

@@ -280,9 +280,20 @@ nonisolated enum EngineMapStyle {
     static let routeNearSource = "route-near"
     /// Стрелки направления — точками с местом на линии (RouteCut.arrows).
     static let routeArrowsSource = "route-arrows"
-    /// Слои окна у машины: кайма, тело, манёвр, середина — режутся одинаково.
+    /// Слои окна у машины: свечение, кайма, тело, манёвр — режутся одинаково.
     static let routeNearLayers = (glow: "route-near-glow", casing: "route-near-case", body: "route-near",
-                                  maneuver: "route-near-maneuver", core: "route-near-core")
+                                  maneuver: "route-near-maneuver")
+    /// Зоны замера камер на линии (CameraZone.spans) за окном у машины:
+    /// отрезки с признаком цели `t` (1 — цель, 0 — остальные).
+    static let routeZoneSource = "route-camera-zone"
+    /// Жила зон: остаток и окно для остальных камер и для цели — пары рядом,
+    /// цель сверху.
+    static let routeZoneLayers = (other: "route-zone", nearOther: "route-near-zone",
+                                  target: "route-zone-target", nearTarget: "route-near-zone-target")
+    static var routeZoneLayerIDs: [String] {
+        let ids = routeZoneLayers
+        return [ids.other, ids.nearOther, ids.target, ids.nearTarget]
+    }
 
     /// Ширина линии в пикселях по НАСТОЯЩЕЙ ширине дороги из тайла.
     ///
@@ -307,19 +318,30 @@ nonisolated enum EngineMapStyle {
     /// 2,5–3 на z11–14 в машине на отъезде линию почти теряли, а у Яндекса в
     /// той же машине линия — главный предмет кадра. Вблизи (z17–19) — 11–16:
     /// около полосы (у Яндекса линия — в полосу шириной), но уже проезжей части.
-    static func routeWidth(extra: Double, share: Double = 1) -> [Any] {
-        ["interpolate", ["linear"], ["zoom"],
-         11, 6 * share + extra, 15, 7 * share + extra, 17, 11 * share + extra,
-         19, 16 * share + extra, 20, 19 * share + extra]
+    static func routeWidth(extra: Double) -> [Any] {
+        var out: [Any] = ["interpolate", ["linear"], ["zoom"]]
+        for (zoom, body) in routeBodyStops { out += [zoom, body + extra] }
+        return out
+    }
+
+    /// Ступени ширины тела линии: (масштаб, точки).
+    static let routeBodyStops: [(Double, Double)] = [(11, 6), (15, 7), (17, 11), (19, 16), (20, 19)]
+
+    /// Ширина тела на масштабе — как движок интерполирует `routeWidth`
+    /// (линейно, за краями — крайняя ступень).
+    static func routeBodyWidth(zoom: Double) -> Double {
+        let stops = routeBodyStops
+        guard zoom > stops[0].0 else { return stops[0].1 }
+        for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.0 {
+            return a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)
+        }
+        return stops[stops.count - 1].1
     }
 
     /// Свечение линии: насколько шире тела (точек, на обе стороны вместе) и
     /// размытие края, точек (29.F).
     static let routeGlowExtra: Double = 16
     static let routeGlowBlur: Double = 9
-    /// Светлая середина — размытой жилой, а не резкой белой полосой поверх
-    /// тела: блик объёма, а не «пластиковая трубка» (29.F).
-    static let routeCoreBlur: [Any] = ["interpolate", ["linear"], ["zoom"], 11, 1.2, 17, 2.4, 20, 4]
 
     /// Стрелка направления вдоль линии маршрута (EngineMapView.routeArrowIcon):
     /// белый шеврон с каймой линии — своей у каждой темы.
@@ -457,7 +479,8 @@ nonisolated enum EngineMapStyle {
     }
 
     /// Маршрут (25.D, «линия красивее», 21.10): пройденное бледнее, кайма,
-    /// тело, пробки НА линии, манёвр, светлая середина и стрелки направления.
+    /// тело, пробки НА линии, манёвр и стрелки направления. Тело сплошное, без
+    /// белой середины (09.12: размытая жила делала синий голубым).
     /// Цвета — числа `RouteColors` (те же, что у `Theme.route…`), строкой:
     /// стиль движка — JSON. Общие для обоих стилей — в новом
     /// (EngineModernStyle) ложатся над основой и под подписями; дома в
@@ -529,8 +552,8 @@ nonisolated enum EngineMapStyle {
         // В окне пробки — частью краски тела (те же уровни, та же мера места).
         out.append(nearLayer(near.body, width: routeWidth(extra: 0)))
         // Пробка на нашей стороне — цветом самой линии (RouteTraffic: место и
-        // направление, как у времени в пути). Свободно и «нет данных» — линия
-        // синяя; «обычно в этот час» — бледнее (6.3).
+        // направление, как у времени в пути). Только живые: свободно, «нет
+        // данных» и «обычно в этот час» — линия синяя (09.12).
         out.append([
             "id": "route-traffic", "type": "line", "source": "route-traffic",
             "layout": round,
@@ -543,21 +566,7 @@ nonisolated enum EngineMapStyle {
             "paint": ["line-color": colour(RouteColors.maneuver), "line-width": routeWidth(extra: 1)],
         ])
         out.append(nearLayer(near.maneuver, width: routeWidth(extra: 1)))
-        // Светлая середина — белым поверх любого цвета линии (синего, янтаря,
-        // красного): объём ленты, а не второй цвет.
-        out.append([
-            "id": "route-core", "type": "line", "source": "route",
-            "layout": round,
-            "paint": ["line-color": RouteColors.core(daylight: daylight),
-                      "line-width": routeWidth(extra: 0, share: 0.34),
-                      "line-blur": Self.routeCoreBlur],
-        ])
-        var nearCore = nearLayer(near.core, width: routeWidth(extra: 0, share: 0.34))
-        if var paint = nearCore["paint"] as? [String: Any] {
-            paint["line-blur"] = Self.routeCoreBlur
-            nearCore["paint"] = paint
-        }
-        out.append(nearCore)
+        out += routeZoneLayers(daylight: daylight)
         // Стрелки направления — точками с местом на линии (RouteCut.arrows):
         // фильтр прячет всё позади среза, порог переходит, когда срез
         // проходит стрелку, — она в этот момент под значком. Ранг редеет на
@@ -584,6 +593,71 @@ nonisolated enum EngineMapStyle {
             "paint": ["icon-opacity": opacity],
         ])
         return out
+    }
+
+    /// Зоны замера камер на линии (10.12): красная жила поверх тела и пробок,
+    /// над подсветкой манёвра (камера у поворота не прячется под ней), под
+    /// стрелками направления. Плоский торец — жила кончается под значком
+    /// камеры. Окно у машины красит EngineRouteLine (line-gradient, сила — в
+    /// альфе), остаток — свой источник с признаком цели. Цвет — тема линии
+    /// (EngineDriveAsphalt.paintRoute перекрашивает остаток вместе с линией).
+    static func routeZoneLayers(daylight: Bool) -> [[String: Any]] {
+        let ids = routeZoneLayers
+        let red = String(format: "#%06x", CameraZone.Colors.pick(daylight: daylight).hex)
+        func width(target: Bool) -> Any {
+            MapScale.scaled(routeWidth(extra: 0), by: CameraZone.RouteLook.widthShare(target: target))
+        }
+        func far(_ id: String, target: Bool) -> [String: Any] {
+            ["id": id, "type": "line", "source": routeZoneSource, "minzoom": AppConfig.cameraZoneMinZoom,
+             "filter": ["==", ["get", "t"], target ? 1 : 0],
+             "layout": ["line-cap": "butt", "line-join": "round"],
+             "paint": ["line-color": red, "line-width": width(target: target),
+                       "line-opacity": CameraZone.RouteLook.opacity(target: target)]]
+        }
+        func near(_ id: String, target: Bool) -> [String: Any] {
+            ["id": id, "type": "line", "source": routeNearSource, "minzoom": AppConfig.cameraZoneMinZoom,
+             "layout": ["line-cap": "butt", "line-join": "round"],
+             "paint": ["line-gradient": RouteCut.gradient(RouteCut.Paint.clear.body), "line-width": width(target: target)]]
+        }
+        return [far(ids.other, target: false), near(ids.nearOther, target: false),
+                far(ids.target, target: true), near(ids.nearTarget, target: true)]
+    }
+
+    // MARK: - Подпись у пробки на маршруте (JamEndLabel)
+
+    static let jamLabelSource = "jam-label"
+    static let jamLabelLayerID = "jam-label"
+    /// Кегль подписи, pt: между подписью улицы (11–14) и расстоянием у
+    /// камеры (15) — читается, но не спорит с камерой.
+    static let jamLabelTextSize = 13.0
+    /// Поле плашки вокруг текста, pt: сверху, справа, снизу, слева.
+    static let jamLabelPadding = [3.0, 8.0, 3.0, 8.0]
+
+    /// Плашка уровня в теме линии маршрута (EngineJamLabel.pillImage):
+    /// растягиваемая капсула, текст — свой, из стиля.
+    static func jamLabelImage(level: Int, daylight: Bool) -> String {
+        "radar-jam-pill-\(level >= 3 ? 3 : 2)-\(daylight ? "d" : "n")"
+    }
+
+    /// Текст — шрифтом подписей стиля, плашка — капсулой цвета пробки под
+    /// ним (icon-text-fit). Под камерами: камера рисуется поверх и не
+    /// вытесняется. Подпись рисуется всегда и занимает место в раскладке —
+    /// подписи улиц и значки заведений, лежащие ниже, обходят её.
+    static func jamLabelLayer() -> [String: Any] {
+        ["id": jamLabelLayerID, "type": "symbol", "source": jamLabelSource, "minzoom": 12,
+         "layout": ["text-field": ["get", "text"],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": jamLabelTextSize,
+                    "text-max-width": 20,
+                    "text-padding": 2,
+                    "icon-image": ["get", "icon"],
+                    "icon-text-fit": "both",
+                    "icon-text-fit-padding": jamLabelPadding,
+                    "text-allow-overlap": true, "icon-allow-overlap": true,
+                    "text-ignore-placement": false, "icon-ignore-placement": false,
+                    "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport",
+                    "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport"],
+         "paint": ["text-color": ["get", "ink"]]]
     }
 
     /// Цвет типа камеры для слоёв движка — те же значения, что Theme.Types
@@ -628,7 +702,7 @@ nonisolated enum EngineMapStyle {
                        "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport"],
             "paint": ["text-color": label, "text-halo-color": halo, "text-halo-width": 1.6],
         ])
-        // Место треноги (этап 4) — серый ромб из центра места: точка с z11,
+        // Место треноги (этап 4) — серый контур ромба из центра места: точка с z11,
         // значок с z13; как у камер, подпись улицы его не выталкивает. Слой не
         // скрывается ни в движении, ни на горячем телефоне.
         out.append([
@@ -658,6 +732,7 @@ nonisolated enum EngineMapStyle {
                        "icon-ignore-placement": false, "icon-pitch-alignment": "viewport"],
             "paint": ["icon-opacity": ["case", ["==", ["get", "confirmed"], true], 1.0, 0.55]],
         ])
+        out.append(jamLabelLayer())
         // Ореол только у текущей тревоги; обычные камеры молчат. У ромба и
         // треугольника — вокруг точки, у булавки (вариант C, 13.11) — вокруг
         // головы: булавка стоит остриём на точке камеры, голова выше на
@@ -667,7 +742,7 @@ nonisolated enum EngineMapStyle {
         // Ореол растёт вблизи вместе со значками (CameraMarkerZoom).
         let haloPaint: [String: Any] = ["circle-radius": CameraMarkerZoom.grown(CameraMarkerLook.haloRadius),
                                         "circle-color": RouteColors.hex(CameraMarkerLook.alertRGB),
-                                        "circle-opacity": 0.18,
+                                        "circle-opacity": CameraMarkerLook.haloOpacity,
                                         "circle-pitch-alignment": "viewport"]
         out.append([
             "id": "camera-halo", "type": "circle", "source": "cameras",
@@ -684,21 +759,17 @@ nonisolated enum EngineMapStyle {
             "filter": ["all", alertOn, pinned],
             "paint": pinHalo,
         ])
-        // Точка мелкого масштаба — тот же язык, что значок (вариант C,
-        // CameraMarkerLook.dotColor): графит у камер, янтарь у отметок
-        // водителей, красный только у тревоги и ДТП; спокойная мельче.
-        // Цвет приходит свойством точки.
-        // Спокойная камера на виде района — без кольца и полупрозрачная
-        // (25.D, аудит 21.10): с кольцом 1,8 она весила, как камера на пути.
-        // К шву она дорастает до растра-точки с её кантом (CameraMarkerZoom.dot):
-        // раньше круг ⌀12,7 сменялся точкой 11 pt — «щелчок» при приближении.
+        // Точка мелкого масштаба — тот же язык, что значок (CameraMarkerLook.dotColor):
+        // камера из базы в цвете типа, отметка водителей — графит, тревога —
+        // красный; непрозрачная, с белым кантом, спокойная мельче. Цвет приходит
+        // свойством точки. К шву она дорастает до диска-растра с его кантом
+        // (CameraMarkerZoom.dot) — без «щелчка» при приближении.
         out.append([
             "id": "camera-dot", "type": "circle", "source": "cameras",
             "maxzoom": cameraIconMinZoom,
             "paint": ["circle-radius": CameraMarkerZoom.dotRadius(),
-                      // Без цвета у точки — графит спокойной камеры, не красный:
-                      // красный значит «тревога» (90, вариант C).
-                      "circle-color": ["coalesce", ["get", "color"], CameraMarkerLook.neutralDay],
+                      "circle-color": ["coalesce", ["get", "color"],
+                                       CameraMarkerLook.hex(CameraGlyph.camera.fillRGB)],
                       "circle-opacity": CameraMarkerZoom.dotOpacity(),
                       "circle-stroke-width": CameraMarkerZoom.dotStroke(),
                       "circle-stroke-color": CameraMarkerZoom.dotStrokeColor],
@@ -712,16 +783,41 @@ nonisolated enum EngineMapStyle {
         // (icon-ignore-placement=false) — светофоры, подписи и заведения его
         // обходят, а не ложатся поверх («задевает иконки камеры», владелец).
         // Сама камера по-прежнему рисуется всегда (icon-allow-overlap).
-        // Вблизи (CameraMarkerZoom): с phoneCalmGlyphMinZoom спокойная и своя
-        // камера — диск с глифом (свойство near), с cameraGrowFromZoom все
-        // значки растут одним множителем. Машина ставит свой порог диска и
-        // без роста (EngineCarScale) — правило то же.
-        let glyphFrom = CameraMarkerZoom.glyphMinZoom(markers: 1)
+        // С шва камера из базы — диск с глифом (CameraMarkerZoom), с
+        // cameraGrowFromZoom все значки растут одним множителем; машина — без
+        // роста (EngineCarScale).
+        var badgeOffset: [Any] = ["match", ["coalesce", ["get", "place"], ""]]
+        for place in CameraMarkerLook.badgePlaces {
+            badgeOffset += [place.key, ["literal", [place.offset.x, place.offset.y]]]
+        }
+        badgeOffset.append(["literal", [9.0, -9.0]])
+        // Пометки: «?» у отметки водителей, галочка у своей камеры. Отдельным
+        // слоем — иначе каждая пометка удваивала бы набор картинок, — и вне
+        // раскладки: пометка ничего не вытесняет. Галочка своей камеры вне пути
+        // — под значками (CameraMarkerLook.badgeLayer): она не ложится на
+        // булавку тревоги соседней; «?» и все пометки на пути и в тревоге —
+        // поверх: слух о треноге не прячется под её же ромб.
+        let lowered: [Any] = ["all", ["==", ["get", "tier"], CameraMarkerLook.Tier.calm.rawValue],
+                              ["==", ["coalesce", ["get", "badge"], ""], CameraMarkerLook.ownBadge]]
+        func badges(_ id: String, calm: Bool) -> [String: Any] {
+            [
+                "id": id, "type": "symbol", "source": "cameras",
+                "minzoom": cameraIconMinZoom,
+                "filter": calm ? lowered : ["all", ["!=", ["coalesce", ["get", "badge"], ""], ""], ["!", lowered]],
+                "layout": ["icon-image": ["get", "badge"],
+                           "icon-size": CameraMarkerZoom.badgeSize(),
+                           "icon-allow-overlap": true, "icon-ignore-placement": true,
+                           // Правый верх головы булавки или фигуры (CameraMarkerLook.badgeOffset).
+                           "icon-offset": badgeOffset,
+                           "symbol-sort-key": ["coalesce", ["get", "sort"], 0]],
+            ]
+        }
+        out.append(badges(CameraMarkerLook.badgeLayer(tier: .calm), calm: true))
         out.append([
             "id": "camera-icons", "type": "symbol", "source": "cameras",
             "minzoom": cameraIconMinZoom,
-            "layout": ["icon-image": CameraMarkerZoom.iconImage(glyphFrom: glyphFrom),
-                       "icon-size": CameraMarkerZoom.iconSize(glyphFrom: glyphFrom),
+            "layout": ["icon-image": ["get", "icon"],
+                       "icon-size": CameraMarkerZoom.iconSize(),
                        "icon-allow-overlap": true, "icon-ignore-placement": false,
                        // Булавка — остриём на точке камеры (CameraMarkerLook.anchor).
                        "icon-anchor": ["coalesce", ["get", "anchor"], "center"],
@@ -729,27 +825,9 @@ nonisolated enum EngineMapStyle {
                        // затем тренога, затем «на пути», внизу спокойные. До
                        // 12.10 ключ был 0 у тревоги — она пряталась под соседями.
                        "symbol-sort-key": ["coalesce", ["get", "sort"], 0]],
-            "paint": ["icon-opacity": ["case", ["get", "unconfirmed"], 0.55, 1]],
+            "paint": ["icon-opacity": ["case", ["get", "unconfirmed"], CameraMarkerLook.ghostOpacity, 1]],
         ])
-        var badgeOffset: [Any] = ["match", ["coalesce", ["get", "place"], ""]]
-        for place in CameraMarkerLook.badgePlaces {
-            badgeOffset += [place.key, ["literal", [place.offset.x, place.offset.y]]]
-        }
-        badgeOffset.append(["literal", [9.0, -9.0]])
-        // Пометки поверх значка: «?» у отметки водителей, галочка у своей
-        // камеры. Отдельным слоем — иначе каждая пометка удваивала бы набор
-        // картинок, — и вне раскладки: пометка ничего не вытесняет.
-        out.append([
-            "id": "camera-badges", "type": "symbol", "source": "cameras",
-            "minzoom": cameraIconMinZoom,
-            "filter": ["!=", ["coalesce", ["get", "badge"], ""], ""],
-            "layout": ["icon-image": ["get", "badge"],
-                       "icon-size": CameraMarkerZoom.badgeSize(),
-                       "icon-allow-overlap": true, "icon-ignore-placement": true,
-                       // Правый верх головы булавки или фигуры (CameraMarkerLook.badgeOffset).
-                       "icon-offset": badgeOffset,
-                       "symbol-sort-key": ["coalesce", ["get", "sort"], 0]],
-        ])
+        out.append(badges(CameraMarkerLook.badgeLayer(tier: .path), calm: false))
         // Свежесть отметки водителей (82): «✓ 14:05» — последнее «Стоит»,
         // «14:05?» — только сообщили. Вблизи, не у тревожной (там расстояние).
         out.append([

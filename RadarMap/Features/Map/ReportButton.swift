@@ -28,17 +28,22 @@ import SwiftUI
 
 struct ReportButton: View {
     @Environment(AppEnvironment.self) private var env
-    /// На экране оповещения о камере выбор не встаёт (экран занят камерой):
-    /// тренога уходит сразу, «Отменить» — после.
+    /// Откуда касание: с окна камеры выбор встаёт в самом окне (с 10.12).
     var source: ReportDraft.Source = .phone
     /// Тихий облик (окно камеры на весь экран): не жёлтая — главное там
     /// расстояние, а жёлтая перетягивала взгляд (каркас 6а).
     var quiet = false
+    /// Своя подпись и широкая кнопка вместо «Радар!» — окно камеры на весь
+    /// экран: там «Радар!» рядом со «Скрыть» читался «подтверждаю камеру», и
+    /// тренога вставала на стационарной (10.12).
+    var caption: LocalizedStringKey? = nil
 
     @State private var refusedFlash = false
 
-    /// Сторона кнопки: крупнее «Стопа» рядом — по ней бьют вслепую.
-    static let side: CGFloat = 56
+    /// Кнопки панели поездки — «Стоп» и «Радар!» — одной высоты 52 и r12
+    /// (docs/design_language.md, 4.2); ширина — под слово 15 рядом со значком.
+    static let height: CGFloat = 52
+    static let width: CGFloat = 64
 
     private var draft: ReportDraft { env.reports.draft }
 
@@ -50,8 +55,10 @@ struct ReportButton: View {
             .disabled(draft.isInFlight)
             .motionAnimation(Motion.quick, value: draft.choosing != nil)
             .motionAnimation(.easeOut(duration: 0.25), value: refusedFlash)
-            .accessibilityLabel(Text("Радар!"))
-            .accessibilityHint(Text("Открывает выбор: тренога, пост ДПС или ДТП. Без выбора через 3 секунды — тренога"))
+            .accessibilityLabel(caption.map { Text($0) } ?? Text("Радар!"))
+            .accessibilityHint(caption == nil
+                ? Text("Открывает выбор: тренога, пост ДПС или ДТП. Без выбора через 3 секунды — тренога")
+                : Text("Тренога, пост ДПС или ДТП рядом — не эта камера. Открывает выбор"))
             // VoiceOver пальцем по плиткам не ведёт: для него типы — действия.
             .accessibilityActions {
                 ForEach(ReportKind.chosenOnTheGo) { kind in
@@ -62,30 +69,55 @@ struct ReportButton: View {
             }
     }
 
-    private var label: some View {
+    @ViewBuilder private var label: some View {
+        if let caption { capsule(caption) } else { square }
+    }
+
+    /// Кнопка окна камеры: значок и подпись в строку, высота кнопки карты, r12.
+    private func capsule(_ caption: LocalizedStringKey) -> some View {
+        HStack(spacing: Theme.Space.gap) {
+            if draft.isInFlight || env.reports.awaitingFix {
+                ProgressView().controlSize(.small).tint(ink)
+            } else {
+                Image(systemName: refusedFlash ? "xmark" : Icon.reportRadar)
+                    .font(.dense(15, .bold))
+            }
+            Text(caption)
+                .font(.dense(15, .semibold))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, Theme.Space.edge)
+        .frame(minHeight: Theme.controlSize)
+        .background(refusedFlash ? Theme.textTertiary : Theme.quietFill,
+                    in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+    }
+
+    private var square: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .fill(refusedFlash ? Theme.textTertiary : (quiet ? Theme.quietFill : Theme.action))
             if draft.isInFlight {
                 ProgressView().controlSize(.small).tint(ink)
             } else if env.reports.awaitingFix {
                 // Точка ещё не годна (до 3 с): касание принято, ждём GPS.
-                VStack(spacing: 3) {
+                VStack(spacing: 0) {
                     ProgressView().controlSize(.mini).tint(ink)
                     Text(verbatim: "GPS")
-                        .font(.dense(12, .heavy))
+                        .font(.dense(15, .semibold))
                 }
                 .foregroundStyle(ink)
                 .accessibilityLabel(Text("Ищу GPS"))
             } else {
-                VStack(spacing: 2) {
+                VStack(spacing: 0) {
                     content
                 }
                 .foregroundStyle(refusedFlash ? Theme.onAccentFill : ink)
-                .padding(.horizontal, 3)
             }
         }
-        .frame(width: Self.side, height: Self.side)
+        .frame(width: Self.width, height: Self.height)
     }
 
     private var ink: Color { quiet ? Theme.textPrimary : Theme.onAction }
@@ -100,11 +132,11 @@ struct ReportButton: View {
             // плитка и сменившая слово жёлтая — спрашивали, какая настоящая.
             // Второе касание — тренога сразу; это сказано строкой под плитками.
             Image(systemName: Icon.reportRadar)
-                .font(.dense(19, .bold))
+                .font(.dense(19, .semibold))
             Text("Радар!")
-                .font(.dense(12, .heavy))
+                .font(.dense(15, .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .fixedSize()
         }
     }
 

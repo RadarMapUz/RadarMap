@@ -13,7 +13,8 @@
 //
 //  Показывается ВСЕГДА одна, самая важная: до 08.12 баннер состояния, баннер
 //  доступа, гололёд и подсказки стояли стопкой и закрывали карту, ради
-//  которой приложение и открыли.
+//  которой приложение и открыли. С 10.12 в той же очереди — объявления
+//  поездки: пассажир, семья, пробка впереди и «Куда едем?» (дубль 18).
 //
 
 import SwiftUI
@@ -27,6 +28,16 @@ struct MapNotice {
 
 struct MapStatusBanner: View {
     @Environment(AppEnvironment.self) private var env
+    /// Закрытые крестиком и «что выбрала очередь» — в экранной модели: их
+    /// видят обе роли плашки.
+    let map: MapState
+    /// Справка в покое уступает место (MapCardQueue): выбранная плашка ждёт.
+    var yields = false
+    /// Сторож очереди: ничего не рисует, только пишет в `map.topCardWanted`,
+    /// что выбрала бы очередь, — и пока видимая плашка ждёт. Живёт фоном
+    /// верхней стопки: пустая плашка в стопке не оставила бы рамки, к которой
+    /// можно привязать отслеживание.
+    var reportsOnly = false
     /// На экране новая карта (движок со стилем OpenMapTiles): только она
     /// умеет рисоваться из скачанной области, и только ей есть что предложить.
     var modernMap: Bool = false
@@ -42,14 +53,15 @@ struct MapStatusBanner: View {
     var onHideCamerasError: () -> Void = {}
     /// Карточке «Сегодня гололёд» есть место (верх без манёвра и прибора внизу).
     var weatherAllowed = false
+    /// «Куда едем?» — поездка без маршрута, стоим (WhereToLine); nil — не место.
+    var whereTo: WhereToLine.Actions?
     /// Разовая подсказка или «Батарея садится»; nil — нет.
     var hint: String?
     /// Подсказка действительно встала на экран (а не ждёт старших): только
     /// тогда её можно считать показанной и заводить ей срок.
     var onHintShown: () -> Void = {}
-    /// Что уже закрыли руками. В памяти сцены, а не в Storage: состояния
-    /// недолгие, а лишний ключ в настройках — навсегда.
-    @State private var dismissed: Set<String> = []
+    /// Сколько строка «Пробка впереди» уже простояла на экране (JamLineClock).
+    @State private var jamClock: JamLineClock?
     @State private var isRetrying = false
 
     private var inTrip: Bool { env.location.isTripActive }
@@ -87,7 +99,6 @@ struct MapStatusBanner: View {
     }
 
     var body: some View {
-        let _ = Perf.event(Perf.Name.statusBanner)
         #if DEBUG
         // Перегрев и обрыв связи на симуляторе не воспроизвести, а посмотреть
         // на плашку глазами надо — как и на скриншоты CarPlay (-hideCameraAlert).
@@ -99,15 +110,27 @@ struct MapStatusBanner: View {
         let offline = forcedOffline ? (offlineNotice(online: false) ?? .general)
                                     : offlineNotice(online: env.network.isOnline)
         let wanted = wantedItems(offline: offline)
-            .filter { !dismissed.contains(key($0, offline: offline)) }
-        Group {
-            if let item = MapTopQueue.pick(wanted, inTrip: inTrip) {
-                banner(item, offline: offline)
-                    .id(key(item, offline: offline))
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            .filter { !map.dismissedNotices.contains(key($0, offline: offline)) }
+        let picked = MapTopQueue.pick(wanted, inTrip: inTrip)
+        if reportsOnly {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onChange(of: picked, initial: true) { _, item in
+                    if map.topCardWanted != item { map.topCardWanted = item }
+                }
+        } else {
+            let _ = Perf.event(Perf.Name.statusBanner)
+            let shown = yields ? nil : picked
+            Group {
+                if let item = shown {
+                    banner(item, offline: offline)
+                        .id(key(item, offline: offline))
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .motionAnimation(Motion.standard, value: shown)
         }
-        .motionAnimation(Motion.standard, value: MapTopQueue.pick(wanted, inTrip: inTrip))
     }
 
     private func wantedItems(offline: OfflineNotice?) -> Set<MapTopQueue.Item> {
@@ -128,6 +151,10 @@ struct MapStatusBanner: View {
         if env.thermal.reason == .battery { wanted.insert(.savingBattery) }
         if !env.speedLimits.isReady { wanted.insert(.noLimits) }
         if hint != nil { wanted.insert(.hint) }
+        if env.location.isPassengerSession { wanted.insert(.passenger) }
+        if familyNotice != nil { wanted.insert(.family) }
+        if jamNotice != nil { wanted.insert(.jamAhead) }
+        if whereTo != nil { wanted.insert(.whereTo) }
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-forceOverheated") { wanted.insert(.overheated) }
@@ -215,7 +242,64 @@ struct MapStatusBanner: View {
                   action: (String(localized: "Повторить"), retryLimits))
         case .hint:
             if let hint { HintChip(text: hint).onAppear(perform: onHintShown) }
+        case .passenger:
+            // «Я в такси»: приложение молчит осознанно — человек должен видеть
+            // почему и уметь передумать одним касанием. Тот же путь, что «Я за
+            // рулём» из уведомления: сброс флага, запоминание магнитолы, старт.
+            NoticeLine(symbol: "figure.seated.seatbelt",
+                       title: String(localized: "Вы пассажир — оповещения выключены"),
+                       action: .init(title: String(localized: "Я за рулём"),
+                                     perform: { env.location.confirmDriver() }))
+        case .family:
+            if let text = familyNotice {
+                // «Мама увидит, что вы едете домой» — раз в день. VoiceOver
+                // проговаривает: незрячий водитель тоже должен знать, кому видно.
+                NoticeLine(symbol: "person.2.fill", title: text)
+                    .onAppear { AccessibilityNotification.Announcement(text).post() }
+            }
+        case .jamAhead:
+            if let jam = jamNotice {
+                NoticeLine(symbol: "car.2.fill", tint: Theme.warning, title: jam.jam.bannerTitle)
+                    // Срок идёт, только пока строка на экране: вытеснили —
+                    // задача отменится, отсчёт встанет до возвращения.
+                    .task(id: jam.id) { await showJam(jam.id) }
+                    .onDisappear { jamClock?.stop(now: Date()) }
+            }
+        case .whereTo:
+            if let whereTo { WhereToLine(actions: whereTo) }
         }
+    }
+
+    /// «Мама увидит…» — только в поездке (FamilyShareService ставит её на
+    /// старте поездки домой).
+    private var familyNotice: String? {
+        guard inTrip else { return nil }
+        if let notice = env.family.notice { return notice }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demoFamilyNotice") {
+            return FamilyShare.noticeText(names: ["Мама"])
+        }
+        #endif
+        return nil
+    }
+
+    /// Пробка впереди — поездка без маршрута (с маршрутом её несёт объезд),
+    /// пока её строка не простояла на экране свой срок.
+    private var jamNotice: JamAhead.Notice? {
+        guard inTrip, !env.route.isActive, let notice = env.jamNotice else { return nil }
+        if let clock = jamClock, clock.id == notice.id,
+           clock.isExpired(total: AppConfig.carPlayJamBannerSeconds, now: Date()) { return nil }
+        return notice
+    }
+
+    /// Строка пробки на экране: отсчёт идёт, по сроку — уходит.
+    private func showJam(_ id: Int) async {
+        if jamClock?.id != id { jamClock = JamLineClock(id: id) }
+        jamClock?.start(now: Date())
+        let left = jamClock?.remaining(total: AppConfig.carPlayJamBannerSeconds, now: Date()) ?? 0
+        await Task.pause(seconds: max(0, left))
+        guard !Task.isCancelled else { return }
+        withMotion(Motion.standard) { jamClock?.stop(now: Date()) }
     }
 
     @ViewBuilder
@@ -250,7 +334,7 @@ struct MapStatusBanner: View {
     }
 
     private func dismiss(_ id: String) {
-        withMotion(Motion.quick) { _ = dismissed.insert(id) }
+        withMotion(Motion.quick) { _ = map.dismissedNotices.insert(id) }
     }
 
     private func retryLimits() {

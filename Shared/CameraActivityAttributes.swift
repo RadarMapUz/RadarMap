@@ -19,7 +19,10 @@ nonisolated struct CameraActivityAttributes: ActivityAttributes {
         var minutes: Int
         var cameras: Int
         var score: Int?
-        var fineRisk: Double
+        /// Штрафуемые и все проезды с известным исходом — вердикт словом
+        /// (`CameraVerdict`); денег на плашке нет. nil у старых состояний.
+        var overPasses: Int? = nil
+        var judgedPasses: Int? = nil
     }
 
     nonisolated struct ContentState: Codable, Hashable {
@@ -62,6 +65,9 @@ nonisolated struct CameraActivityAttributes: ActivityAttributes {
         /// Итог поездки — финальный кадр плашки: поездка кончилась, а телефон
         /// на экране блокировки. nil — обычное состояние.
         var finish: TripFinish? = nil
+        /// Ближайшая — свежая отметка водителей (TripodFreshness.isActive):
+        /// янтарный ромб; nil — нет или погасла (графит), у старых состояний тоже.
+        var liveActive: Bool? = nil
         // «Камер вокруг» убрано 19.10: строка «следит за N камерами» была шумом,
         // а неквантованный счётчик слал обновления плашки и в пробке на месте.
     }

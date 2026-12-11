@@ -68,8 +68,8 @@ struct TrafficArrowShape: Shape {
 /// (15 подпись, 13 пояснение), а не 12 панели, под которую она рисовалась.
 struct TrafficLegend: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            Grid(alignment: .leading, horizontalSpacing: Theme.Space.edge, verticalSpacing: Theme.Space.inset) {
                 GridRow {
                     item(1, Text("Свободно"))
                     item(2, Text("Медленно"))
@@ -87,10 +87,10 @@ struct TrafficLegend: View {
     }
 
     private func item(_ level: Int, _ title: Text) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             TrafficSwatch(level: level)
             title
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
@@ -98,10 +98,10 @@ struct TrafficLegend: View {
     }
 
     private func row(_ swatch: TrafficSwatch, _ title: Text) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             swatch
             title
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -118,20 +118,20 @@ struct TrafficTapSheet: View {
         // крестик, высота по содержимому. Заголовок — про участок, а не
         // «Пробки», как у листа балла города.
         MapShortSheet(title: "Участок дороги") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
+                HStack(spacing: Theme.Space.inset) {
                     TrafficSwatch(level: tap.level, usual: tap.usual, arrow: true, width: 34, thickness: 7)
                     Text(title)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(details)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textPrimary)
                 Text(tap.usual ? "По прошлым неделям и модели дороги — не данные сейчас"
                                : "По данным водителей за последние 15 минут")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -198,18 +198,18 @@ struct TrafficLegendSheet: View {
 
     var body: some View {
         MapShortSheet(title: "Пробки") {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 if let score {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                        HStack(spacing: Theme.Space.inset) {
                             TrafficSwatch(level: score.level, usual: score.usual, width: 34, thickness: 7)
                             Text(verbatim: headline(score))
-                                .font(.rounded(19, .semibold))
+                                .font(.ui(19, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Text(score.usual ? "Обычно в это время" : "По данным водителей сейчас")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .accessibilityElement(children: .combine)

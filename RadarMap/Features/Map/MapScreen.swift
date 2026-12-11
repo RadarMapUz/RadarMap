@@ -36,12 +36,15 @@ struct MapScreen: View {
     /// Меряют сами панели; схема переводит их в доли своей высоты.
     @State var topPanelEdge: CGFloat = 0
     @State var bottomPanelEdge: CGFloat = 0
+    /// Верх нижней стопки как есть; кромка — applyBottomEdge.
+    @State var bottomStackTop: CGFloat = 0
     /// Верх нижней карточки предупреждения о камере (в навигации), nil — нет.
     @State var alertCardEdge: CGFloat?
     /// Низ верхней карточки предупреждения (выбор маршрута, 28.K), nil — нет.
     @State var alertTopEdge: CGFloat?
-    /// Панель оповещения на экране (любая из двух кромок есть) — чип камеры молчит.
-    @State var alertPanelShown = false
+    /// Нижняя карточка камеры (навигация) на экране — только смена «есть/нет»:
+    /// кромку body не читает, а этот флаг читает верхняя карточка поездки.
+    @State var alertCardShown = false
     /// Сколько кнопок помещается в колонку справа (TripScreenLayout.columnSlots).
     /// Отдельно от кромок и только при смене: кромки body не читает, а это
     /// число — читает, и писать его на каждый пиксель высоты панели значило
@@ -75,8 +78,6 @@ struct MapScreen: View {
     @Environment(\.scenePhase) var scenePhase
     /// Пикер типа отметки (радар/тренога/пост/ДТП) для выбранной точки.
     @State var reportPoint: MapPoint?
-    /// Поиск сразу с плиткой заведений — «АЗС рядом» из меню «Ещё» без маршрута.
-    @State var searchCategory: Venue.Kind?
     /// Область карты для системных контролов MapKit. Своих в ней не осталось
     /// (компас убран), но scope нужен `Map(scope:)`.
 
@@ -172,6 +173,7 @@ struct MapScreen: View {
             if let coordinate = env.location.currentCoordinate {
                 map.snapToUserOnce(coordinate)   // геопозиция уже известна — сразу к своим камерам
             }
+            followTripOnAppear()
             #if DEBUG
             openScreenFromLaunchArguments()
             // Скриншот-хук: `-demoGhost [late|tight|ok]` — строка «Работа · 9:12 ·
@@ -248,17 +250,13 @@ struct MapScreen: View {
         .sheet(isPresented: $map.showTrafficLegend) {
             TrafficLegendSheet(score: env.traffic.cityScore)
         }
-        .sheet(isPresented: $map.showNearbySheet) {
-            NearbyCamerasSheet(onSelect: { map.focus(on: $0) })
-        }
-        .sheet(isPresented: $map.showSearch, onDismiss: { searchCategory = nil }) {
+        .sheet(isPresented: $map.showSearch) {
             // Без геопозиции кнопки маршрута прячем, как в соседних шитах:
             // мёртвая кнопка, молча закрывающая поиск, хуже её отсутствия.
             // Выбранное место — точкой на карте с её панелью («Маршрут сюда»,
             // «Радар здесь»): раньше карта только сдвигалась, и что выбрано,
             // оставалось угадывать.
-            SearchView(initialCategory: searchCategory,
-                       onSelect: { coordinate, title in
+            SearchView(onSelect: { coordinate, title in
                            map.move(to: coordinate)
                            withMotion(Motion.standard) {
                                map.pressedPoint = MapPoint(coordinate: coordinate, title: title)
@@ -298,14 +296,7 @@ struct MapScreen: View {
             Text("Заезд в маршруте один: новый заменит прежний.")
         }
         .sheet(isPresented: $showRouteCameras) {
-            RouteCamerasSheet(onSelect: { focusInTrip($0) },
-                              onNearby: {
-                                  // Второй лист — после того, как уйдёт первый.
-                                  Task {
-                                      await Task.pause(seconds: 0.45)
-                                      map.showNearbySheet = true
-                                  }
-                              })
+            RouteCamerasSheet(onSelect: { focusInTrip($0) })
         }
         .sheet(isPresented: $showAlongRoute) {
             AlongRouteSheet(onPick: { venue in addStop(venue.point, name: venue.title) })
@@ -412,6 +403,7 @@ struct MapScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { send(.background) }
+            if phase == .active { followTripOnAppear() }
         }
         // Встал вопрос на ходу — меню уходит, первое касание достаётся вопросу.
         .onChange(of: map.roadPrompt) { _, prompt in
@@ -421,16 +413,15 @@ struct MapScreen: View {
         // каждом фиксе (LocationService.onAcceptedFix) — не вью: вью без
         // экрана не живёт, а onChange(locationTick) прямо здесь делал бы весь
         // body зависимым от тика.
-        .onChange(of: env.location.isTripActive) { _, active in
+        .onChange(of: env.location.isTripActive) { was, active in
             send(.tripStateChanged)
+            if DriveCamera.phoneBiasResets(wasTrip: was, isTrip: active) { map.resetZoomBias() }
             // Карта сама встаёт «по ходу движения» на старте и возвращается на
             // север после — но только если человек не выбирал ориентацию сам.
             // Раньше выбор терялся дважды за поездку, молча и поверх нажатой
             // кнопки (plan_app_ui.md, У10).
-            if let next = MapState.orientationOnTripChange(
-                active: active,
-                current: map.orientation,
-                chosenByHand: map.orientationChosenByHand) {
+            // Ручным считается только выбор внутри поездки (MapState).
+            if let next = map.orientationForTripChange(active: active) {
                 map.apply(orientation: next,
                           coordinate: env.location.currentCoordinate,
                           course: env.location.currentCourse, inTrip: active)
@@ -450,6 +441,16 @@ struct MapScreen: View {
     }
 
     // MARK: - Карта
+
+    /// Поездка уже шла, когда экран появился или сцена ожила: смены
+    /// `isTripActive` не было, и без этого карта ехала севером вверх.
+    func followTripOnAppear() {
+        guard let next = MapState.orientationOnAppear(isTripActive: env.location.isTripActive,
+                                                      current: map.orientation,
+                                                      chosenByHand: map.tripHandChoice) else { return }
+        map.apply(orientation: next, coordinate: env.location.currentCoordinate,
+                  course: env.location.currentCourse, inTrip: true)
+    }
 
     /// Тема подложки: авто — по СОЛНЦУ в точке пользователя, не по будильнику.
     /// Прежние часы 6–19 врали дважды в год по часу: в декабре в 18:30 темно,
@@ -541,7 +542,7 @@ struct HintChip: View {
         Text(text)
             .font(.dense(15, .semibold))
             .foregroundStyle(tint)
-            .padding(.vertical, 6)
+            .padding(.vertical, Theme.Space.gap)
             .mapChip()
             .transition(.move(edge: .top).combined(with: .opacity))
     }

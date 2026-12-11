@@ -26,28 +26,28 @@ struct SheetHeader<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: Theme.Space.gap) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 title
-                    .font(.rounded(24, .bold))
+                    .font(.ui(TypeRole.sheetTitle, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let caption {
                     caption
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.top, 6)
-            Spacer(minLength: 8)
+            .padding(.top, Theme.Space.tight)
+            Spacer(minLength: Theme.Space.gap)
             accessory
             switch close {
             case .done:
                 Button(action: onClose) {
                     Text("Готово")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.accent)
                         .tapTarget()
                 }
@@ -83,17 +83,17 @@ struct SheetPage<Content: View, Accessory: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             SheetHeader(title: title, caption: caption, close: close,
                         onClose: { (onClose ?? { dismiss() })() }) { accessory }
-                .padding(.leading, 16)
-                .padding(.trailing, 8)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
+                .padding(.leading, Theme.Space.edge)
+                .padding(.trailing, Theme.Space.gap)
+                .padding(.top, Theme.Space.edge)
+                .padding(.bottom, Theme.Space.gap)
             if scrolls {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) { content }
+                    VStack(alignment: .leading, spacing: Theme.Space.edge) { content }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 24)
+                        .padding(.horizontal, Theme.Space.edge)
+                        .padding(.top, Theme.Space.tight)
+                        .padding(.bottom, Theme.Space.section)
                 }
             } else {
                 content

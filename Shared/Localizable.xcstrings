@@ -8213,6 +8213,54 @@
         }
       }
     },
+    "Звук и сигнал — в меню «…»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звук и сигнал — в меню «…»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz va signal — «…» menyusida"
+          }
+        }
+      }
+    },
+    "Оповещения выключатся, поездка не сохранится": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оповещения выключатся, поездка не сохранится"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogohlantirishlar oʻchadi, safar saqlanmaydi"
+          }
+        }
+      }
+    },
+    "Звук и сигнал": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звук и сигнал"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz va signal"
+          }
+        }
+      }
+    },
     "Звук и баннер при приближении к камере.": {
       "localizations": {
         "ru": {
@@ -16218,6 +16266,22 @@
         }
       }
     },
+    "Рельеф гор на обзоре карты": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рельеф гор на обзоре карты"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritaning umumiy koʻrinishida togʻ relyefi"
+          }
+        }
+      }
+    },
     "Ремень ГРМ": {
       "localizations": {
         "ru": {
@@ -19806,38 +19870,6 @@
         }
       }
     },
-    "без риска штрафов": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "без риска штрафов"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarima xavfisiz"
-          }
-        }
-      }
-    },
-    "без штрафов": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "без штрафов"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarimalarsiz"
-          }
-        }
-      }
-    },
     "больше %lld баллов за камеры не снимаем": {
       "localizations": {
         "ru": {
@@ -22283,6 +22315,23 @@
         }
       }
     },
+    "пробка %@": {
+      "comment": "Подпись на карте у начала пробки впереди по маршруту: длина пробки («пробка 800 м»).",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "пробка %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tirbandlik %@"
+          }
+        }
+      }
+    },
     "пробка впереди": {
       "localizations": {
         "ru": {
@@ -22567,38 +22616,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "reyting %lld"
-          }
-        }
-      }
-    },
-    "риск штрафов %@": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "риск штрафов %@"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarima xavfi %@"
-          }
-        }
-      }
-    },
-    "риск ≈ %@": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "риск ≈ %@"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "xavf ≈ %@"
           }
         }
       }
@@ -34340,6 +34357,22 @@
         }
       }
     },
+    "на ваших дорогах": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "на ваших дорогах"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoʻllaringizda"
+          }
+        }
+      }
+    },
     "Открыть штрафы": {
       "localizations": {
         "ru": {
@@ -35653,6 +35686,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bekor qilinmoqda"
+          }
+        }
+      }
+    },
+    "Увидели треногу — жмите «Радар!». Через 3 с уйдёт сама": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увидели треногу — жмите «Радар!». Через 3 с уйдёт сама"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uch oyoq koʻrdingizmi — «Radar!»ni bosing. 3 soniyada oʻzi ketadi"
           }
         }
       }
@@ -44229,22 +44278,6 @@
         }
       }
     },
-    "Новые камеры на ваших дорогах: %lld": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новые камеры на ваших дорогах: %lld"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yoʻllaringizdagi yangi kameralar: %lld"
-          }
-        }
-      }
-    },
     "Две недели отмечены на карте словом «новая»": {
       "localizations": {
         "ru": {
@@ -44257,22 +44290,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ikki hafta xaritada «yangi» deb belgilanadi"
-          }
-        }
-      }
-    },
-    "промолчите — плашка подождёт": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "промолчите — плашка подождёт"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "javob bermasangiz — xabar kutib turadi"
           }
         }
       }
@@ -45653,18 +45670,18 @@
         }
       }
     },
-    "Все %1$lld %2$@": {
+    "Все поездки · %@": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Все %1$lld %2$@"
+            "value": "Все поездки · %@"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Barcha %1$lld ta safar"
+            "value": "Barcha safarlar · %@"
           }
         }
       }
@@ -47973,18 +47990,18 @@
         }
       }
     },
-    "Камеры нарушений": {
+    "Нарушения": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Камеры нарушений"
+            "value": "Нарушения"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Qoidabuzarlik kameralari"
+            "value": "Qoidabuzarlik"
           }
         }
       }
@@ -51541,18 +51558,18 @@
         }
       }
     },
-    "Шаг %lld из %lld": {
+    "Разрешение %lld из %lld": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Шаг %lld из %lld"
+            "value": "Разрешение %lld из %lld"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld-qadam, jami %lld"
+            "value": "%lld-ruxsat, jami %lld"
           }
         }
       }
@@ -52649,6 +52666,1142 @@
           "stringUnit": {
             "state": "translated",
             "value": "Siz ishdasiz"
+          }
+        }
+      }
+    },
+    "В начале поездки домой — строка «Мама увидит, что вы едете домой» (раз в день), пауза — пункт «Пауза для близких» в меню «…». «Я пассажир» — не видит никто.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В начале поездки домой — строка «Мама увидит, что вы едете домой» (раз в день), пауза — пункт «Пауза для близких» в меню «…». «Я пассажир» — не видит никто."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyga safar boshida — «Onam uyga ketayotganingizni koʻradi» qatori (kuniga bir marta), pauza — «…» menyusidagi «Yaqinlar uchun pauza» bandi. «Men yoʻlovchiman» — hech kim koʻrmaydi."
+          }
+        }
+      }
+    },
+    "В поездке — глаз у времени прибытия, пауза — в меню «…». «Я пассажир» — не видит никто.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В поездке — глаз у времени прибытия, пауза — в меню «…». «Я пассажир» — не видит никто."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safarda — yetib kelish vaqti yonida koʻz belgisi, pauza — «…» menyusida. «Men yoʻlovchiman» — hech kim koʻrmaydi."
+          }
+        }
+      }
+    },
+    "Пауза для близких": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пауза для близких"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaqinlar uchun pauza"
+          }
+        }
+      }
+    },
+    "Время прибытия видят: %@. Пауза — в меню «…».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время прибытия видят: %@. Пауза — в меню «…»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yetib kelish vaqtini koʻrmoqda: %@. Pauza — «…» menyusida."
+          }
+        }
+      }
+    },
+    "Только что отмечали, подождите пару минут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только что отмечали, подождите пару минут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozirgina belgilangan, bir-ikki daqiqa kuting"
+          }
+        }
+      }
+    },
+    "Ваших отметок на карте уже много": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваших отметок на карте уже много"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritada belgilaringiz allaqachon koʻp"
+          }
+        }
+      }
+    },
+    "На сегодня лимит отметок исчерпан": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На сегодня лимит отметок исчерпан"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugungi belgilar limiti tugadi"
+          }
+        }
+      }
+    },
+    "С этой сети слишком много отметок": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С этой сети слишком много отметок"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu tarmoqdan belgilar juda koʻp"
+          }
+        }
+      }
+    },
+    "Только что отмечали — отправлю через пару минут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только что отмечали — отправлю через пару минут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozirgina belgilangan — bir-ikki daqiqadan soʻng yuboraman"
+          }
+        }
+      }
+    },
+    "Уйдёт через пару минут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уйдёт через пару минут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir-ikki daqiqadan soʻng yuboriladi"
+          }
+        }
+      }
+    },
+    "Отметить другое": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметить другое"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boshqasini belgilash"
+          }
+        }
+      }
+    },
+    "Тренога, пост ДПС или ДТП рядом — не эта камера. Открывает выбор": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тренога, пост ДПС или ДТП рядом — не эта камера. Открывает выбор"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaqinda uch oyoq, YPX posti yoki YTH — bu kamera emas. Tanlov ochiladi"
+          }
+        }
+      }
+    },
+    "закроется само": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "закроется само"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oʻzi yopiladi"
+          }
+        }
+      }
+    },
+    "Обычно начинается сама": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обычно начинается сама"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odatda oʻzi boshlanadi"
+          }
+        }
+      }
+    },
+    "Дом, работа, избранное": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дом, работа, избранное"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uy, ish, sevimlilar"
+          }
+        }
+      }
+    },
+    "Камеры вокруг — на карте": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры вокруг — на карте"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofdagi kameralar — xaritada"
+          }
+        }
+      }
+    },
+    "Очистить": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tozalash"
+          }
+        }
+      }
+    },
+    "Вы не раз отмечали здесь треногу — это хранится только на телефоне.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы не раз отмечали здесь треногу — это хранится только на телефоне."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz bu yerda uchoyoqni bir necha bor belgilagansiz — bu faqat telefonda saqlanadi."
+          }
+        }
+      }
+    },
+    "Разные водители в разные дни отмечали здесь треногу.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разные водители в разные дни отмечали здесь треногу."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turli haydovchilar turli kunlarda bu yerda uchoyoqni belgilagan."
+          }
+        }
+      }
+    },
+    "Стоит ли она сейчас, неизвестно.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стоит ли она сейчас, неизвестно."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozir turibdimi — nomaʼlum."
+          }
+        }
+      }
+    },
+    "Голос и камеры": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голос и камеры"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz va kameralar"
+          }
+        }
+      }
+    },
+    "Что значат «Обо всех», «При превышении» и «Без голоса»?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что значат «Обо всех», «При превышении» и «Без голоса»?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Barchasi haqida», «Oshirganda» va «Ovozli xabarsiz» nimani anglatadi?"
+          }
+        }
+      }
+    },
+    "«Обо всех» — голос о каждой камере. «При превышении» — молчит, пока вы в лимите, и говорит о превышении и внезапных точках: передвижной радар, тренога, ДТП. «Без голоса» — панель и вибрация.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Обо всех» — голос о каждой камере. «При превышении» — молчит, пока вы в лимите, и говорит о превышении и внезапных точках: передвижной радар, тренога, ДТП. «Без голоса» — панель и вибрация."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Barchasi haqida» — har bir kamera haqida ovoz. «Oshirganda» — limitda ketayotganingizda jim turadi, tezlik oshganda va kutilmagan nuqtalar haqida aytadi: koʻchma radar, uchoyoq, YTH. «Ovozli xabarsiz» — panel va tebranish."
+          }
+        }
+      }
+    },
+    "Как выключить голос?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как выключить голос?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovozni qanday oʻchirish mumkin?"
+          }
+        }
+      }
+    },
+    "«Без голоса» в «Камеры и звук» — ни слова: камеру показывает панель, отмечает вибрация.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Без голоса» в «Камеры и звук» — ни слова: камеру показывает панель, отмечает вибрация."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Kameralar va ovoz»dagi «Ovozli xabarsiz» — bir soʻz ham yoʻq: kamerani panel koʻrsatadi, tebranish belgilaydi."
+          }
+        }
+      }
+    },
+    "Что значит «?» у отметки?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что значит «?» у отметки?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belgidagi «?» nimani anglatadi?"
+          }
+        }
+      }
+    },
+    "Что делать, если камеры нет или она стоит не там?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что делать, если камеры нет или она стоит не там?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera yoʻq yoki boshqa joyda tursa, nima qilish kerak?"
+          }
+        }
+      }
+    },
+    "Что приложение выучивает само?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что приложение выучивает само?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilova oʻzi nimalarni oʻrganadi?"
+          }
+        }
+      }
+    },
+    "Открыть «Приложение учится»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Приложение учится»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Ilova oʻrganadi»ni ochish"
+          }
+        }
+      }
+    },
+    "Поездка и маршрут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поездка и маршрут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar va yoʻnalish"
+          }
+        }
+      }
+    },
+    "Как начинается поездка?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как начинается поездка?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar qanday boshlanadi?"
+          }
+        }
+      }
+    },
+    "Как начать поездку без Bluetooth?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как начать поездку без Bluetooth?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bluetoothsiz safarni qanday boshlash mumkin?"
+          }
+        }
+      }
+    },
+    "Как выбираются маршрут и погода?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как выбираются маршрут и погода?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻnalish va ob-havo qanday tanlanadi?"
+          }
+        }
+      }
+    },
+    "Открыть «Маршрут и погода»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Маршрут и погода»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Yoʻnalish va ob-havo»ni ochish"
+          }
+        }
+      }
+    },
+    "Данные и телефон": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные и телефон"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maʼlumotlar va telefon"
+          }
+        }
+      }
+    },
+    "Что уходит на сервер?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что уходит на сервер?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serverga nima yuboriladi?"
+          }
+        }
+      }
+    },
+    "Открыть «Конфиденциальность»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Конфиденциальность»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Maxfiylik»ni ochish"
+          }
+        }
+      }
+    },
+    "Без iCloud — «Сохранить копию в файл» в «Истории поездок», на новом телефоне — «Восстановить из файла».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без iCloud — «Сохранить копию в файл» в «Истории поездок», на новом телефоне — «Восстановить из файла»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloudsiz — «Safarlar tarixi»da «Nusxani faylga saqlash», yangi telefonda — «Fayldan tiklash»."
+          }
+        }
+      }
+    },
+    "Что видят близкие?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что видят близкие?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaqinlar nimani koʻradi?"
+          }
+        }
+      }
+    },
+    "Открыть «Близкие видят прибытие»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Близкие видят прибытие»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Yaqinlar kelishni koʻradi»ni ochish"
+          }
+        }
+      }
+    },
+    "Как считаются сроки обслуживания?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как считаются сроки обслуживания?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texnik xizmat muddatlari qanday hisoblanadi?"
+          }
+        }
+      }
+    },
+    "Открыть «Обслуживание»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Обслуживание»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Texnik xizmat»ni ochish"
+          }
+        }
+      }
+    },
+    "Подробнее — в «Помощи»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробнее — в «Помощи»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batafsil — «Yordam»da"
+          }
+        }
+      }
+    },
+    "Длина фраз": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Длина фраз"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ibora uzunligi"
+          }
+        }
+      }
+    },
+    "Коротко": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коротко"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qisqa"
+          }
+        }
+      }
+    },
+    "Подробно": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробно"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batafsil"
+          }
+        }
+      }
+    },
+    "Вибрация у камеры": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вибрация у камеры"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera oldida tebranish"
+          }
+        }
+      }
+    },
+    "Вкл.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вкл."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoqiq"
+          }
+        }
+      }
+    },
+    "Сохранить это место": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить это место"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu joyni saqlash"
+          }
+        }
+      }
+    },
+    "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Har bir kamera haqida aytadi. Ibora uzunligi — pastda: «Avto» shahar va trassani oʻzi ajratadi."
+          }
+        }
+      }
+    },
+    "Говорит о каждой камере. Длина фраз — в Настройках, «Камеры и звук».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Говорит о каждой камере. Длина фраз — в Настройках, «Камеры и звук»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Har bir kamera haqida aytadi. Ibora uzunligi — Sozlamalarda, «Kameralar va ovoz»."
+          }
+        }
+      }
+    },
+    "«Длина фраз» — для режима «Обо всех»: «Авто» сама различает город и трассу, «Коротко» и «Подробно» закрепляют одну длину.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Длина фраз» — для режима «Обо всех»: «Авто» сама различает город и трассу, «Коротко» и «Подробно» закрепляют одну длину."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Ibora uzunligi» — «Barchasi haqida» rejimi uchun: «Avto» shahar va trassani oʻzi ajratadi, «Qisqa» va «Batafsil» bitta uzunlikni qotiradi."
+          }
+        }
+      }
+    },
+    "Суммы — оценка, а не постановления. Штрафы хранятся на телефоне и в вашем iCloud.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суммы — оценка, а не постановления. Штрафы хранятся на телефоне и в вашем iCloud."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summalar — taxmin, qaror emas. Jarimalar telefonda va iCloudʼingizda saqlanadi."
+          }
+        }
+      }
+    },
+    "Суммы — оценка, а не постановления. Штрафы хранятся только на телефоне.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суммы — оценка, а не постановления. Штрафы хранятся только на телефоне."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summalar — taxmin, qaror emas. Jarimalar faqat telefonda saqlanadi."
+          }
+        }
+      }
+    },
+    "Балл поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Балл поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar bali"
+          }
+        }
+      }
+    },
+    "Все разделы": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все разделы"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barcha boʻlimlar"
+          }
+        }
+      }
+    },
+    "Деньги в этот день": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Деньги в этот день"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shu kungi pul"
+          }
+        }
+      }
+    },
+    "У камер в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У камер в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralarda limit ichida"
+          }
+        }
+      }
+    },
+    "обо всех заранее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "обо всех заранее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hammasi haqida oldindan"
+          }
+        }
+      }
+    },
+    "Штрафов нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Штрафов нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jarima yoʻq"
+          }
+        }
+      }
+    },
+    "В пробках": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В пробках"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirbandlikda"
+          }
+        }
+      }
+    },
+    "в пробках из %@ за рулём": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в пробках из %@ за рулём"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rulda oʻtgan %@ ichidan tirbandlikda"
+          }
+        }
+      }
+    },
+    "Без превышений у камер": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без превышений у камер"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralarda tezlik oshirilmagan"
+          }
+        }
+      }
+    },
+    "пока держится": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "пока держится"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hozircha saqlanmoqda"
+          }
+        }
+      }
+    },
+    "Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rul ortidagi hafta: kilometrlar, kameralardagi tezlik oshirishlari va kunlar. Qulf ekranida — safarni boshlash"
+          }
+        }
+      }
+    },
+    "Километры недели и превышения у камер на экране блокировки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Километры недели и превышения у камер на экране блокировки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haftalik kilometrlar va kameralardagi tezlik oshirishlari qulf ekranida"
+          }
+        }
+      }
+    },
+    "проезд в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проезд в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit ichidagi oʻtish"
+          }
+        }
+      }
+    },
+    "проезда в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проезда в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit ichidagi oʻtish"
+          }
+        }
+      }
+    },
+    "поездка подряд без штрафа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "поездка подряд без штрафа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ketma-ket jarimasiz safar"
+          }
+        }
+      }
+    },
+    "поездки подряд без штрафа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "поездки подряд без штрафа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ketma-ket jarimasiz safar"
+          }
+        }
+      }
+    },
+    "Схема развязки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Схема развязки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chorraha sxemasi"
           }
         }
       }

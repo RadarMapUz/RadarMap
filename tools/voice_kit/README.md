@@ -15,7 +15,7 @@ besh yuz metr», «Uch yuz metrdan soʻng, oʻngga buriling». Сейчас их
 
 ### Что записать
 
-`script_uz.csv` — 142 строки, по строке на отрывок:
+`script_uz.csv` — 131 строка, по строке на отрывок:
 
 | колонка | что это |
 |---|---|
@@ -56,7 +56,7 @@ besh yuz metr», «Uch yuz metrdan soʻng, oʻngga buriling». Сейчас их
 | обработка | без компрессии «в кирпич», без реверберации и музыки; лёгкий шумодав допустим, если не «булькает» |
 | помещение | тихое, без эха (вокальная будка или заглушённая комната) |
 
-Сдаётся одна папка со 142 файлами `.wav`. Студия может проверить её сама:
+Сдаётся одна папка со 131 файлом `.wav`. Студия может проверить её сама:
 
 ```sh
 python3 validate.py путь/к/папке
@@ -66,12 +66,14 @@ python3 validate.py путь/к/папке
 мимо −16 больше чем на 3 LU, тишина по краям больше 50 мс, слишком
 короткий или длинный файл) нужно исправить; предупреждения — посмотреть.
 
-Оценка работы: ~142 отрывка, 1,5–2 часа студии с перезаписями.
+Оценка работы: ~131 отрывок, 1,5–2 часа студии с перезаписями.
 
 ## Для владельца: путь от студии до приложения
 
 1. **Сценарий актуален.** Если меняли фразы в коде — `./export_script.sh`
-   (тест `VoiceComposerTests.testScriptCSVMatchesCode` не даст забыть).
+   (пишет `script_uz.csv` и `core_uz.txt`; тесты
+   `VoiceComposerTests.testScriptCSVMatchesCode` и `testCoreListMatchesCode`
+   не дадут забыть).
 2. **Отдать** диктору `script_uz.csv` и раздел выше; договориться о
    чтении аббревиатур (YPX, YTH).
 3. **Принять папку** и проверить: `python3 validate.py папка/` — код выхода 0.
@@ -101,12 +103,46 @@ python3 validate.py путь/к/папке
   фразы записью и молчания не бывает.
 - Звонок в машине — короткий тон вместо фразы, Siri слушает — тишина
   (`promptStyle`), ровно как у синтезатора.
-- Расстояния говорятся записанными ступенями: 50…350 м через 50, 400…900 м
-  через 100, километр, полтора километра.
+- Расстояния говорятся ступенями 50, 100, 200, 300, 400, 500 м и километр —
+  ближайшей **вниз** (названное никогда не больше настоящего: камера не
+  ближе, чем сказал голос), с ошибкой не больше трети (150 м звучит как 100, полтора километра — как
+  километр). Дальше (800–900 м) — фраза целиком синтезатором, точным числом.
+
+## Ядро и ElevenLabs (10.12)
+
+Наборы `voice-uz-female.bundle` / `voice-uz-male.bundle` озвучиваются
+голосами ElevenLabs, и только **ядро** — 69 отрывков из `core_uz.txt`
+(экспорт `VoiceScript.core`, руками не править): типы камер, стороны,
+ступени расстояния, «Marshrutda», хвосты лимита и скорости, числа 1–9,
+десятки и сто, основные манёвры, съезды 1–3, «Tezlik oshirildi» и девять
+служебных фраз. Этого хватает на типичные фразы о камере, манёвры
+«…dan soʻng, chapga/oʻngga buriling» и «Safar boshlandi». Фраза, которой
+нужен хоть один отрывок вне ядра (ряды, пробка, «Haydovchilar belgisi»,
+скорость от 200…), звучит системным синтезатором целиком. Остальные
+отрывки остаются в `script_uz.csv` — их можно дописать студией позже.
+
+Голоса — **Laylo** (женский) и **Farruh** (мужской) из «My Voices»
+аккаунта; модель **Eleven v4**, язык **Uzbek**, stability **70 %**:
+
+```sh
+export ELEVENLABS_API_KEY=…   # в своём терминале, в файлы не писать
+python3 -I synth_elevenlabs.py --voice Laylo --out wav_laylo/ --core --model eleven_v4 --stability 0.7 --estimate
+python3 -I synth_elevenlabs.py --voice Laylo --out wav_laylo/ --core --model eleven_v4 --stability 0.7
+python3 validate.py wav_laylo/ --core
+python3 build_pack.py wav_laylo/ --core --out ../../RadarMap/Resources/Voice/voice-uz-female.bundle \
+    --voice "ElevenLabs: Laylo"
+```
+
+Мужской — то же с `--voice Farruh` и `voice-uz-male.bundle`. С `--core`
+проверка требует только ядро (WAV вне ядра — предупреждение «в набор не
+пойдёт»), а сборка кладёт в набор ровно ядро. Без `--core` — полный
+сценарий, как для студии. Тест `RecordedVoiceTests` считает набор полным,
+если в нём всё ядро и ничего вне сценария.
 
 ## Озвучка нейросетью (Navoiy TTS, 28.M)
 
-До студии набор озвучен нейросетью — **Navoiy TTS** (`aisha-org/navoiy-tts`,
+С 10.12 наборы в выпуске — ElevenLabs по ядру (раздел выше); Navoiy
+остаётся способом озвучить полный сценарий. До этого набор был озвучен нейросетью — **Navoiy TTS** (`aisha-org/navoiy-tts`,
 Apache 2.0): узбекская LLM-часть поверх **CosyVoice2-0.5B** (FunAudioLLM,
 Apache 2.0). Это не заглушка: два набора — `voice-uz-female.bundle` и
 `voice-uz-male.bundle`, оба с `placeholder: false` — едут в выпуск
@@ -177,11 +213,13 @@ python3 make_placeholder.py
 |---|---|
 | `script_uz.csv` | сценарий диктора (выводится из кода, руками не править) |
 | `script_ru.csv` | то же для русского — на будущее, механизм тот же |
+| `core_uz.txt` | ядро — отрывки наборов ElevenLabs (выводится из кода) |
 | `export_script.sh`, `ExportScript.swift` | экспорт сценария из `VoiceEvent`/`VoiceComposer`/`VoiceScript` |
 | `validate.py` | проверка папки записей |
 | `build_pack.py` | сборка пакета AAC + `manifest.json` |
 | `make_placeholder.py` | пакет-заглушка голосом `say` |
 | `synth_navoiy.py` | озвучка сценария нейросетью Navoiy TTS (окружение вне репо) |
+| `synth_elevenlabs.py` | озвучка голосами ElevenLabs (ключ — в окружении) |
 | `demo_phrases.py` | образцы фраз из готового пакета — как склеит приложение |
 | `kit_audio.py` | WAV, громкость (BS.1770), края |
 | `test_*.py` | тесты: `python3 -m unittest` |

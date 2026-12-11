@@ -3,6 +3,11 @@
 
     python3 build_pack.py recordings/ \\
         --out ../../RadarMap/Resources/Voice/voice-uz-female.bundle --voice "Имя диктора"
+    python3 build_pack.py wav_laylo/ --core --out … --voice "ElevenLabs: Laylo"
+
+`--core` — набор только из ядра (core_uz.txt): отрывки вне ядра не нужны и в
+набор не идут, даже если WAV лежат в папке; фразу с ними приложение читает
+синтезатором целиком.
 
 Шаги: проверка папки (validate.py — с ошибками сборка не идёт) → каждый
 отрывок обрезается до 12 мс тишины по краям, выравнивается по громкости
@@ -62,12 +67,17 @@ def sha256(path):
 
 
 def build(directory, script_rows, out, language, voice, placeholder=False,
-          bitrate=DEFAULT_BITRATE, encoder=afconvert, budget=BUDGET_BYTES, check=True):
-    """Собрать пакет в `out`. Возвращает манифест."""
+          bitrate=DEFAULT_BITRATE, encoder=afconvert, budget=BUDGET_BYTES, check=True, core=None):
+    """Собрать пакет в `out`. Возвращает манифест. `core` — только эти отрывки."""
     if check:
-        errors = [i for i in validate.validate(directory, script_rows) if i.level == "ошибка"]
+        errors = [i for i in validate.validate(directory, script_rows, core) if i.level == "ошибка"]
         if errors:
             raise BuildError("проверка не прошла:\n" + "\n".join(map(repr, errors)))
+    if core is not None:
+        missing = set(core) - {row["id"] for row in script_rows}
+        if missing:
+            raise BuildError("ядро не из сценария: %s" % ", ".join(sorted(missing)))
+        script_rows = [row for row in script_rows if row["id"] in core]
     os.makedirs(out, exist_ok=True)
     # Старое — вон: отрывок, убранный из сценария, не должен доехать до
     # приложения в старом файле.
@@ -121,10 +131,13 @@ def main(argv=None):
     parser.add_argument("--voice", required=True, help="кто говорит — для экрана и журнала")
     parser.add_argument("--bitrate", type=int, default=DEFAULT_BITRATE)
     parser.add_argument("--placeholder", action="store_true", help="пакет-заглушка (не диктор)")
+    parser.add_argument("--core", action="store_true", help="только ядро (наборы ElevenLabs)")
+    parser.add_argument("--core-list", default=os.path.join(here, "core_uz.txt"))
     args = parser.parse_args(argv)
     try:
+        core = validate.read_core(args.core_list) if args.core else None
         manifest = build(args.directory, validate.read_script(args.script), args.out, args.language,
-                         args.voice, args.placeholder, args.bitrate)
+                         args.voice, args.placeholder, args.bitrate, core=core)
     except BuildError as error:
         print("сборка не удалась: %s" % error, file=sys.stderr)
         return 1

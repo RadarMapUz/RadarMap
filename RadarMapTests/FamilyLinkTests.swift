@@ -358,7 +358,6 @@ final class FamilyLinkTests: XCTestCase {
                                                lastShown: nil, now: now, calendar: calendar),
                        "экран погашен — строку некому читать, день не тратим")
         XCTAssertTrue(FamilyShare.noticeText(names: ["Мама"]).contains("Мама"))
-        XCTAssertTrue(FamilyShare.watchersText(names: ["Мама", "Дилноза"]).hasSuffix("Мама, Дилноза"))
     }
 
     func testGoingHomeOffer() {

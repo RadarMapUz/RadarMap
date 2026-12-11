@@ -3,8 +3,8 @@
 //  RadarMap
 //
 //  Касание серого ромба места треноги (план 03.12, 4.3): короткий лист —
-//  что это за место, сколько отметок и когда чаще. Тот же MapShortSheet,
-//  что у пробок.
+//  «Здесь часто ставят треногу» и одна фраза словами, без «ключ: значение»
+//  (язык дизайна, 4.8). Тот же MapShortSheet, что у пробок.
 //
 
 import SwiftUI
@@ -14,40 +14,30 @@ struct TripodPlaceSheet: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        MapShortSheet(title: "Частое место треноги") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    Image(uiImage: icon)
-                        .accessibilityHidden(true)
-                    Text(verbatim: caption)
-                        .font(.rounded(15))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Память о прошлом: стоит ли тренога сейчас, неизвестно")
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
+        MapShortSheet(title: "Здесь часто ставят треногу") {
+            HStack(alignment: .top, spacing: RowMetrics.gap) {
+                Image(uiImage: icon)
+                    .accessibilityHidden(true)
+                Text(verbatim: phrase)
+                    .font(.ui(15))
+                    .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                if place.own {
-                    Text("По вашим отметкам — хранится только на телефоне")
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
             .accessibilityElement(children: .combine)
         }
     }
 
-    /// «Отметок за 90 дней: 7 · в разные дни: 4 · чаще утром» — только из данных
-    /// места; без перевеса по времени части про время нет.
-    private var caption: String {
-        let marks = place.own
-            ? String(format: String(localized: "Ваших отметок: %lld"), place.marks)
-            : String(format: String(localized: "Отметок за 90 дней: %lld"), place.marks)
-        var parts = [marks, String(format: String(localized: "в разные дни: %lld"), place.days)]
-        if let peak = TripodHabit.mapLabel(peak: place.peak) { parts.append(peak) }
-        return parts.joined(separator: " · ")
+    /// «Разные водители в разные дни отмечали здесь треногу. Чаще утром.
+    /// Стоит ли она сейчас, неизвестно.» Время — только при перевесе.
+    private var phrase: String {
+        var parts = [place.own
+            ? String(localized: "Вы не раз отмечали здесь треногу — это хранится только на телефоне.")
+            : String(localized: "Разные водители в разные дни отмечали здесь треногу.")]
+        if let peak = TripodHabit.mapLabel(peak: place.peak) {
+            parts.append(peak.prefix(1).uppercased() + peak.dropFirst() + ".")
+        }
+        parts.append(String(localized: "Стоит ли она сейчас, неизвестно."))
+        return parts.joined(separator: " ")
     }
 
     /// Тот же растр, что на карте, в теме листа.

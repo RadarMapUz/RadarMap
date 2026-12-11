@@ -115,11 +115,43 @@ nonisolated enum TripodFreshness {
         }
     }
 
-    /// Метка рисуется приглушённой: никто не подтверждал или сказали «Уже нет».
-    static func isFaded(_ info: Info) -> Bool {
-        guard let trust = info.trust else { return !info.confirmed }
-        return trust == 0 || info.doubted > 0
+    // MARK: - Облик: свежесть и доверие (владелец 09.12)
+
+    /// Последнее событие отметки: последнее независимое «Стоит», иначе создание.
+    static func lastEvent(_ info: Info) -> Date? {
+        if let last = info.lastConfirmed, last.timeIntervalSince1970 > 0 { return last }
+        guard let created = info.created, created.timeIntervalSince1970 > 0 else { return nil }
+        return created
     }
+
+    /// «Если кто-то указал — активная, цветная; потом гаснет, но остаётся».
+    /// Активна, пока с последнего события не прошло `tripodStaleMinutes` и
+    /// после последнего «Стоит» никто независимый не сказал «Уже нет». Без
+    /// времени (старый сервер) — по прежнему правилу: активна подтверждённая.
+    static func isActive(_ info: Info, now: Date) -> Bool {
+        guard info.trust != nil, let last = lastEvent(info) else { return info.confirmed }
+        return info.doubted == 0 && now < last.addingTimeInterval(staleSeconds)
+    }
+
+    /// Когда отметка погаснет по времени; nil — по времени не гаснет (уже
+    /// погасла от «Уже нет» или времени нет).
+    static func fadesAt(_ info: Info) -> Date? {
+        guard info.trust != nil, info.doubted == 0, let last = lastEvent(info) else { return nil }
+        return last.addingTimeInterval(staleSeconds)
+    }
+
+    /// Ближайший момент, когда погаснет хоть одна отметка; nil — гаснуть нечему.
+    static func nextFade(_ infos: [Info], now: Date) -> Date? {
+        infos.compactMap(fadesAt).filter { $0 > now }.min()
+    }
+
+    /// Неподтверждённая — никто независимый не подтверждал: пунктир и «?».
+    /// Это доверие, а не свежесть: от времени не зависит. По флагу сервера, не
+    /// по `trust`: сервер сам опускает trust на ступень после «Уже нет», и
+    /// подтверждённая отметка получила бы пунктир.
+    static func isUnconfirmed(_ info: Info) -> Bool { !info.confirmed }
+
+    private static var staleSeconds: TimeInterval { TimeInterval(AppConfig.tripodStaleMinutes) * 60 }
 
     /// Подпись у значка на крупном масштабе: «✓ 14:05» — последнее «Стоит»,
     /// «14:05?» — только сообщили. Время, а не «N мин»: подпись живёт в
@@ -130,5 +162,20 @@ nonisolated enum TripodFreshness {
         }
         guard let created = info.created, created.timeIntervalSince1970 > 0 else { return "" }
         return NumberFormat.clock(created) + "?"
+    }
+}
+
+extension Camera {
+    /// Свежая отметка водителей (TripodFreshness.isActive): значок янтарный.
+    /// Камера из базы и своя точка — никогда; отметка без полей свежести
+    /// (снимок с диска) — по флагу подтверждения.
+    nonisolated func isActiveLiveMark(now: Date) -> Bool {
+        guard kind.glyph.isLiveMark, let confirmed = mobileConfirmed else { return false }
+        return mobileFresh.map { TripodFreshness.isActive($0, now: now) } ?? confirmed
+    }
+
+    /// Неподтверждённая отметка водителей — пунктир и «?» (доверие, не свежесть).
+    nonisolated var isUnconfirmedLiveMark: Bool {
+        mobileFresh.map(TripodFreshness.isUnconfirmed) ?? isUnconfirmedMobile
     }
 }

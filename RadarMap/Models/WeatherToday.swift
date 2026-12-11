@@ -290,6 +290,15 @@ extension WeatherToday.Window {
         }
     }
 
+    /// Заголовок карточки главного экрана: «Ливень · 6°» — градусы в самой
+    /// карточке, второго чипа погоды рядом нет (docs/design_language.md, 4.1).
+    /// У мороза и жары градусы уже в заголовке.
+    func cardTitle(now: Date, current: Double?, calendar: Calendar = .current) -> String {
+        let head = title(now: now, calendar: calendar)
+        guard let current, hazard != .frost, hazard != .heat else { return head }
+        return head + " · " + WeatherToday.degrees(current)
+    }
+
     /// Части второй строки: «до 10:00», «тормозной путь длиннее».
     func details(now: Date, generated: Date) -> [String] {
         let time = timePhrase(now: now, generated: generated)
@@ -367,6 +376,21 @@ extension WeatherToday.Window {
     /// Вторая строка карточки: «до 10:00 · тормозной путь длиннее».
     func detail(now: Date, generated: Date) -> String {
         details(now: now, generated: generated).joined(separator: " · ")
+    }
+
+    /// Подпись карточки в одну строку — от полной к короткой: сначала без
+    /// источника (Узгидромет), затем одна главная часть. Карточка берёт первую,
+    /// что помещается целиком (MapInfoText), — без переноса «на / дорогах».
+    func detailVariants(now: Date, generated: Date) -> [String] {
+        var parts = details(now: now, generated: generated)
+        guard !parts.isEmpty else { return [] }
+        var variants = [parts.joined(separator: " · ")]
+        if official, parts.count > 1 {
+            parts.removeFirst()
+            variants.append(parts.joined(separator: " · "))
+        }
+        if parts.count > 1 { variants.append(parts[0]) }
+        return variants
     }
 
     /// Фраза голосом при старте поездки: «Сегодня гололёд, до 10:00, тормозной путь длиннее».

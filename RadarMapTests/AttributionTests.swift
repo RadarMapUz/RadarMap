@@ -41,18 +41,8 @@ final class AttributionTests: XCTestCase {
         XCTAssertEqual(DataSource.openMeteo.url.host(), "open-meteo.com")
         XCTAssertEqual(DataSource.openData.url.host(), "data.egov.uz")
         XCTAssertEqual(DataSource.wikipedia.url.host(), "ru.wikipedia.org")
-    }
-
-    /// В навигации угол занят кругом скорости — «i» встаёт над ним, а не под
-    /// ним; в остальных режимах — прямо над нижней панелью.
-    func testAttributionClearsSpeedClusterInNavigation() {
-        XCTAssertEqual(MapAttributionPlacement.lift(speedPlacement: .bottomLeading, isAddingCamera: false),
-                       AppConfig.mapAttributionSpeedLift)
-        XCTAssertGreaterThanOrEqual(AppConfig.mapAttributionSpeedLift, 62 + 10, "круг скорости 62 pt + отступ")
-        XCTAssertEqual(MapAttributionPlacement.lift(speedPlacement: .top, isAddingCamera: false), 0)
-        XCTAssertEqual(MapAttributionPlacement.lift(speedPlacement: .bottomLeading, isAddingCamera: true), 0,
-                       "при добавлении камеры круга скорости нет")
-        XCTAssertEqual(MapMode.navigating.speedPlacement, .bottomLeading)
+        XCTAssertEqual(DataSource.terrainTiles.url.host(), "registry.opendata.aws")
+        XCTAssertFalse(DataSource.map.contains(.terrainTiles), "рельеф — не подпись в углу карты")
     }
 
     /// Абзацы режутся по пустым строкам, отступы и переносы внутри абзаца

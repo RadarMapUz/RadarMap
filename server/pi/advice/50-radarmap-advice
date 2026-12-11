@@ -1,0 +1,3 @@
+#!/bin/sh
+# Советы RadarMap для malinka-bot (/etc/malinka/advice.d/): JSON-строки, один запрос к VPS.
+exec /usr/local/sbin/radarmap-pi-build advice 2>/dev/null

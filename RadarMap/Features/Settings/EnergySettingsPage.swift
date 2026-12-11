@@ -108,7 +108,7 @@ struct EnergySettingsPage: View {
         Form {
             Section {
                 Button { choosesType = true } label: {
-                    RowContent(symbol: EnergyText.symbol(energy), title: String(localized: "Тип машины"),
+                    RowContent(symbol: EnergyText.symbol(energy), tone: energy.tone, title: String(localized: "Тип машины"),
                                titleWeight: .regular,
                                value: settings.needsHybridQuestion ? String(localized: "уточните") : energy.title,
                                valueKind: .choice,
@@ -141,10 +141,6 @@ struct EnergySettingsPage: View {
                 }
             } header: {
                 FormHeader("Автодневник")
-            } footer: {
-                if !settings.carLog {
-                    FormFooter("Выключите — записи останутся на телефоне.")
-                }
             }
 
             if expenses {
@@ -224,8 +220,6 @@ struct EnergySettingsPage: View {
             }
         } header: {
             FormHeader("Заправки и зарядки")
-        } footer: {
-            FormFooter("С журналом «Итоги» показывают реальные траты, а расчёт — второй строкой.")
         }
         .id("journal")
     }
@@ -292,21 +286,21 @@ struct EnergySettingsPage: View {
         let shown = Text(value)
             .foregroundStyle(Theme.textSecondary)
         return Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.inset) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Space.inset) {
                         label
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         shown.fixedSize()
                     }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         label
                         shown.fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }

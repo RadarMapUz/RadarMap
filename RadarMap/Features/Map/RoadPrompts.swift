@@ -51,9 +51,11 @@ enum RoadPromptSources {
     ///
     /// - `yieldsCorridor`: внизу карточка итога или прибытия — мегабайты
     ///   подождут (5.9: больше двух карточек внизу не бывает).
+    /// - `newsAllowed`: «новым камерам» есть место в общей очереди справки
+    ///   (MapCardQueue); иначе ждут — срока у них нет.
     static func candidates(env: AppEnvironment, map: MapState, now: Date, voiceOver: Bool,
                            speedKmh: Double, yieldsCorridor: Bool,
-                           freesActionBar: Bool) -> [Candidate] {
+                           freesActionBar: Bool, newsAllowed: Bool = true) -> [Candidate] {
         var result: [Candidate] = []
         func clock(_ id: String) -> RoadPromptClock { map.promptClocks[id] ?? RoadPromptClock() }
         func preempted(_ id: String) -> Bool { clock(id).preempted }
@@ -65,14 +67,19 @@ enum RoadPromptSources {
         switch env.reports.draft.phase {
         case .choosing, .sending:
             // Не «вытеснен» никогда: под оповещением срок выбора стоит
-            // (ReportFlow.pauseChoice), и после него выбор возвращается.
+            // (ReportFlow.pauseClocks), и после него выбор возвращается.
             result.append(Candidate(kind: .ownTouch, id: "own-\(serial)"))
         case .sent(let sent):
             let id = "own-\(serial)-sent"
             result.append(Candidate(kind: .ownTouch, id: id, remaining: sent.undoUntil.timeIntervalSince(now),
                                     preempted: preempted(id)))
         case .idle:
-            break
+            // «Не ушло» с причиной отказа сервера — сообщение на секунды.
+            if let notice = env.reports.notice {
+                let id = "own-\(notice.serial)-failed"
+                result.append(Candidate(kind: .ownTouch, id: id, remaining: notice.until.timeIntervalSince(now),
+                                        preempted: preempted(id)))
+            }
         }
 
         // «Без звука · Вернуть»: пока звук выключен и плашку не сняли. Срок —
@@ -86,7 +93,7 @@ enum RoadPromptSources {
         // «Новые камеры на ваших дорогах: N» — только в покое (без поездки и
         // маршрута), ждёт сколько угодно; уходит касанием «Показать» или
         // «Не сейчас» (RoadMemoryService.markPlaqueSeen).
-        if freesActionBar, !env.location.isTripActive, let key = env.roadMemory.plaqueKey {
+        if freesActionBar, newsAllowed, !env.location.isTripActive, let key = env.roadMemory.plaqueKey {
             result.append(Candidate(kind: .newCameras, id: "news-\(key)"))
         }
 
@@ -140,7 +147,7 @@ enum RoadPromptSources {
                 room: map.columnRoom, cardHeight: map.corridorCardHeight,
                 shown: map.roadPrompt?.id == id,
                 freed: freesActionBar ? map.actionBarHeight : 0,
-                fixed: AppConfig.mapColumnFixedButtons(navigating: env.location.isTripActive && env.route.isActive))
+                fixed: AppConfig.mapColumnFixedButtons)
             if RouteCorridor.shouldOffer(situation, offer: pending.offer), fits {
                 result.append(Candidate(kind: .corridor, id: id, preempted: preempted(id)))
             }
@@ -184,6 +191,8 @@ struct RoadPromptDriver: View {
     var blocked: Bool
     var yieldsCorridor: Bool
     var freesActionBar: Bool
+    /// «Новые камеры» — справка: ждут, пока над картой другая (MapCardQueue).
+    var newsAllowed = true
     /// Нижний слот занят прибытием, итогом поездки или «Похоже, вы едете»:
     /// вопросы младше ждут (MapBottomSlot.promptFloor).
     var floor: RoadPromptPolicy.Kind? = nil
@@ -199,6 +208,9 @@ struct RoadPromptDriver: View {
         let shown: RoadPromptShown?
         /// Экран занят: выбор типа держит срок.
         let covered: Bool
+        /// Окно камеры на весь экран само показывает выбор и «Отменить»
+        /// (ApproachAlertView): их часы идут.
+        let hostedOverAlert: Bool
         let expired: [Ref]
         let pending: Set<String>
     }
@@ -214,10 +226,15 @@ struct RoadPromptDriver: View {
         let speed = env.location.speedKmh
         let candidates = RoadPromptSources.candidates(
             env: env, map: map, now: now, voiceOver: voiceOver, speedKmh: speed,
-            yieldsCorridor: yieldsCorridor, freesActionBar: freesActionBar)
-        let covered = RoadPromptPolicy.cameraCovers(approaching: env.location.isApproachingCamera,
-                                                    cameraID: env.location.nearestCamera?.id,
-                                                    dismissedID: dismissedApproachID) || blocked
+            yieldsCorridor: yieldsCorridor, freesActionBar: freesActionBar, newsAllowed: newsAllowed)
+        let cameraCovers = RoadPromptPolicy.cameraCovers(approaching: env.location.isApproachingCamera,
+                                                         cameraID: env.location.nearestCamera?.id,
+                                                         dismissedID: dismissedApproachID)
+        let covered = cameraCovers || blocked
+        let hostedOverAlert = cameraCovers && !blocked
+            && ApproachAlertView.Layout.current(isTripActive: env.location.isTripActive,
+                                                hasRoute: env.route.isActive,
+                                                isBuildingRoute: env.route.isBuilding).coversMap
         let outcome = RoadPromptPolicy.decide(
             candidates,
             covered: covered,
@@ -227,6 +244,7 @@ struct RoadPromptDriver: View {
         let decision = Decision(
             shown: outcome.shown.map { RoadPromptShown(kind: $0.kind, id: $0.id) },
             covered: covered,
+            hostedOverAlert: hostedOverAlert,
             expired: outcome.expired.compactMap { id in kinds[id].map { Ref(kind: $0, id: id) } },
             pending: Set(candidates.map(\.id)))
         Color.clear
@@ -242,14 +260,19 @@ struct RoadPromptDriver: View {
                 if let current = map.roadPrompt { preempt(current, at: Date()) }
                 map.roadPrompt = nil
                 // Без экрана держать выбор некому: срок снова идёт.
-                env.reports.resumeChoice()
+                env.reports.resumeClocks()
             }
     }
 
     private func apply(_ decision: Decision) {
         let now = Date()
-        // Выбор типа под оповещением не виден — его срок стоит, пока экран занят.
-        if decision.covered { env.reports.pauseChoice(now: now) } else { env.reports.resumeChoice(now: now) }
+        // Выбор типа и «Отменить» под оповещением не видны — их часы стоят,
+        // пока экран занят; окно на весь экран показывает их само.
+        if decision.covered, !decision.hostedOverAlert {
+            env.reports.pauseClocks(now: now)
+        } else {
+            env.reports.resumeClocks(now: now)
+        }
         for ref in decision.expired { expire(ref) }
         let expiredIDs = Set(decision.expired.map(\.id))
         if map.roadPrompt != decision.shown {
@@ -370,7 +393,8 @@ enum RoadPromptContent {
         case .late:         return late(env, timer: timer, onShare: onLateShare)
         case .corridor:     return corridor(env)
         case .muteNotice:   return muteNotice(env, map: map, timer: timer)
-        case .newCameras:   return newCameras(env, map: map)
+        // Справка, а не вопрос: своей карточкой (CameraNewsCard).
+        case .newCameras:   return nil
         }
     }
 
@@ -395,27 +419,6 @@ enum RoadPromptContent {
             timer: timer)
     }
 
-    // «Новые камеры на ваших дорогах: N» — справка в покое; список — тот же
-    // экран, что в «Итогах» (CameraNewsPage).
-    private static func newCameras(_ env: AppEnvironment, map: MapState) -> RoadPromptModel? {
-        let count = env.roadMemory.plaqueItems.count
-        guard count > 0 else { return nil }
-        return RoadPromptModel(
-            glyph: .symbol(Icon.cameras, tint: Theme.Icon.camera),
-            question: String(format: String(localized: "Новые камеры на ваших дорогах: %lld"), count),
-            detail: String(localized: "Две недели отмечены на карте словом «новая»"),
-            silence: String(localized: "промолчите — плашка подождёт"),
-            actions: [
-                .init(id: "show", title: String(localized: "Показать"), symbol: "chevron.right", style: .agree,
-                      perform: {
-                          env.roadMemory.markPlaqueSeen()
-                          map.showCameraNews = true
-                      }),
-                .init(id: "later", title: String(localized: "Не сейчас"), touch: .cancel,
-                      perform: { withMotion(Motion.standard) { env.roadMemory.markPlaqueSeen() } }),
-            ])
-    }
-
     /// «Промолчите — ничего не отправлю» — общее для вопросов, где молчание — не ответ.
     private static var silentNothing: String { String(localized: "промолчите — ничего не отправлю") }
 
@@ -435,8 +438,10 @@ enum RoadPromptContent {
                 thanks()
             }
             let fresh = mobile.freshness(for: camera.id)
+            let active = mobile.reports.first { $0.id == camera.id }?.isActiveLiveMark(now: .now) ?? false
+            let emblem = CameraEmblemColors(camera.kind.glyph, alert: false, active: active)
             return RoadPromptModel(
-                glyph: .coin(camera.kind.glyph, fill: camera.kind.tint, ink: camera.kind.glyphTint),
+                glyph: .coin(camera.kind.glyph, fill: emblem.fill, ink: emblem.ink, rim: emblem.rim),
                 question: question.title,
                 detail: fresh.flatMap { TripodFreshness.card($0, now: Date()) },
                 silence: silentNothing,
@@ -485,8 +490,9 @@ enum RoadPromptContent {
     }
 
     // Своё «Отметить»: выбор типа, затем «Отменить». Сроки, отправку и голос
-    // ведёт ReportFlow — здесь только облик черновика.
-    private static func ownTouch(_ env: AppEnvironment) -> RoadPromptModel? {
+    // ведёт ReportFlow — здесь только облик черновика. Тот же облик — в окне
+    // камеры на весь экран (ApproachAlertView): под ним панели поездки не видно.
+    static func ownTouch(_ env: AppEnvironment) -> RoadPromptModel? {
         let flow = env.reports
         switch flow.draft.phase {
         case .choosing(_, let deadline, let silence):
@@ -515,8 +521,7 @@ enum RoadPromptContent {
             return RoadPromptModel(
                 glyph: .symbol("checkmark.circle.fill", tint: Theme.success),
                 question: ReportWords.marked(sent.kind),
-                detail: sent.queued ? String(localized: "Уйдёт, когда появится связь")
-                                    : String(localized: "Увидят другие водители"),
+                detail: ReportWords.sentDetail(sent),
                 silence: String(localized: "промолчите — отметка останется"),
                 actions: flow.canUndo() ? [
                     .init(id: "undo", title: String(localized: "Отменить"), symbol: "arrow.uturn.backward",
@@ -533,7 +538,13 @@ enum RoadPromptContent {
                 question: ReportWords.sending(kind),
                 silence: String(localized: "отметка уходит — ничего нажимать не нужно"))
         case .idle:
-            return nil
+            guard let notice = flow.notice else { return nil }
+            return RoadPromptModel(
+                glyph: .symbol("exclamationmark.circle.fill", tint: Theme.warning),
+                question: notice.text,
+                detail: String(localized: "Отметка не ушла"),
+                silence: String(localized: "закроется само"),
+                timer: .init(deadline: notice.until, total: AppConfig.reportFailureNoticeSeconds, ownTouch: true))
         }
     }
 
@@ -640,7 +651,11 @@ struct RoadPromptStandalone: View {
 
     var body: some View {
         Group {
-            if let shown = map.roadPrompt, !tripBarShown || !TripLiveBar.morphs(shown.kind),
+            if let shown = map.roadPrompt, shown.kind == .newCameras, !tripBarShown {
+                CameraNewsCard(map: map)
+                    .id(shown.id)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let shown = map.roadPrompt, !tripBarShown || !TripLiveBar.morphs(shown.kind),
                let model = RoadPromptContent.model(for: shown, env: env, map: map, voiceOver: voiceOver,
                                                    onLateShare: onLateShare) {
                 RoadPromptPanel { RoadPromptCard(model: model) }
@@ -652,6 +667,36 @@ struct RoadPromptStandalone: View {
             }
         }
         .motionAnimation(Motion.standard, value: map.roadPrompt)
+    }
+}
+
+/// «Новые камеры на ваших дорогах: N» — справка в покое (MapInfoCard), не
+/// вопрос: «Показать» открывает тот же список, что в «Итогах» (CameraNewsPage),
+/// крестик — «Не сейчас». Оба ответа гасят плашку до следующей пачки
+/// (RoadMemoryService.markPlaqueSeen).
+struct CameraNewsCard: View {
+    @Environment(AppEnvironment.self) private var env
+    let map: MapState
+
+    var body: some View {
+        let count = env.roadMemory.plaqueItems.count
+        if count > 0 {
+            MapInfoCard(action: .init(title: String(localized: "Показать"), perform: {
+                            env.roadMemory.markPlaqueSeen()
+                            map.showCameraNews = true
+                        }),
+                        closeLabel: "Не сейчас",
+                        onClose: { withMotion(Motion.standard) { env.roadMemory.markPlaqueSeen() } }) {
+                MapInfoGlyph(symbol: Icon.cameras, tint: Theme.Icon.camera)
+            } texts: {
+                // Число — в заголовке: длинное «Yoʻllaringizdagi yangi kameralar: 2»
+                // на SE рядом с кнопкой обрезалось бы ровно на нём.
+                MapInfoText(title: String(format: String(localized: "Новые камеры: %lld"), count),
+                            titleLines: 2,
+                            details: [String(localized: "на ваших дорогах")])
+            }
+            .accessibilityHint(Text("Две недели отмечены на карте словом «новая»"))
+        }
     }
 }
 

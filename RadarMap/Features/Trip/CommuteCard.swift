@@ -21,12 +21,13 @@ struct CommuteCard: View {
     var crowdUsual: TimeInterval? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
             if let usual = summary.usual {
                 usualBlock(usual)
                 Divider().overlay(Theme.stroke)
                 lastTrip
                 if let best = summary.best {
+                    Divider().overlay(Theme.stroke)
                     CommuteAdvice(best: best, usual: usual)
                 }
             } else {
@@ -42,22 +43,22 @@ struct CommuteCard: View {
     // MARK: Обычно
 
     private func usualBlock(_ usual: TimeInterval) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text("Обычно")
-                .font(.rounded(12, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(Formatting.duration(usual))
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             if let range = summary.range {
                 Text(Self.rangeLine(range))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(Self.sampleLine(summary))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -67,11 +68,11 @@ struct CommuteCard: View {
     /// крупном шрифте — столбиком, чтобы фраза не обрезалась.
     private var lastTrip: some View {
         let when = Text(Self.whenLine(summary.last))
-            .font(.rounded(12))
+            .font(.ui(12))
             .monospacedDigit()
             .foregroundStyle(Theme.textSecondary)
         let verdict = Text(Self.verdictPhrase(summary))
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Self.verdictTint(summary))
             .fixedSize(horizontal: false, vertical: true)
         let duration = Text(Formatting.duration(summary.last.duration))
@@ -79,35 +80,35 @@ struct CommuteCard: View {
             .monospacedDigit()
             .foregroundStyle(Theme.textPrimary)
         return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) { when; verdict }
-                Spacer(minLength: 8)
+            HStack(alignment: .center, spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) { when; verdict }
+                Spacer(minLength: Theme.Space.gap)
                 duration.fixedSize()
             }
-            VStack(alignment: .leading, spacing: 3) { when; duration; verdict }
+            VStack(alignment: .leading, spacing: Theme.Space.tight) { when; duration; verdict }
         }
     }
 
     /// Мало поездок: крупно — последняя, ниже — сколько ещё до «обычно».
     private var firstTrips: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(Self.whenLine(summary.last))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
             Text(Formatting.duration(summary.last.duration))
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             if let crowdUsual {
                 // Чужое «обычно» — с названным источником, своё его сменит.
                 Text(Self.crowdLine(crowdUsual))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(Self.untilUsualLine(summary))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -236,25 +237,21 @@ struct CommuteAdvice: View {
     let usual: TimeInterval
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            IconBadge(symbol: "lightbulb.fill", tint: Theme.success, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                // Число не отрывается от «мин» (unbreakable): «на 7 / мин» через
-                // перенос читалось как две разные вещи.
-                Text(Self.line(best, usual: usual))
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(String(format: String(localized: "По %lld поездкам с выездом в это время"), best.trips))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        // Обычная строка карточки, без лампочки и вложенной плашки: совет —
+        // такой же факт, как время в пути (docs/design_language.md, 4.9).
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+            // Число не отрывается от «мин» (unbreakable): «на 7 / мин» через
+            // перенос читалось как две разные вещи.
+            Text(Self.line(best, usual: usual))
+                .font(.ui(15, .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(String(format: String(localized: "По %lld поездкам с выездом в это время"), best.trips))
+                .font(.ui(15))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.quietFill,
-                    in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
     }
 
     /// «Лучше выезжать в 18:00 — обычно 45 мин, на 7 мин быстрее»; экономия —

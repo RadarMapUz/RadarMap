@@ -41,12 +41,12 @@ struct SharePreviewSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Space.edge) {
                 preview
                 formatPicker
                 shareButton
             }
-            .padding(20)
+            .padding(Theme.Space.edge)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background)
             .navigationTitle("Поделиться")
@@ -74,15 +74,15 @@ struct SharePreviewSheet: View {
             Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1))
                 .frame(maxHeight: .infinity)
                 .transition(.opacity)
         } else {
             // Место под картинку держим заранее: без этого экран прыгает,
             // когда рендер заканчивается.
-            RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 .fill(Theme.surface)
                 .overlay(ProgressView().tint(Theme.accent))
                 .aspectRatio(format.size.width / format.size.height, contentMode: .fit)

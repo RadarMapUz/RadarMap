@@ -366,6 +366,21 @@ final class CarPlaySearchEntryTests: XCTestCase {
         XCTAssertTrue(taps.begin(CarPlayTapGuard.routeKey(place)))
         XCTAssertFalse(taps.begin(CarPlayTapGuard.routeKey(place)))
     }
+
+    /// Плитка «Поиска на ходу»: тема машины главнее, неизвестная — по дню
+    /// карты; ночью никогда не светлый тинт.
+    func testMovingTileFollowsTheCarTheme() {
+        let tone = IconTone.blue
+        let day = (tone.fillPair.light, tone.glyphPair.light), night = (tone.fillPair.dark, tone.glyphPair.dark)
+        func tile(_ car: Bool?, _ daylight: Bool) -> (UInt32, UInt32) {
+            let t = E.movingTile(tone, carIsDark: car, isDaylight: daylight)
+            return (t.plate, t.glyph)
+        }
+        XCTAssertTrue(tile(true, true) == night, "тёмная машина днём — ночная плитка")
+        XCTAssertTrue(tile(false, false) == day, "светлая машина ночью — дневная плитка")
+        XCTAssertTrue(tile(nil, false) == night, "тема машины неизвестна, ночь — ночная плитка")
+        XCTAssertTrue(tile(nil, true) == day, "тема машины неизвестна, день — дневная плитка")
+    }
 }
 
 /// Свой индекс на запросах из машины: письменности, длина, язык.

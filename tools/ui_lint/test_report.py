@@ -38,7 +38,7 @@ class SnapTests(unittest.TestCase):
 class MeasureTests(unittest.TestCase):
     def test_counts_fonts_by_step_area_and_weight(self):
         root = project({"RadarMap/Features/Fines/A.swift":
-                        ".font(.rounded(11)) .font(.dense(13, .semibold))\n"
+                        ".font(.ui(11)) .font(.dense(13, .semibold))\n"
                         ".font(.denseNumeral(30, .heavy))\n",
                         "RadarMap/CarPlay/B.swift": ".font(.numeral(17, .bold))\n"})
         m = report.measure(root)
@@ -52,7 +52,7 @@ class MeasureTests(unittest.TestCase):
 
     def test_comment_lines_are_skipped(self):
         root = project({"RadarMap/Features/Map/A.swift":
-                        "// .font(.rounded(12)) cornerRadius: 8 .easeOut(duration: 1)\n"
+                        "// .font(.ui(12)) cornerRadius: 8 .easeOut(duration: 1)\n"
                         "    // .buttonStyle(.plain)\n"})
         m = report.measure(root)
         self.assertEqual(m["fonts_total"], 0)

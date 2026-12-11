@@ -16,16 +16,16 @@ extension TripStatsSheet {
     /// «‹ 30 ноя – 6 дек ▾ ›»: дата синяя — она нажимается и открывает
     /// календарь; стрелки листают окна.
     var periodNavigator: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             navArrow("chevron.left", enabled: true) { step(-1) }
             Button { path.append(.calendar) } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Theme.Space.tight) {
                     Text(period.rangeTitle(containing: anchor))
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .contentTransition(.numericText())
                         .motionAnimation(Motion.quick, value: anchor)
                     Image(systemName: "chevron.down")
-                        .font(.rounded(12, .bold))
+                        .font(.ui(12, .bold))
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Theme.accent)
@@ -37,14 +37,14 @@ extension TripStatsSheet {
             // Вперёд из текущего периода некуда: будущего в статистике нет.
             navArrow("chevron.right", enabled: period.canGoForward(from: anchor)) { step(1) }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Theme.Space.tight)
     }
 
     func navArrow(_ symbol: String, enabled: Bool,
                   action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.rounded(15, .bold))
+                .font(.ui(15, .bold))
                 .foregroundStyle(enabled ? Theme.accent : Theme.textTertiary)
                 .frame(width: Theme.controlSize, height: Theme.controlSize)
                 .contentShape(Rectangle())
@@ -73,11 +73,11 @@ extension TripStatsSheet {
     @ViewBuilder var windowNotice: some View {
         if autoShifted, let text = ItogiWindow.notice(period: period, shown: anchor, now: Date()) {
             Text(text)
-                .font(.rounded(12, .medium))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Theme.Space.tight)
         }
     }
 
@@ -86,7 +86,7 @@ extension TripStatsSheet {
         if let first = lifetimeFacts?.firstDay {
             Text(String(format: String(localized: "с %@"),
                         first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale))))
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
         }

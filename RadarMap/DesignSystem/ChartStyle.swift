@@ -24,8 +24,7 @@ enum ChartStyle {
     /// Вторая серия (сравнение, «обычно») — пунктиром.
     static let reference = Theme.textTertiary
 
-    static let barRadius: CGFloat = 5
-    static let axisFont = Font.rounded(12, .semibold)
+    static let axisFont = Font.ui(12, .semibold)
     static let axisColor = Theme.textTertiary
     static let valueFont = Font.numeral(12, .semibold).monospacedDigit()
     static let markDiameter: CGFloat = 5

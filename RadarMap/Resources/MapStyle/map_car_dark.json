@@ -634,10 +634,6 @@
     ]
    ]
   },
-  "highway-shield": {
-   "text-color": "#a9afb9",
-   "text-halo-color": "#0f1215"
-  },
   "highway-trunk": {
    "line-color": [
     "interpolate",

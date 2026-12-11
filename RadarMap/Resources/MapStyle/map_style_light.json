@@ -13301,6 +13301,262 @@
   },
   {
    "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    2
+   ],
+   "id": "radar-speed-bump",
+   "layout": {
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+    "icon-image": "speed-bump",
+    "icon-pitch-alignment": "map",
+    "icon-rotate": [
+     "get",
+     "bearing"
+    ],
+    "icon-rotation-alignment": "map",
+    "icon-size": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.0278528
+       ]
+      ]
+     ],
+     17,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.0557056
+       ]
+      ]
+     ],
+     18,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.1114112
+       ]
+      ]
+     ],
+     19,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.2228224
+       ]
+      ]
+     ],
+     20,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.4456448
+       ]
+      ]
+     ]
+    ]
+   },
+   "minzoom": 16,
+   "paint": {
+    "icon-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0,
+     16.3,
+     1
+    ]
+   },
+   "source": "radar",
+   "source-layer": "points",
+   "type": "symbol"
+  },
+  {
+   "filter": [
     "all",
     [
      "==",
@@ -15137,6 +15393,49 @@
    },
    "source": "openmaptiles",
    "source-layer": "poi",
+   "type": "symbol"
+  },
+  {
+   "id": "radar-exit-sign",
+   "layout": {
+    "icon-image": "sign-board",
+    "icon-text-fit": "both",
+    "icon-text-fit-padding": [
+     3,
+     6,
+     3,
+     6
+    ],
+    "text-field": [
+     "get",
+     "text"
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-line-height": 1.15,
+    "text-max-width": 14,
+    "text-padding": 8,
+    "text-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15,
+     10.5,
+     18,
+     12.5
+    ]
+   },
+   "minzoom": 15,
+   "paint": {
+    "text-color": "#FFFFFF"
+   },
+   "source": "radar",
+   "source-layer": "signs",
    "type": "symbol"
   },
   {
@@ -17680,9 +17979,16 @@
    ],
    "id": "highway-shield",
    "layout": {
-    "icon-image": "road_{ref_length}",
+    "icon-image": "sign-board",
     "icon-rotation-alignment": "viewport",
     "icon-size": 1,
+    "icon-text-fit": "both",
+    "icon-text-fit-padding": [
+     1.5,
+     4,
+     1.5,
+     4
+    ],
     "symbol-placement": {
      "base": 1,
      "stops": [
@@ -17701,7 +18007,7 @@
     "text-font": [
      "Noto Sans Bold"
     ],
-    "text-letter-spacing": 0.1,
+    "text-letter-spacing": 0.04,
     "text-max-angle": 15,
     "text-padding": 50,
     "text-rotation-alignment": "viewport",
@@ -17726,10 +18032,8 @@
    },
    "minzoom": 8,
    "paint": {
-    "text-color": "#2d3036",
-    "text-halo-blur": 0.6,
-    "text-halo-color": "#ffffff",
-    "text-halo-width": 2.0
+    "text-color": "#FFFFFF",
+    "text-halo-width": 0
    },
    "source": "openmaptiles",
    "source-layer": "transportation_name",

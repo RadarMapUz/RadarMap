@@ -916,9 +916,6 @@
     "#d6d9de"
    ]
   },
-  "highway-shield": {
-   "text-color": "#3a3e45"
-  },
   "highway-trunk": {
    "line-color": [
     "interpolate",

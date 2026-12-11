@@ -534,8 +534,16 @@ class LandmarkTests(unittest.TestCase):
         landmark = self.layers()["poi-landmark"]
         text = json.dumps(landmark["filter"])
         self.assertNotIn("rank", text)
-        for kind in ("stadium", "attraction", "mall", "marketplace", "theme_park"):
+        for kind in ("stadium", "mall", "marketplace", "theme_park"):
             self.assertIn(f'"{kind}"', text)
+        # Достопримечательность — только с z15: класс не отличает телебашню
+        # от «Столярных мастерских», на обзоре города она была бы шумом.
+        self.assertNotIn('"attraction"', text)
+        sight = self.layers()["poi-sight"]
+        self.assertIn('"attraction"', json.dumps(sight["filter"]))
+        self.assertEqual(sight["minzoom"], make_style.SIGHT_FROM)
+        self.assertGreater(make_style.SIGHT_FROM, make_style.LANDMARK_FROM)
+        self.assertFalse(sight["layout"]["text-optional"])
         self.assertNotIn('"place_of_worship"', text, "мечетей сотни — ориентиром машины их берёт poi-level-1")
         # Значок меняет приложение по тому же токену, что у рядов мест.
         self.assertEqual(landmark["layout"]["icon-image"], "{class}_11")
@@ -548,12 +556,13 @@ class LandmarkTests(unittest.TestCase):
         for theme in self.styles:
             ids = self.ids(theme)
             # Позже в списке — раньше в раскладке (движок идёт с конца).
-            for layer_id in ("poi-landmark", "poi-railway"):
+            for layer_id in ("poi-sight", "poi-landmark", "poi-railway"):
                 self.assertGreater(ids.index(layer_id), ids.index("highway-name-major"), layer_id)
                 self.assertGreater(ids.index(layer_id), ids.index("place-other"), layer_id)
                 # Заслонки маршрута приложение ставит сразу над щитами трасс.
                 self.assertLess(ids.index(layer_id), ids.index("highway-shield"), layer_id)
             self.assertGreater(ids.index("poi-railway"), ids.index("poi-landmark"), "метро раньше ТЦ")
+            self.assertGreater(ids.index("poi-landmark"), ids.index("poi-sight"), "ТЦ раньше достопримечательности")
             self.assertLess(ids.index("poi-metro-entrance"), ids.index("highway-name-minor"), "вход — ниже улиц")
             self.assertLess(ids.index("place-other"), ids.index("place-village"), "город и посёлок — над всем")
 
@@ -936,8 +945,9 @@ class MergedLayersTests(unittest.TestCase):
     # Потолок числа слоёв: было 165 днём и 166 ночью (ночью — свечение магистрали).
     # +3 — верхний ярус мостов (этап 7): тень, ограждение и настил поверх нижнего;
     # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5;
-    # +2 — лежачие полицейские и указатели у съездов; +2 — ориентиры и входы в метро (11.12).
-    BUDGET = {"light": 163, "dark": 164}
+    # +2 — лежачие полицейские и указатели у съездов; +3 — ориентиры, достопримечательности
+    # с z15 и входы в метро (11.12).
+    BUDGET = {"light": 164, "dark": 165}
 
     @classmethod
     def setUpClass(cls):

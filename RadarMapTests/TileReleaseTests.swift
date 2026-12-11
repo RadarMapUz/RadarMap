@@ -175,6 +175,31 @@ final class TileReleaseTests: XCTestCase {
 
     /// План 03.12, 6.1: заслонки линии маршрута раскладываются раньше подписей
     /// улиц (движок идёт с верхнего слоя), светофоры — раньше заслонок.
+    /// Порядок, который получает движок (11.12): ориентиры раскладываются
+    /// раньше подписей улиц и махаллей, но после заслонок маршрута, и карта
+    /// при загрузке стиля не опускает их под линию (EngineStopDetail).
+    func testOrientationStaysAboveStreetNamesInTheAppStyle() throws {
+        for daylight in [true, false] {
+            let layers = try XCTUnwrap(try modernStyle(daylight: daylight)["layers"] as? [[String: Any]])
+            let ids = layers.compactMap { $0["id"] as? String }
+            let streets = try XCTUnwrap(ids.firstIndex(of: "highway-name-major"))
+            let districts = try XCTUnwrap(ids.firstIndex(of: "place-other"))
+            let guards = try XCTUnwrap(ids.firstIndex(of: EngineModernStyle.routeGuardLayers[0].id))
+            let route = try XCTUnwrap(ids.firstIndex(of: "route"))
+            for id in ["poi-sight", "poi-landmark", "poi-railway"] {
+                let at = try XCTUnwrap(ids.firstIndex(of: id), id)
+                XCTAssertGreaterThan(at, streets, "\(id) раньше имён улиц")
+                XCTAssertGreaterThan(at, districts, "\(id) раньше махаллей")
+                XCTAssertGreaterThan(at, route, "\(id) над линией маршрута")
+                XCTAssertLessThan(at, guards, "\(id) уступает заслонкам маршрута")
+            }
+            for id in MapDetailLayers.orientation {
+                XCTAssertFalse(MapDetailLayers.liesUnderRoute(id), "\(id) карта не опускает под маршрут")
+            }
+            XCTAssertTrue(MapDetailLayers.liesUnderRoute("poi-level-1"), "ряды заведений — под маршрутом, как было")
+        }
+    }
+
     func testRouteGuardIsPlacedBeforeStreetLabels() throws {
         for daylight in [true, false] {
             let layers = try XCTUnwrap(try modernStyle(daylight: daylight)["layers"] as? [[String: Any]])

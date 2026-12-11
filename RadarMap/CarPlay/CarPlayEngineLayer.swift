@@ -190,6 +190,8 @@ struct CarPlayEngineLayer: View {
             cameraRevision: env.cameras.revision,
             liveLookRevision: env.cameras.liveLookRevision,
             limitRevision: env.speedLimits.indexRevision * 2 + (env.settings.speedLimitsEnabled ? 1 : 0),
+            // Знаки лимита у дороги — экран машины; плитка мала, знак закрыл бы дорогу.
+            limitSignIndex: surface == .car && env.settings.speedLimitsEnabled ? env.speedLimits.limitIndex : nil,
             cameraProvider: { env.cameras.cameras(in: $0, limit: $1) },
             // Лимит под значком камеры не рисуется: он один — у скорости
             // («в одном месте со скоростью хватит» — владелец, 12.10).

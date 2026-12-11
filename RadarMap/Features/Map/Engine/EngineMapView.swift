@@ -65,6 +65,8 @@ struct EngineMapView: UIViewRepresentable {
     /// перекрасить значки без нового ответа сервера.
     var liveLookRevision: Int = 0
     var limitRevision: Int = 0
+    /// Знаки лимита у дороги (EngineLimitSigns); nil — знаков на этой карте нет.
+    var limitSignIndex: LimitIndex?
     /// Камеры области и бюджет выборки: при переполнении — ближайшие к
     /// центру области (CameraRepository.cameras(in:limit:)).
     var cameraProvider: ((MKCoordinateRegion, Int) -> [Camera])?
@@ -422,6 +424,7 @@ struct EngineMapView: UIViewRepresentable {
         private let streetProbe = EngineStreetProbe()
         /// Линии и точки «Карты проездов» и кадр, на который она уже вписана.
         private let historyLayers = EngineHistoryLayers()
+        private let limitSigns = EngineLimitSigns()
         private var historyFrameKey: [Double] = []
         private var positionHeading = 0.0
         /// Значок между фиксами: где машина СЕЙЧАС (MarkerPredictor). До 21.10
@@ -651,7 +654,10 @@ struct EngineMapView: UIViewRepresentable {
             layoutPositionView(in: mapView)
             haze.update(pitchDegrees: mapView.camera.pitch, daylight: current?.daylight ?? true,
                         drive3D: current.map(drive3DActive) ?? false, hidden: hazeHidden(current), in: mapView)
-            if let current, styleReady { updateCameras(current, in: mapView) }
+            if let current, styleReady {
+                updateCameras(current, in: mapView)
+                updateLimitSigns(current, in: mapView)
+            }
             // Масштаб меняет видимый ранг стрелок — и порог фильтра за срезом.
             if styleReady { routeLine.regionChanged(in: mapView) }
             current?.onHeading(mapView.direction)
@@ -1032,6 +1038,7 @@ struct EngineMapView: UIViewRepresentable {
             mapDetail.styleLoaded()
             streetProbe.styleLoaded()
             historyLayers.styleLoaded()
+            limitSigns.styleLoaded()
             if let scale = (pending ?? current)?.carScale { EngineCarScale.apply(scale, in: style) }
             carDetail = EngineCarScale.Detail()
             EngineLaneArrowsOrder.raise(in: style)
@@ -1669,10 +1676,20 @@ struct EngineMapView: UIViewRepresentable {
                 daylight: model.daylight, in: view)
             historyLayers.update(model.history, selected: model.historySelectedID,
                                  daylight: model.daylight, in: view)
+            updateLimitSigns(model, in: view)
             haze.update(pitchDegrees: view.camera.pitch, daylight: model.daylight, drive3D: drive3DActive(model),
                         hidden: hazeHidden(model), in: view)
             streetProbe.update(model, at: displayedPosition ?? model.coordinate, in: view)
             updateManeuverMarks(model, routeDaylight: routeDaylight, in: view)
+        }
+
+        /// Знаки лимита: пересчёт — по сдвигу области или машины, не на фиксе.
+        private func updateLimitSigns(_ model: EngineMapView, in view: MLNMapView) {
+            limitSigns.update(EngineLimitSigns.Input(
+                index: model.limitSignIndex, revision: model.limitRevision, region: Self.region(of: view),
+                zoom: view.zoomLevel, following: !browsing, driving: model.driving, route: model.route,
+                routeProgress: model.routeProgress, coordinate: model.coordinate, course: model.courseDegrees,
+                daylight: model.daylight, hot: model.performance != .full), in: view)
         }
 
         /// «Вождение 3D» на этой карте: поверхность, поездка и новая карта.

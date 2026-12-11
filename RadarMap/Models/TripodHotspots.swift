@@ -137,4 +137,35 @@ nonisolated enum HotspotAlert {
     static func phrase(for spot: TripodHotspots.Spot) -> String {
         String(localized: "Здесь часто ставят треногу")
     }
+
+    /// Своё место треноги (TripodMemory): водитель сам видел её здесь в разные
+    /// дни. Правила те же, что у серверной точки — только при превышении, по
+    /// ходу, раз за поездку. Рядом с серверной точкой молчим: о ней скажет
+    /// `spotToAnnounce`, две фразы об одном месте — лишние.
+    static func ownPlaceToAnnounce(in own: [TripodPlace], server: [TripodHotspots.Spot],
+                                   situation: Situation, alreadyVoiced: Set<Int64>,
+                                   within: CLLocationDistance = AppConfig.hotspotWarnMeters,
+                                   radius: CLLocationDistance = AppConfig.tripodPlaceRadiusMeters)
+    -> TripodPlace? {
+        guard situation.hintsEnabled, situation.isTripActive,
+              situation.isOverspeeding, situation.course >= 0 else { return nil }
+        let me = situation.coordinate
+        let near = own.filter { place in
+            place.own
+                && GeoMath.fastDistance(me.latitude, me.longitude, place.lat, place.lon) <= within
+                && !server.contains { GeoMath.fastDistance($0.lat, $0.lon, place.lat, place.lon) <= radius }
+        }
+        guard !near.isEmpty else { return nil }
+        let spots = near.map {
+            TripodHotspots.Spot(lat: $0.lat, lon: $0.lon, n: $0.marks, days: $0.days, peak: $0.peak)
+        }
+        guard let spot = spotToAnnounce(in: spots, situation: situation,
+                                        alreadyVoiced: alreadyVoiced, within: within) else { return nil }
+        return near.first { $0.key == spot.key }
+    }
+
+    /// Своё место: источник — сам водитель, так и говорим.
+    static func phrase(forOwn place: TripodPlace) -> String {
+        String(localized: "Здесь вы уже видели треногу")
+    }
 }

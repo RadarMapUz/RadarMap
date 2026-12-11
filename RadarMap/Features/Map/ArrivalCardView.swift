@@ -8,7 +8,9 @@
 //  висела над всем, закрывала кнопки справа, а снизу одновременно оставалась
 //  панель поездки со своим «стоп» — две кнопки «завершить» на одном экране
 //  (docs/plan_drive_ux_2026-10-07.md, п. 6). Теперь кнопка одна — здесь;
-//  где карточку показывать, решает TripScreenLayout.
+//  где карточку показывать, решает TripScreenLayout. «Ещё не приехал» —
+//  если прибытие решило рано: маршрут и ведение к той же цели возвращаются
+//  (RouteService.resumeAfterArrival, план 11.12).
 //
 
 import SwiftUI
@@ -67,6 +69,10 @@ struct ArrivalCardView: View {
                     }
                 }
             }
+            if env.route.canResumeArrival {
+                SecondaryButton(title: "Ещё не приехал", systemImage: "arrow.uturn.backward",
+                                action: resume)
+            }
             QuietButton(title: "Свернуть", touch: .cancel, action: onDismiss)
         }
         .padding(Theme.Space.edge)
@@ -124,6 +130,13 @@ struct ArrivalCardView: View {
         isArmed = false
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         finish()
+    }
+
+    private func resume() {
+        env.location.stopArrivalWatch()
+        withMotion(Motion.standard) {
+            env.route.resumeAfterArrival(here: env.location.currentCoordinate)
+        }
     }
 
     private func finish() {

@@ -15,7 +15,8 @@ enum SettingsSearchIndex {
     /// старте, «Журнал заправок» — при автодневнике. Найденная строка, которой
     /// на странице нет, — переход в никуда.
     static func entries(voiceMode: VoiceMode, recordedVoice: Bool, speedLimits: Bool = true,
-                        carLink: Bool = true, carLog: Bool = true) -> [SettingsSearchEntry] {
+                        carLink: Bool = true, carLog: Bool = true,
+                        voiceGender: Bool = false) -> [SettingsSearchEntry] {
         func page(_ item: SettingsItem, _ rows: [(String, [String])]) -> [SettingsSearchEntry] {
             [SettingsSearchEntry(title: item.title, page: String(localized: "Настройки"), route: item.route)]
                 + rows.map { SettingsSearchEntry(title: $0.0, page: item.title, route: item.route, keywords: $0.1) }
@@ -35,6 +36,9 @@ enum SettingsSearchIndex {
         }
         if recordedVoice {
             voiceRows.append((String(localized: "Голос диктора"), [voice]))
+        }
+        if voiceGender {
+            voiceRows.append((String(localized: "Голос"), [voice, String(localized: "Женский"), String(localized: "Мужской")]))
         }
         all += page(.alerts, voiceRows + [
             (String(localized: "Громкость голоса и сигнала"), [sound]),
@@ -84,6 +88,7 @@ enum SettingsSearchIndex {
         all += page(.learning, [
             (String(localized: "Молчать у знакомых камер"), [voice]),
             (String(localized: "Частые места треног"), [String(localized: "тренога")]),
+            (String(localized: "Говорить о них заранее"), [voice, String(localized: "тренога")]),
             (String(localized: "Подсказка «Домой»"), []),
             (String(localized: "Запоминать время дороги"), []),
             (String(localized: "Напоминать, когда выезжать"), [notice]),

@@ -34,7 +34,7 @@ extension LocationService {
             return RoadWeatherAlert.Situation(position: coordinate, course: currentCourse, speedKmh: speedKmh,
                                               onHighway: alertContext == .highway, pathAhead: path)
         }
-        guard let notice, settings.voiceEnabled else { return }
+        guard let notice, VoiceGate.speaks(.passWeather, in: voiceGateState) else { return }
         alerts.speak(notice.spoken)
     }
 
@@ -45,7 +45,16 @@ extension LocationService {
         weatherToday.place(coordinate)
         guard isTripActive,
               let phrase = weatherToday.tripNotice(cameraBusy: isCameraBusyForRoadNotes),
-              settings.voiceEnabled else { return }
+              VoiceGate.speaks(.passWeather, in: voiceGateState) else { return }
         alerts.speak(phrase)
+    }
+}
+
+extension LocationService {
+    /// Состояние голоса для VoiceGate: погода и дорога — не ведение, уступка
+    /// маршрута их не касается.
+    var voiceGateState: VoiceGate.State {
+        VoiceGate.State(voiceMode: settings.voiceMode, isMuted: settings.isMuted,
+                        turnByTurnVoice: settings.turnByTurnVoice, guidanceYielded: false)
     }
 }

@@ -14,21 +14,24 @@ import UIKit
 // MARK: - Приложение учится
 
 /// Что приложение выучивает само. Эти вещи меняют поведение молча, поэтому
-/// у каждой — тумблер с подписью, а выключение, стирающее выученное,
-/// спрашивает «Выключить и забыть?».
+/// над каждым тумблером — что уже выучено (LearnedSummaryRows), а выключение,
+/// стирающее выученное, спрашивает «Выключить и забыть?».
 struct LearningSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
     @State private var forget: ForgetRequest?
+    @State private var forgetLearned: LearnedForget?
 
     var body: some View {
         @Bindable var settings = env.settings
         Form {
             Section {
-                SettingsToggle("Молчать у знакомых камер", caption: "6 спокойных проездов — без голоса",
+                if settings.smartSilence { FamiliarCamerasLearned(forget: $forgetLearned) }
+                SettingsToggle("Молчать у знакомых камер", caption: "6 спокойных проездов, от 3 разных дней — без голоса",
                                isOn: $settings.smartSilence)
                     .onChange(of: settings.smartSilence) { _, _ in
                         env.location.refreshFamiliarCameras()
                     }
+                if settings.tripodHints { TripodPlacesLearned(forget: $forgetLearned) }
                 SettingsToggle("Частые места треног", caption: "полосой на карте",
                                isOn: ForgetRequest.binding(settings.tripodHints, into: $forget,
                                                            message: tripodForgetMessage, set: setTripodHints))
@@ -36,16 +39,22 @@ struct LearningSettingsPage: View {
                                caption: settings.tripodHints ? "в их обычное время" : "нужны частые места треног",
                                isOn: $settings.tripodHabitVoice)
                     .disabled(!settings.tripodHints)
+                    // Выключили голос — журнал «где слышали» больше не нужен.
+                    .onChange(of: settings.tripodHabitVoice) { _, on in
+                        if !on { env.hotspots.clearHabit() }
+                    }
             } header: {
                 FormHeader("Камеры и треноги")
             }
 
             Section {
+                LearnedPlacesRows(forget: $forgetLearned)
                 SettingsToggle("Подсказка «Домой»", caption: "и «На работу» по распорядку",
                                isOn: $settings.destinationSuggestions)
                     .onChange(of: settings.destinationSuggestions) { _, _ in
                         env.refreshLearnedPlaces()
                     }
+                if settings.commuteLearning { CommuteLearned(forget: $forgetLearned) }
                 SettingsToggle("Запоминать время дороги", caption: "для «приеду в 9:12»",
                                isOn: ForgetRequest.binding(settings.commuteLearning, into: $forget,
                                    message: String(localized: "Забудем время дороги дом — работа. Включите снова — начнём с нуля."),
@@ -57,12 +66,19 @@ struct LearningSettingsPage: View {
                                isOn: Binding(get: { settings.departureReminders },
                                              set: { env.setDepartureReminders($0) }))
                 if settings.departureReminders { NotificationsOffNote() }
+                if settings.parkedCarHint {
+                    ParkedCarLearned(forget: $forgetLearned)
+                    ArrivalSpotsLearned(forget: $forgetLearned)
+                }
                 SettingsToggle("Запоминать, где машина", caption: "метка после парковки",
                                isOn: ForgetRequest.binding(settings.parkedCarHint, into: $forget,
                                    message: String(localized: "Метка машины пропадёт с карты."),
                                    set: { on in
                                        settings.parkedCarHint = on
-                                       if !on { env.location.forgetParkedCar() }
+                                       if !on {
+                                           env.location.forgetParkedCar()
+                                           Storage.remove(.arrivalMemory)
+                                       }
                                    }))
             } header: {
                 FormHeader("Места и дорога")
@@ -70,6 +86,8 @@ struct LearningSettingsPage: View {
 
             SettingsHelpLink(topic: "learning")
         }
+        // Свой вид для каждого вопроса: два диалога на одной вьюхе спорят.
+        .learnedForgetDialog($forgetLearned)
         .settingsPage("Приложение учится")
         .forgetDialog($forget)
     }

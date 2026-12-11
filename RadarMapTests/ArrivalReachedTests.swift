@@ -4,7 +4,8 @@
 //
 //  Прибытие к цели маршрута (76, план 03.12 этап 2): близко по прямой — ещё
 //  не приехали, если по линии до цели далеко, если едем по встречной стороне
-//  или мимо линии на ходу; конец поездки — прибытие только у финиша линии.
+//  или мимо линии на ходу; конец поездки — прибытие у финиша линии или в
+//  зоне цели. «Линия кончилась» с 11.12 — последние метры, не прибытие.
 //
 
 import XCTest
@@ -55,14 +56,16 @@ final class ArrivalReachedTests: XCTestCase {
         XCTAssertNil(verdict(Fix(destinationDistance: 61, remainingAlong: 100, deviation: 5)))
     }
 
-    func testYardBehindTheLineEndIsArrival() {
-        // Ветка (Б): финиш по линии пройден, цель во дворе в стороне.
-        XCTAssertEqual(verdict(Fix(destinationDistance: 200, remainingAlong: 40, deviation: 60, speedKmh: 30)),
-                       .passed)
-        XCTAssertNil(verdict(Fix(destinationDistance: 260, remainingAlong: 40, deviation: 60)))
-        XCTAssertNil(verdict(Fix(destinationDistance: 200, remainingAlong: 90, deviation: 60)))
-        // Фикс лёг в 30 м от линии у самой цели.
-        XCTAssertNotNil(verdict(Fix(destinationDistance: 45, remainingAlong: 20, deviation: 30)))
+    func testLineEndBeforeAYardIsNotArrival() {
+        // Бывшая ветка (Б): финиш по линии пройден, цель во дворе в 200 м —
+        // «Вы прибыли» на проспекте (план 11.12). Теперь это последние метры.
+        let kerb = Fix(destinationDistance: 200, remainingAlong: 40, deviation: 60, speedKmh: 30)
+        XCTAssertNil(verdict(kerb))
+        XCTAssertTrue(ArrivalReached.lineEnded(kerb))
+        XCTAssertFalse(ArrivalReached.lineEnded(Fix(destinationDistance: 260, remainingAlong: 40, deviation: 60)))
+        XCTAssertFalse(ArrivalReached.lineEnded(Fix(destinationDistance: 200, remainingAlong: 90, deviation: 60)))
+        // Фикс лёг в 30 м от линии у самой цели — прибытие.
+        XCTAssertEqual(verdict(Fix(destinationDistance: 45, remainingAlong: 20, deviation: 30)), .near)
     }
 
     func testNeighbourStreetAtSpeedIsNotArrival() {
@@ -98,9 +101,12 @@ final class ArrivalReachedTests: XCTestCase {
     }
 
     func testAutoTripEndFarAlongTheLineKeepsTheRoute() {
-        // Пробка у шлагбаума или обрыв связи с машиной в 350 м по линии — маршрут остаётся.
-        XCTAssertNil(ArrivalReached.onTripEnd(.auto, remainingAlong: 350, destinationDistance: 200))
-        XCTAssertNil(ArrivalReached.onTripEnd(.auto, remainingAlong: 350, destinationDistance: 30))
+        // Автостоп или обрыв связи с машиной вдали от цели — маршрут остаётся.
+        XCTAssertNil(ArrivalReached.onTripEnd(.auto, remainingAlong: 350,
+                                              destinationDistance: AppConfig.arrivalZoneMeters + 1))
+        XCTAssertNil(ArrivalReached.onTripEnd(.auto, remainingAlong: 2000, destinationDistance: 1500))
+        // В зоне цели — признак парковки (план 11.12): вышли или заглушили у цели.
+        XCTAssertEqual(ArrivalReached.onTripEnd(.auto, remainingAlong: 350, destinationDistance: 200), .tripEnd)
         XCTAssertEqual(ArrivalReached.onTripEnd(.auto, remainingAlong: 120, destinationDistance: 90), .tripEnd)
         XCTAssertEqual(ArrivalReached.onTripEnd(.auto, remainingAlong: AppConfig.arrivalOnTripEndAlongMeters,
                                                 destinationDistance: 500), .tripEnd)

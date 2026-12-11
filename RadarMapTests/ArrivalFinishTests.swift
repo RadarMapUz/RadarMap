@@ -2,9 +2,10 @@
 //  ArrivalFinishTests.swift
 //  RadarMapTests
 //
-//  «Вы на месте!» — и поездка закрывается сама: встали у цели или заглушили
-//  машину. Поездка 21.10: шесть минут на стоянке у цели, поездка шла, пока
-//  её не закрыли рукой.
+//  «Вы на месте!» — и поездка закрывается сама: встали у цели, вышли из
+//  машины или заглушили её. Поездка 21.10: шесть минут на стоянке у цели,
+//  поездка шла, пока её не закрыли рукой. План 11.12: шлагбаум и поиск места
+//  дольше полутора минут — закрывать по признакам, а не по 90 с.
 //
 
 import XCTest
@@ -29,11 +30,15 @@ final class ArrivalFinishTests: XCTestCase {
                            startsByItself: Bool = true,
                            newRoute: Bool = false,
                            arrivalPoint: ArrivalFinish.Point? = nil,
-                           carPlayDisconnected: Bool = false) -> ArrivalFinish.Situation {
+                           carDisconnected: Bool = false,
+                           provenParking: Bool = false,
+                           outOfCar: Bool = false,
+                           workDriver: Bool = false) -> ArrivalFinish.Situation {
         var arrival = ArrivalFinish.Arrival(at: arrivedAt, destination: destination,
                                             point: arrivalPoint)
-        arrival.carPlayDisconnected = carPlayDisconnected
-        return ArrivalFinish.Situation(
+        arrival.carDisconnected = carDisconnected
+        arrival.provenParking = provenParking
+        var situation = ArrivalFinish.Situation(
             arrival: arrival,
             now: arrivedAt.addingTimeInterval(seconds),
             isTripActive: tripActive,
@@ -42,11 +47,14 @@ final class ArrivalFinishTests: XCTestCase {
             speedKmh: speedKmh,
             lastMovementAt: arrivedAt.addingTimeInterval(moved),
             here: here ?? north(metersAway, of: destination))
+        situation.outOfCar = outOfCar
+        situation.workDriver = workDriver
+        return situation
     }
 
     // MARK: - Закрываем
 
-    /// Ровно случай владельца: приехали, стоим у цели — через полторы минуты
+    /// Ровно случай владельца: приехали, стоим у цели — через срок стоянки
     /// поездка закрыта сама, без кнопки.
     func testParkedAtDestinationLongEnoughFinishes() {
         XCTAssertEqual(ArrivalFinish.decide(situation(after: AppConfig.arrivalAutoFinishSeconds)),
@@ -62,7 +70,7 @@ final class ArrivalFinishTests: XCTestCase {
     }
 
     /// Отсчёт — от последнего движения после прибытия: докатились до места
-    /// за минуту после «Вы прибыли» — полторы минуты считаются оттуда.
+    /// за минуту после «Вы прибыли» — срок считается оттуда.
     func testCountdownStartsAtTheLastMovement() {
         let s = situation(after: AppConfig.arrivalAutoFinishSeconds + 10, lastMovementAfter: 60)
         XCTAssertEqual(ArrivalFinish.decide(s), .wait(recheckIn: 50),
@@ -72,15 +80,15 @@ final class ArrivalFinishTests: XCTestCase {
                        .finish(.parked))
     }
 
-    /// Заглушили машину у цели — CarPlay отключился: закрываем сразу, не
-    /// дожидаясь полутора минут.
+    /// Заглушили машину у цели — CarPlay или магнитола отключились:
+    /// закрываем сразу, не дожидаясь срока.
     func testCarPlayDisconnectAfterArrivalFinishes() {
-        XCTAssertEqual(ArrivalFinish.decide(situation(after: 10, carPlayDisconnected: true)),
-                       .finish(.carPlayDisconnected))
+        XCTAssertEqual(ArrivalFinish.decide(situation(after: 10, carDisconnected: true)),
+                       .finish(.carDisconnected))
     }
 
-    /// «Проехали финиш по линии» срабатывает до 250 м от точки цели (цель в
-    /// глубине квартала): стоянка у точки прибытия — тоже «у цели».
+    /// Прибытие по парковке бывает до 300 м от точки цели (цель в глубине
+    /// квартала): стоянка у точки прибытия — тоже «у цели».
     func testParkedAtTheArrivalPointCountsAsAtDestination() {
         let arrivalPoint = north(230, of: destination)
         let s = situation(after: AppConfig.arrivalAutoFinishSeconds,
@@ -88,7 +96,49 @@ final class ArrivalFinishTests: XCTestCase {
         XCTAssertEqual(ArrivalFinish.decide(s), .finish(.parked))
     }
 
+    /// Вышли из машины у цели (CoreMotion «пешком») — сразу.
+    func testLeavingTheCarFinishesAtOnce() {
+        XCTAssertEqual(ArrivalFinish.decide(situation(after: 20, outOfCar: true)), .finish(.leftCar))
+    }
+
+    /// Прибытие уже доказало стоянку (вышли, заглушили, простояли в зоне) —
+    /// второй срок не ждём.
+    func testProvenParkingArrivalFinishesAtOnce() {
+        XCTAssertEqual(ArrivalFinish.decide(situation(after: 1, lastMovementAfter: -300, provenParking: true)),
+                       .finish(.parked))
+    }
+
     // MARK: - Не закрываем
+
+    /// Шлагбаум или очередь на въезд три минуты после прибытия — поездка
+    /// идёт: до 11.12 её закрывали полторы минуты стоянки.
+    func testBarrierQueueForThreeMinutesKeepsTheTrip() {
+        guard case .wait = ArrivalFinish.decide(situation(after: 3 * 60)) else {
+            return XCTFail("три минуты у шлагбаума — ещё не парковка")
+        }
+        XCTAssertGreaterThanOrEqual(AppConfig.arrivalAutoFinishSeconds, 4 * 60)
+    }
+
+    /// Прибытие по стоянке, а потом тронулись (ищем место) — снова обычный срок.
+    func testProvenParkingThenMovingWaitsAgain() {
+        guard case .wait = ArrivalFinish.decide(situation(after: 60, lastMovementAfter: 30, provenParking: true)) else {
+            return XCTFail("тронулись после прибытия — закрывать по новой стоянке")
+        }
+    }
+
+    /// Смена таксиста: у цели заказа высадили пассажира — поездку не
+    /// закрываем, её закроет обычный автостоп (план 11.12, кейс 6).
+    func testWorkDriverKeepsTheTripOpen() {
+        XCTAssertEqual(ArrivalFinish.decide(situation(after: 10 * 60, workDriver: true)), .drop)
+        XCTAssertEqual(ArrivalFinish.decide(situation(after: 10, outOfCar: true, workDriver: true)), .drop)
+    }
+
+    /// Пешком на ходу не бывает: GPS едет — значит, едем.
+    func testOutOfCarWhileMovingWaits() {
+        guard case .wait = ArrivalFinish.decide(situation(after: 30, speedKmh: 15, outOfCar: true)) else {
+            return XCTFail("на ходу поездка не закрывается")
+        }
+    }
 
     /// На ходу — никогда: паркуемся, объезжаем квартал.
     func testMovingNeverFinishes() {
@@ -96,7 +146,7 @@ final class ArrivalFinishTests: XCTestCase {
         guard case .wait = ArrivalFinish.decide(s) else {
             return XCTFail("на ходу поездка не закрывается")
         }
-        let unplugged = situation(after: 10 * 60, speedKmh: 12, carPlayDisconnected: true)
+        let unplugged = situation(after: 10 * 60, speedKmh: 12, carDisconnected: true)
         guard case .wait = ArrivalFinish.decide(unplugged) else {
             return XCTFail("и с отключённым CarPlay на ходу — тоже нет")
         }
@@ -106,14 +156,14 @@ final class ArrivalFinishTests: XCTestCase {
     /// закрывается сразу: защёлка держит отключение.
     func testDisconnectWhileRollingFinishesOnceStopped() {
         XCTAssertEqual(ArrivalFinish.decide(situation(after: 40, lastMovementAfter: 35,
-                                                      carPlayDisconnected: true)),
-                       .finish(.carPlayDisconnected))
+                                                      carDisconnected: true)),
+                       .finish(.carDisconnected))
     }
 
     /// Новая цель — едем дальше, прибытие кончилось.
     func testNewRouteDropsTheWatch() {
         XCTAssertEqual(ArrivalFinish.decide(situation(after: 10 * 60, newRoute: true)), .drop)
-        XCTAssertEqual(ArrivalFinish.decide(situation(after: 10, newRoute: true, carPlayDisconnected: true)),
+        XCTAssertEqual(ArrivalFinish.decide(situation(after: 10, newRoute: true, carDisconnected: true)),
                        .drop)
     }
 
@@ -123,7 +173,7 @@ final class ArrivalFinishTests: XCTestCase {
                                                       metersAway: AppConfig.arrivalAutoFinishRadiusMeters + 50)),
                        .drop)
         XCTAssertEqual(ArrivalFinish.decide(situation(after: 10 * 60, metersAway: 900,
-                                                      carPlayDisconnected: true)),
+                                                      carDisconnected: true)),
                        .drop, "заглушили в 900 м от цели — не у цели")
     }
 

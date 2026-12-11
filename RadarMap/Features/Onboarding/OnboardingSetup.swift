@@ -125,24 +125,31 @@ struct OnboardingSetupPage: View {
 
 /// Выбор из 2–3 вариантов: строка с именем, пояснение под ним и галка у
 /// выбранного. Строки не ниже 44, узбекские имена переносятся, а не режутся.
+/// `selected` nil — ещё не выбрано; `badge` — плитка значка слева.
 struct OnboardingChoiceList<Option: Hashable>: View {
     let options: [Option]
-    let selected: Option
+    let selected: Option?
     let title: (Option) -> LocalizedStringKey
     let note: (Option) -> LocalizedStringKey
     let pick: (Option) -> Void
+    var badge: ((Option) -> (symbol: String, tone: IconTone))? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(options.enumerated()), id: \.element) { index, option in
                 if index > 0 {
-                    Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.horizontal)
+                    Divider().overlay(Theme.stroke)
+                        .padding(.leading, RowMetrics.dividerLeading(hasSymbol: badge != nil))
                 }
                 let isOn = option == selected
                 Button {
                     withMotion(Motion.standard) { pick(option) }
                 } label: {
                     HStack(spacing: RowMetrics.gap) {
+                        if let badge {
+                            let look = badge(option)
+                            IconBadge(symbol: look.symbol, size: RowMetrics.badge, tone: look.tone)
+                        }
                         VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             Text(title(option))
                                 .font(.ui(15, .semibold))

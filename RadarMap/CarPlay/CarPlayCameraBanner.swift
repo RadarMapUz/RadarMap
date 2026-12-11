@@ -96,7 +96,7 @@ extension CarPlayCameraCue {
     static func current(_ location: LocationService) -> Cue {
         let id = location.nearestCamera?.id
         return decide(cameraID: id, approaching: location.isApproachingCamera,
-                      familiar: id.map { location.familiarCameraIDs.contains($0) } ?? false)
+                      familiar: id.map { location.isQuietFamiliar($0) } ?? false)
     }
 
     /// «0 м» о проехавшей камере по живому состоянию (`isProvenPassedZero`).

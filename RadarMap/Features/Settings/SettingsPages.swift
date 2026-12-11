@@ -233,7 +233,8 @@ struct TripSettingsPage: View {
                             UIApplication.shared.isIdleTimerDisabled = keepOn
                         }
                     }
-                SettingsToggle("Работаю водителем", caption: "поездки собираются в смены, голос короче",
+                SettingsToggle("Работаю водителем", caption: Self.workCaption(on: settings.workDriverMode,
+                                                                                shifts: env.workShifts.count),
                                isOn: $settings.workDriverMode)
                     .onChange(of: settings.workDriverMode) { _, _ in env.refreshLearnedPlaces() }
             } header: {
@@ -253,6 +254,12 @@ struct TripSettingsPage: View {
         case .carOnly: return String(localized: "по Bluetooth и CarPlay")
         case .manual:  return String(localized: "только кнопкой")
         }
+    }
+
+    /// Выключен — что даст; включён — что уже делает. Одной строкой и на узбекском.
+    static func workCaption(on: Bool, shifts: Int) -> LocalizedStringResource {
+        guard on else { return "смены в «Итогах», голос короче" }
+        return shifts > 0 ? "смен в «Итогах»: \(shifts)" : "смена начнётся с первой поездки"
     }
 }
 

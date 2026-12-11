@@ -61,7 +61,8 @@ extension Theme {
         static let control = Theme.onAccentFill.opacity(0.18)
         /// Второстепенный текст и оси на цвете: белый, чуть тише основного.
         static let ink = Theme.onAccentFill.opacity(0.88)
-        static let inkMuted = Theme.onAccentFill.opacity(0.55)
+        /// Тише — для неважного (будущие дни, «—»): не ниже 3:1 на шапках.
+        static let inkMuted = Theme.onAccentFill.opacity(0.7)
         /// Столбики графика на цвете.
         static let bar = Theme.onAccentFill.opacity(0.42)
         static let barMuted = Theme.onAccentFill.opacity(0.22)
@@ -90,6 +91,7 @@ struct BandHeader<Accessory: View>: View {
                 BandIconButton(systemName: "chevron.left", label: "Назад") { dismiss() }
             case .cancel(let action):
                 BandIconButton(systemName: "xmark", label: "Отмена", action: action)
+                    // Круг и мишень — Theme.controlSize (BandIconButton).
             default:
                 EmptyView()
             }
@@ -102,7 +104,7 @@ struct BandHeader<Accessory: View>: View {
                 if let caption {
                     caption
                         .font(.ui(15))
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -112,6 +114,7 @@ struct BandHeader<Accessory: View>: View {
                 case .done(let action):
                     BandPillButton(title: "Готово", role: .cancel, action: action)
                 case .close(let action):
+                    // Круг и мишень — Theme.controlSize (BandIconButton).
                     BandIconButton(systemName: "xmark", label: "Закрыть", action: action)
                 default:
                     EmptyView()

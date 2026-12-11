@@ -229,12 +229,46 @@ final class RouteService {
         var destination: ArrivalFinish.Point? = nil
         /// Сторона цели, когда линия кончилась далеко от неё (ArrivalDoor).
         var doorSide: ArrivalDoor.Side? = nil
+        /// Чем доказано прибытие — закрытие поездки и журнал.
+        var reason: ArrivalPhase.Reason = .near
     }
     private(set) var lastArrival: ArrivalSummary?
-    func dismissArrival() { lastArrival = nil }
+    func dismissArrival() {
+        lastArrival = nil
+        arrivalUndo = nil
+    }
     /// Флаг и пунктир до цели после прибытия, если линия до неё не довела.
     private(set) var arrivalDoor: ArrivalDoor?
-    @ObservationIgnored private var arrivalWatch = ArrivalReached.Watch()
+    /// Фаза прибытия (ArrivalPhase): в последних метрах маршрут не снимается.
+    private(set) var arrivalPhase: ArrivalPhase = .approaching
+    /// С какого момента идут последние метры — отсчёт стоянки (LocationService).
+    @ObservationIgnored private(set) var lastMetersSince: Date?
+    /// До цели по прямой на последнем фиксе последних метров.
+    @ObservationIgnored private var lastMetersDistance: CLLocationDistance?
+    /// Сторона цели в последних метрах — держится, пока стоим без курса.
+    @ObservationIgnored private var lastMetersSide: ArrivalDoor.Side?
+    @ObservationIgnored private var phaseTracker = ArrivalPhase.Tracker()
+    /// Цель трекера фаз: перестроение к ней фазу не сбрасывает.
+    @ObservationIgnored private var phaseDestination: CLLocationCoordinate2D?
+    /// Впереди остался только шаг «прибытие»: поворотов до цели больше нет.
+    @ObservationIgnored private var onlyArrivalLeft = false
+    /// «Цель справа, N метров» уже сказано в этих последних метрах.
+    @ObservationIgnored private var lastMetersSpoken = false
+    /// Привычное место стоянки у текущей цели — читается раз на цель, не на каждом фиксе.
+    @ObservationIgnored private var usualSpotCache: (destination: CLLocationCoordinate2D, spot: CLLocationCoordinate2D?)?
+    /// Маршрут в момент прибытия — для «Ещё не приехал».
+    private struct ArrivalUndo {
+        let variants: [Variant]
+        let selectedID: Int
+        let name: String
+        let destination: CLLocationCoordinate2D
+        let stop: Stop?
+        let reason: ArrivalPhase.Reason
+        let at: Date
+    }
+    private var arrivalUndo: ArrivalUndo?
+    /// Карточка «Вы на месте» может вернуть маршрут.
+    var canResumeArrival: Bool { arrivalUndo != nil }
     /// Последний фикс глазами прибытия — для строки журнала о снятии маршрута.
     @ObservationIgnored private var lastArrivalFix: (fix: ArrivalReached.Fix, accuracy: CLLocationAccuracy?,
                                                      coordinate: CLLocationCoordinate2D)?
@@ -359,6 +393,22 @@ final class RouteService {
     @ObservationIgnored var onArrived: (() -> Void)? {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onArrived,
                                                "RouteService.onArrived") }
+    }
+    /// Начались последние метры — голос «Цель справа, 120 метров» (AppEnvironment).
+    @ObservationIgnored var onLastMeters: ((_ side: ArrivalDoor.Side?, _ meters: CLLocationDistance) -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onLastMeters,
+                                               "RouteService.onLastMeters") }
+    }
+    /// Цель — Дом или Работа (ставит AppEnvironment): там прибытие по стоянке короче.
+    /// Где обычно встают у этой цели (ArrivalMemory): последние метры ведут
+    /// туда, а не к точке адреса внутри квартала. nil — места ещё нет.
+    @ObservationIgnored var usualParkingSpot: ((CLLocationCoordinate2D) -> CLLocationCoordinate2D?)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: usualParkingSpot,
+                                               "RouteService.usualParkingSpot") }
+    }
+    @ObservationIgnored var isKnownPlace: ((CLLocationCoordinate2D) -> Bool)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: isKnownPlace,
+                                               "RouteService.isKnownPlace") }
     }
     /// Маршрут снят (`clear`): уступка ведения другому навигатору кончилась.
     @ObservationIgnored var onCleared: (() -> Void)? {
@@ -1215,6 +1265,7 @@ final class RouteService {
         resetDetour()
 
         lastArrival = nil   // новый маршрут — карточка прошлого прибытия неактуальна
+        arrivalUndo = nil
         arrivalDoor = nil
         // Профиль часа недели (33C) — параллельно с запросом OSRM, а не после
         // него: успеет — ярлыки («Быстрый») и время вариантов посчитаны по нему
@@ -1406,6 +1457,8 @@ final class RouteService {
         rerouteGate.reset()
         lastArrivalFix = nil
         arrivalDoor = nil
+        arrivalUndo = nil
+        resetPhase()
         resetProgress()
     }
 
@@ -1419,28 +1472,146 @@ final class RouteService {
         } ?? .greatestFiniteMagnitude
         if let branch = ArrivalReached.onTripEnd(end, remainingAlong: remainingDistance,
                                                  destinationDistance: destinationDistance) {
-            arrive(branch, destinationDistance: destinationDistance, here: coordinate, course: -1)
+            arrive(branch.reason, destinationDistance: destinationDistance, here: coordinate, course: -1)
         } else if end == .auto {
             logRouteEnd("автоконец поездки — маршрут оставлен", destinationDistance: destinationDistance,
                         removed: false)
         }
     }
 
-    private func arrive(_ branch: ArrivalReached.Branch, destinationDistance: CLLocationDistance,
+    /// Признак парковки в последних метрах (LocationService, ArrivalPhase.parking).
+    func arriveByParking(_ reason: ArrivalPhase.Reason, here: CLLocationCoordinate2D?) {
+        guard isActive, arrivalPhase == .lastMeters, let destination = destinationCoordinate else { return }
+        let distance = here.map { MKMapPoint($0).distance(to: MKMapPoint(destination)) } ?? .greatestFiniteMagnitude
+        arrive(reason, destinationDistance: distance, here: here, course: -1)
+    }
+
+    /// До цели по прямой; nil — маршрута или позиции нет.
+    func destinationDistance(from here: CLLocationCoordinate2D?) -> CLLocationDistance? {
+        guard let here, let destination = destinationCoordinate else { return nil }
+        return MKMapPoint(here).distance(to: MKMapPoint(destination))
+    }
+
+    var destinationIsKnownPlace: Bool {
+        destinationCoordinate.map { isKnownPlace?($0) ?? false } ?? false
+    }
+
+    /// «Ещё не приехал»: вернуть маршрут, снятый прибытием, — снова последние
+    /// метры к той же цели, а прибытие у точки только заметно ближе.
+    func resumeAfterArrival(here: CLLocationCoordinate2D?) {
+        guard let undo = arrivalUndo, !isActive, !isBuilding else { return }
+        let distance = here.map { MKMapPoint($0).distance(to: MKMapPoint(undo.destination)) }
+        Log.route.notice("«Ещё не приехал»: маршрут возвращён через \(Int(Date().timeIntervalSince(undo.at)), privacy: .public) с после прибытия (\(undo.reason.rawValue, privacy: .public)), до цели \(distance.map { "\(Int($0)) м" } ?? "—", privacy: .public)")
+        RouteLineLog.note("маршрут", "возвращён («Ещё не приехал»)")
+        generation += 1
+        variants = undo.variants
+        selectedID = undo.selectedID
+        destinationName = undo.name
+        destinationCoordinate = undo.destination
+        stop = undo.stop
+        lastArrival = nil
+        arrivalDoor = nil
+        arrivalUndo = nil
+        resetPhase()
+        phaseTracker = ArrivalPhase.Tracker(resumedAt: distance ?? 0)
+        phaseDestination = undo.destination
+        arrivalPhase = .lastMeters
+        lastMetersSince = Date()
+        lastMetersDistance = distance
+        resetProgress()
+        if let here { seatProgress(at: here, course: -1) }
+    }
+
+    private func arrive(_ reason: ArrivalPhase.Reason, destinationDistance: CLLocationDistance,
                         here: CLLocationCoordinate2D?, course: CLLocationDirection) {
-        logRouteEnd(branch.rawValue, destinationDistance: destinationDistance)
+        logRouteEnd(reason.rawValue, destinationDistance: destinationDistance)
         closePaceSample()
         let door = arrivalDoorAfter(here: here, course: course)
+        let undo = destinationCoordinate.map {
+            ArrivalUndo(variants: variants, selectedID: selectedID, name: destinationName, destination: $0,
+                        stop: stop, reason: reason, at: Date())
+        }
         lastArrival = ArrivalSummary(name: destinationName, at: Date(),
                                      destination: destinationCoordinate.map {
                                          ArrivalFinish.Point(lat: $0.latitude, lon: $0.longitude)
                                      },
-                                     doorSide: door?.side)
+                                     doorSide: door?.side, reason: reason)
         arriving = true
         clear()
         arriving = false
         arrivalDoor = door
+        arrivalUndo = undo
         onArrived?()
+    }
+
+    private func resetPhase() {
+        phaseTracker = ArrivalPhase.Tracker()
+        phaseDestination = nil
+        if arrivalPhase != .approaching { arrivalPhase = .approaching }
+        lastMetersSince = nil
+        lastMetersDistance = nil
+        lastMetersSide = nil
+        lastMetersSpoken = false
+        usualSpotCache = nil
+    }
+
+    /// Привычное место стоянки у цели (ArrivalMemory) — из кэша на цель.
+    private func usualSpot(for destination: CLLocationCoordinate2D) -> CLLocationCoordinate2D? {
+        if let cache = usualSpotCache, cache.destination.latitude == destination.latitude,
+           cache.destination.longitude == destination.longitude {
+            return cache.spot
+        }
+        let spot = usualParkingSpot?(destination)
+        usualSpotCache = (destination, spot)
+        return spot
+    }
+
+    /// Фаза прибытия на фиксе; true — приехали, маршрут снят.
+    private func notePhase(_ fix: ArrivalReached.Fix, destination: CLLocationCoordinate2D,
+                           here: CLLocationCoordinate2D, course: CLLocationDirection, announce: Bool) -> Bool {
+        if phaseDestination.map({ $0.latitude != destination.latitude || $0.longitude != destination.longitude })
+            ?? true {
+            resetPhase()
+            phaseDestination = destination
+        }
+        let event = phaseTracker.observe(fix)
+        if case .arrived(let reason)? = event {
+            arrive(reason, destinationDistance: fix.destinationDistance, here: here, course: course)
+            return true
+        }
+        // Ведём к привычному месту стоянки у этой цели, если оно есть (только в последних метрах).
+        let target = phaseTracker.phase == .lastMeters ? (usualSpot(for: destination) ?? destination) : destination
+        let targetDistance = target.latitude == destination.latitude && target.longitude == destination.longitude
+            ? fix.destinationDistance : MKMapPoint(here).distance(to: MKMapPoint(target))
+        // Курс есть — сторона по нему (и «впереди», если цель по курсу); стоя — прежняя.
+        if course >= 0, course.isFinite {
+            lastMetersSide = ArrivalDoor.side(from: here, course: course, to: target)
+        }
+        lastMetersDistance = phaseTracker.phase == .lastMeters ? targetDistance : nil
+        func meters(_ value: Double) -> Int { Int(value.rounded()) }
+        switch event {
+        case .lastMeters(let cause)?:
+            arrivalPhase = .lastMeters
+            lastMetersSince = Date()
+            Log.route.notice("прибытие: последние метры (\(cause.rawValue, privacy: .public)); до цели \(meters(fix.destinationDistance), privacy: .public) м, остаток \(meters(fix.remainingAlong), privacy: .public) м, отклонение \(meters(fix.deviation), privacy: .public) м, \(meters(fix.speedKmh), privacy: .public) км/ч")
+
+        case .passed?:
+            Log.route.notice("прибытие: проехали цель — не прибытие; до цели \(meters(fix.destinationDistance), privacy: .public) м, ближе всего было \(meters(self.phaseTracker.closest), privacy: .public) м")
+        case .left?:
+            arrivalPhase = .approaching
+            lastMetersSince = nil
+            lastMetersSpoken = false
+            Log.route.notice("прибытие: уехали из зоны цели — обычное ведение; до цели \(meters(fix.destinationDistance), privacy: .public) м")
+        case .arrived?, nil:
+            break
+        }
+        // «Цель справа» — когда поворотов до цели больше нет: раньше сторона
+        // по нынешнему курсу поменялась бы на ближайшем повороте.
+        if announce, arrivalPhase == .lastMeters, onlyArrivalLeft, !lastMetersSpoken {
+            lastMetersSpoken = true
+            onLastMeters?(lastMetersSide, targetDistance)
+        }
+        return false
     }
 
     /// Хвост до двери: курс машины, без него — направление конца линии.
@@ -1477,7 +1648,7 @@ final class RouteService {
         laneNotice = nil
         laneNoticeDistance = 0
         rerouteGate.resetTicks()
-        arrivalWatch.reset()
+        phaseTracker.resetFixes()
         isOffRoute = false
         announcedStage = [:]
         laneAdviceSaid = []
@@ -1550,8 +1721,8 @@ final class RouteService {
                 ? Self.pointAndCourse(along: along, pts: variant.points, cum: selectedCumulative) : nil,
             course: course)
 
-        // Прибытие: у самой цели и по линии осталось мало ИЛИ проехали финиш по
-        // маршруту (ArrivalReached).
+        // Прибытие: у самой цели и по линии осталось мало (ArrivalReached);
+        // линия кончилась или цель рядом — последние метры (ArrivalPhase).
         let destinationPoint = MKMapPoint(destination)
         let destinationDistance = point.distance(to: destinationPoint)
         var fix = ArrivalReached.Fix(destinationDistance: destinationDistance,
@@ -1563,8 +1734,9 @@ final class RouteService {
             fix.approachCourse = ArrivalReached.approachCourse(variant.points, destination: destinationPoint)
         }
         lastArrivalFix = (fix, accuracy, coordinate)
-        if let branch = arrivalWatch.observe(fix) {
-            arrive(branch, destinationDistance: destinationDistance, here: coordinate, course: course)
+        onlyArrivalLeft = Self.firstStepAhead(variant.steps, along: along)
+            .map { $0 == variant.steps.count - 1 && variant.steps[$0].kind == .arrive } ?? true
+        if notePhase(fix, destination: destination, here: coordinate, course: course, announce: announce) {
             return
         }
 
@@ -1602,6 +1774,13 @@ final class RouteService {
         // маршрута-петли курс попутен, и правило молчит.
         guard !isRebuilding else {
             isOffRoute = deviation > AppConfig.rerouteDeviationMeters || rerouteGate.isWrongWay
+            return
+        }
+        // Последние метры: съезд с линии к самой цели (во двор, к шлагбауму) —
+        // не повод перестраивать; проехали цель — перестроение ведёт обратно.
+        // Пока впереди есть поворот, свернул не туда — перестраиваем как обычно.
+        if arrivalPhase == .lastMeters, onlyArrivalLeft, !phaseTracker.passedNoted {
+            isOffRoute = deviation > AppConfig.rerouteDeviationMeters
             return
         }
         // Машина едет другой посчитанной дорогой (вариант этого построения
@@ -1792,6 +1971,16 @@ final class RouteService {
         let index = Self.firstStepAhead(variant.steps, along: along)
         updateLaneNotice(variant: variant, along: along,
                          before: index.map { variant.steps[$0].distanceAlong } ?? .infinity)
+        // Последние метры: вместо «вы прибыли» у конца линии — сторона цели и
+        // метры до самой точки (телефон и CarPlay); голос — onLastMeters.
+        if arrivalPhase == .lastMeters, let meters = lastMetersDistance,
+           index.map({ $0 == variant.steps.count - 1 && variant.steps[$0].kind == .arrive }) ?? true {
+            let step = RouteStep(distanceAlong: variant.distance, text: ArrivalDoor.approachText(lastMetersSide),
+                                 icon: "flag.checkered", kind: .arrive)
+            if nextStep != step { nextStep = step }
+            nextStepDistance = meters
+            return
+        }
         guard let index else {
             nextStep = nil
             return

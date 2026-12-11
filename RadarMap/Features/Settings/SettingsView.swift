@@ -142,7 +142,9 @@ struct SettingsView: View {
                                         recordedVoice: env.alerts.recorded.offersSourceChoice,
                                         speedLimits: env.settings.speedLimitsEnabled,
                                         carLink: env.settings.tripStartMode != .manual,
-                                        carLog: env.settings.carLog),
+                                        carLog: env.settings.carLog,
+                                        voiceGender: env.alerts.recorded.genders.count > 1
+                                            && env.alerts.recorded.isActive),
             query: query)
         if found.isEmpty {
             Section {

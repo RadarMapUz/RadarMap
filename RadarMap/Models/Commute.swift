@@ -23,7 +23,11 @@
 //  СВОЕГО окна времени (`routine`) — выезд домой в обед не та дорога, что
 //  вечером, и в «обычно» не входит.
 //
-//  Чистая логика, время — параметром; покрыто CommuteTests.
+//  Дни недели: в какие дни правда ездят (`DayPattern` —
+//  удалёнка по пятницам, суббота шестидневки) и какие дни заметно не похожи
+//  на «обычно» (`WeekdayDelay` — «по пятницам дольше»).
+//
+//  Чистая логика, время — параметром; покрыто CommuteTests и LearnedRoutineTests.
 //
 
 import CoreLocation
@@ -94,6 +98,11 @@ nonisolated enum Commute {
         /// Обычный разброс — межквартильный размах (половина поездок); nil —
         /// поездок меньше `commuteRangeMinTrips`.
         var range: ClosedRange<TimeInterval>? = nil
+        /// В какие дни недели правда ездят (все поездки направления, не только окна).
+        var days: DayPattern? = nil
+        /// Дни недели, заметно не похожие на «обычно» («по пятницам дольше»),
+        /// самый заметный первым.
+        var weekdays: [WeekdayDelay] = []
 
         var verdict: Verdict { Commute.verdict(last.duration, usual: usual, range: range) }
         /// Разница на экране — разность показанных минут: «58» и «обычно 52»
@@ -101,6 +110,16 @@ nonisolated enum Commute {
         var shownDelay: Int? { usual.map { Commute.shownDelta(last.duration, $0) } }
         var lastIsSlower: Bool { verdict == .slower }
         var lastIsFaster: Bool { verdict == .faster }
+
+        /// «Обычно» на этот день недели: медиана дня, если он заметно ДОЛЬШЕ,
+        /// иначе общее. Быстрый день выезд позже не сдвигает: опоздать по
+        /// нашей подсказке хуже, чем приехать на пять минут раньше.
+        func usual(on weekday: Int) -> TimeInterval? {
+            weekdays.first { $0.weekday == weekday && $0.delta > 0 }?.median ?? usual
+        }
+
+        /// Последний выезд направления — и в своём окне, и вне его.
+        var latestDeparture: Date { ([last] + other).map(\.departure).max() ?? last.departure }
     }
 
     /// Поездка против обычного. Тревога — только за пределами обычного
@@ -260,7 +279,107 @@ nonisolated enum Commute {
                        lastDelay: usual.map { last.duration - $0 },
                        best: best, trips: window,
                        week: week(window, usual: usual, range: range, now: now),
-                       other: split.other, range: range)
+                       other: split.other, range: range,
+                       days: dayPattern(trips.filter { $0.direction == direction }, now: now,
+                                        calendar: calendar, windowDays: windowDays),
+                       weekdays: weekdayDelays(window, usual: usual, range: range, calendar: calendar))
+    }
+
+    // MARK: - Дни недели
+
+    /// В какие дни недели ездят. Наблюдённым день считается, только если на
+    /// его неделе была хоть одна поездка направления: неделя отпуска не
+    /// превращает пятницы в «не езжу». Праздники и сегодняшний день не в счёт.
+    struct DayPattern: Equatable, Sendable {
+        /// Calendar.weekday (1 — воскресенье … 7 — суббота) → наблюдённых дат.
+        let observed: [Int: Int]
+        /// … → дат с поездкой.
+        let went: [Int: Int]
+
+        /// nil — наблюдали меньше `commuteDayMinObserved` раз и знать нечего;
+        /// true — ездят в половине таких дней и чаще.
+        func goes(on weekday: Int) -> Bool? {
+            let seen = observed[weekday] ?? 0
+            guard seen >= AppConfig.commuteDayMinObserved else { return nil }
+            return Double(went[weekday] ?? 0) >= Double(seen) * AppConfig.commuteDayShare
+        }
+
+        /// Доказанно не ездят: наблюдали достаточно, и ни одной поездки.
+        func never(on weekday: Int) -> Bool {
+            (observed[weekday] ?? 0) >= AppConfig.commuteDayMinObserved && (went[weekday] ?? 0) == 0
+        }
+
+        /// Доказанные дни поездок.
+        var days: Set<Int> { Set((1...7).filter { goes(on: $0) == true }) }
+    }
+
+    static func dayPattern(_ trips: [Trip], now: Date, calendar: Calendar = .current,
+                           windowDays: Int = AppConfig.commuteWindowDays) -> DayPattern {
+        let today = calendar.startOfDay(for: now)
+        guard let first = calendar.date(byAdding: .day, value: -windowDays, to: today) else {
+            return DayPattern(observed: [:], went: [:])
+        }
+        let recent = trips.filter { $0.departure >= first && $0.departure < today }
+        let tripDays = Set(recent.map { calendar.startOfDay(for: $0.departure) })
+        func weekStart(_ day: Date) -> Date? { calendar.dateInterval(of: .weekOfYear, for: day)?.start }
+        let activeWeeks = Set(tripDays.compactMap(weekStart))
+        var observed: [Int: Int] = [:], went: [Int: Int] = [:]
+        var day = first
+        while day < today {
+            if let key = weekStart(day), activeWeeks.contains(key), !UzHolidays.isHoliday(day, calendar: calendar) {
+                let weekday = calendar.component(.weekday, from: day)
+                observed[weekday, default: 0] += 1
+                if tripDays.contains(day) { went[weekday, default: 0] += 1 }
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return DayPattern(observed: observed, went: went)
+    }
+
+    /// «по пятницам» — день недели во множественном: «по пятницам дольше».
+    static func weekdayPhrase(_ weekday: Int) -> String {
+        switch weekday {
+        case 1: return String(localized: "по воскресеньям")
+        case 2: return String(localized: "по понедельникам")
+        case 3: return String(localized: "по вторникам")
+        case 4: return String(localized: "по средам")
+        case 5: return String(localized: "по четвергам")
+        case 6: return String(localized: "по пятницам")
+        default: return String(localized: "по субботам")
+        }
+    }
+
+    /// День недели против «обычно»: «по пятницам обычно 58 мин».
+    struct WeekdayDelay: Equatable, Sendable {
+        /// Calendar.weekday: 1 — воскресенье … 7 — суббота.
+        let weekday: Int
+        let median: TimeInterval
+        /// Медиана дня минус «обычно», с.
+        let delta: TimeInterval
+        let trips: Int
+    }
+
+    /// Дни недели, в которые дорога устойчиво не такая, как обычно: от трёх
+    /// поездок, медиана дальше `commuteWeekdayNoticeableSeconds` и вне
+    /// обычного разброса, и в ту же сторону — две поездки дня из трёх. Одна
+    /// неудачная пятница — не «по пятницам дольше».
+    static func weekdayDelays(_ window: [Trip], usual: TimeInterval?, range: ClosedRange<TimeInterval>?,
+                              calendar: Calendar = .current) -> [WeekdayDelay] {
+        guard let usual else { return [] }
+        let groups = Dictionary(grouping: window) { calendar.component(.weekday, from: $0.departure) }
+        let result = groups.compactMap { weekday, trips -> WeekdayDelay? in
+            guard trips.count >= AppConfig.commuteWeekdayMinTrips, trips.count < window.count else { return nil }
+            let durations = trips.map(\.duration)
+            let value = median(durations)
+            let delta = value - usual
+            guard abs(delta) >= AppConfig.commuteWeekdayNoticeableSeconds,
+                  !(range?.contains(value) ?? false) else { return nil }
+            let sameSide = durations.filter { delta > 0 ? $0 > usual : $0 < usual }.count
+            guard Double(sameSide) >= Double(trips.count) * AppConfig.commuteWeekdayConsistentShare else { return nil }
+            return WeekdayDelay(weekday: weekday, median: value, delta: delta, trips: trips.count)
+        }
+        return result.sorted { (abs($0.delta), -$0.weekday) > (abs($1.delta), -$1.weekday) }
     }
 
     /// Обе сводки, по которым есть поездки. Порядок — по времени суток:

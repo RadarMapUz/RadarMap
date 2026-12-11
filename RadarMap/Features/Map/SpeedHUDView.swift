@@ -60,7 +60,7 @@ struct SpeedHUDView: View {
         if location.isPositionCoarse {
             Text("уточняем положение")
                 .foregroundStyle(Theme.warning)
-        } else if location.familiarCameraIDs.contains(camera.id) {
+        } else if location.isQuietFamiliar(camera.id) {
             // «Своя» камера: голоса о ней не будет — перечёркнутый динамик
             // и серое «без голоса» (docs/design_language.md, 4.1). Зелёная
             // галочка читалась как «всё в порядке», а не как «молчу».

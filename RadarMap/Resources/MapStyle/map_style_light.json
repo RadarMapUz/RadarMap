@@ -248,6 +248,37 @@
    "type": "fill"
   },
   {
+   "id": "radar-hillshade",
+   "maxzoom": 13.5,
+   "minzoom": 5,
+   "paint": {
+    "hillshade-accent-color": "#59606e",
+    "hillshade-exaggeration": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     5,
+     0.42,
+     8,
+     0.34,
+     11.5,
+     0.26,
+     13.5,
+     0
+    ],
+    "hillshade-highlight-color": "#ffffff",
+    "hillshade-illumination-anchor": "viewport",
+    "hillshade-illumination-direction": 315,
+    "hillshade-shadow-color": "#3d4452"
+   },
+   "source": "relief",
+   "type": "hillshade"
+  },
+  {
    "filter": [
     "all",
     [
@@ -18449,6 +18480,22 @@
     "{{BASE}}/v/{{TILESET}}/mvt/{z}/{x}/{y}.mvt"
    ],
    "type": "vector"
+  },
+  "relief": {
+   "bounds": [
+    55.8,
+    36.9,
+    74.0,
+    45.8
+   ],
+   "encoding": "terrarium",
+   "maxzoom": 10,
+   "minzoom": 5,
+   "tileSize": 256,
+   "tiles": [
+    "{{BASE}}/v/{{TILESET}}/dem/{z}/{x}/{y}.png"
+   ],
+   "type": "raster-dem"
   }
  },
  "sprite": "{{BASE}}/sprite/sprite",

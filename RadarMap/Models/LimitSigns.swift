@@ -19,7 +19,11 @@
 //    * у разделённой дороги две проезжие части дают два одинаковых знака
 //      рядом — остаётся правый по ходу (правостороннее движение): он и
 //      стоит у нашей проезжей части;
-//    * знак рисуется справа от оси по ходу.
+//    * знак рисуется справа от оси по ходу; знак, у которого справа рядом
+//      параллельная дорога не ниже классом, стоял бы на встречной проезжей
+//      части разделённой дороги (между проезжими частями) — его нет;
+//    * потолок знаков — по видимой области, а не по посчитанной с запасом
+//      (`visible`): иначе смены за краем экрана вытесняли бы повторы на нём.
 //  В поездке — только знаки по пути впереди (маршрут или текущая дорога),
 //  в обзоре — все в области. Чистая логика; покрыто LimitSignsTests.
 //
@@ -115,8 +119,10 @@ nonisolated enum LimitSigns {
 
     // MARK: - Обзор: все знаки области
 
+    /// Все знаки области `box` (обычно — видимой с запасом); потолок —
+    /// предохранитель, а не отбор: отбор для экрана делает `visible`.
     static func inView(_ roads: [Road], box: Box, focus: CLLocationCoordinate2D,
-                       maxCount: Int = AppConfig.limitSignMaxInView) -> [Sign] {
+                       maxCount: Int = AppConfig.limitSignMaxInFrame) -> [Sign] {
         let plane = Plane(box.center)
         let graph = Graph(roads, plane: plane)
         var candidates: [Sign] = []
@@ -125,7 +131,9 @@ nonisolated enum LimitSigns {
                 if let sign = start(of: index, forward: forward, in: graph) { candidates.append(sign) }
             }
             for crossing in gridCrossings(road.road.points) {
-                for facing in [crossing.bearing, normalized(crossing.bearing + 180)] {
+                let at = plane.xy(crossing.coordinate)
+                for facing in [crossing.bearing, normalized(crossing.bearing + 180)]
+                    where !graph.againstTraffic(at: at, facing: facing, cls: road.road.cls, road: index) {
                     candidates.append(sign(limit: road.road.limit, kind: .reminder, at: crossing.coordinate,
                                            facing: facing, cls: road.road.cls))
                 }
@@ -162,6 +170,8 @@ nonisolated enum LimitSigns {
         }
         let along = min(AppConfig.limitSignInsetMeters, road.line.length / 2)
         let pose = road.line.pose(at: along, forward: forward)
+        guard !graph.againstTraffic(at: pose.point, facing: pose.bearing, cls: road.road.cls, road: index)
+        else { return nil }
         return sign(limit: road.road.limit, kind: kind, at: graph.plane.coordinate(pose.point),
                     facing: pose.bearing, cls: road.road.cls)
     }
@@ -174,10 +184,9 @@ nonisolated enum LimitSigns {
     /// пробой — текущий: его показывает знак у скорости, на карте он не нужен.
     static func ahead(_ samples: [Sample], step: Double = AppConfig.limitSignProbeStepMeters,
                       maxCount: Int = AppConfig.limitSignMaxAhead) -> [Sign] {
-        guard let first = samples.first else { return [] }
+        guard !samples.isEmpty else { return [] }
         let confirm = max(1, AppConfig.limitSignConfirmProbes)
-        // Лимит в первых пробах — текущий (одна проба на перекрёстке бывает пустой).
-        var confirmed = first.limit ?? samples.prefix(confirm + 1).lazy.compactMap(\.limit).first
+        var confirmed = currentLimit(samples.prefix(confirm + 1).compactMap(\.limit))
         var lastKnown = 0
         var marks: [(along: Double, sign: Sign)] = []
         var reminders: [(along: Double, sign: Sign)] = []
@@ -213,6 +222,16 @@ nonisolated enum LimitSigns {
             if clearOfMarks, clearOfReminders { out.append(reminder) }
         }
         return out.sorted { $0.along < $1.along }.prefix(maxCount).map(\.sign)
+    }
+
+    /// Текущий лимит — большинство первых проб, при равенстве — более поздняя:
+    /// первая проба на съезде или в кармане не должна стать «текущим», иначе
+    /// лимит, под которым водитель уже едет, нарисовался бы сменой. Пустая
+    /// проба на перекрёстке не голосует.
+    static func currentLimit(_ first: [Int]) -> Int? {
+        var votes: [Int: Int] = [:]
+        for limit in first { votes[limit, default: 0] += 1 }
+        return first.reversed().max { (votes[$0] ?? 0) < (votes[$1] ?? 0) }
     }
 
     /// Пробы через `step` по линии пути от её начала, не дальше `meters`.
@@ -266,7 +285,10 @@ nonisolated enum LimitSigns {
         let plane = Plane(position)
         let graph = Graph(roads, plane: plane)
         let me = plane.xy(position)
-        var best: (road: Int, along: Double, forward: Bool, distance: Double)?
+        // Ось у разделённой дороги может липнуть к встречной проезжей части
+        // (она ближе на пару метров шума): своя — та, у которой справа нет
+        // параллельной дороги; встречная берётся, только если своей нет.
+        var best: (road: Int, along: Double, forward: Bool, distance: Double, against: Bool)?
         for (index, road) in graph.roads.enumerated() {
             guard let hit = road.line.project(me) else { continue }
             let forward: Bool
@@ -276,8 +298,12 @@ nonisolated enum LimitSigns {
                 forward = false
             } else { continue }
             guard hit.distance <= AppConfig.limitSignSnapMeters else { continue }
-            if let current = best, current.distance <= hit.distance { continue }
-            best = (index, hit.along, forward, hit.distance)
+            let travel = forward ? hit.bearing : normalized(hit.bearing + 180)
+            let against = graph.againstTraffic(at: hit.point, facing: travel, cls: road.road.cls, road: index)
+            if let current = best, (current.against ? 1 : 0, current.distance) <= (against ? 1 : 0, hit.distance) {
+                continue
+            }
+            best = (index, hit.along, forward, hit.distance, against)
         }
         guard let best else { return [] }
 
@@ -382,6 +408,22 @@ nonisolated enum LimitSigns {
         return kept.map(\.sign)
     }
 
+    /// Знаки для экрана: в видимой области (с полями), по виду и близости к
+    /// центру экрана, не больше `maxCount`.
+    static func visible(_ signs: [Sign], in box: Box, maxCount: Int = AppConfig.limitSignMaxInView) -> [Sign] {
+        let plane = Plane(box.center)
+        var ranked: [(sign: Sign, distance: Double)] = []
+        for sign in signs where box.contains(sign.axisLatitude, sign.axisLongitude) {
+            let at = plane.xy(CLLocationCoordinate2D(latitude: sign.axisLatitude, longitude: sign.axisLongitude))
+            ranked.append((sign, simd_length_squared(at)))
+        }
+        ranked.sort { a, b in
+            if a.sign.kind != b.sign.kind { return a.sign.kind.rawValue < b.sign.kind.rawValue }
+            return a.distance < b.distance
+        }
+        return ranked.prefix(maxCount).map(\.sign)
+    }
+
     // MARK: - Знак на месте
 
     /// Сдвиг вправо от оси: у магистрали проезжая часть шире.
@@ -396,209 +438,5 @@ nonisolated enum LimitSigns {
         return Sign(limit: limit, kind: kind, facing: normalized(facing),
                     axisLatitude: axis.latitude, axisLongitude: axis.longitude,
                     latitude: placed.latitude, longitude: placed.longitude)
-    }
-
-    // MARK: - Сетка повторов
-
-    /// Широта отсчёта шага сетки по долготе — Ташкент: сетка одна на всю
-    /// страну, и шаг не должен зависеть от того, где открыта карта.
-    static let gridReferenceLatitude = 41.3
-
-    /// Пересечения линии с сеткой повторов. Почти меридиональный отрезок
-    /// считается по параллелям сетки, почти широтный — по меридианам: шаг
-    /// вдоль дороги — от limitSignRepeatMeters до √2 от него.
-    static func gridCrossings(_ points: [CLLocationCoordinate2D],
-                              spacing: Double = AppConfig.limitSignRepeatMeters)
-        -> [(coordinate: CLLocationCoordinate2D, bearing: Double)] {
-        guard points.count >= 2, spacing > 0 else { return [] }
-        let latStep = spacing / Plane.metersPerDegree
-        let lonStep = spacing / (Plane.metersPerDegree * cos(gridReferenceLatitude * .pi / 180))
-        var out: [(CLLocationCoordinate2D, Double)] = []
-        for (a, b) in zip(points, points.dropFirst()) {
-            let dy = (b.latitude - a.latitude) * Plane.metersPerDegree
-            let dx = (b.longitude - a.longitude) * Plane.metersPerDegree * cos(a.latitude * .pi / 180)
-            guard dx != 0 || dy != 0 else { continue }
-            let bearing = Plane.bearing(SIMD2(dx, dy))
-            let byLatitude = abs(dy) >= abs(dx)
-            let from = byLatitude ? a.latitude : a.longitude
-            let to = byLatitude ? b.latitude : b.longitude
-            let step = byLatitude ? latStep : lonStep
-            guard from != to else { continue }
-            // Полуинтервал по ходу отрезка (начало не входит, конец входит):
-            // общая вершина двух отрезков считается один раз.
-            let ascending = from < to
-            var k = ascending ? (from / step).rounded(.down) : (from / step).rounded(.up)
-            // Деление и умножение на шаг не точны: начало отрезка отсекаем сравнением, а не номером линии.
-            while ascending ? k * step <= from : k * step >= from { k += ascending ? 1 : -1 }
-            while ascending ? k * step <= to : k * step >= to {
-                let t = (k * step - from) / (to - from)
-                out.append((CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t,
-                                                   longitude: a.longitude + (b.longitude - a.longitude) * t),
-                            bearing))
-                k += ascending ? 1 : -1
-            }
-        }
-        return out
-    }
-
-    static func normalized(_ degrees: Double) -> Double {
-        let value = degrees.truncatingRemainder(dividingBy: 360)
-        return value < 0 ? value + 360 : value
-    }
-
-    // MARK: - Геометрия
-
-    /// Плоскость в метрах вокруг точки: на десятке километров ошибка — доли процента.
-    struct Plane: Sendable {
-        static let metersPerDegree = 111_320.0
-        let origin: CLLocationCoordinate2D
-        let kx: Double
-
-        init(_ origin: CLLocationCoordinate2D) {
-            self.origin = origin
-            kx = Self.metersPerDegree * cos(origin.latitude * .pi / 180)
-        }
-
-        func xy(_ c: CLLocationCoordinate2D) -> SIMD2<Double> {
-            SIMD2((c.longitude - origin.longitude) * kx, (c.latitude - origin.latitude) * Self.metersPerDegree)
-        }
-
-        func coordinate(_ p: SIMD2<Double>) -> CLLocationCoordinate2D {
-            CLLocationCoordinate2D(latitude: origin.latitude + p.y / Self.metersPerDegree,
-                                   longitude: origin.longitude + p.x / kx)
-        }
-
-        static func bearing(_ v: SIMD2<Double>) -> Double {
-            LimitSigns.normalized(atan2(v.x, v.y) * 180 / .pi)
-        }
-    }
-
-    /// Ломаная в метрах с накопленной длиной.
-    struct Line: Sendable {
-        let points: [SIMD2<Double>]
-        let cumulative: [Double]
-
-        init(_ points: [SIMD2<Double>]) {
-            self.points = points
-            var sums: [Double] = [0]
-            for (a, b) in zip(points, points.dropFirst()) { sums.append(sums[sums.count - 1] + simd_length(b - a)) }
-            cumulative = sums
-        }
-
-        var length: Double { cumulative.last ?? 0 }
-
-        /// Точка и азимут через `along` метров от начала по ходу (forward) или от конца против.
-        func pose(at along: Double, forward: Bool) -> (point: SIMD2<Double>, bearing: Double) {
-            guard points.count >= 2 else { return (points.first ?? .zero, 0) }
-            let s = max(0, min(length, forward ? along : length - along))
-            var i = 0
-            while i < points.count - 2, cumulative[i + 1] < s { i += 1 }
-            // Нулевые отрезки (повтор точки) азимута не дают — берём ближайший ненулевой.
-            var j = i
-            while j < points.count - 2, cumulative[j + 1] - cumulative[j] <= 0 { j += 1 }
-            let a = points[i], b = points[i + 1]
-            let piece = cumulative[i + 1] - cumulative[i]
-            let point = piece > 0 ? a + (b - a) * ((s - cumulative[i]) / piece) : a
-            let bearing = Plane.bearing(points[j + 1] - points[j])
-            return (point, forward ? bearing : LimitSigns.normalized(bearing + 180))
-        }
-
-        /// Вершины после `along` (от начала по ходу или от конца против), до конца линии.
-        func vertices(after along: Double, forward: Bool) -> [SIMD2<Double>] {
-            let s = forward ? along : length - along
-            return forward
-                ? points.indices.filter { cumulative[$0] > s }.map { points[$0] }
-                : points.indices.reversed().filter { cumulative[$0] < s }.map { points[$0] }
-        }
-
-        /// Ближайшая точка линии: расстояние, место вдоль и азимут отрезка.
-        func project(_ p: SIMD2<Double>) -> (distance: Double, along: Double, bearing: Double)? {
-            var best: (distance: Double, along: Double, bearing: Double)?
-            for i in 0 ..< max(0, points.count - 1) {
-                let a = points[i], d = points[i + 1] - a
-                let len2 = simd_length_squared(d)
-                guard len2 > 0 else { continue }
-                let t = max(0, min(1, simd_dot(p - a, d) / len2))
-                let distance = simd_length(a + d * t - p)
-                if let current = best, current.distance <= distance { continue }
-                best = (distance, cumulative[i] + t * len2.squareRoot(), Plane.bearing(d))
-            }
-            return best
-        }
-    }
-
-    /// Дороги и их концы: узел — общая точка концов (ключ по 1e-5°, ~1 м).
-    struct Graph {
-        struct Prepared {
-            let road: Road
-            let line: Line
-            let startKey: Int64
-            let endKey: Int64
-            /// Азимут выезда из начала и подъезда к концу — по первым и последним
-            /// метрам: последний отрезок у перекрёстка бывает в метр длиной.
-            let startBearing: Double
-            let endBearing: Double
-        }
-        struct End {
-            let road: Int
-            let atStart: Bool
-        }
-
-        static let bearingProbeMeters = 20.0
-
-        let plane: Plane
-        let roads: [Prepared]
-        let ends: [Int64: [End]]
-
-        init(_ source: [Road], plane: Plane) {
-            self.plane = plane
-            var roads: [Prepared] = []
-            var ends: [Int64: [End]] = [:]
-            for road in source where road.cls != .pedestrian && road.points.count >= 2 {
-                let line = Line(road.points.map(plane.xy))
-                guard line.length > 0, let first = road.points.first, let last = road.points.last else { continue }
-                let probe = min(Self.bearingProbeMeters, line.length)
-                let startBearing = Plane.bearing(line.pose(at: probe, forward: true).point - line.points[0])
-                let endBearing = Plane.bearing(line.points[line.points.count - 1]
-                                               - line.pose(at: line.length - probe, forward: true).point)
-                let prepared = Prepared(road: road, line: line, startKey: Self.key(first), endKey: Self.key(last),
-                                        startBearing: startBearing, endBearing: endBearing)
-                ends[prepared.startKey, default: []].append(End(road: roads.count, atStart: true))
-                ends[prepared.endKey, default: []].append(End(road: roads.count, atStart: false))
-                roads.append(prepared)
-            }
-            self.roads = roads
-            self.ends = ends
-        }
-
-        static func key(_ c: CLLocationCoordinate2D) -> Int64 {
-            Int64((c.latitude * 1e5).rounded()) << 32 | Int64(UInt32(truncatingIfNeeded: Int64((c.longitude * 1e5).rounded())))
-        }
-    }
-}
-
-// MARK: - Дороги области из индекса лимитов
-
-extension LimitIndex {
-    /// Сегменты, чья рамка задевает область, — целиком, в порядке индекса.
-    nonisolated func roads(in box: LimitSigns.Box) -> [LimitSigns.Road] {
-        let minLatCell = Int((box.minLatitude + 90) * 100), maxLatCell = Int((box.maxLatitude + 90) * 100)
-        let minLonCell = Int((box.minLongitude + 180) * 100), maxLonCell = Int((box.maxLongitude + 180) * 100)
-        guard maxLatCell >= minLatCell, maxLonCell >= minLonCell else { return [] }
-        var found = Set<Int32>()
-        for latCell in minLatCell ... maxLatCell {
-            for lonCell in minLonCell ... maxLonCell {
-                if let list = grid[latCell * 40_000 + lonCell] { found.formUnion(list) }
-            }
-        }
-        let northWest = MKMapPoint(CLLocationCoordinate2D(latitude: box.maxLatitude, longitude: box.minLongitude))
-        let southEast = MKMapPoint(CLLocationCoordinate2D(latitude: box.minLatitude, longitude: box.maxLongitude))
-        return found.sorted().compactMap { index -> LimitSigns.Road? in
-            let segment = segments[Int(index)]
-            guard segment.maxX >= northWest.x, segment.minX <= southEast.x,
-                  segment.maxY >= northWest.y, segment.minY <= southEast.y else { return nil }
-            return LimitSigns.Road(limit: segment.limit, cls: segment.cls,
-                                   points: points[segment.range].map(\.coordinate))
-        }
     }
 }

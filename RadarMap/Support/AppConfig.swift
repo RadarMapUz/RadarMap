@@ -2920,6 +2920,33 @@ nonisolated enum AppConfig {
     static let limitSignMaxViewMeters: Double = 9_000
     /// Знак на карте, pt: меньше значка камеры — красное главное на карте камера.
     static let limitSignDiameter: CGFloat = 22
+    /// Знаки начинают считаться на полступени раньше порога слоя: на пороге
+    /// они проявляются, и пустой источник там означал бы щелчок.
+    static let limitSignZoomLead: Double = 0.5
+    /// Потолок посчитанной области обзора — предохранитель, не отбор: отбор
+    /// для экрана (limitSignMaxInView) делается по видимой области.
+    static let limitSignMaxInFrame = 400
+    /// Поля видимой области при отборе: знак у края не пропадает от сдвига на пару точек.
+    static let limitSignVisiblePadShare: Double = 0.15
+    /// Дороги берутся чуть шире посчитанной области: у узла на краю должны
+    /// быть все соседи, иначе смена у края выглядела бы как въезд.
+    static let limitSignRoadsPadShare: Double = 0.1
+    /// Азимут у конца дороги — по первым и последним метрам: последний
+    /// отрезок у перекрёстка бывает в метр длиной и смотрит куда угодно.
+    static let limitSignBearingProbeMeters: Double = 20
+    /// Широта отсчёта шага сетки повторов по долготе (Ташкент): сетка одна
+    /// на всю страну, шаг не зависит от того, где открыта карта.
+    static let limitSignGridLatitude: Double = 41.3
+    /// Встречная проезжая часть: параллельная дорога (±20° или встречно)
+    /// справа от знака ближе его сдвига плюс этот запас — знак стоял бы
+    /// между проезжими частями. Запас — половина разделительной полосы
+    /// и шум оси в данных.
+    static let limitSignWrongSideMarginMeters: Double = 15
+    static let limitSignParallelDegrees: Double = 20
+    /// Соседняя дорога — сбоку (вбок дальше 3 м и не дальше 10 м вдоль), а не
+    /// продолжение той же дороги за узлом.
+    static let limitSignBesideMinMeters: Double = 3
+    static let limitSignBesideAlongMeters: Double = 10
 
     // MARK: - Часы прибытия (ArrivalClock, 37)
 

@@ -43,9 +43,6 @@ nonisolated struct TileRelease: Decodable, Sendable, Equatable {
 
     /// Набор рельефа. Нет его в корне — карта без рельефа, как до него.
     static let demSet = "dem"
-    /// Расширения тайлов, которые сторож берёт на себя. Чего здесь нет, движок
-    /// качал бы мимо проверки — поэтому список, а не «всё подряд по /v/».
-    static let tileExtensions: Set<String> = ["mvt", "pbf", "png", "webp"]
 
     let version: Int
     /// Зум клетки, по которой режутся корзины (сейчас 10).

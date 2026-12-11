@@ -301,11 +301,10 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool {
         guard request.value(forHTTPHeaderField: ownRequest) == nil,
               let url = request.url else { return false }
-        // Тайлы выпуска (/v/<N>/…) — наши, основа карты и рельеф: всё
-        // проходит через подпись, иначе правило 19 кончалось бы на подложке.
-        if TileRelease.parse(url) != nil {
-            return TileRelease.tileExtensions.contains(url.pathExtension)
-        }
+        // Любой адрес выпуска (/v/<N>/…) — наш, при любом расширении: закрыто
+        // по умолчанию. Набор и расширение сверяет startRelease с корнем, и
+        // чужое отклоняется там, а не уходит в движок мимо подписи.
+        if TileRelease.parse(url) != nil { return true }
         return url.path.contains(mvtPath) && url.path.hasSuffix(".mvt")
     }
 

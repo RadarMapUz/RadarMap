@@ -359,14 +359,15 @@ final class TileReleaseTests: XCTestCase {
     }
 
     #if canImport(MapLibre)
-    func testGuardTakesReliefTilesUnderItsCheck() {
-        // Чего сторож не взял, движок скачал бы мимо подписи.
-        for ext in ["png", "webp", "mvt", "pbf"] {
+    func testGuardTakesEveryReleaseURL() throws {
+        // Чего сторож не взял, движок скачал бы мимо подписи — поэтому любое
+        // расширение адреса выпуска идёт к сторожу, а тот сверяет его с корнем.
+        for ext in ["png", "webp", "mvt", "pbf", "jpg", "json"] {
             let url = URL(string: "https://radarmap.uz/radarmap/v/2612110900/dem/9/350/190.\(ext)")!
             XCTAssertTrue(EngineTileGuard.canInit(with: URLRequest(url: url)), ext)
         }
         let foreign = URL(string: "https://radarmap.uz/radarmap/v/2612110900/dem/9/350/190.jpg")!
-        XCTAssertFalse(EngineTileGuard.canInit(with: URLRequest(url: foreign)))
+        XCTAssertNil(try reliefRelease().tile(at: foreign), "расширение не того набора сторож отклонит")
     }
     #endif
 

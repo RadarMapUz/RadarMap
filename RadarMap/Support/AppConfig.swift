@@ -2296,16 +2296,21 @@ nonisolated enum AppConfig {
     /// И не ближе к старту и к концу линии: у старта точка заставила бы
     /// развернуться, у конца — объехать квартал.
     nonisolated static let myRoadViaEdgeMeters: Double = 300
+    /// Запас до финиша (на длинных путях ≥ 1,8 км): последние 600 м остаются
+    /// свободными, чтобы опорная точка не спорила с разворотом и `approaches=curb`
+    /// и не загоняла маршрут в петлю через соседнюю махаллю.
+    nonisolated static let myRoadViaFinishEdgeMeters: Double = 600
     /// Не больше стольких точек: каждая — ограничение, и лишние делают
     /// маршрут хуже, а не точнее.
     nonisolated static let myRoadViaMax = 8
     /// Ни одной опорной точки ближе к дому и к работе (24.4, приватность).
     nonisolated static let myRoadPrivacyMeters: CLLocationDistance = 300
-    /// Точка ищет дорогу не дальше этого (OSRM `radiuses`): линия упрощена
-    /// (допуск 20 м) и снята по GPS с шумом 10–15 м, и при 50 м точка на
-    /// широком проспекте с дублёром не находила своей проезжей части (план
-    /// 29.11, 3.4). Подобрано без журнала владельца — сверить по нему.
-    nonisolated static let myRoadViaRadiusMeters = 80
+    /// Точка ищет дорогу не дальше этого (OSRM `radiuses`): для не привязанной
+    /// к оси дороги точки — 55 м (меньше прежних 80 м, которые затягивали точку
+    /// в соседний двор/махаллю); для точки, уже посаженной на ось магистрали
+    /// через `LimitIndex`, — 35 м.
+    nonisolated static let myRoadViaRadiusMeters = 55
+    nonisolated static let myRoadViaSnappedRadiusMeters = 35
     /// Маршрут через опорные точки лежит на своей линии, если его точки не
     /// дальше этого от неё (3.4). При 30 м своя дорога по широкому проспекту
     /// отбрасывалась: линия профиля — трек по GPS, упрощённый на 10 м, и до
@@ -2333,10 +2338,32 @@ nonisolated enum AppConfig {
     /// …и их не меньше двух: одна поездка в этот час — случай, не привычка.
     nonisolated static let myRoadPickMinRows = 2
     /// Допуск курса дороги у опорной точки (OSRM `bearings`).
-    nonisolated static let myRoadViaBearingRange = 45
+    nonisolated static let myRoadViaBearingRange = 35
     /// Маршрут через опорные точки длиннее линии своего пути на эту долю —
-    /// петля или разворот у точки, а не своя дорога.
+    /// петля или разворот у точки, а не своя дорога. Абсолютный потолок
+    /// `myRoadMaxExtraMeters` не даёт 14-километровой поездке спрятать
+    /// двухкилометровый крюк внутри 15 %.
     nonisolated static let myRoadMaxExtraShare = 0.15
+    nonisolated static let myRoadMaxExtraMeters: CLLocationDistance = 900
+    /// Петля / объезд квартала на маршруте: путь уходит на 350…3 000 м и
+    /// возвращается в пределах 70 м от точки, где уже был, уходя при этом в
+    /// сторону хотя бы на 90 м (и на исходной линии водителя этой петли нет).
+    nonisolated static let myRoadLoopSampleMeters: Double = 20
+    nonisolated static let myRoadLoopMinMeters: Double = 350
+    nonisolated static let myRoadLoopMaxMeters: Double = 3_000
+    nonisolated static let myRoadLoopCloseMeters: Double = 70
+    nonisolated static let myRoadLoopSpanMeters: Double = 90
+    /// Один непрерывный съезд с линии водителя (дальше `myRoadOverlapMeters`):
+    /// длиннее 450 м или крюк от 250 м в 1,6× длиннее хорды — это объезд через
+    /// махаллю, даже если общее перекрытие 14-километрового пути ещё > 80 %.
+    nonisolated static let myRoadMaxExcursionMeters: Double = 450
+    nonisolated static let myRoadExcursionDetourMinMeters: Double = 250
+    nonisolated static let myRoadExcursionDetourRatio: Double = 1.6
+    /// Радиус поиска «виновной» опорной точки рядом с петлёй/съездом для
+    /// повторной попытки без неё.
+    nonisolated static let myRoadCulpritSearchMeters: Double = 550
+    /// Радиус финишной зоны: петля у конца маршрута винит последнюю опорную точку.
+    nonisolated static let myRoadCulpritFinishMeters: Double = 950
     /// Вариантов на выбор не больше: своя дорога встаёт на место самого
     /// долгого варианта движка, плашек остаётся три.
     nonisolated static let myRoadMaxVariants = 3

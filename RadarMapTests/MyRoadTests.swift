@@ -522,4 +522,139 @@ final class MyRoadTests: XCTestCase {
         XCTAssertEqual(same.variants.count, 1)
         XCTAssertEqual(same.index, 0)
     }
+
+    // MARK: - Защита от петель через махаллю и лечение опорных точек
+
+    func testMahallaBlockLoopOnLongCommuteIsRejected() {
+        // 14-километровая поездка: раньше +15 % допускало 2,1 км петли, а 80 %
+        // перекрытия — почти 3 км объезда через махаллю у финиша.
+        let line = path([(0, 0), (14_000, 0)])
+        let p = plan(line)
+        // Компактная петля 760 м вокруг квартала (уходит на 200 м вбок и
+        // возвращается на ту же улицу) — короче абсолютного порога 900 м и
+        // с общим перекрытием > 94 %, но обязана ловиться детектором петли.
+        let mahallaLoop = path([
+            (0, 0), (13_000, 0),
+            (13_000, 200), (13_180, 200), (13_180, 0), (13_020, 0),
+            (14_000, 0),
+        ])
+        guard case .loop(let len, _, _)? = MyRoad.acceptance(distance: length(mahallaLoop), path: mahallaLoop, plan: p)
+        else {
+            return XCTFail("петля вокруг квартала обязана быть отвергнута")
+        }
+        XCTAssertGreaterThanOrEqual(len, AppConfig.myRoadLoopMinMeters)
+
+        // Обычная Г-образная дорога без петли проходит чисто.
+        XCTAssertNil(MyRoad.findLoop(in: centre))
+    }
+
+    func testBigDetourLoopAtEndOfLongTripHitsAbsoluteExtraCap() {
+        // Классическая 1,5 км петля через Илгар Махалля на 14,4 км поездке.
+        let line = path([(0, 0), (14_400, 0)])
+        let p = plan(line)
+        let ilgarLoop = path([
+            (0, 0), (13_800, 0),
+            (13_800, 450), (14_200, 450), (14_200, 0), (13_820, 0),
+            (14_400, 0),
+        ])
+        XCTAssertNotNil(MyRoad.acceptance(distance: length(ilgarLoop), path: ilgarLoop, plan: p),
+                        "1,5 км петля на 14,4 км маршруте больше не проходит")
+    }
+
+    func testContiguousOffLineExcursionIsRejectedDespiteHighGlobalOverlap() {
+        // Съезд 600 м в параллельный переулок (80 м сбоку) на 14 км линии:
+        // общее перекрытие 95 % > 80 % и лишняя длина < 200 м, но непрерывный
+        // съезд > 450 м обязан отвергаться.
+        let line = path([(0, 0), (14_000, 0)])
+        let p = plan(line)
+        let detour = path([(0, 0), (6_000, 0), (6_000, 80), (6_600, 80), (6_600, 0), (14_000, 0)])
+        guard case .excursion(let len, _, _)? = MyRoad.acceptance(distance: length(detour), path: detour, plan: p)
+        else {
+            return XCTFail("непрерывный съезд 600 м обязан быть отвергнут")
+        }
+        XCTAssertGreaterThanOrEqual(len, AppConfig.myRoadMaxExcursionMeters)
+    }
+
+    func testPlanWithoutCulpritDropsOffendingViaAndPreservesRest() throws {
+        let p = commutePlan() // 3 опорные точки: 2000, 4060, 6000
+        XCTAssertEqual(p.via.count, 3)
+
+        // Петля рядом со средней точкой (4060) — снимается именно она.
+        let mid = p.via[1]
+        let healedMid = try XCTUnwrap(MyRoad.planWithoutCulprit(
+            p, refusal: .loop(length: 800, latitude: mid.latitude, longitude: mid.longitude)))
+        XCTAssertEqual(healedMid.via.count, 2)
+        XCTAssertEqual(healedMid.via.map { Int($0.along.rounded()) }, [2000, 6000])
+
+        // Петля в финишной зоне (у конца линии) — снимается последняя точка.
+        let finish = p.line.last!
+        let healedEnd = try XCTUnwrap(MyRoad.planWithoutCulprit(
+            p, refusal: .loop(length: 900, latitude: finish.latitude, longitude: finish.longitude)))
+        XCTAssertEqual(healedEnd.via.map { Int($0.along.rounded()) }, [2000, 4060])
+
+        // Глубокая петля в середине 8-километровой поездки (вершина в 650 м вбок
+        // от проспекта, дальше `myRoadCulpritSearchMeters`): детектор возвращает
+        // точку замыкания на проспекте, поэтому снимается ровно средняя via.
+        let midDeepLoop = path([
+            (0, 0), (4_000, 0),
+            (4_000, 60), (4_650, 60), (4_650, 120), (4_000, 120),
+            (4_000, 4_000),
+        ])
+        let detected = try XCTUnwrap(MyRoad.findLoop(in: midDeepLoop, ignoring: p.line))
+        let healedDeep = try XCTUnwrap(MyRoad.planWithoutCulprit(
+            p, refusal: .loop(length: detected.length, latitude: detected.latitude, longitude: detected.longitude)))
+        XCTAssertEqual(healedDeep.via.map { Int($0.along.rounded()) }, [2000, 6000])
+
+        // OSRM посадил первую опорную точку на безымянный переулок в 28 м — снимается она.
+        let wps = [
+            MyRoad.SnappedWaypoint(name: "Start", distance: 5),
+            MyRoad.SnappedWaypoint(name: "", distance: 28.6),
+            MyRoad.SnappedWaypoint(name: "Beruniy", distance: 4),
+            MyRoad.SnappedWaypoint(name: "Beruniy", distance: 6),
+            MyRoad.SnappedWaypoint(name: "Finish", distance: 10),
+        ]
+        let healedSnap = try XCTUnwrap(MyRoad.planWithoutCulprit(p, refusal: .overlap(0.7, 0.7), waypoints: wps))
+        XCTAssertEqual(healedSnap.via.map { Int($0.along.rounded()) }, [4060, 6000])
+    }
+
+    func testViaPointsSnapToMajorRoadSkipServiceAndLeaveFinishClear() {
+        // Поворот за 450 м до финиша на 4-километровом пути: внутри последних 600 м
+        // опорных точек быть не должно, чтобы не мешать развороту у цели.
+        let line = path([(0, 0), (3_550, 0), (3_550, 450)])
+        let xyLine = line.map(xy)
+        let via = MyRoad.viaPoints(xyLine, avoid: [])
+        XCTAssertTrue(via.allSatisfy { $0.along <= 4_000 - AppConfig.myRoadViaFinishEdgeMeters },
+                      "финишные 600 м свободны от опорных точек: \(via.map(\.along))")
+
+        // Снап: точка на проспекте (primary) садится на ось с флагом isSnapped,
+        // а точка, попавшая в дворовой проезд (service), отбрасывается.
+        let twoTurns = path([(0, 0), (2_000, 0), (2_000, 2_000), (4_000, 2_000)])
+        let splitLat = point(0, 1_500).latitude
+        let snap: MyRoad.RoadSnap = { coord, course in
+            if coord.latitude > splitLat {
+                // Вторая половина — «дворовой проезд», обязан быть отброшен.
+                return (coord, Int(course), .service)
+            }
+            // Первая половина — притягиваем на 10 м севернее на ось проспекта.
+            let shifted = CLLocationCoordinate2D(latitude: coord.latitude + 10.0 / 111_320,
+                                                 longitude: coord.longitude)
+            return (shifted, Int(course), .primary)
+        }
+        let snappedVia = MyRoad.viaPoints(twoTurns.map(xy), avoid: [], frame: frame, snap: snap)
+        XCTAssertFalse(snappedVia.isEmpty)
+        XCTAssertTrue(snappedVia.allSatisfy(\.isSnapped))
+        XCTAssertTrue(snappedVia.allSatisfy { $0.latitude < splitLat },
+                      "кандидаты в дворовом проезде .service отброшены")
+
+        // Для привязанной точки OSRM получает тесный радиус 35 м, для сырой — 55 м.
+        let items = Dictionary(uniqueKeysWithValues: OSRMQuery.viaItems(
+            heading: nil,
+            via: [
+                MyRoad.Via(latitude: 41.31, longitude: 69.25, bearing: 90, along: 500, isSnapped: true),
+                MyRoad.Via(latitude: 41.32, longitude: 69.26, bearing: 0, along: 1500, isSnapped: false),
+            ]
+        ).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(items["radiuses"],
+                       "unlimited;\(AppConfig.myRoadViaSnappedRadiusMeters);\(AppConfig.myRoadViaRadiusMeters);unlimited")
+    }
 }

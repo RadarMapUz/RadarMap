@@ -36,6 +36,19 @@ import simd
 
 nonisolated enum MyRoad {
 
+    /// Привязка опорной точки к оси реальной дороги (через `LimitIndex` на
+    /// телефоне): сырая точка GPS со сдвигом в сторону двора садится прямо на
+    /// ось проспекта с его курсом, а дворовые проезды (`.service`/`.pedestrian`)
+    /// отбрасываются.
+    typealias RoadSnap = @Sendable (CLLocationCoordinate2D, Double)
+        -> (coordinate: CLLocationCoordinate2D, bearing: Int, cls: RoadClass)?
+
+    /// Куда OSRM реально привязал точку запроса (`waypoints` в ответе).
+    struct SnappedWaypoint: Equatable, Sendable {
+        let name: String
+        let distance: Double
+    }
+
     /// Опорная точка запроса: где и в какую сторону по ней ехать.
     struct Via: Equatable, Sendable {
         let latitude: Double
@@ -45,6 +58,9 @@ nonisolated enum MyRoad {
         let bearing: Int
         /// Метров по остатку линии от точки старта.
         let along: Double
+        /// Точка уже посажена на ось реальной дороги через `RoadSnap` — OSRM
+        /// получает тесный радиус (`myRoadViaSnappedRadiusMeters`).
+        var isSnapped: Bool = false
 
         var coordinate: CLLocationCoordinate2D {
             CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
@@ -75,6 +91,8 @@ nonisolated enum MyRoad {
         /// памяти телефона — в запрос уходят одни опорные точки.
         var destination: CLLocationCoordinate2D?
         var avoid: [CLLocationCoordinate2D] = []
+        /// Привязка опорных точек к оси дороги для повторного планирования (`replan`).
+        var snap: RoadSnap? = nil
 
         /// Поездок этим путём в профиле (45 дней).
         var trips: Int { variant.rows.count }
@@ -97,6 +115,10 @@ nonisolated enum MyRoad {
         case tooLong(Double)
         /// Перекрытие с линией (туда, обратно) меньше `commuteRouteOverlap`.
         case overlap(Double, Double)
+        /// Петля / объезд квартала (путь вернулся к себе через `length` м).
+        case loop(length: Double, latitude: Double, longitude: Double)
+        /// Непрерывный съезд с линии водителя (например, объезд через махаллю).
+        case excursion(length: Double, latitude: Double, longitude: Double)
 
         var logText: String {
             switch self {
@@ -106,6 +128,8 @@ nonisolated enum MyRoad {
             case .shortLine(let meters): return "остаток линии \(Int(meters)) м"
             case .tooLong(let share): return String(format: "длиннее линии на %.0f %%", share * 100)
             case .overlap(let there, let back): return String(format: "перекрытие %.2f / %.2f", there, back)
+            case .loop(let length, _, _): return "петля \(Int(length)) м"
+            case .excursion(let length, _, _): return "съезд с линии \(Int(length)) м"
             }
         }
     }
@@ -142,10 +166,10 @@ nonisolated enum MyRoad {
                      source: CLLocationCoordinate2D, destination: CLLocationCoordinate2D,
                      home: CLLocationCoordinate2D, work: CLLocationCoordinate2D,
                      now: Date? = nil, calendar: Calendar = .current,
-                     preferring: UUID? = nil) -> Plan? {
+                     preferring: UUID? = nil, snap: RoadSnap? = nil) -> Plan? {
         if case .success(let plan) = attempt(variants: variants, direction: direction, source: source,
                                              destination: destination, home: home, work: work,
-                                             now: now, calendar: calendar, preferring: preferring) {
+                                             now: now, calendar: calendar, preferring: preferring, snap: snap) {
             return plan
         }
         return nil
@@ -156,7 +180,7 @@ nonisolated enum MyRoad {
                         source: CLLocationCoordinate2D, destination: CLLocationCoordinate2D,
                         home: CLLocationCoordinate2D, work: CLLocationCoordinate2D,
                         now: Date? = nil, calendar: Calendar = .current,
-                        preferring: UUID? = nil) -> Result<Plan, Refusal> {
+                        preferring: UUID? = nil, snap: RoadSnap? = nil) -> Result<Plan, Refusal> {
         let driven = variants.filter { $0.rows.count >= AppConfig.myRoadMinRows && $0.line.count >= 4 }
         guard !driven.isEmpty else { return .failure(.fewRows(variants.map(\.rows.count).max() ?? 0)) }
         let usable = driven.filter { variant in
@@ -186,17 +210,14 @@ nonisolated enum MyRoad {
                 continue
             }
             let avoid = [home, work].map { frame.xy($0.latitude, $0.longitude) }
-            let via = viaPoints(rest, avoid: avoid).map { point in
-                let c = frame.coordinate(point.point)
-                return Via(latitude: c.latitude, longitude: c.longitude,
-                           bearing: point.bearing, along: point.along)
-            }
+            let via = viaPoints(rest, avoid: avoid, frame: frame, snap: snap)
             var plan = Plan(direction: direction, variant: variant, fromAlong: start.along,
                             startOffset: start.offset, line: rest.map(frame.coordinate),
                             lineLength: length, via: via)
             plan.siblings = ordered.filter { $0.id != variant.id }
             plan.destination = destination
             plan.avoid = [home, work]
+            plan.snap = snap
             return .success(plan)
         }
         return .failure(refusal)
@@ -214,7 +235,7 @@ nonisolated enum MyRoad {
         guard !lines.isEmpty,
               var fresh = MyRoad.plan(variants: lines, direction: plan.direction, source: source,
                                       destination: destination, home: plan.avoid[0], work: plan.avoid[1],
-                                      preferring: preferring ?? plan.variant.id)
+                                      preferring: preferring ?? plan.variant.id, snap: plan.snap)
         else { return nil }
         fresh.siblings = plan.lines.filter { $0.id != fresh.variant.id }
         fresh.bias = plan.bias
@@ -311,11 +332,13 @@ nonisolated enum MyRoad {
                         startOffset: here.offset, line: rest.map(frame.coordinate),
                         lineLength: CommuteProfile.Geometry.length(rest),
                         via: ahead.map { Via(latitude: $0.latitude, longitude: $0.longitude,
-                                             bearing: $0.bearing, along: $0.along - here.along) })
+                                             bearing: $0.bearing, along: $0.along - here.along,
+                                             isSnapped: $0.isSnapped) })
         next.bias = plan.bias
         next.siblings = plan.siblings
         next.destination = plan.destination
         next.avoid = plan.avoid
+        next.snap = plan.snap
         return next
     }
 
@@ -332,22 +355,85 @@ nonisolated enum MyRoad {
     /// интервалом `myRoadViaSpacingMeters` и не больше `myRoadViaMax`.
     static func viaPoints(_ raw: [SIMD2<Double>], avoid: [SIMD2<Double>])
         -> [(point: SIMD2<Double>, bearing: Int, along: Double)] {
+        rawViaCandidates(raw, avoid: avoid).map { ($0.point, $0.bearing, $0.along) }
+    }
+
+    /// Опорные точки с привязкой к реальным магистралям (`snap`): сырая GPS-точка
+    /// со сдвигом в сторону двора садится на ось проспекта, а кандидаты,
+    /// попавшие только в дворовой проезд (`isMinor`), пропускаются.
+    static func viaPoints(_ raw: [SIMD2<Double>], avoid: [SIMD2<Double>],
+                          frame: CommuteProfile.Frame, snap: RoadSnap?) -> [Via] {
+        let candidates = rawViaCandidates(raw, avoid: avoid, keepAll: snap != nil)
+        guard let snap else {
+            return candidates.map { c in
+                let coord = frame.coordinate(c.point)
+                return Via(latitude: coord.latitude, longitude: coord.longitude,
+                           bearing: c.bearing, along: c.along)
+            }
+        }
+        struct Resolved {
+            let coordinate: CLLocationCoordinate2D
+            let bearing: Int
+            let along: Double
+            let rank: Double
+            let isSnapped: Bool
+        }
+        var resolved: [Resolved] = []
+        for c in candidates {
+            let rawCoord = frame.coordinate(c.point)
+            if let hit = snap(rawCoord, Double(c.bearing)) {
+                // Дворовой проезд / пешеходная зона — пропускаем, чтобы не
+                // затащить маршрут в махаллю или двор.
+                if hit.cls == .service || hit.cls == .pedestrian { continue }
+                let bonus: Double = (hit.cls == .residential || hit.cls == .unknown) ? 0 : 500
+                resolved.append(Resolved(coordinate: hit.coordinate, bearing: hit.bearing,
+                                         along: c.along, rank: c.rank + bonus, isSnapped: true))
+            } else {
+                resolved.append(Resolved(coordinate: rawCoord, bearing: c.bearing,
+                                         along: c.along, rank: c.rank, isSnapped: false))
+            }
+        }
+        var picked: [Resolved] = []
+        for item in resolved.sorted(by: { $0.rank > $1.rank }) {
+            guard picked.count < AppConfig.myRoadViaMax else { break }
+            guard picked.allSatisfy({ abs($0.along - item.along) >= AppConfig.myRoadViaSpacingMeters })
+            else { continue }
+            picked.append(item)
+        }
+        return picked.sorted { $0.along < $1.along }.map {
+            Via(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude,
+                bearing: $0.bearing, along: $0.along, isSnapped: $0.isSnapped)
+        }
+    }
+
+    private struct ViaCandidate {
+        let point: SIMD2<Double>
+        let bearing: Int
+        let along: Double
+        let rank: Double
+    }
+
+    private static func rawViaCandidates(_ raw: [SIMD2<Double>], avoid: [SIMD2<Double>],
+                                         keepAll: Bool = false) -> [ViaCandidate] {
         let line = CommuteProfile.Geometry.simplify(raw, tolerance: AppConfig.myRoadViaSimplifyMeters,
                                                     maxPoints: AppConfig.commuteProfileMaxVertices)
         guard line.count >= 2 else { return [] }
         var cumulative: [Double] = [0]
         for (a, b) in zip(line, line.dropFirst()) { cumulative.append(cumulative[cumulative.count - 1] + simd_distance(a, b)) }
         let total = cumulative[cumulative.count - 1]
-        let edge = AppConfig.myRoadViaEdgeMeters
+        let startEdge = AppConfig.myRoadViaEdgeMeters
+        // На путях от 1,8 км оставляем последние 600 м свободными — без опорной
+        // точки рядом с финишем OSRM спокойно делает чистый разворот к нужной стороне.
+        let finishEdge = total >= AppConfig.myRoadViaFinishEdgeMeters * 3
+            ? AppConfig.myRoadViaFinishEdgeMeters : startEdge
 
-        struct Candidate { let point: SIMD2<Double>; let bearing: Int; let along: Double; let rank: Double }
         func allowed(_ p: SIMD2<Double>, _ along: Double) -> Bool {
-            along >= edge && along <= total - edge
+            along >= startEdge && along <= total - finishEdge
                 && avoid.allSatisfy { simd_distance($0, p) >= AppConfig.myRoadPrivacyMeters }
         }
 
         // Повороты: ранг — угол (до 180), выше любой прямой.
-        var turns: [Candidate] = []
+        var turns: [ViaCandidate] = []
         for i in 1..<max(1, line.count - 1) {
             let incoming = line[i] - line[i - 1], outgoing = line[i + 1] - line[i]
             let outLength = simd_length(outgoing)
@@ -358,10 +444,10 @@ nonisolated enum MyRoad {
             let point = line[i] + outgoing / outLength * shift
             let along = cumulative[i] + shift
             guard allowed(point, along) else { continue }
-            turns.append(Candidate(point: point, bearing: bearing(outgoing), along: along, rank: 1000 + turn))
+            turns.append(ViaCandidate(point: point, bearing: bearing(outgoing), along: along, rank: 1000 + turn))
         }
         // Длинные прямые: середина отрезка, ранг — длина.
-        var straights: [Candidate] = []
+        var straights: [ViaCandidate] = []
         for i in 0..<(line.count - 1) {
             let segment = line[i + 1] - line[i]
             let length = simd_length(segment)
@@ -369,17 +455,19 @@ nonisolated enum MyRoad {
             let point = line[i] + segment * 0.5
             let along = cumulative[i] + length / 2
             guard allowed(point, along) else { continue }
-            straights.append(Candidate(point: point, bearing: bearing(segment), along: along, rank: length))
+            straights.append(ViaCandidate(point: point, bearing: bearing(segment), along: along, rank: length))
         }
 
-        var picked: [Candidate] = []
-        for candidate in (turns + straights).sorted(by: { $0.rank > $1.rank }) {
+        let all = (turns + straights).sorted { $0.rank > $1.rank }
+        if keepAll { return all }
+        var picked: [ViaCandidate] = []
+        for candidate in all {
             guard picked.count < AppConfig.myRoadViaMax else { break }
             guard picked.allSatisfy({ abs($0.along - candidate.along) >= AppConfig.myRoadViaSpacingMeters })
             else { continue }
             picked.append(candidate)
         }
-        return picked.sorted { $0.along < $1.along }.map { ($0.point, $0.bearing, $0.along) }
+        return picked.sorted { $0.along < $1.along }
     }
 
     /// Поворот от `a` к `b`, градусы со знаком (−180…180].
@@ -408,7 +496,8 @@ nonisolated enum MyRoad {
     static func acceptance(distance: CLLocationDistance, path: [CLLocationCoordinate2D], plan: Plan) -> Refusal? {
         let expected = plan.lineLength + plan.startOffset
         guard expected > 0 else { return .shortLine(0) }
-        guard distance <= expected * (1 + AppConfig.myRoadMaxExtraShare) else {
+        let maxExtra = min(expected * AppConfig.myRoadMaxExtraShare, AppConfig.myRoadMaxExtraMeters)
+        guard distance <= expected + maxExtra else {
             return .tooLong(distance / expected - 1)
         }
         let there = overlap(path, with: plan.line)
@@ -416,7 +505,209 @@ nonisolated enum MyRoad {
         guard there >= AppConfig.commuteRouteOverlap, back >= AppConfig.commuteRouteOverlap else {
             return .overlap(there, back)
         }
+        if let loop = findLoop(in: path, ignoring: plan.line) {
+            return .loop(length: loop.length, latitude: loop.latitude, longitude: loop.longitude)
+        }
+        if let excursion = findExcursion(path: path, line: plan.line, startOffset: plan.startOffset) {
+            return .excursion(length: excursion.length, latitude: excursion.latitude, longitude: excursion.longitude)
+        }
         return nil
+    }
+
+    /// Равномерная выборка точек ломаной с шагом `step` за один проход O(N + M).
+    private static func samplePolyline(_ poly: [SIMD2<Double>], step: Double) -> [SIMD2<Double>] {
+        guard let first = poly.first, poly.count >= 2, step > 0 else { return [] }
+        var out: [SIMD2<Double>] = [first]
+        var walked = 0.0
+        var nextAt = step
+        var prev = first
+        for cur in poly.dropFirst() {
+            let seg = simd_distance(prev, cur)
+            if seg > 0 {
+                while walked + seg >= nextAt {
+                    let t = (nextAt - walked) / seg
+                    out.append(prev + (cur - prev) * t)
+                    nextAt += step
+                }
+                walked += seg
+            }
+            prev = cur
+        }
+        return out
+    }
+
+    /// Поиск петли / объезда квартала на маршруте: путь уходит на 350…3 000 м
+    /// и возвращается ближе 70 м к точке, где уже был, при размахе ≥ 90 м.
+    /// Если передан `ignoring` (`plan.line`), петля, по которой водитель реально
+    /// ездит сам (вершина петли лежит на его линии), не отвергается.
+    /// Возвращает точку входа/выхода петли на магистрали — именно рядом с ней
+    /// обычно лежит «виновная» опорная точка.
+    static func findLoop(in path: [CLLocationCoordinate2D],
+                         ignoring line: [CLLocationCoordinate2D]? = nil)
+        -> (length: Double, latitude: Double, longitude: Double)? {
+        guard let first = path.first, path.count >= 2 else { return nil }
+        let frame = CommuteProfile.Frame(latitude: first.latitude)
+        let poly = path.map { frame.xy($0.latitude, $0.longitude) }
+        let step = AppConfig.myRoadLoopSampleMeters
+        let samples = samplePolyline(poly, step: step)
+        guard Double(max(0, samples.count - 1)) * step >= AppConfig.myRoadLoopMinMeters,
+              samples.count >= 4 else { return nil }
+
+        let minGap = max(2, Int((AppConfig.myRoadLoopMinMeters / step).rounded(.up)))
+        let maxGap = Int((AppConfig.myRoadLoopMaxMeters / step).rounded(.down))
+        let closeSq = AppConfig.myRoadLoopCloseMeters * AppConfig.myRoadLoopCloseMeters
+        let spanSq = AppConfig.myRoadLoopSpanMeters * AppConfig.myRoadLoopSpanMeters
+        let lineXY = line.map { $0.map { frame.xy($0.latitude, $0.longitude) } }
+
+        for i in 0 ..< samples.count {
+            let startJ = i + minGap
+            guard startJ < samples.count else { break }
+            let endJ = min(samples.count - 1, i + maxGap)
+            let p = samples[i]
+            for j in startJ ... endJ {
+                guard simd_distance_squared(p, samples[j]) <= closeSq else { continue }
+                // Самая дальняя точка петли: убеждаемся, что объезд реально
+                // ушёл в сторону от магистрали и не лежит на линии водителя.
+                var apex = samples[(i + j) / 2]
+                var apexDistSq = 0.0
+                for k in (i + 1) ..< j {
+                    let d = min(simd_distance_squared(samples[k], p),
+                                simd_distance_squared(samples[k], samples[j]))
+                    if d > apexDistSq { apexDistSq = d; apex = samples[k] }
+                }
+                guard apexDistSq >= spanSq else { continue }
+                if let lineXY, lineXY.count >= 2,
+                   CommuteProfile.Geometry.distance(from: apex, to: lineXY) <= AppConfig.myRoadOverlapMeters {
+                    continue
+                }
+                // Точка замыкания на проспекте — рядом с ней сидит проблемная via.
+                let closure = frame.coordinate((p + samples[j]) * 0.5)
+                return (Double(j - i) * step, closure.latitude, closure.longitude)
+            }
+        }
+        return nil
+    }
+
+    /// Непрерывный съезд маршрута с линии водителя (дальше `myRoadOverlapMeters`):
+    /// ловит 600–1500 м объезд через махаллю, который теряется в общем 80 %
+    /// перекрытии длинной поездки. Начальный подъезд (`startOffset`) пропускается.
+    static func findExcursion(path: [CLLocationCoordinate2D], line: [CLLocationCoordinate2D],
+                              startOffset: Double)
+        -> (length: Double, latitude: Double, longitude: Double)? {
+        guard let first = path.first, path.count >= 2, line.count >= 2 else { return nil }
+        let frame = CommuteProfile.Frame(latitude: first.latitude)
+        let poly = path.map { frame.xy($0.latitude, $0.longitude) }
+        let ref = line.map { frame.xy($0.latitude, $0.longitude) }
+        let step = AppConfig.myRoadLoopSampleMeters
+        let samples = samplePolyline(poly, step: step)
+        guard Double(max(0, samples.count - 1)) * step >= AppConfig.myRoadExcursionDetourMinMeters,
+              samples.count >= 2 else { return nil }
+
+        // Манхэттенский подъезд к своей линии после объезда квартала может
+        // быть до ~1,6× от прямого смещения `startOffset`.
+        let approachSkip = startOffset * 1.6 + 100
+        let tolerance = AppConfig.myRoadOverlapMeters
+
+        var offStart: (index: Int, point: SIMD2<Double>)?
+        var lastOff: (index: Int, point: SIMD2<Double>)?
+        var maxOffDist = 0.0
+        var apex = poly[0]
+
+        func checkRun() -> (length: Double, latitude: Double, longitude: Double)? {
+            guard let start = offStart, let end = lastOff else { return nil }
+            let runLength = Double(end.index - start.index + 1) * step
+            let chord = simd_distance(start.point, end.point)
+            let tooFar = runLength >= AppConfig.myRoadMaxExcursionMeters
+            let detour = runLength >= AppConfig.myRoadExcursionDetourMinMeters
+                && (chord < 1 || runLength / chord >= AppConfig.myRoadExcursionDetourRatio)
+            guard tooFar || detour else { return nil }
+            let c = frame.coordinate(apex)
+            return (runLength, c.latitude, c.longitude)
+        }
+
+        for (index, p) in samples.enumerated() {
+            let at = Double(index) * step
+            guard at > approachSkip else { continue }
+            let dist = CommuteProfile.Geometry.distance(from: p, to: ref)
+            if dist > tolerance {
+                if offStart == nil {
+                    offStart = (index, p)
+                    maxOffDist = dist
+                    apex = p
+                } else if dist > maxOffDist {
+                    maxOffDist = dist
+                    apex = p
+                }
+                lastOff = (index, p)
+            } else {
+                if let found = checkRun() { return found }
+                offStart = nil
+                lastOff = nil
+                maxOffDist = 0
+            }
+        }
+        return checkRun()
+    }
+
+    /// Попробовать «вылечить» план после отказа OSRM (петля, съезд, лишняя длина):
+    /// находит и убирает ОДНУ проблемную опорную точку (`via`) для единственной
+    /// повторной попытки. nil — убрать нечего или точек не останется.
+    static func planWithoutCulprit(_ plan: Plan, refusal: Refusal,
+                                   waypoints: [SnappedWaypoint] = []) -> Plan? {
+        guard plan.via.count >= 2 else { return nil }
+        var culprit: Int?
+
+        // 1) При петле/съезде — ближайшая к месту петли опорная точка.
+        let problemPoint: CLLocationCoordinate2D? = switch refusal {
+        case .loop(_, let lat, let lon), .excursion(_, let lat, let lon):
+            CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        default: nil
+        }
+        if let problemPoint {
+            let distances = plan.via.enumerated().map { idx, v in
+                (idx, GeoMath.fastDistance(v.latitude, v.longitude, problemPoint.latitude, problemPoint.longitude))
+            }
+            if let nearest = distances.min(by: { $0.1 < $1.1 }),
+               nearest.1 <= AppConfig.myRoadCulpritSearchMeters {
+                culprit = nearest.0
+            } else if let end = plan.line.last,
+                      GeoMath.fastDistance(problemPoint.latitude, problemPoint.longitude,
+                                           end.latitude, end.longitude) <= AppConfig.myRoadCulpritFinishMeters {
+                // Петля в финишной зоне — виновата последняя опорная точка.
+                culprit = plan.via.count - 1
+            }
+        }
+
+        // 2) Если OSRM вернул waypoints — ищем промежуточную точку, севшую на
+        //    безымянный проезд или далеко от запроса (waypoints = [start, via..., dest]).
+        if culprit == nil, waypoints.count == plan.via.count + 2 {
+            let mids = Array(waypoints[1 ..< waypoints.count - 1])
+            if let badUnnamed = mids.enumerated()
+                .filter({ $0.element.name.isEmpty && $0.element.distance > 12 })
+                .max(by: { $0.element.distance < $1.element.distance }) {
+                culprit = badUnnamed.offset
+            } else if let farthest = mids.enumerated().max(by: { $0.element.distance < $1.element.distance }),
+                      farthest.element.distance > 25 {
+                culprit = farthest.offset
+            }
+        }
+
+        // 3) При переборе длины без точной координаты — снимаем последнюю точку
+        //    (чаще всего именно она конфликтует с разворотом у цели).
+        if culprit == nil, case .tooLong = refusal {
+            culprit = plan.via.count - 1
+        }
+
+        guard let drop = culprit else { return nil }
+        var trimmed = plan.via
+        trimmed.remove(at: drop)
+        guard !trimmed.isEmpty else { return nil }
+        var healed = Plan(direction: plan.direction, variant: plan.variant, fromAlong: plan.fromAlong,
+                          startOffset: plan.startOffset, line: plan.line, lineLength: plan.lineLength,
+                          via: trimmed, bias: plan.bias, siblings: plan.siblings,
+                          destination: plan.destination, avoid: plan.avoid, snap: plan.snap)
+        healed.bias = plan.bias
+        return healed
     }
 
     /// Вариант движка, который и так идёт своей дорогой (перекрытие в обе

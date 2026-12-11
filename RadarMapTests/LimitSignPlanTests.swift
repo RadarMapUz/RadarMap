@@ -42,15 +42,16 @@ final class LimitSignPlanTests: XCTestCase {
 
     func testMode() {
         XCTAssertEqual(LimitSignPlan.mode(situation(index: false)), .none, "лимиты выключены или плитка")
-        XCTAssertEqual(LimitSignPlan.mode(situation(zoom: AppConfig.limitSignMinZoom - 1)), .none, "мелкий масштаб")
-        XCTAssertEqual(LimitSignPlan.mode(situation(zoom: AppConfig.limitSignMinZoom - AppConfig.limitSignZoomLead)),
-                       .view, "у порога уже считаем")
-        XCTAssertEqual(LimitSignPlan.mode(situation()), .view)
+        XCTAssertEqual(LimitSignPlan.mode(situation(zoom: AppConfig.limitSignMinZoom - 1, driving: true)), .none,
+                       "мелкий масштаб")
+        XCTAssertEqual(LimitSignPlan.mode(situation(zoom: AppConfig.limitSignMinZoom - AppConfig.limitSignZoomLead, driving: true)),
+                       .road, "у порога в поездке уже считаем")
+        XCTAssertEqual(LimitSignPlan.mode(situation()), .none, "вне поездки карта чиста от знаков")
         XCTAssertEqual(LimitSignPlan.mode(situation(driving: true, route: route)), .route)
         XCTAssertEqual(LimitSignPlan.mode(situation(driving: true)), .road, "без маршрута — дорога по курсу")
         XCTAssertEqual(LimitSignPlan.mode(situation(driving: true, course: -1)), .none, "без курса не гадаем")
-        XCTAssertEqual(LimitSignPlan.mode(situation(following: false, driving: true, route: route)), .view,
-                       "осмотр пальцем в поездке — все знаки области")
+        XCTAssertEqual(LimitSignPlan.mode(situation(following: false, driving: true, route: route)), .none,
+                       "осмотр пальцем не засыпает карту знаками")
         XCTAssertEqual(LimitSignPlan.mode(situation(viewMeters: AppConfig.limitSignMaxViewMeters * 2)), .none)
         XCTAssertEqual(LimitSignPlan.mode(situation(driving: true, route: [at(0, 0)])), .road,
                        "точка — не маршрут")

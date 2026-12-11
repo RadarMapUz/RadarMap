@@ -2943,6 +2943,10 @@ nonisolated enum AppConfig {
     /// и шум оси в данных.
     static let limitSignWrongSideMarginMeters: Double = 15
     static let limitSignParallelDegrees: Double = 20
+    /// Городской лимит по умолчанию в РУз (Ташкент и областные центры): на
+    /// въезде с неразмеченного переулка на обычную улицу «60» знак на карту не
+    /// лепим, чтобы не засорять экран красными кружками.
+    nonisolated static let limitSignDefaultCityKmh = 60
     /// Соседняя дорога — сбоку (вбок дальше 3 м и не дальше 10 м вдоль), а не
     /// продолжение той же дороги за узлом.
     static let limitSignBesideMinMeters: Double = 3

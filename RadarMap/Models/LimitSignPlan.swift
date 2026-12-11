@@ -52,15 +52,15 @@ nonisolated enum LimitSignPlan {
         return [Double(route.count), first.latitude, first.longitude, last.latitude, last.longitude]
     }
 
-    /// Обзор — все знаки области; поездка при слежении — путь впереди:
-    /// маршрут, без него — текущая дорога по курсу; без курса — ничего.
+    /// Знаки лимита на карте — только в поездке при слежении по пути впереди
+    /// (маршрут или текущая дорога по курсу). В обзоре без поездки и при
+    /// осмотре пальцем знаков на полотне нет: иначе экран в городе забивается
+    /// красными кружками «60» на каждом переулке.
     static func mode(_ s: Situation) -> Mode {
-        guard s.hasIndex, s.zoom >= AppConfig.limitSignMinZoom - AppConfig.limitSignZoomLead else { return .none }
-        if s.driving, s.following {
-            if !s.routeKey.isEmpty { return .route }
-            return s.course >= 0 ? .road : .none
-        }
-        return s.view.sizeMeters <= AppConfig.limitSignMaxViewMeters ? .view : .none
+        guard s.hasIndex, s.driving, s.following,
+              s.zoom >= AppConfig.limitSignMinZoom - AppConfig.limitSignZoomLead else { return .none }
+        if !s.routeKey.isEmpty { return .route }
+        return s.course >= 0 ? .road : .none
     }
 
     static func needsRecompute(_ basis: Basis?, _ s: Situation, mode: Mode) -> Bool {

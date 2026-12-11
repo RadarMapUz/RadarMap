@@ -178,50 +178,40 @@ nonisolated enum LimitSigns {
 
     // MARK: - Поездка: знаки по пути впереди
 
-    /// Знаки по пути впереди: смены, въезды после участка без данных и
-    /// повторы. Новый лимит подтверждают `limitSignConfirmProbes` проб
-    /// подряд — одна проба на съезде у перекрёстка это шум. Лимит под первой
-    /// пробой — текущий: его показывает знак у скорости, на карте он не нужен.
+    /// Знаки по пути впереди: только реальные смены лимита (`.change`) и
+    /// значимый въезд с неразмеченного участка (`.entry`: строже городского
+    /// `60` или трасса). Повторов одного и того же лимита каждые 600 м на
+    /// полотне нет — текущий лимит уже стоит крупно у спидометра HUD.
+    ///
+    /// Новый лимит подтверждают `limitSignConfirmProbes` проб подряд — одна
+    /// проба на съезде у перекрёстка это шум. Лимит под первой пробой —
+    /// текущий: на карте он не нужен.
     static func ahead(_ samples: [Sample], step: Double = AppConfig.limitSignProbeStepMeters,
                       maxCount: Int = AppConfig.limitSignMaxAhead) -> [Sign] {
         guard !samples.isEmpty else { return [] }
         let confirm = max(1, AppConfig.limitSignConfirmProbes)
         var confirmed = currentLimit(samples.prefix(confirm + 1).compactMap(\.limit))
-        var lastKnown = 0
-        var marks: [(along: Double, sign: Sign)] = []
-        var reminders: [(along: Double, sign: Sign)] = []
+        var marks: [Sign] = []
         for i in samples.indices.dropFirst() {
             let sample = samples[i]
-            // Отрезок до пробы целиком на подтверждённом лимите — повтор на пересечении сетки.
-            if let current = confirmed, samples[i - 1].limit == current, sample.limit == current {
-                for crossing in gridCrossings([samples[i - 1].coordinate, sample.coordinate]) {
-                    reminders.append((Double(i - 1) * step,
-                                      sign(limit: current, kind: .reminder, at: crossing.coordinate,
-                                           facing: crossing.bearing, cls: sample.cls)))
-                }
-            }
-            guard let limit = sample.limit else {
-                if Double(i - lastKnown) * step >= AppConfig.limitSignGapResetMeters { confirmed = nil }
-                continue
-            }
-            lastKnown = i
+            guard let limit = sample.limit else { continue }
             guard limit != confirmed else { continue }
             let window = samples[i ..< min(samples.count, i + confirm)]
             guard window.count == confirm, window.allSatisfy({ $0.limit == limit }) else { continue }
-            marks.append((Double(i) * step,
-                          sign(limit: limit, kind: confirmed == nil ? .entry : .change, at: sample.coordinate,
-                               facing: sample.bearing, cls: sample.cls)))
-            confirmed = limit
-        }
-        var out = marks
-        for reminder in reminders {
-            let clearOfMarks = marks.allSatisfy { abs($0.along - reminder.along) >= AppConfig.limitSignRepeatClearMeters }
-            let clearOfReminders = out.allSatisfy {
-                $0.sign.kind != .reminder || abs($0.along - reminder.along) >= AppConfig.limitSignRepeatMeters / 2
+            if confirmed != nil {
+                marks.append(sign(limit: limit, kind: .change, at: sample.coordinate,
+                                  facing: sample.bearing, cls: sample.cls))
+            } else if limit < AppConfig.limitSignDefaultCityKmh || sample.cls.isHighway {
+                // Выезд с неразмеченного участка: городской «60» по умолчанию не
+                // рисуем (его покажет спидометр), а снижение 30/40/50 или въезд
+                // на трассу (село 60/70, перегон 100) — показываем.
+                marks.append(sign(limit: limit, kind: .entry, at: sample.coordinate,
+                                  facing: sample.bearing, cls: sample.cls))
             }
-            if clearOfMarks, clearOfReminders { out.append(reminder) }
+            confirmed = limit
+            if marks.count >= maxCount { break }
         }
-        return out.sorted { $0.along < $1.along }.prefix(maxCount).map(\.sign)
+        return marks
     }
 
     /// Текущий лимит — большинство первых проб, при равенстве — более поздняя:

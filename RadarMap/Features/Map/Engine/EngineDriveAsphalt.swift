@@ -47,6 +47,13 @@ final class EngineDriveAsphalt {
     /// нужна, ложится без перехода (DriveAsphalt.transitionSeconds).
     private var fresh = true
 
+    /// Свойства под разницей («слой␟ключ», EngineDusk.skipKey): сумерки их не красят.
+    var ownedKeys: Set<String> {
+        Set(originals.map { EngineDusk.skipKey(layer: $0.layer, key: $0.key) })
+    }
+    /// Свет на объём держит разница.
+    var ownsLight: Bool { originalLight != nil || originalLightPosition != nil }
+
     /// Новый стиль: в нём всё обычное, запомненное — от прежнего.
     func styleLoaded() {
         fresh = true

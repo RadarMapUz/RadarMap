@@ -54,6 +54,8 @@ struct EngineMapView: UIViewRepresentable {
     /// Наклон, градусы.
     var pitchDegrees: Double
     var daylight: Bool
+    /// Доля ночи в сумерках «Авто» (Dusk, EngineDusk); nil — сумерек нет.
+    var duskShare: Double? = nil
     /// Видимость домов. Геометрия уже входит в общий векторный тайл.
     var houses: Bool = false
     /// Камеры окрестности; `alert` — та, о которой сейчас предупреждаем.
@@ -407,6 +409,8 @@ struct EngineMapView: UIViewRepresentable {
         private let maneuverCallout = EngineManeuverCallout()
         /// Асфальт поездки и тема линии маршрута (29.B).
         private let driveAsphalt = EngineDriveAsphalt()
+        /// Сумерки «Авто» перекраской живого стиля (Dusk).
+        private let dusk = EngineDusk()
         /// Лента маршрута «Вождения 3D» (43).
         fileprivate let driveRibbon = EngineDriveRibbon()
         /// Кольцо компаса и знак лимита у машины (29.B).
@@ -454,6 +458,8 @@ struct EngineMapView: UIViewRepresentable {
         private var browsing = false
         /// Наклон из модели на прошлом обновлении (см. наклон на свободной карте).
         private var lastModelPitch: Double?
+        /// Наклон и режим нагрева, о которых уже сказано в журнале (замер на телефоне).
+        private var loggedPitch: (degrees: Int, performance: PerformanceMode)?
         /// Последний кадр нарисован со всеми тайлами — лента 3D может щупать карту.
         private var framesComplete = false
         /// С какого момента кадры подряд не дорисованы (тайлы не пришли);
@@ -1019,6 +1025,7 @@ struct EngineMapView: UIViewRepresentable {
             cameraZone.styleLoaded()
             tripodZone.styleLoaded()
             driveAsphalt.styleLoaded()
+            dusk.styleLoaded()
             driveRibbon.styleLoaded()
             framesComplete = false
             incompleteSince = nil
@@ -1295,6 +1302,41 @@ struct EngineMapView: UIViewRepresentable {
             return expression
         }
 
+        /// Наклон, который держит карта, и режим нагрева — строкой на смене,
+        /// когда наклон устоялся (без строки на каждый шаг плавного хода).
+        private func notePitch(_ model: EngineMapView) {
+            guard let previous = lastModelPitch, abs(previous - model.pitchDegrees) < 0.05 else { return }
+            let degrees = Int(model.pitchDegrees.rounded())
+            if let logged = loggedPitch, logged.degrees == degrees, logged.performance == model.performance { return }
+            loggedPitch = (degrees, model.performance)
+            Log.app.notice("карта \(model.healthTag ?? "телефон", privacy: .public): наклон \(degrees, privacy: .public)°, нагрев \(String(describing: model.performance), privacy: .public), кадров/с \(self.lastFPS ?? -1, privacy: .public)")
+        }
+
+        /// Сумерки: перекраска поверх загруженного стиля. true — тема уже
+        /// нарисована, и стиль новой темы ждёт тихого момента (Dusk.handoverNow).
+        private func holdsThemeByDusk(_ model: EngineMapView, in view: MLNMapView) -> Bool {
+            let share = model.performance == .full ? model.duskShare : nil
+            guard share != nil || dusk.isEngaged, let style = view.style, let release else { return false }
+            let inputs = EngineDusk.Inputs(release: release, houses: model.houses, places: model.places,
+                                           landmarks: model.landmarks, offline: model.offline,
+                                           labelLanguage: model.labelLanguage)
+            let painted = dusk.update(share: share, night: !model.daylight, baseNight: lastDaylight == false,
+                                      inputs: inputs, skip: driveAsphalt.ownedKeys,
+                                      lightOwned: driveAsphalt.ownsLight, in: style) { [weak self, weak view] in
+                guard let self, let view, let current = self.current else { return }
+                self.apply(current, to: view)
+            }
+            guard painted else { return false }
+            guard lastDaylight != model.daylight else {
+                if share == nil { dusk.settle() }
+                return false
+            }
+            guard Dusk.handoverNow(ramping: share != nil, covered: model.covered, routeActive: model.route.count >= 2,
+                                   speedKmh: max(0, model.markerMotion?.speedMps ?? 0) * 3.6) else { return true }
+            Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): сумерки позади — стиль новой темы")
+            return false
+        }
+
         private func updateAppearance(_ model: EngineMapView, in style: MLNStyle) {
             if lastDaylight != model.daylight {
                 // Прежний стиль меняет тему перекраской, без перезагрузки: значки
@@ -1396,10 +1438,11 @@ struct EngineMapView: UIViewRepresentable {
             } else if reloadDeferredSince != nil {
                 reloadDeferredSince = nil
             }
-            if lastDaylight != model.daylight || lastHouses != model.houses {
-                // Новая карта меняет тему перезагрузкой: у основы сотня своих
-                // цветов, и перекрашивать её по слою незачем — день и ночь
-                // сменяются дважды в сутки.
+            let duskHolds = modernLoaded && holdsThemeByDusk(model, in: view)
+            if lastDaylight != model.daylight || lastHouses != model.houses,
+               !(duskHolds && lastHouses == model.houses) {
+                // Новая карта меняет тему перезагрузкой; в сумерках «Авто» её
+                // перекрашивает EngineDusk, и перезагрузка ждёт тихого момента.
                 if modernLoaded {
                     Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): стиль заново — день \(model.daylight, privacy: .public), дома \(model.houses, privacy: .public)")
                     loadStyle(model, in: view)
@@ -1538,6 +1581,7 @@ struct EngineMapView: UIViewRepresentable {
                 view.setCamera(tilted, withDuration: 0.35,
                                animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
             }
+            notePitch(model)
             lastModelPitch = model.pitchDegrees
             if !browsing && changed {
                 lastFollowTime = followNow

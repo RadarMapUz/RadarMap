@@ -3019,6 +3019,13 @@ nonisolated enum AppConfig {
     /// Тема по солнцу пересчитывается с этим шагом, пока на экран смотрят
     /// (телефон или машина) — AppEnvironment, один расчёт на все сцены.
     static let interfaceThemeRefreshSeconds: TimeInterval = 300
+    /// Сумерки карты в «Авто» (Dusk): подложка перетекает день ↔ ночь за это
+    /// время, середина — на восходе и закате, там же меняются панели.
+    static let duskWindowSeconds: TimeInterval = 24 * 60
+    /// Шаг перекраски в сумерках, с; вне сумерек — обычный такт темы.
+    static let duskStepSeconds: TimeInterval = 60
+    /// Переход одного шага на карте, с: шаг не щёлкает, а доплывает.
+    static let duskStepTransitionSeconds: TimeInterval = 2
     /// Где стоит «я» по высоте вида: ниже середины, впереди видно больше.
     /// Обзор вне поездки; в поездке машина над нижней панелью (TripScreenLayout.phoneMeY).
     static let mapMeY: Double = 0.78

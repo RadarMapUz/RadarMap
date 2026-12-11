@@ -458,6 +458,8 @@ struct EngineMapView: UIViewRepresentable {
         private var browsing = false
         /// Наклон из модели на прошлом обновлении (см. наклон на свободной карте).
         private var lastModelPitch: Double?
+        /// Наклон и режим нагрева, о которых уже сказано в журнале (замер на телефоне).
+        private var loggedPitch: (degrees: Int, performance: PerformanceMode)?
         /// Последний кадр нарисован со всеми тайлами — лента 3D может щупать карту.
         private var framesComplete = false
         /// С какого момента кадры подряд не дорисованы (тайлы не пришли);
@@ -1300,6 +1302,16 @@ struct EngineMapView: UIViewRepresentable {
             return expression
         }
 
+        /// Наклон, который держит карта, и режим нагрева — строкой на смене,
+        /// когда наклон устоялся (без строки на каждый шаг плавного хода).
+        private func notePitch(_ model: EngineMapView) {
+            guard let previous = lastModelPitch, abs(previous - model.pitchDegrees) < 0.05 else { return }
+            let degrees = Int(model.pitchDegrees.rounded())
+            if let logged = loggedPitch, logged.degrees == degrees, logged.performance == model.performance { return }
+            loggedPitch = (degrees, model.performance)
+            Log.app.notice("карта \(model.healthTag ?? "телефон", privacy: .public): наклон \(degrees, privacy: .public)°, нагрев \(String(describing: model.performance), privacy: .public), кадров/с \(self.lastFPS ?? -1, privacy: .public)")
+        }
+
         /// Сумерки: перекраска поверх загруженного стиля. true — тема уже
         /// нарисована, и стиль новой темы ждёт тихого момента (Dusk.handoverNow).
         private func holdsThemeByDusk(_ model: EngineMapView, in view: MLNMapView) -> Bool {
@@ -1569,6 +1581,7 @@ struct EngineMapView: UIViewRepresentable {
                 view.setCamera(tilted, withDuration: 0.35,
                                animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
             }
+            notePitch(model)
             lastModelPitch = model.pitchDegrees
             if !browsing && changed {
                 lastFollowTime = followNow

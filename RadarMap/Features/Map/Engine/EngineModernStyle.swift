@@ -131,6 +131,8 @@ nonisolated enum EngineModernStyle {
         // (снимки 12.10 — огни остались цветными). Своё имя спрайту не
         // перебить.
         layers = layers.map { Self.ownTrafficLight($0, daylight: daylight) }
+        // Лежачий и плашка указателя — тоже свои (RoadSignArt): ставятся набором темы.
+        layers = layers.map(Self.ownRoadSigns)
         // АЗС и парковка — значками набора (EnginePlaceIcons, план 4.7).
         layers = layers.map(Self.ownPlaceIcons)
         // Места основы — значки набора стилем Б и лестница по зуму вместо
@@ -276,6 +278,15 @@ nonisolated enum EngineModernStyle {
         }
         own["layout"] = layout
         return own
+    }
+
+    static func ownRoadSigns(_ layer: [String: Any]) -> [String: Any] {
+        guard var layout = layer["layout"] as? [String: Any], let name = layout["icon-image"] as? String,
+              let own = RoadSignArt.ownNames[name] else { return layer }
+        var out = layer
+        layout["icon-image"] = own
+        out["layout"] = layout
+        return out
     }
 
     // MARK: - Подписи не на линии маршрута (план 03.12, 6.1)

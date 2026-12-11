@@ -11,7 +11,7 @@
 import json
 import math
 import os
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 18, 30          # размер иконки при pixelRatio 1
@@ -142,6 +142,68 @@ def traffic_light(ratio):
     return image.resize((SIGNAL_SIZE[0] * ratio, SIGNAL_SIZE[1] * ratio), Image.BOX)
 
 
+# Лежачий полицейский — капсула поперёк дороги: графит с косыми янтарными
+# полосами и белым кантом, язык светофора. Длинная сторона — поперёк хода:
+# стиль поворачивает значок по азимуту дороги. Те же числа и цвета — в
+# приложении (EngineMapView.speedBumpIcon, MapIconColors.speedBump).
+BUMP_SIZE = (40, 8)
+BUMP_RIM = 1.2
+BUMP_STRIPE = 4.0                          # ширина янтарной полосы, шаг — вдвое
+BUMP_COLOURS = {"body": (43, 50, 59), "stripe": (255, 176, 32), "rim": (255, 255, 255)}
+
+
+def speed_bump(ratio):
+    """Значок лежачего полицейского, дневной вид (ночью приложение кладёт свой)."""
+    k = ratio * SIGNAL_SUPERSAMPLE
+    w, h = BUMP_SIZE[0] * k, BUMP_SIZE[1] * k
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(image)
+    pen.rounded_rectangle((0, 0, w - 1, h - 1), radius=h / 2, fill=BUMP_COLOURS["rim"] + (255,))
+    inner = (BUMP_RIM * k, BUMP_RIM * k, w - 1 - BUMP_RIM * k, h - 1 - BUMP_RIM * k)
+    radius = (BUMP_SIZE[1] / 2 - BUMP_RIM) * k
+    pen.rounded_rectangle(inner, radius=radius, fill=BUMP_COLOURS["body"] + (255,))
+    stripes = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ink = ImageDraw.Draw(stripes)
+    step, band = 2 * BUMP_STRIPE * k, BUMP_STRIPE * k
+    x = -h
+    while x < w + h:
+        ink.polygon([(x, h), (x + band, h), (x + band + h, 0), (x + h, 0)], fill=BUMP_COLOURS["stripe"] + (255,))
+        x += step
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(inner, radius=radius, fill=255)
+    image.paste(stripes, (0, 0), ImageChops.multiply(stripes.getchannel("A"), mask))
+    return image.resize((BUMP_SIZE[0] * ratio, BUMP_SIZE[1] * ratio), Image.BOX)
+
+
+# Плашка дорожного указателя: синий щит с белым кантом под белым текстом —
+# номер трассы и направление съезда (знаки 6.14.1, 6.10.1). Середина
+# растягивается под текст (icon-text-fit), углы — в своём масштабе. Те же
+# числа — в приложении (EngineMapView.signBoardIcon, MapIconColors.roadSign).
+BOARD_SIZE = 16
+BOARD_CORNER = 3.0
+BOARD_RIM = 1.2
+BOARD_COLOURS = {"fill": (11, 98, 208), "rim": (255, 255, 255)}
+
+
+def sign_board(ratio):
+    k = ratio * SIGNAL_SUPERSAMPLE
+    s = BOARD_SIZE * k
+    image = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(image)
+    pen.rounded_rectangle((0, 0, s - 1, s - 1), radius=(BOARD_CORNER + BOARD_RIM / 2) * k,
+                          fill=BOARD_COLOURS["rim"] + (255,))
+    pen.rounded_rectangle((BOARD_RIM * k, BOARD_RIM * k, s - 1 - BOARD_RIM * k, s - 1 - BOARD_RIM * k),
+                          radius=(BOARD_CORNER - BOARD_RIM / 2) * k, fill=BOARD_COLOURS["fill"] + (255,))
+    return image.resize((BOARD_SIZE * ratio, BOARD_SIZE * ratio), Image.BOX)
+
+
+def board_stretch(ratio):
+    """Растяжимая середина плашки для спрайта: углы с кантом не тянутся."""
+    edge = int(math.ceil(BOARD_CORNER + BOARD_RIM)) * ratio
+    middle = [[edge, BOARD_SIZE * ratio - edge]]
+    return {"stretchX": middle, "stretchY": middle}
+
+
 # Деревья в зелени, как у Яндекса (снимок владельца 05.10.2026): кроны
 # кружками с тенью и бликом поверх газона, а не однотонная заливка. Плитка
 # 64×64 замыкается сама — кроны у края рисуются ещё раз со сдвигом на плитку.
@@ -233,6 +295,8 @@ def build(ratio):
     icons += [(name, trees(ratio, name)) for name in sorted(TREE_COLOURS)]
     icons += [(name, asphalt(ratio, name)) for name in sorted(ASPHALT_COLOURS)]
     icons.append(("hatch", hatch(ratio)))
+    icons.append(("speed-bump", speed_bump(ratio)))
+    icons.append(("sign-board", sign_board(ratio)))
     row = max(icon.height for _n, icon in icons)
     out = Image.new("RGBA", (max(sheet.width, sum(i.width + 2 for _n, i in icons)),
                              sheet.height + row + 2), (0, 0, 0, 0))
@@ -242,6 +306,8 @@ def build(ratio):
         out.paste(icon, (x, sheet.height + 2))
         index[name] = {"x": x, "y": sheet.height + 2, "width": icon.width,
                        "height": icon.height, "pixelRatio": ratio}
+        if name == "sign-board":
+            index[name].update(board_stretch(ratio))
         x += icon.width + 2
     out.save(os.path.join(HERE, "sprite", f"sprite{suffix}.png"), optimize=True)
     with open(os.path.join(HERE, "sprite", f"sprite{suffix}.json"), "w") as handle:
@@ -251,4 +317,4 @@ def build(ratio):
 if __name__ == "__main__":
     for ratio in (1, 2):
         build(ratio)
-    print("стрелок:", len(NAMES), "+ узоры: «вафля», деревья")
+    print("стрелок:", len(NAMES), "+ узоры: «вафля», деревья; лежачий, плашка указателя")

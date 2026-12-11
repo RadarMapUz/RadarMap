@@ -386,6 +386,26 @@ def arrow_size():
             17, stop(17, 0.55), 20, stop(20, 2.2)]
 
 
+# Лежачий полицейский: с этого зума; ширина значка — по проезжей части
+# (свойство width, м) в пределах BUMP_ROAD_METERS, не мельче BUMP_MIN_SIZE.
+BUMP_FROM = 16
+BUMP_ICON_POINTS = 40
+BUMP_ROAD_METERS = (5, 12)
+BUMP_UNKNOWN_METERS = 7
+BUMP_MIN_SIZE, BUMP_MAX_SIZE = 0.4, 2.2
+
+
+def bump_size():
+    road = ["min", BUMP_ROAD_METERS[1], ["max", BUMP_ROAD_METERS[0],
+                                         ["case", [">", ["coalesce", ["get", "width"], 0], 0], ["get", "width"],
+                                          BUMP_UNKNOWN_METERS]]]
+
+    def stop(z):
+        return ["max", BUMP_MIN_SIZE, ["min", BUMP_MAX_SIZE, ["*", road, (2 ** z) * M / BUMP_ICON_POINTS]]]
+    return ["interpolate", ["exponential", 2], ["zoom"], 16, stop(16), 17, stop(17), 18, stop(18),
+            19, stop(19), 20, stop(20)]
+
+
 def street_halo(p):
     """Ореол подписи улицы — цветом асфальта под ней.
 
@@ -436,6 +456,28 @@ def class_width(metres, extra=0.0, low=0.6, near_share=1.0):
     return ["interpolate", ["exponential", 2], ["zoom"], 10, stop(10), 13, stop(13),
             edge - 0.1, stop(edge - 0.1), edge, stop(edge, near_share),
             16, stop(16, near_share), 20, stop(20, near_share)]
+
+
+# Дорожные указатели — номер трассы и направление съезда: белый текст на
+# синей плашке спрайта «sign-board» (растягивается под текст). Поля плашки
+# вокруг текста, px: сверху, справа, снизу, слева.
+SIGN_INK = "#FFFFFF"
+SHIELD_PADDING = [1.5, 4, 1.5, 4]
+EXIT_SIGN_PADDING = [3, 6, 3, 6]
+
+
+def exit_sign_layer():
+    """Указатель направления в начале съезда (слой signs, build_mvt): куда
+    ведёт съезд — по destination/destination:ref из OSM. Под подписями улиц:
+    где места нет, уступает имени улицы."""
+    return {"id": "radar-exit-sign", "type": "symbol", "source": "radar", "source-layer": "signs",
+            "minzoom": OUR_ROADS_FROM,
+            "layout": {"text-field": ["get", "text"], "text-font": ["Noto Sans Bold"],
+                       "text-size": ["interpolate", ["linear"], ["zoom"], 15, 10.5, 18, 12.5],
+                       "text-line-height": 1.15, "text-max-width": 14, "text-padding": 8,
+                       "icon-image": "sign-board", "icon-text-fit": "both",
+                       "icon-text-fit-padding": EXIT_SIGN_PADDING},
+            "paint": {"text-color": SIGN_INK}}
 
 
 # Наибольший излом подписи улицы между соседними буквами, градусы.
@@ -712,8 +754,14 @@ def _base_layer(layer, p, mode, theme):
         if street:
             paint.update({"text-color": p["street_label"], "text-halo-color": street_halo(p),
                           "text-halo-width": 1.8, "text-halo-blur": 0.2})
+        elif i == "highway-shield":
+            # Номер трассы — белым на синей плашке указателя (знак 6.14.1):
+            # светлый текст с тёмным ореолом на белом щите OSM Bright ночью
+            # читался грязным пятном (11.12.2026).
+            lay.update({"icon-image": "sign-board", "icon-text-fit": "both",
+                        "icon-text-fit-padding": SHIELD_PADDING, "text-letter-spacing": 0.04})
+            paint.update({"text-color": SIGN_INK, "text-halo-width": 0})
         else:
-            # Номер трассы лежит на своём щите — ореол фоновый, как был.
             paint.update({"text-color": p["label"], "text-halo-color": p["halo"],
                           "text-halo-width": 2.0, "text-halo-blur": 0.6})
     elif l["type"] == "symbol":
@@ -1735,6 +1783,15 @@ def _layers_in_draw_order(p):
                     "icon-rotate": ["get", "bearing"], "icon-rotation-alignment": "map",
                     "icon-pitch-alignment": "map", "icon-allow-overlap": True, "icon-ignore-placement": True,
                     "icon-size": arrow_size()}},
+        # Лежачий полицейский (вид 2 слоя points): капсула поперёк проезжей
+        # части по её азимуту и ширине из тайла; как краска — никого не
+        # выталкивает и под значками камер.
+        {"id": "radar-speed-bump", "type": "symbol", "source": "radar", "source-layer": "points",
+         "minzoom": BUMP_FROM, "filter": ["==", ["get", "kind"], 2],
+         "layout": {"icon-image": "speed-bump", "icon-rotate": ["get", "bearing"],
+                    "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+                    "icon-allow-overlap": True, "icon-ignore-placement": True, "icon-size": bump_size()},
+         "paint": {"icon-opacity": ["interpolate", ["linear"], ["zoom"], BUMP_FROM, 0, BUMP_FROM + 0.3, 1]}},
         # Светофоры как у Яндекса: по значку на каждый подход, ромбом вокруг
         # центра регулируемого перекрёстка (build_mvt.approach_lights, вид 14).
         # Жёлтой «вафли» больше нет — у Яндекса её нет (снимок 05.10.2026).
@@ -1786,6 +1843,8 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
     s["glyphs"] = base + "/glyphs/{fontstack}/{range}.pbf"
     s["sprite"] = base + "/sprite/sprite"
     out = [l for l in (_base_layer(layer, p, mode, theme) for layer in s["layers"]) if l is not None]
+    streets = next((k for k, l in enumerate(out) if l["id"].startswith("highway-name")), len(out))
+    out.insert(streets, exit_sign_layer())
     if mode == "full":
         first_symbol = next(k for k, l in enumerate(out) if l["type"] == "symbol")
         # Тень у подножия дома: мягкий тёмный контур, чуть сдвинутый от

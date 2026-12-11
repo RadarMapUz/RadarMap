@@ -12331,6 +12331,262 @@
   },
   {
    "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    2
+   ],
+   "id": "radar-speed-bump",
+   "layout": {
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+    "icon-image": "speed-bump",
+    "icon-pitch-alignment": "map",
+    "icon-rotate": [
+     "get",
+     "bearing"
+    ],
+    "icon-rotation-alignment": "map",
+    "icon-size": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.0278528
+       ]
+      ]
+     ],
+     17,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.0557056
+       ]
+      ]
+     ],
+     18,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.1114112
+       ]
+      ]
+     ],
+     19,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.2228224
+       ]
+      ]
+     ],
+     20,
+     [
+      "max",
+      0.4,
+      [
+       "min",
+       2.2,
+       [
+        "*",
+        [
+         "min",
+         12,
+         [
+          "max",
+          5,
+          [
+           "case",
+           [
+            ">",
+            [
+             "coalesce",
+             [
+              "get",
+              "width"
+             ],
+             0
+            ],
+            0
+           ],
+           [
+            "get",
+            "width"
+           ],
+           7
+          ]
+         ]
+        ],
+        0.4456448
+       ]
+      ]
+     ]
+    ]
+   },
+   "minzoom": 16,
+   "paint": {
+    "icon-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0,
+     16.3,
+     1
+    ]
+   },
+   "source": "radar",
+   "source-layer": "points",
+   "type": "symbol"
+  },
+  {
+   "filter": [
     "all",
     [
      "!",
@@ -13435,262 +13691,6 @@
    },
    "source": "radar",
    "source-layer": "roads",
-   "type": "symbol"
-  },
-  {
-   "filter": [
-    "==",
-    [
-     "get",
-     "kind"
-    ],
-    2
-   ],
-   "id": "radar-speed-bump",
-   "layout": {
-    "icon-allow-overlap": true,
-    "icon-ignore-placement": true,
-    "icon-image": "speed-bump",
-    "icon-pitch-alignment": "map",
-    "icon-rotate": [
-     "get",
-     "bearing"
-    ],
-    "icon-rotation-alignment": "map",
-    "icon-size": [
-     "interpolate",
-     [
-      "exponential",
-      2
-     ],
-     [
-      "zoom"
-     ],
-     16,
-     [
-      "max",
-      0.4,
-      [
-       "min",
-       2.2,
-       [
-        "*",
-        [
-         "min",
-         12,
-         [
-          "max",
-          5,
-          [
-           "case",
-           [
-            ">",
-            [
-             "coalesce",
-             [
-              "get",
-              "width"
-             ],
-             0
-            ],
-            0
-           ],
-           [
-            "get",
-            "width"
-           ],
-           7
-          ]
-         ]
-        ],
-        0.0278528
-       ]
-      ]
-     ],
-     17,
-     [
-      "max",
-      0.4,
-      [
-       "min",
-       2.2,
-       [
-        "*",
-        [
-         "min",
-         12,
-         [
-          "max",
-          5,
-          [
-           "case",
-           [
-            ">",
-            [
-             "coalesce",
-             [
-              "get",
-              "width"
-             ],
-             0
-            ],
-            0
-           ],
-           [
-            "get",
-            "width"
-           ],
-           7
-          ]
-         ]
-        ],
-        0.0557056
-       ]
-      ]
-     ],
-     18,
-     [
-      "max",
-      0.4,
-      [
-       "min",
-       2.2,
-       [
-        "*",
-        [
-         "min",
-         12,
-         [
-          "max",
-          5,
-          [
-           "case",
-           [
-            ">",
-            [
-             "coalesce",
-             [
-              "get",
-              "width"
-             ],
-             0
-            ],
-            0
-           ],
-           [
-            "get",
-            "width"
-           ],
-           7
-          ]
-         ]
-        ],
-        0.1114112
-       ]
-      ]
-     ],
-     19,
-     [
-      "max",
-      0.4,
-      [
-       "min",
-       2.2,
-       [
-        "*",
-        [
-         "min",
-         12,
-         [
-          "max",
-          5,
-          [
-           "case",
-           [
-            ">",
-            [
-             "coalesce",
-             [
-              "get",
-              "width"
-             ],
-             0
-            ],
-            0
-           ],
-           [
-            "get",
-            "width"
-           ],
-           7
-          ]
-         ]
-        ],
-        0.2228224
-       ]
-      ]
-     ],
-     20,
-     [
-      "max",
-      0.4,
-      [
-       "min",
-       2.2,
-       [
-        "*",
-        [
-         "min",
-         12,
-         [
-          "max",
-          5,
-          [
-           "case",
-           [
-            ">",
-            [
-             "coalesce",
-             [
-              "get",
-              "width"
-             ],
-             0
-            ],
-            0
-           ],
-           [
-            "get",
-            "width"
-           ],
-           7
-          ]
-         ]
-        ],
-        0.4456448
-       ]
-      ]
-     ]
-    ]
-   },
-   "minzoom": 16,
-   "paint": {
-    "icon-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     16,
-     0,
-     16.3,
-     1
-    ]
-   },
-   "source": "radar",
-   "source-layer": "points",
    "type": "symbol"
   },
   {
@@ -14936,9 +14936,20 @@
     ],
     [
      "!in",
+     "class",
+     "stadium",
+     "zoo",
+     "theme_park",
+     "attraction"
+    ],
+    [
+     "!in",
      "subclass",
+     "station",
      "subway",
-     "subway_entrance"
+     "subway_entrance",
+     "marketplace",
+     "mall"
     ]
    ],
    "id": "poi-level-3",
@@ -15096,9 +15107,20 @@
     ],
     [
      "!in",
+     "class",
+     "stadium",
+     "zoo",
+     "theme_park",
+     "attraction"
+    ],
+    [
+     "!in",
      "subclass",
+     "station",
      "subway",
-     "subway_entrance"
+     "subway_entrance",
+     "marketplace",
+     "mall"
     ]
    ],
    "id": "poi-level-2",
@@ -15255,9 +15277,19 @@
     ],
     [
      "!in",
+     "class",
+     "stadium",
+     "zoo",
+     "theme_park",
+     "attraction"
+    ],
+    [
+     "!in",
      "subclass",
+     "station",
      "subway",
-     "subway_entrance"
+     "subway_entrance",
+     "marketplace"
     ]
    ],
    "id": "poi-level-1",

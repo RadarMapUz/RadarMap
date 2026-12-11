@@ -790,7 +790,8 @@ def _base_layer(layer, p, mode, theme):
 # разметка лежала поверх мостов, и полосы, зебры и стоп-линии перекрёстка под
 # эстакадой Бунёдкора у Чиланзара сеткой проступали сквозь пролёт (06.10.2026).
 GROUND_PAINT = ("radar-asphalt-grain", "radar-markings-solid", "radar-markings", "radar-centre-dashed",
-                "radar-centre-solid", "radar-zebra-base", "radar-zebra", "radar-stop-line", "radar-arrows")
+                "radar-centre-solid", "radar-zebra-base", "radar-zebra", "radar-stop-line", "radar-arrows",
+                "radar-speed-bump")
 # Ширина бетонной разделительной на карте, м.
 DIVIDER_METERS = 1.6
 # Прозрачность полотна тоннеля.
@@ -2120,9 +2121,16 @@ def _orientation_text(p):
 def _landmarks(out, p, theme):
     for layer in out:
         if layer.get("source-layer") == "poi" and layer["id"].startswith("poi-level"):
-            # Метро и его входы — только своим слоем; иначе станция стоит
-            # дважды: значком вокзала и рядовым значком первого ряда.
-            layer["filter"] = ["all", layer["filter"], ["!in", "subclass", *METRO_SUBCLASSES, "subway_entrance"]]
+            # Ориентиры и метро — только своим слоем: без этого выпавший из-за
+            # подписи ориентир рисовал бы под собой безымянный значок из ряда мест.
+            # «mall» в poi-level-1 остаётся: CarPlay (MapDetailLayers.landmarkLayer)
+            # берёт торговые центры именно из первого ряда основы.
+            subclasses = (*RAIL_SUBCLASSES, "subway_entrance", "marketplace")
+            if layer["id"] != "poi-level-1":
+                subclasses += ("mall",)
+            layer["filter"] = ["all", layer["filter"],
+                               ["!in", "class", *LANDMARK_CLASSES, *SIGHT_CLASSES],
+                               ["!in", "subclass", *subclasses]]
     rail = next(l for l in out if l["id"] == "poi-railway")
     rail["filter"] = ["all", ["==", "$type", "Point"], ["has", "name"], ["==", "class", "railway"],
                       ["in", "subclass", *RAIL_SUBCLASSES]]

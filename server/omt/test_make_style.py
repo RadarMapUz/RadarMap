@@ -193,7 +193,7 @@ class StyleTests(unittest.TestCase):
     def test_ground_paint_lies_under_bridges(self):
         ids = [layer["id"] for layer in self.style["layers"]]
         deck = ids.index("radar-bridge")
-        for ground in ("radar-markings", "radar-zebra", "radar-stop-line", "radar-arrows"):
+        for ground in ("radar-markings", "radar-zebra", "radar-stop-line", "radar-arrows", "radar-speed-bump"):
             self.assertLess(ids.index(ground), ids.index("radar-bridge-shadow"), ground)
         self.assertGreater(ids.index("radar-markings-bridge"), deck)
 
@@ -524,7 +524,12 @@ class LandmarkTests(unittest.TestCase):
         self.assertEqual(layers["poi-railway"]["minzoom"], make_style.LANDMARK_FROM)
         for layer_id in ("poi-level-1", "poi-level-2", "poi-level-3"):
             text = json.dumps(layers[layer_id]["filter"])
-            self.assertIn('["!in", "subclass", "subway", "subway_entrance"]', text, layer_id)
+            for excluded in ("subway", "subway_entrance", "station", "marketplace", "stadium", "attraction"):
+                self.assertIn(f'"{excluded}"', text, f"{layer_id}:{excluded}")
+            if layer_id == "poi-level-1":
+                self.assertNotIn('"mall"', text, "CarPlay берёт ТЦ из poi-level-1")
+            else:
+                self.assertIn('"mall"', text, layer_id)
         entrance = layers["poi-metro-entrance"]
         self.assertEqual(entrance["minzoom"], make_style.METRO_ENTRANCE_FROM)
         self.assertNotIn("text-field", entrance["layout"], "у входа нет подписи — имя у станции")
@@ -1002,18 +1007,20 @@ class MergedLayersTests(unittest.TestCase):
     # +3 — верхний ярус мостов (этап 7): тень, ограждение и настил поверх нижнего;
     # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5;
     # +2 — лежачие полицейские и указатели у съездов; +3 — ориентиры, достопримечательности
-    # с z15 и входы в метро (11.12). Свечение магистрали — в обеих темах (днём прозрачное, для сумерек).
-    BUDGET = {"light": 165, "dark": 165}
+    # с z15 и входы в метро; +1 — рельеф гор (11.12). Свечение магистрали — в обеих темах
+    # (днём прозрачное, для сумерек).
+    BUDGET = {"light": 166, "dark": 166}
 
     @classmethod
     def setUpClass(cls):
         from unittest import mock
         cls.merged, cls.whole = {}, {}
         for theme in ("light", "dark"):
-            cls.merged[theme] = make_style.build(make_style.APP_BASE, theme, "full", tileset=make_style.APP_TILESET)
+            cls.merged[theme] = make_style.build(make_style.APP_BASE, theme, "full",
+                                                 tileset=make_style.APP_TILESET, relief=True)
             with mock.patch.dict(make_style.MERGED_LAYERS, clear=True):
                 cls.whole[theme] = make_style.build(make_style.APP_BASE, theme, "full",
-                                                    tileset=make_style.APP_TILESET)
+                                                    tileset=make_style.APP_TILESET, relief=True)
 
     def test_both_themes_carry_the_same_layers_for_dusk(self):
         ids = {theme: [layer["id"] for layer in self.merged[theme]["layers"]] for theme in ("light", "dark")}

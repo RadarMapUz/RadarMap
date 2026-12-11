@@ -2284,12 +2284,12 @@ class LocationEngine(
 
         val roadLimit = roadHit?.limit ?: limitIdx?.limitNear(coord)
         val assumedLimit = if (roadLimit == null) roadHit?.cls?.assumedLimitKmhOffline else null
-        val enforcedLimit = if (settings.current.speedLimitsEnabled) {
+        var enforcedLimit = if (settings.current.speedLimitsEnabled) {
             EnforcedLimit.applied(roadLimit ?: assumedLimit)
         } else {
             null
         }
-        val isLimitAssumed = roadLimit == null && assumedLimit != null
+        var isLimitAssumed = roadLimit == null && assumedLimit != null
 
         // 2. Активный маршрут: проекция, срез линии, ETA, манёвры, перестроение
         val routeProj = updateRouteProgressLocked(coord, displayCourse, smoothedKmh, fix.horizontalAccuracy, nowSec)
@@ -2373,6 +2373,14 @@ class LocationEngine(
 
         val firedLevel = alertOut.firedLevel
         val approachingCam = alertOut.approachingCamera
+        // Лимит самой камеры из базы v15: при наличии берётся строжайший из
+        // дорожного и камерного (паритет с iOS SpeedLimitService).
+        val cameraSpeedLimit = (approachingCam ?: displayCand?.camera)?.speedLimit?.takeIf { it > 0 }
+        if (cameraSpeedLimit != null && settings.current.speedLimitsEnabled) {
+            val combined = roadLimit?.let { minOf(it, cameraSpeedLimit) } ?: cameraSpeedLimit
+            enforcedLimit = EnforcedLimit.applied(combined)
+            isLimitAssumed = false
+        }
         var voicePlan = VoiceDirector.Plan.SILENT
         val tolKmh = settings.current.overspeedToleranceKmh.toDouble()
 

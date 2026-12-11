@@ -309,7 +309,9 @@ object EngineModernStyle {
         val sources = styleObj.optJSONObject("sources") ?: JSONObject().also { styleObj.put("sources", it) }
         val omtTemplate = release?.tilesTemplate(rootUrl, "omt")
         val mvtTemplate = release?.tilesTemplate(rootUrl, "mvt")
+        val demTemplate = release?.tilesTemplate(rootUrl, "dem")
         var removeRadarSource = false
+        var removeReliefSource = false
         var attachSeedUnderlay = false
 
         when {
@@ -331,6 +333,8 @@ object EngineModernStyle {
                     sources.remove("radar")
                     removeRadarSource = true
                 }
+                sources.remove("relief")
+                removeReliefSource = true
             }
             !useSeedOnly && omtTemplate != null -> {
                 sources.optJSONObject("openmaptiles")?.put("tiles", JSONArray().put(omtTemplate))
@@ -339,6 +343,12 @@ object EngineModernStyle {
                 } else {
                     sources.remove("radar")
                     removeRadarSource = true
+                }
+                if (demTemplate != null) {
+                    sources.optJSONObject("relief")?.put("tiles", JSONArray().put(demTemplate))
+                } else {
+                    sources.remove("relief")
+                    removeReliefSource = true
                 }
                 if (seedFile != null) {
                     sources.put(
@@ -363,6 +373,8 @@ object EngineModernStyle {
                 }
                 sources.remove("radar")
                 removeRadarSource = true
+                sources.remove("relief")
+                removeReliefSource = true
             }
         }
 
@@ -377,6 +389,7 @@ object EngineModernStyle {
             val sourceLayer = layer.optString("source-layer")
 
             if (removeRadarSource && src == "radar") continue
+            if (removeReliefSource && src == "relief") continue
             if (!showHouses && (sourceLayer == "building" || sourceLayer == "houses")) continue
             if (!showBuildings3d && id == MapIds.BASE_BUILDING_3D) continue
             if (!showPlaces && id.startsWith("poi-level")) continue

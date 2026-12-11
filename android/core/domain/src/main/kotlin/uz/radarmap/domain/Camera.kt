@@ -133,6 +133,7 @@ data class Camera(
     val road: List<Int>? = null,
     val split: Boolean? = null,
     val twin: Boolean? = null,
+    val speedLimit: Int? = null,
     val mobileConfirmed: Boolean? = null,
     @Transient val mobileExpiresEpochSec: Long? = null,
     @Transient val mobileFresh: TripodFreshnessInfo? = null,

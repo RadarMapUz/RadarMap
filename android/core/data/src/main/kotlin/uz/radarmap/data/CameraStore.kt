@@ -315,7 +315,7 @@ class CameraStore(
     }
 
     companion object {
-        const val BUNDLED_DB_VERSION = 14
+        const val BUNDLED_DB_VERSION = 15
         const val MIN_VALID_DB_COUNT = 500
         private const val GRID_DEG = 0.05
 

@@ -14248,33 +14248,42 @@
     [
      "all",
      [
-      "==",
-      "$type",
-      "Point"
-     ],
-     [
-      ">=",
-      "rank",
-      25
-     ],
-     [
-      "any",
-      [
-       "!has",
-       "level"
-      ],
+      "all",
       [
        "==",
-       "level",
-       0
+       "$type",
+       "Point"
+      ],
+      [
+       ">=",
+       "rank",
+       25
+      ],
+      [
+       "any",
+       [
+        "!has",
+        "level"
+       ],
+       [
+        "==",
+        "level",
+        0
+       ]
       ]
+     ],
+     [
+      "!in",
+      "class",
+      "fuel",
+      "parking"
      ]
     ],
     [
      "!in",
-     "class",
-     "fuel",
-     "parking"
+     "subclass",
+     "subway",
+     "subway_entrance"
     ]
    ],
    "id": "poi-level-3",
@@ -14394,38 +14403,47 @@
     [
      "all",
      [
-      "==",
-      "$type",
-      "Point"
-     ],
-     [
-      "<=",
-      "rank",
-      24
-     ],
-     [
-      ">=",
-      "rank",
-      15
-     ],
-     [
-      "any",
-      [
-       "!has",
-       "level"
-      ],
+      "all",
       [
        "==",
-       "level",
-       0
+       "$type",
+       "Point"
+      ],
+      [
+       "<=",
+       "rank",
+       24
+      ],
+      [
+       ">=",
+       "rank",
+       15
+      ],
+      [
+       "any",
+       [
+        "!has",
+        "level"
+       ],
+       [
+        "==",
+        "level",
+        0
+       ]
       ]
+     ],
+     [
+      "!in",
+      "class",
+      "fuel",
+      "parking"
      ]
     ],
     [
      "!in",
-     "class",
-     "fuel",
-     "parking"
+     "subclass",
+     "subway",
+     "subway_entrance"
     ]
    ],
    "id": "poi-level-2",
@@ -14545,37 +14563,46 @@
     [
      "all",
      [
-      "==",
-      "$type",
-      "Point"
-     ],
-     [
-      "<=",
-      "rank",
-      14
-     ],
-     [
-      "has",
-      "name"
-     ],
-     [
-      "any",
-      [
-       "!has",
-       "level"
-      ],
+      "all",
       [
        "==",
-       "level",
-       0
+       "$type",
+       "Point"
+      ],
+      [
+       "<=",
+       "rank",
+       14
+      ],
+      [
+       "has",
+       "name"
+      ],
+      [
+       "any",
+       [
+        "!has",
+        "level"
+       ],
+       [
+        "==",
+        "level",
+        0
+       ]
       ]
+     ],
+     [
+      "!in",
+      "class",
+      "fuel",
+      "parking"
      ]
     ],
     [
      "!in",
-     "class",
-     "fuel",
-     "parking"
+     "subclass",
+     "subway",
+     "subway_entrance"
     ]
    ],
    "id": "poi-level-1",
@@ -14698,60 +14725,18 @@
      "Point"
     ],
     [
-     "has",
-     "name"
-    ],
-    [
-     "==",
-     "class",
-     "railway"
-    ],
-    [
      "==",
      "subclass",
-     "station"
+     "subway_entrance"
     ]
    ],
-   "id": "poi-railway",
+   "id": "poi-metro-entrance",
    "layout": {
     "icon-allow-overlap": false,
-    "icon-ignore-placement": false,
     "icon-image": "{class}_11",
-    "icon-optional": false,
-    "text-allow-overlap": false,
-    "text-anchor": "top",
-    "text-field": [
-     "coalesce",
-     [
-      "get",
-      "name:ru"
-     ],
-     [
-      "get",
-      "name"
-     ],
-     ""
-    ],
-    "text-font": [
-     "Noto Sans Regular"
-    ],
-    "text-ignore-placement": false,
-    "text-max-width": 9,
-    "text-offset": [
-     0,
-     0.6
-    ],
-    "text-optional": true,
-    "text-padding": 2,
-    "text-size": 12
+    "icon-padding": 2
    },
-   "minzoom": 13,
-   "paint": {
-    "text-color": "#e6e9ee",
-    "text-halo-blur": 0.5,
-    "text-halo-color": "#16181c",
-    "text-halo-width": 1
-   },
+   "minzoom": 17,
    "source": "openmaptiles",
    "source-layer": "poi",
    "type": "symbol"
@@ -17338,6 +17323,375 @@
   },
   {
    "filter": [
+    "!in",
+    "class",
+    "city",
+    "town",
+    "village",
+    "state",
+    "country",
+    "continent"
+   ],
+   "id": "place-other",
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:ru"
+     ],
+     [
+      "get",
+      "name"
+     ],
+     ""
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-letter-spacing": 0.1,
+    "text-max-width": 9,
+    "text-size": {
+     "base": 1.2,
+     "stops": [
+      [
+       12,
+       10
+      ],
+      [
+       15,
+       14
+      ]
+     ]
+    },
+    "text-transform": "uppercase",
+    "visibility": "visible"
+   },
+   "metadata": {
+    "mapbox:group": "1444849242106.713"
+   },
+   "paint": {
+    "text-color": "#e6e9ee",
+    "text-halo-color": "#16181c",
+    "text-halo-width": 1.2
+   },
+   "source": "openmaptiles",
+   "source-layer": "place",
+   "type": "symbol"
+  },
+  {
+   "filter": [
+    "all",
+    [
+     "==",
+     "$type",
+     "Point"
+    ],
+    [
+     "has",
+     "name"
+    ],
+    [
+     "any",
+     [
+      "in",
+      "class",
+      "stadium",
+      "zoo",
+      "theme_park",
+      "attraction"
+     ],
+     [
+      "in",
+      "subclass",
+      "mall",
+      "marketplace"
+     ]
+    ]
+   ],
+   "id": "poi-landmark",
+   "layout": {
+    "icon-allow-overlap": false,
+    "icon-ignore-placement": false,
+    "icon-image": "{class}_11",
+    "symbol-sort-key": [
+     "case",
+     [
+      "in",
+      [
+       "get",
+       "class"
+      ],
+      [
+       "literal",
+       [
+        "stadium",
+        "zoo",
+        "theme_park"
+       ]
+      ]
+     ],
+     0,
+     [
+      "in",
+      [
+       "get",
+       "subclass"
+      ],
+      [
+       "literal",
+       [
+        "mall"
+       ]
+      ]
+     ],
+     1,
+     [
+      "in",
+      [
+       "get",
+       "class"
+      ],
+      [
+       "literal",
+       [
+        "attraction"
+       ]
+      ]
+     ],
+     2,
+     [
+      "in",
+      [
+       "get",
+       "subclass"
+      ],
+      [
+       "literal",
+       [
+        "marketplace"
+       ]
+      ]
+     ],
+     3,
+     4
+    ],
+    "text-anchor": "top",
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:ru"
+     ],
+     [
+      "get",
+      "name"
+     ],
+     ""
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-max-width": 8,
+    "text-offset": [
+     0,
+     0.6
+    ],
+    "text-optional": false,
+    "text-padding": 6,
+    "text-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     13,
+     11,
+     16,
+     12.5,
+     18,
+     13.5
+    ]
+   },
+   "minzoom": 13,
+   "paint": {
+    "text-color": [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "restaurant",
+      "fast_food",
+      "cafe",
+      "bar",
+      "beer",
+      "ice_cream",
+      "bakery"
+     ],
+     "#f0a24f",
+     [
+      "shop",
+      "grocery",
+      "clothing_store",
+      "supermarket",
+      "department_store",
+      "mall",
+      "jewelry",
+      "electronics",
+      "furniture",
+      "hardware",
+      "mobile_phone",
+      "books",
+      "gift",
+      "alcohol_shop",
+      "convenience",
+      "shoe",
+      "florist",
+      "optician",
+      "cosmetics",
+      "bank",
+      "atm",
+      "car",
+      "car_repair",
+      "laundry",
+      "hairdresser",
+      "beauty"
+     ],
+     "#7aa5f2",
+     [
+      "hospital",
+      "pharmacy",
+      "doctors",
+      "dentist",
+      "clinic",
+      "veterinary"
+     ],
+     "#6cc5b5",
+     [
+      "museum",
+      "theatre",
+      "cinema",
+      "art_gallery",
+      "arts_centre",
+      "library",
+      "attraction",
+      "monument",
+      "castle",
+      "college",
+      "school",
+      "university",
+      "kindergarten",
+      "place_of_worship"
+     ],
+     "#b694f0",
+     "#e6e9ee"
+    ],
+    "text-halo-blur": 0.2,
+    "text-halo-color": "#16181c",
+    "text-halo-width": 1.6
+   },
+   "source": "openmaptiles",
+   "source-layer": "poi",
+   "type": "symbol"
+  },
+  {
+   "filter": [
+    "all",
+    [
+     "==",
+     "$type",
+     "Point"
+    ],
+    [
+     "has",
+     "name"
+    ],
+    [
+     "==",
+     "class",
+     "railway"
+    ],
+    [
+     "in",
+     "subclass",
+     "station",
+     "subway"
+    ]
+   ],
+   "id": "poi-railway",
+   "layout": {
+    "icon-allow-overlap": false,
+    "icon-ignore-placement": false,
+    "icon-image": "{class}_11",
+    "icon-optional": false,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "subclass"
+     ],
+     "station",
+     0,
+     1
+    ],
+    "text-allow-overlap": false,
+    "text-anchor": "top",
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:ru"
+     ],
+     [
+      "get",
+      "name"
+     ],
+     ""
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-ignore-placement": false,
+    "text-max-width": 8,
+    "text-offset": [
+     0,
+     0.6
+    ],
+    "text-optional": true,
+    "text-padding": 6,
+    "text-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     13,
+     11,
+     16,
+     12.5,
+     18,
+     13.5
+    ]
+   },
+   "minzoom": 13,
+   "paint": {
+    "text-color": "#e6e9ee",
+    "text-halo-blur": 0.2,
+    "text-halo-color": "#16181c",
+    "text-halo-width": 1.6
+   },
+   "source": "openmaptiles",
+   "source-layer": "poi",
+   "type": "symbol"
+  },
+  {
+   "filter": [
     "all",
     [
      "<=",
@@ -17461,64 +17815,6 @@
    },
    "source": "openmaptiles",
    "source-layer": "aerodrome_label",
-   "type": "symbol"
-  },
-  {
-   "filter": [
-    "!in",
-    "class",
-    "city",
-    "town",
-    "village",
-    "state",
-    "country",
-    "continent"
-   ],
-   "id": "place-other",
-   "layout": {
-    "text-field": [
-     "coalesce",
-     [
-      "get",
-      "name:ru"
-     ],
-     [
-      "get",
-      "name"
-     ],
-     ""
-    ],
-    "text-font": [
-     "Noto Sans Bold"
-    ],
-    "text-letter-spacing": 0.1,
-    "text-max-width": 9,
-    "text-size": {
-     "base": 1.2,
-     "stops": [
-      [
-       12,
-       10
-      ],
-      [
-       15,
-       14
-      ]
-     ]
-    },
-    "text-transform": "uppercase",
-    "visibility": "visible"
-   },
-   "metadata": {
-    "mapbox:group": "1444849242106.713"
-   },
-   "paint": {
-    "text-color": "#e6e9ee",
-    "text-halo-color": "#16181c",
-    "text-halo-width": 1.2
-   },
-   "source": "openmaptiles",
-   "source-layer": "place",
    "type": "symbol"
   },
   {

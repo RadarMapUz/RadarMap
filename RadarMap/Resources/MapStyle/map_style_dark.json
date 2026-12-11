@@ -249,7 +249,7 @@
   },
   {
    "id": "radar-hillshade",
-   "maxzoom": 13.5,
+   "maxzoom": 12.0,
    "minzoom": 5,
    "paint": {
     "hillshade-accent-color": "#0b0c0e",
@@ -265,9 +265,9 @@
      0.36,
      8,
      0.3,
-     11.5,
+     10.5,
      0.22,
-     13.5,
+     12.0,
      0
     ],
     "hillshade-highlight-color": "#3b414b",

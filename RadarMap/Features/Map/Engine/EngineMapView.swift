@@ -1319,29 +1319,36 @@ struct EngineMapView: UIViewRepresentable {
             Log.app.notice("карта \(model.healthTag ?? "телефон", privacy: .public): наклон \(degrees, privacy: .public)°, нагрев \(String(describing: model.performance), privacy: .public), кадров/с \(self.lastFPS ?? -1, privacy: .public)")
         }
 
-        /// Сумерки: перекраска поверх загруженного стиля. true — тема уже
-        /// нарисована, и стиль новой темы ждёт тихого момента (Dusk.handoverNow).
-        private func holdsThemeByDusk(_ model: EngineMapView, in view: MLNMapView) -> Bool {
+        /// Сумерки уже перекрасили карту в тему модели — стиль этой темы ждёт
+        /// тихого момента (Dusk.handoverNow). Решение — по прошлой перекраске;
+        /// сама перекраска — после асфальта (paintDusk).
+        private func holdsThemeByDusk(_ model: EngineMapView) -> Bool {
+            guard dusk.isEngaged, lastDaylight != model.daylight, lastHouses == model.houses else { return false }
             let share = model.performance == .full ? model.duskShare : nil
-            guard share != nil || dusk.isEngaged, let style = view.style, let release else { return false }
-            let inputs = EngineDusk.Inputs(release: release, houses: model.houses, places: model.places,
-                                           landmarks: model.landmarks, offline: model.offline,
-                                           labelLanguage: model.labelLanguage)
-            let painted = dusk.update(share: share, night: !model.daylight, baseNight: lastDaylight == false,
-                                      inputs: inputs, skip: driveAsphalt.ownedKeys,
-                                      lightOwned: driveAsphalt.ownsLight, in: style) { [weak self, weak view] in
-                guard let self, let view, let current = self.current else { return }
-                self.apply(current, to: view)
-            }
-            guard painted else { return false }
-            guard lastDaylight != model.daylight else {
-                if share == nil { dusk.settle() }
-                return false
-            }
             guard Dusk.handoverNow(ramping: share != nil, covered: model.covered, routeActive: model.route.count >= 2,
                                    speedKmh: max(0, model.markerMotion?.speedMps ?? 0) * 3.6) else { return true }
             Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): сумерки позади — стиль новой темы")
             return false
+        }
+
+        /// Перекраска сумерек поверх загруженного стиля — после асфальта: его
+        /// снятие возвращает свои запомненные значения, и они перекрашиваются тут же.
+        private func paintDusk(_ model: EngineMapView, in view: MLNMapView) {
+            let share = model.performance == .full ? model.duskShare : nil
+            guard share != nil || dusk.isEngaged, let style = view.style, let release else { return }
+            let inputs = EngineDusk.Inputs(release: release, houses: model.houses, places: model.places,
+                                           landmarks: model.landmarks, offline: model.offline,
+                                           labelLanguage: model.labelLanguage)
+            let owned = driveAsphalt.ownedKeys
+            let painted = dusk.update(share: share, night: !model.daylight, baseNight: lastDaylight == false,
+                                      inputs: inputs, skip: owned, lightOwned: driveAsphalt.ownsLight,
+                                      in: style) { [weak self, weak view] in
+                guard let self, let view, let current = self.current else { return }
+                self.apply(current, to: view)
+            }
+            // Отпустить — когда нарисован ровно загруженный стиль и асфальт не
+            // держит значений, запомненных посреди сумерек (вернёт их — перекрасим).
+            if painted, share == nil, lastDaylight == model.daylight, owned.isEmpty { dusk.settle() }
         }
 
         private func updateAppearance(_ model: EngineMapView, in style: MLNStyle) {
@@ -1445,9 +1452,8 @@ struct EngineMapView: UIViewRepresentable {
             } else if reloadDeferredSince != nil {
                 reloadDeferredSince = nil
             }
-            let duskHolds = modernLoaded && holdsThemeByDusk(model, in: view)
             if lastDaylight != model.daylight || lastHouses != model.houses,
-               !(duskHolds && lastHouses == model.houses) {
+               !(modernLoaded && holdsThemeByDusk(model)) {
                 // Новая карта меняет тему перезагрузкой; в сумерках «Авто» её
                 // перекрашивает EngineDusk, и перезагрузка ждёт тихого момента.
                 if modernLoaded {
@@ -1639,8 +1645,9 @@ struct EngineMapView: UIViewRepresentable {
             let threeD = drive3DActive(model)
             if let style = view.style {
                 driveAsphalt.update(active: asphalt, daylight: model.daylight, car: model.carStyle,
-                                    drive3D: threeD, in: style)
+                                    drive3D: threeD, styleDaylight: lastDaylight ?? model.daylight, in: style)
             }
+            if modernLoaded { paintDusk(model, in: view) }
             let routeDaylight = DriveAsphalt.routeDaylight(daylight: model.daylight, active: asphalt,
                                                            drive3D: threeD, car: model.carStyle)
             routeLine.update(model, routeDaylight: routeDaylight, in: view)

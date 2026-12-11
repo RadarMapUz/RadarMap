@@ -946,8 +946,8 @@ class MergedLayersTests(unittest.TestCase):
     # +3 — верхний ярус мостов (этап 7): тень, ограждение и настил поверх нижнего;
     # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5;
     # +2 — лежачие полицейские и указатели у съездов; +3 — ориентиры, достопримечательности
-    # с z15 и входы в метро (11.12).
-    BUDGET = {"light": 164, "dark": 165}
+    # с z15 и входы в метро (11.12). Свечение магистрали — в обеих темах (днём прозрачное, для сумерек).
+    BUDGET = {"light": 165, "dark": 165}
 
     @classmethod
     def setUpClass(cls):
@@ -958,6 +958,14 @@ class MergedLayersTests(unittest.TestCase):
             with mock.patch.dict(make_style.MERGED_LAYERS, clear=True):
                 cls.whole[theme] = make_style.build(make_style.APP_BASE, theme, "full",
                                                     tileset=make_style.APP_TILESET)
+
+    def test_both_themes_carry_the_same_layers_for_dusk(self):
+        ids = {theme: [layer["id"] for layer in self.merged[theme]["layers"]] for theme in ("light", "dark")}
+        self.assertEqual(ids["light"], ids["dark"])
+        glow = {theme: next(l for l in self.merged[theme]["layers"] if l["id"] == "radar-trunk-glow")
+                for theme in ("light", "dark")}
+        self.assertEqual(glow["light"]["paint"]["line-opacity"], 0)
+        self.assertGreater(glow["dark"]["paint"]["line-opacity"], 0)
 
     def test_layer_count_stays_under_the_budget(self):
         for theme, limit in self.BUDGET.items():

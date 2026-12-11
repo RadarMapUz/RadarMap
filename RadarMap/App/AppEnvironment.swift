@@ -275,7 +275,9 @@ final class AppEnvironment {
         var dusk = settings.mapAppearance == .auto ? Dusk.ramp(at: coordinate, now: now).map(Dusk.quantized) : nil
         #if DEBUG
         // Снимки сумерек: -duskShare 0.3 держит карту на этой доле ночи.
-        if let forced = UserDefaults.standard.object(forKey: "duskShare") as? Double {
+        // Аргумент запуска приходит строкой: double(forKey:) её разбирает.
+        if UserDefaults.standard.object(forKey: "duskShare") != nil {
+            let forced = UserDefaults.standard.double(forKey: "duskShare")
             dusk = Dusk.quantized(forced)
             day = forced < 0.5
         }

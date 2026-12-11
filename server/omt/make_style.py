@@ -1553,13 +1553,14 @@ def _layers_in_draw_order(p):
         # краю. Крупные узлы с запасной оболочкой (610 из 2856 ≥ 300 м² в
         # Ташкенте, среди них Навои × Рашидов) кромки из тайла не имеют и
         # сливались с тротуаром.
-        *([] if not p["trunk_glow"] else [
-            {"id": "radar-trunk-glow", "type": "line", "source": "radar", "source-layer": "roads",
-             "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 2]],
-             "layout": {"line-cap": "round", "line-join": "round"},
-             "paint": {"line-color": p["trunk_glow"], "line-width": measured(TRUNK_GLOW_EXTRA_PX),
-                       "line-blur": TRUNK_GLOW_EXTRA_PX,
-                       "line-opacity": p.get("trunk_glow_opacity", TRUNK_GLOW_OPACITY)}}]),
+        # Днём свечение есть с прозрачностью 0: слои тем совпадают, и сумерки
+        # приложения (Dusk) проявляют его плавно, а не скачком.
+        {"id": "radar-trunk-glow", "type": "line", "source": "radar", "source-layer": "roads",
+         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 2]],
+         "layout": {"line-cap": "round", "line-join": "round"},
+         "paint": {"line-color": p["trunk_glow"] or PALETTES["dark"]["trunk_glow"],
+                   "line-width": measured(TRUNK_GLOW_EXTRA_PX), "line-blur": TRUNK_GLOW_EXTRA_PX,
+                   "line-opacity": p.get("trunk_glow_opacity", TRUNK_GLOW_OPACITY) if p["trunk_glow"] else 0}},
         {"id": "radar-roads-case", "type": "line", "source": "radar", "source-layer": "roads",
          "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7],
                                               ["!", ["has", "stub"]], ["!", ["has", "inner"]]],

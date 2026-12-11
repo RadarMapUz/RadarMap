@@ -57,7 +57,7 @@ if diff:
 print("    зумы, рамка и кодировка совпадают со стилем")
 EOF
 
-free=$(ssh -o BatchMode=yes "$HOST" "df -i --output=iavail '$WEBROOT' | tail -1" | tr -d ' ')
+free=$(ssh -o BatchMode=yes "$HOST" "df --output=iavail '$WEBROOT' | tail -1" | tr -d ' ')
 [ "$free" -ge "$MIN_FREE_INODES" ] || { echo "на сервере свободно $free inode (< $MIN_FREE_INODES) — публикация остановлена"; exit 1; }
 
 echo "→ подпись индекса"

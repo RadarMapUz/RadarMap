@@ -132,7 +132,9 @@ struct SearchView: View {
             await model.load(store: env.searchIndexes, roads: env.roads,
                              car: env.location.currentCoordinate, mapCenter: mapCenter,
                              fallback: env.settings.place(for: .home)?.coordinate,
-                             personal: personalPoints, online: env.network.isOnline)
+                             personal: personalPoints, savedPlaces: isPicking ? [] : savedPlaces,
+                             languageCode: env.settings.appLanguage.mapCode,
+                             online: env.network.isOnline)
             // Вид сразу — только после своей книги заведений и точки: до неё
             // выбор ушёл бы в поиск Apple без региона, то есть по миру.
             if let initialCategory, model.category == nil {
@@ -284,6 +286,17 @@ struct SearchView: View {
             Section {
                 ForEach(rows) { row in
                     switch row {
+                    case .coordinate(let item):
+                        resultRow(symbol: "mappin.and.ellipse", tone: .neutral, title: item.title, point: item.point,
+                                  caption: [item.subtitle,
+                                            model.distance(to: item.point).map { Formatting.distance($0) }]
+                                      .compactMap { $0 }.joined(separator: " · "))
+                    case .personal(let item):
+                        let (symbol, tone) = personalLook(item)
+                        resultRow(symbol: symbol, tone: tone, title: item.title, point: item.coordinate,
+                                  caption: [item.subtitle.isEmpty ? nil : item.subtitle,
+                                            model.distance(to: item.coordinate).map { Formatting.distance($0) }]
+                                      .compactMap { $0 }.joined(separator: " · "))
                     case .address(let address):
                         resultRow(symbol: nil, title: title(address), point: address.point,
                                   caption: model.caption(id: address.id, kind: nil, address: address,
@@ -294,7 +307,7 @@ struct SearchView: View {
                                       caption: model.caption(id: venue.id, kind: venue.kind, point: venue.point))
                         }
                     case .apple(let item):
-                        resultRow(symbol: nil, title: item.title, point: item.point,
+                        resultRow(symbol: item.kind?.symbol, tone: item.kind?.tone, title: item.title, point: item.point,
                                   caption: [item.subtitle.isEmpty ? nil : item.subtitle,
                                             model.distance(to: item.point).map { Formatting.distance($0) }]
                                       .compactMap { $0 }.joined(separator: " · "))
@@ -342,9 +355,48 @@ struct SearchView: View {
 
     /// «Мои места» и недавние цели — «своё» в счёте поиска (7.9).
     private var personalPoints: [SearchRank.Personal] {
-        SearchRank.personal(pinned: PlaceSlot.allCases.compactMap { env.settings.place(for: $0)?.coordinate },
+        SearchRank.personal(pinned: PlaceSlot.allCases.compactMap { env.settings.place(for: $0)?.coordinate }
+                                + env.settings.favoritePlaces.map(\.coordinate),
                             recents: env.settings.recentPlaces.map { ($0.coordinate, $0.visitedAt) },
                             now: .now)
+    }
+
+    /// Дом, Работа и Избранное для прямого поиска по имени («дача», «дом»).
+    private var savedPlaces: [SearchPersonal.Item] {
+        var out: [SearchPersonal.Item] = []
+        if let home = env.settings.homePlace {
+            out.append(SearchPersonal.Item(id: "slot-home", kind: .home,
+                                           title: String(localized: "Дом"),
+                                           subtitle: PlaceName.shown(home.title),
+                                           coordinate: home.coordinate,
+                                           aliases: ["дом", "домой", "uy", "uyga", "home", PlaceName.shown(home.title)]))
+        }
+        if let work = env.settings.workPlace {
+            out.append(SearchPersonal.Item(id: "slot-work", kind: .work,
+                                           title: String(localized: "Работа"),
+                                           subtitle: PlaceName.shown(work.title),
+                                           coordinate: work.coordinate,
+                                           aliases: ["работа", "на работу", "ish", "ishga", "work", PlaceName.shown(work.title)]))
+        }
+        for (index, place) in env.settings.favoritePlaces.enumerated() {
+            let shown = PlaceName.shown(place.title)
+            out.append(SearchPersonal.Item(id: "fav-\(index)-\(shown)", kind: .favorite,
+                                           title: shown,
+                                           subtitle: String(localized: "Избранное"),
+                                           coordinate: place.coordinate,
+                                           aliases: []))
+        }
+        return out
+    }
+
+    private func personalLook(_ item: SearchPersonal.Item) -> (String, IconTone) {
+        switch item.kind {
+        case .home: return (PlaceSlot.home.symbol, PlaceSlot.home.tone)
+        case .work: return (PlaceSlot.work.symbol, PlaceSlot.work.tone)
+        case .favorite:
+            let kind = RecentPlaceLook.venueKind(in: item.title)
+            return (kind?.symbol ?? Icon.myPlaces, kind?.tone ?? .neutral)
+        }
     }
 
     // MARK: - Назначение места

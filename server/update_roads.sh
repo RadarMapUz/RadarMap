@@ -197,7 +197,7 @@ echo "    мест в экстракте: $(wc -l < places.geojsonl)"
 # рисуют площадью.
 osmium tags-filter uzbekistan.osm.pbf \
     nwa/amenity=fuel,parking,car_wash,charging_station,restaurant,cafe,fast_food,pharmacy,atm,bank \
-    nwa/amenity=marketplace,hospital,clinic,university,college,townhall,bus_station \
+    nwa/amenity=marketplace,hospital,clinic,university,college,townhall,bus_station,place_of_worship \
     nwa/shop=car_repair,tyres,supermarket,mall \
     nwa/office=government nwa/railway=station nwa/aeroway=aerodrome \
     nwa/tourism=hotel,motel,guest_house,hostel \

@@ -11,14 +11,18 @@ import MapKit
 import os
 import SwiftUI
 
-/// Строка одного списка: свой адрес, своё место или ответ Apple.
+/// Строка одного списка: координата, своё место, свой адрес/место или ответ Apple.
 enum SearchRow: Identifiable {
+    case coordinate(CoordinateSearchItem)
+    case personal(SearchPersonal.Item)
     case address(Address)
     case venue(Venue)
     case apple(AppleSearchItem)
 
     var id: String {
         switch self {
+        case .coordinate(let item): return "c|" + item.id
+        case .personal(let item): return "p|" + item.id
         case .address(let address): return "a|" + address.id
         case .venue(let venue): return "v|" + venue.id
         case .apple(let item): return "x|" + item.id
@@ -27,6 +31,8 @@ enum SearchRow: Identifiable {
 
     var name: String {
         switch self {
+        case .coordinate(let item): return item.title
+        case .personal(let item): return item.title
         case .address(let address): return address.title
         case .venue(let venue): return venue.title
         case .apple(let item): return item.title
@@ -35,6 +41,8 @@ enum SearchRow: Identifiable {
 
     var point: CLLocationCoordinate2D {
         switch self {
+        case .coordinate(let item): return item.point
+        case .personal(let item): return item.coordinate
         case .address(let address): return address.point
         case .venue(let venue): return venue.point
         case .apple(let item): return item.point
@@ -42,11 +50,21 @@ enum SearchRow: Identifiable {
     }
 }
 
+/// Координата, вытащенная из строки поиска (десятичная пара, DMS, geo:, URL).
+struct CoordinateSearchItem: Identifiable, Sendable {
+    let title: String
+    let subtitle: String
+    let point: CLLocationCoordinate2D
+
+    var id: String { String(format: "%.5f|%.5f", point.latitude, point.longitude) }
+}
+
 /// Ответ Apple, уже с точкой: строку не надо разворачивать по тапу.
 struct AppleSearchItem: Identifiable, Sendable {
     let title: String
     let subtitle: String
     let point: CLLocationCoordinate2D
+    let kind: Venue.Kind?
 
     var id: String { String(format: "%@|%.5f|%.5f", title, point.latitude, point.longitude) }
 }
@@ -91,8 +109,16 @@ final class SearchModel {
     private var origin: CLLocationCoordinate2D?
     /// «Мои места» и недавние цели — «своё» в счёте.
     private var personal: [SearchRank.Personal] = []
+    /// Сохранённые места для прямого поиска по имени («дача», «дом», «работа»).
+    private var savedPlaces: [SearchPersonal.Item] = []
+    /// Код языка интерфейса для форматирования адреса под вставленной координатой.
+    private var languageCode = "ru"
     private(set) var online = true
 
+    /// Координата, разобранная из строки запроса локально (без сети).
+    private(set) var coordinateRow: CoordinateSearchItem?
+    /// Совпавшие сохранённые места (Дом, Работа, Избранное).
+    private(set) var personalMatches: [SearchPersonal.Item] = []
     /// Свой ответ по индексу клетки: адреса, места, подписи «бывш.», строка вида.
     private(set) var own = SearchIndex.Answer.empty
     /// Ответ Apple на текущий запрос, уже с точками.
@@ -110,10 +136,14 @@ final class SearchModel {
     /// Поколение запроса (правило 12): ответ старого запроса не применяем.
     private var generation = 0
 
-    /// Один список (7.10): свои по счёту, Apple — следом; одно место дважды
-    /// не показываем, остаётся своё.
+    /// Один список (7.10): вставленная координата и свои сохранённые места —
+    /// первыми, затем свои по счёту, Apple — следом; одно место дважды не
+    /// показываем, остаётся своё.
     var rows: [SearchRow] {
-        let mine: [SearchRow] = own.rows.map { row in
+        var top: [SearchRow] = []
+        if let coordinateRow { top.append(.coordinate(coordinateRow)) }
+        top += personalMatches.map(SearchRow.personal)
+        let mine: [SearchRow] = top + own.rows.map { row in
             switch row {
             case .address(let address): return .address(address)
             case .venue(let venue): return .venue(venue)
@@ -146,13 +176,16 @@ final class SearchModel {
     /// работать и в подвале парковки, где спутников нет.
     func load(store: SearchIndexStore, roads: RoadNetworkService, car: CLLocationCoordinate2D?,
               mapCenter: CLLocationCoordinate2D?, fallback: CLLocationCoordinate2D?,
-              personal: [SearchRank.Personal], online: Bool) async {
+              personal: [SearchRank.Personal], savedPlaces: [SearchPersonal.Item] = [],
+              languageCode: String = "ru", online: Bool) async {
         guard !loadAsked else { return }
         loadAsked = true
         near = car
         let center = mapCenter ?? car ?? fallback ?? AppConfig.searchFallbackCenter
         origin = center
         self.personal = personal
+        self.savedPlaces = savedPlaces
+        self.languageCode = languageCode
         self.online = online
         // Прогрев обычно успевает; не успел — сначала прежний быстрый поиск
         // по файлам, потом индекс.
@@ -169,6 +202,23 @@ final class SearchModel {
         let current = generation
         ownTask?.cancel()
         let text = query
+        if let parsed = SearchCoordinate.parse(text) {
+            let book = cell?.files.book ?? files?.book
+            let found = book?.nearest(to: parsed.coordinate, within: AppConfig.placePickerAddressMeters)
+            let resolved: String? = found.map { address in
+                let street = StreetName.display(address.street, language: languageCode)
+                return address.house.isEmpty ? street : "\(street), \(address.house)"
+            }
+            coordinateRow = CoordinateSearchItem(
+                title: resolved ?? parsed.formatted,
+                subtitle: resolved != nil ? parsed.formatted : String(localized: "Координаты"),
+                point: parsed.coordinate)
+            personalMatches = []
+            own = .empty
+            return
+        }
+        coordinateRow = nil
+        personalMatches = SearchPersonal.match(text, in: savedPlaces)
         guard SearchIndex.fold(text).count >= 2, cell != nil || files != nil else {
             own = .empty
             return
@@ -192,7 +242,7 @@ final class SearchModel {
         appleTask?.cancel()
         answered = false
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count >= 2, online else {
+        guard SearchCoordinate.parse(text) == nil, text.count >= 2, online else {
             apple = []
             answered = true
             return
@@ -243,7 +293,8 @@ final class SearchModel {
             guard CLLocationCoordinate2DIsValid(point) else { return nil }
             let title = item.name ?? text
             let address = item.placemark.title ?? ""
-            return AppleSearchItem(title: title, subtitle: address == title ? "" : address, point: point)
+            return AppleSearchItem(title: title, subtitle: address == title ? "" : address, point: point,
+                                   kind: VenueBook.kind(forApple: item.pointOfInterestCategory))
         }
     }
 

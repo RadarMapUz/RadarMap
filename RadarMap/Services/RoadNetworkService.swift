@@ -508,13 +508,19 @@ final class RoadNetworkService {
         return await Task.detached(priority: .utility) { base.adding(extras) }.value
     }
 
-    /// Версия файлов поиска клетки (sha адресов и заведений по подписанному
-    /// индексу): по ней SearchIndexStore понимает, что собранный индекс устарел.
+    /// Версия файлов поиска клетки и соседних у границы 0,5° (sha по
+    /// подписанному индексу): по ней SearchIndexStore понимает, что собранный
+    /// индекс устарел.
     func searchFilesVersion(for coordinate: CLLocationCoordinate2D) -> String {
         let tiles = index?.tiles
-        return [AddressBook.key(for: coordinate), AddressBook.streetsKey(for: coordinate),
-                VenueBook.key(for: coordinate), VenueBook.countryKey]
-            .map { tiles?[$0]?.sha256 ?? "-" }.joined(separator: "|")
+        var keys: [String] = []
+        for point in AddressBook.borderCoordinates(around: coordinate) {
+            keys.append(AddressBook.key(for: point))
+            keys.append(AddressBook.streetsKey(for: point))
+            keys.append(VenueBook.key(for: point))
+        }
+        keys.append(VenueBook.countryKey)
+        return keys.map { tiles?[$0]?.sha256 ?? "-" }.joined(separator: "|")
     }
 
     /// Справочник страны сам по себе — поиску вне опубликованной клетки:
@@ -530,12 +536,13 @@ final class RoadNetworkService {
     /// крупные объекты других клеток. Только к существующей клетке — «клетки
     /// нет» для коридора маршрута и вопроса о метане значит «качать», а не
     /// «пусто».
-    func venueBook(for coordinate: CLLocationCoordinate2D, allowDownload: Bool = true) async -> VenueBook? {
+    func venueBook(for coordinate: CLLocationCoordinate2D, allowDownload: Bool = true,
+                   includeCountry: Bool = true) async -> VenueBook? {
         let cell = VenueBook.key(for: coordinate)
-        if allowDownload { await loadCountry() }
+        if allowDownload, includeCountry { await loadCountry() }
         guard let book = await cellFile(key: cell, what: "заведения", decode: VenueBook.decode,
                                         allowDownload: allowDownload) else { return nil }
-        guard let country else { return book }
+        guard includeCountry, let country else { return book }
         return await Task.detached(priority: .utility) { book.adding(country: country, cell: cell) }.value
     }
 

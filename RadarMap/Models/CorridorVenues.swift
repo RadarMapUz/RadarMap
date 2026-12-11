@@ -40,7 +40,7 @@ nonisolated enum CorridorVenues {
 
     /// Группы списка — чипы над ним.
     enum Group: String, CaseIterable, Sendable {
-        case fuel, hotel, food
+        case fuel, hotel, food, pharmacy, atm, auto
     }
 
     static func group(of kind: Venue.Kind) -> Group? {
@@ -48,6 +48,9 @@ nonisolated enum CorridorVenues {
         case .fuel, .cng, .lpg, .charging: return .fuel
         case .hotel: return .hotel
         case .food: return .food
+        case .pharmacy: return .pharmacy
+        case .atm: return .atm
+        case .carWash, .tyres, .carRepair: return .auto
         default: return nil
         }
     }
@@ -57,6 +60,16 @@ nonisolated enum CorridorVenues {
     static func kinds(fuel: [Venue.Kind]) -> [Venue.Kind] {
         var out: [Venue.Kind] = []
         for kind in fuel + [.hotel, .food] where !out.contains(kind) { out.append(kind) }
+        return out
+    }
+
+    /// Расширенный набор для листа «По пути»: к топливу, гостиницам и кафе
+    /// добавляем аптеки, банкоматы и авто-услуги (мойка, шиномонтаж, сервис).
+    static func alongSheetKinds(fuel: [Venue.Kind]) -> [Venue.Kind] {
+        var out = kinds(fuel: fuel)
+        for kind: Venue.Kind in [.pharmacy, .atm, .carWash, .tyres, .carRepair] where !out.contains(kind) {
+            out.append(kind)
+        }
         return out
     }
 

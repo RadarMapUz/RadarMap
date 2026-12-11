@@ -1400,8 +1400,10 @@ VENUE_KINDS = (
     (20, "office", {"government"}),
     (20, "amenity", {"townhall"}),
     (21, "amenity", {"bus_station"}),
+    # Мечети и храмы (код 23): старые сборки без Venue.Kind.mosque пропускают.
+    (23, "amenity", {"place_of_worship"}),
 )
-VENUE_MALL, VENUE_STATION, VENUE_AIRPORT = 16, 21, 22
+VENUE_MALL, VENUE_STATION, VENUE_AIRPORT, VENUE_MOSQUE = 16, 21, 22, 23
 # Пассажирская ж/д станция: не метро, не товарная.
 NOT_PASSENGER_STATIONS = {"subway", "light_rail", "monorail", "funicular", "miniature"}
 # Метан (12) и пропан (13) — отдельно от бензина: большинство машин на газу,
@@ -1443,7 +1445,7 @@ VENUE_DUPLICATE_METERS_BY_KIND = {VENUE_METRO: 600.0, VENUE_PLACE: 600.0}
 # Узел и контур одного ТЦ, больницы, вуза, вокзала, аэропорта: середина рамки
 # большого контура стоит далеко от узла (аэропорт — километры).
 VENUE_DUPLICATE_METERS_BY_KIND.update({16: 300.0, 17: 300.0, 18: 300.0, 19: 300.0,
-                                       20: 100.0, 21: 600.0, 22: 3000.0})
+                                       20: 100.0, 21: 600.0, 22: 3000.0, 23: 150.0})
 
 
 def venue_kind(properties):

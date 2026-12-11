@@ -476,6 +476,28 @@ nonisolated struct SearchIndex: Sendable {
         }
     }
 
+    /// Умный пространственный поиск «категория + район/улица» («аптека
+    /// чиланзар», «метан сергели», «кафе навои»): какие виды ищем вокруг
+    /// найденного ориентира, если человек указал и вид, и место.
+    private static let spatialServiceKinds: Set<Venue.Kind> = [
+        .fuel, .parking, .carWash, .carRepair, .tyres, .charging, .food,
+        .pharmacy, .atm, .supermarket, .hotel, .cng, .lpg, .hospital, .mosque,
+    ]
+    private static let spatialAnchorKinds: Set<Venue.Kind> = [
+        .place, .metro, .mall, .market, .university, .station, .airport,
+    ]
+
+    /// Разбить «5/23» (из «Чиланзар 5-23») на номер квартала и номер дома.
+    private static func splitQuarterHouse(_ house: String) -> (quarter: String, house: String)? {
+        guard let slash = house.firstIndex(of: "/") else { return nil }
+        let quarter = String(house[..<slash])
+        let rest = String(house[house.index(after: slash)...])
+        guard !quarter.isEmpty, !rest.isEmpty,
+              quarter.allSatisfy(\.isNumber),
+              let number = Int(quarter), number >= 1, number <= AppConfig.searchQuarterMax else { return nil }
+        return (quarter, rest)
+    }
+
     private func finish(_ start: Answer, streets: [(Int, Candidate)], venues: [(Int, Candidate)],
                         query: Query, placeQuery: Query, near: CLLocationCoordinate2D?,
                         personal: [SearchRank.Personal], streetLimit: Int, venueLimit: Int) -> Answer {
@@ -489,6 +511,7 @@ nonisolated struct SearchIndex: Sendable {
 
         // Места.
         var venueRows: [(Venue, Double)] = []
+        var seenVenues = Set<String>()
         if let venueBook, !venues.isEmpty {
             let rows = venues.map { index, candidate -> Scored<(Int, Candidate)> in
                 let venue = venueBook.venues[index]
@@ -499,33 +522,64 @@ nonisolated struct SearchIndex: Sendable {
                               distance: distance, order: index)
             }
             var ranked = Ranked(rows, by: Scored.less)
-            var seen = Set<String>()
             while venueRows.count < venueLimit, let row = ranked.next() {
                 let venue = venueBook.venues[row.item.0]
-                guard seen.insert(venue.id).inserted else { continue }
+                guard seenVenues.insert(venue.id).inserted else { continue }
                 venueRows.append((venue, row.score))
                 if let former = row.item.1.former { answer.formerNames[venue.id] = former }
+            }
+        }
+
+        // «Категория + место/улица» («аптека чиланзар», «метан сергели»,
+        // «кафе навои»): ищем заведения нужного вида вокруг найденного района,
+        // метро, ТЦ или улицы. Прямое совпадение по имени остаётся выше.
+        let spatialKinds = placeQuery.kinds.intersection(Self.spatialServiceKinds)
+        if let venueBook, !spatialKinds.isEmpty, !placeQuery.required.isEmpty {
+            let directOfKind = venueRows.filter { spatialKinds.contains($0.0.kind) }.count
+            if directOfKind < venueLimit,
+               let anchor = spatialAnchor(streets: streets, venues: venues, venueBook: venueBook, near: near) {
+                var nearby: [(venue: Venue, distance: Double, index: Int)] = []
+                for (index, venue) in venueBook.venues.enumerated() where spatialKinds.contains(venue.kind) {
+                    guard !seenVenues.contains(venue.id) else { continue }
+                    let distance = anchor.distance(to: venue.point)
+                    guard distance <= anchor.radius else { continue }
+                    nearby.append((venue, distance, index))
+                }
+                if !nearby.isEmpty {
+                    nearby.sort { ($0.distance, $0.index) < ($1.distance, $1.index) }
+                    let base = AppConfig.searchWeightMatch
+                        + AppConfig.searchWeightField * SearchRank.Field.alias.weight
+                        - AppConfig.searchSpatialPenalty
+                        + AppConfig.searchWeightHint
+                    for item in nearby.prefix(venueLimit - directOfKind) where seenVenues.insert(item.venue.id).inserted {
+                        let prox = AppConfig.searchWeightProximity * exp(-item.distance / max(anchor.radius, 1))
+                        let typeWeight = AppConfig.searchWeightType * SearchRank.RowType.venue(item.venue.kind).weight
+                        let ownWeight = AppConfig.searchWeightOwn * SearchRank.own(item.venue.point, personal)
+                        venueRows.append((item.venue, base + prox + typeWeight + ownWeight))
+                    }
+                    venueRows.sort { $0.1 > $1.1 }
+                    if venueRows.count > venueLimit { venueRows = Array(venueRows.prefix(venueLimit)) }
+                    answer.strong = true
+                }
             }
         }
 
         // Улицы и дома.
         var addressRows: [(Address, Double)] = []
         if let book, !streets.isEmpty {
-            if let house = query.house {
+            func lookupHouses(_ house: String, on matchedStreets: [(Int, Candidate)]) {
                 // Сначала точный номер (он всегда выше начала номера) — из
                 // индекса номеров, без перебора домов каждой улицы; начало
                 // номера («1» — «12», «1а») — только если точных не хватило.
-                // Address, его id и подпись «бывш.» — только для строк ответа
-                // (ревью 03.11: строка на каждый из ~30 тысяч домов — 170 мс).
                 var position = [Int32](repeating: -1, count: streetCount)
-                for (slot, street) in streets.enumerated() { position[street.0] = Int32(slot) }
+                for (slot, street) in matchedStreets.enumerated() { position[street.0] = Int32(slot) }
                 let key = Array(house.utf8)
                 let keys = houseKeyRange(key)
                 let exactKey = keys.first.flatMap { houseKeys[$0] == key ? $0 : nil }
                 func row(_ address: Int32, penalty: Double) -> Scored<(Int, Candidate)>? {
                     let slot = position[Int(houseStreet[Int(address)])]
                     guard slot >= 0 else { return nil }
-                    let candidate = streets[Int(slot)].1
+                    let candidate = matchedStreets[Int(slot)].1
                     let (extra, distance) = place(book.addresses[Int(address)].point, type: .house,
                                                   hinted: query.wantsStreet)
                     return Scored(item: (Int(address), candidate), score: candidate.score + extra - penalty,
@@ -535,9 +589,6 @@ nonisolated struct SearchIndex: Sendable {
                     var ranked = Ranked(rows, by: Scored.less)
                     while addressRows.count < streetLimit, let row = ranked.next() {
                         let address = book.addresses[row.item.0]
-                        // Один адрес — одна строка (точка и контур дома в OSM).
-                        // И одна улица, записанная в OSM по-разному
-                        // («ko'chasi» и «koʻchasi», «shoh» и «shoh ko'chasi»).
                         let twin = addressRows.contains { other, _ in
                             other.house == address.house
                                 && Self.sameStreet(other.street, address.street)
@@ -548,20 +599,17 @@ nonisolated struct SearchIndex: Sendable {
                         if let former = row.item.1.former { answer.formerNames[address.id] = former }
                     }
                 }
-                // Начало номера — как начало слова: на десятую совпадения ниже точного.
                 let prefixPenalty = AppConfig.searchWeightMatch * Double(1 - Self.strongMatch)
                 if let exactKey { show(housesByKey[exactKey].compactMap { row($0, penalty: 0) }) }
                 if addressRows.count < streetLimit {
                     let longer = keys.filter { $0 != exactKey }
                     let indexed = longer.reduce(0) { $0 + housesByKey[$1].count }
-                    let scanned = streets.reduce(0) { $0 + book.streets[$1.0].houses.count }
+                    let scanned = matchedStreets.reduce(0) { $0 + book.streets[$1.0].houses.count }
                     var rows: [Scored<(Int, Candidate)>] = []
-                    // Дешевле из двух: дома с таким началом номера по всему
-                    // файлу или все дома подошедших улиц.
                     if indexed <= scanned {
                         for slot in longer { rows += housesByKey[slot].compactMap { row($0, penalty: prefixPenalty) } }
                     } else {
-                        for (index, _) in streets {
+                        for (index, _) in matchedStreets {
                             let street = book.streets[index]
                             for (offset, houseKey) in street.houseKeys.enumerated()
                             where houseKey.utf8.count > key.count && houseKey.utf8.starts(with: key) {
@@ -572,6 +620,22 @@ nonisolated struct SearchIndex: Sendable {
                         }
                     }
                     show(rows)
+                }
+            }
+            if let house = query.house {
+                lookupHouses(house, on: streets)
+                // Ташкентская запись квартала: «Чиланзар 5-23», «Юнусабад 11-14».
+                // Если дома «5/23» на «Чиланзаре» нет — пробуем «Чиланзар 5» + дом «23».
+                if addressRows.isEmpty, let split = Self.splitQuarterHouse(house) {
+                    var quarterQuery = query
+                    quarterQuery.required.append(split.quarter)
+                    quarterQuery.house = split.house
+                    let quarterStreets = candidates(quarterQuery).compactMap { doc, cand -> (Int, Candidate)? in
+                        Int(doc) < streetCount && !cand.weak ? (Int(doc), cand) : nil
+                    }
+                    if !quarterStreets.isEmpty {
+                        lookupHouses(split.house, on: quarterStreets)
+                    }
                 }
                 // Такого дома в данных нет (у OSM адрес есть у трети домов) —
                 // улица, а не пустой экран; подпись говорит, что номер не найден.
@@ -738,6 +802,56 @@ nonisolated struct SearchIndex: Sendable {
 
     private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
         GeoMath.fastDistance(a.latitude, a.longitude, b.latitude, b.longitude)
+    }
+
+    private struct SpatialAnchor {
+        let points: [CLLocationCoordinate2D]
+        let radius: Double
+
+        func distance(to point: CLLocationCoordinate2D) -> Double {
+            var best = Double.infinity
+            for anchor in points {
+                let d = SearchIndex.distance(anchor, point)
+                if d < best { best = d }
+            }
+            return best
+        }
+    }
+
+    /// Опора для «категория + район/улица»: сначала сильный район/метро/ТЦ,
+    /// иначе лучшая улица (до 16 равномерных точек вдоль её домов).
+    private func spatialAnchor(streets: [(Int, Candidate)], venues: [(Int, Candidate)],
+                               venueBook: VenueBook, near: CLLocationCoordinate2D?) -> SpatialAnchor? {
+        let placeCandidates = venues.filter { index, candidate in
+            !candidate.weak && Self.spatialAnchorKinds.contains(venueBook.venues[index].kind)
+        }
+        if let best = placeCandidates.max(by: { a, b in
+            let sa = a.1.score + AppConfig.searchWeightImportance * venueBook.importance[a.0]
+            let sb = b.1.score + AppConfig.searchWeightImportance * venueBook.importance[b.0]
+            return sa < sb
+        }) {
+            return SpatialAnchor(points: [venueBook.venues[best.0].point],
+                                 radius: AppConfig.searchSpatialPlaceRadiusMeters)
+        }
+        guard let book else { return nil }
+        let streetCandidates = streets.filter { !$0.1.weak && !book.streets[$0.0].houses.isEmpty }
+        guard let bestStreet = streetCandidates.max(by: { a, b in
+            let sa = a.1.score + AppConfig.searchWeightStreetSize
+                * min(1, Double(book.streets[a.0].houses.count) / AppConfig.searchStreetSizeHouses)
+            let sb = b.1.score + AppConfig.searchWeightStreetSize
+                * min(1, Double(book.streets[b.0].houses.count) / AppConfig.searchStreetSizeHouses)
+            return sa < sb
+        }) else { return nil }
+        let range = book.streets[bestStreet.0].houses
+        let step = max(1, range.count / 16)
+        var points: [CLLocationCoordinate2D] = []
+        var idx = range.lowerBound
+        while idx < range.upperBound {
+            points.append(book.addresses[idx].point)
+            idx += step
+        }
+        if points.isEmpty, let first = range.first { points.append(book.addresses[first].point) }
+        return SpatialAnchor(points: points, radius: AppConfig.searchSpatialStreetRadiusMeters)
     }
 
     // MARK: - Совпадения слова

@@ -31,8 +31,9 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
         /// плитки не идут.
         case metro = 14, place = 15
         /// Крупные ориентиры (7.3): ТЦ, базары, больницы и поликлиники, вузы,
-        /// госучреждения, вокзалы и автовокзалы, аэропорты.
+        /// госучреждения, вокзалы и автовокзалы, аэропорты, мечети и храмы.
         case mall = 16, market = 17, hospital = 18, university = 19, government = 20, station = 21, airport = 22
+        case mosque = 23
 
         var title: String {
             switch self {
@@ -58,6 +59,7 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .government:  return String(localized: "Госучреждение")
             case .station:     return String(localized: "Вокзал")
             case .airport:     return String(localized: "Аэропорт")
+            case .mosque:      return String(localized: "Мечеть")
             }
         }
 
@@ -87,6 +89,7 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .government:  return "building.columns.fill"
             case .station:     return "train.side.front.car"
             case .airport:     return "airplane"
+            case .mosque:      return "moon.stars.fill"
             }
         }
 
@@ -95,17 +98,20 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
         /// в чьём имени это слово случайно есть.
         var searchWords: [String] {
             switch self {
-            case .fuel:        return ["азс", "заправка", "бензин", "zapravka", "benzin", "yoqilg'i", "azs"]
+            case .fuel:        return ["азс", "заправка", "бензин", "zapravka", "benzin", "yoqilg'i", "azs",
+                                       "айокш", "ayoqsh", "дизель", "dizel", "солярка"]
             case .hotel:       return ["гостиница", "отель", "хостел", "mehmonxona", "hotel", "otel"]
-            case .cng:         return ["метан", "агнкс", "metan", "agnks", "gaz"]
+            case .cng:         return ["метан", "агнкс", "metan", "agnks", "gaz", "газ"]
             case .lpg:         return ["пропан", "агзс", "propan", "agzs", "suyultirilgan"]
             case .parking:     return ["парковка", "стоянка", "parking", "avtoturargoh", "to'xtash"]
-            case .carWash:     return ["мойка", "автомойка", "moyka", "avtomoyka"]
-            case .carRepair:   return ["автосервис", "сервис", "ремонт", "сто", "servis", "ta'mirlash"]
+            case .carWash:     return ["мойка", "автомойка", "moyka", "avtomoyka", "химчистка", "детейлинг"]
+            case .carRepair:   return ["автосервис", "сервис", "ремонт", "сто", "servis", "ta'mirlash", "устахона", "ustaxona"]
             case .tyres:       return ["шиномонтаж", "вулканизация", "shinomontaj", "vulkanizatsiya"]
             case .charging:    return ["зарядка", "электрозарядка", "zaryadka", "quvvatlash"]
-            case .food:        return ["кафе", "ресторан", "еда", "kafe", "restoran", "ovqat", "oshxona"]
-            case .pharmacy:    return ["аптека", "dorixona", "apteka"]
+            case .food:        return ["кафе", "ресторан", "еда", "kafe", "restoran", "ovqat", "oshxona",
+                                       "чайхана", "choyxona", "плов", "ош", "osh", "шашлык", "shashlik",
+                                       "самса", "somsa", "столовая", "кофе", "кофейня", "kofe", "пицца", "бургер", "фастфуд", "fastfud"]
+            case .pharmacy:    return ["аптека", "dorixona", "дорихона", "apteka", "дори", "dori"]
             case .atm:         return ["банкомат", "банк", "bankomat", "bank"]
             case .supermarket: return ["супермаркет", "магазин", "supermarket", "do'kon"]
             case .metro:       return ["метро", "metro", "metrosi", "м", "станция", "stansiya", "stantsiya",
@@ -113,8 +119,8 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .place:       return ["город", "shahar", "shahri", "шахар", "район", "rayon", "tuman", "махалля", "mahalla", "mahallasi", "mfy", "мфй",
                                        "квартал", "kvartal", "massiv", "массив", "mavze", "mavzesi", "микрорайон", "mikrorayon",
                                        "посёлок", "поселок", "кишлак", "qishloq"]
-            case .mall:        return ["тц", "трц", "молл", "mall", "торговый"]
-            case .market:      return ["базар", "рынок", "bozor", "bozori", "bazar", "dehqon"]
+            case .mall:        return ["тц", "трц", "молл", "mall", "торговый", "савдо", "savdo"]
+            case .market:      return ["базар", "рынок", "bozor", "bozori", "bazar", "dehqon", "ярмарка", "бозор"]
             case .hospital:    return ["больница", "поликлиника", "клиника", "госпиталь", "травмпункт",
                                        "kasalxona", "shifoxona", "poliklinika", "klinika"]
             case .university:  return ["вуз", "университет", "институт", "колледж", "техникум", "академия",
@@ -124,6 +130,8 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .station:     return ["вокзал", "автовокзал", "автостанция", "vokzal", "avtovokzal",
                                        "avtostansiya", "poezd", "поезд"]
             case .airport:     return ["аэропорт", "aeroport", "airport", "aeroporti", "аэровокзал"]
+            case .mosque:      return ["мечеть", "масжид", "masjid", "mosque", "jom'e", "jome", "жоме",
+                                       "храм", "церковь", "собор", "cherkov"]
             }
         }
 
@@ -184,18 +192,40 @@ nonisolated struct VenueBook: Sendable {
     static let countryKey = "search_country"
 
     /// Клетка вместе со справочником страны (7.4): «Самарканд» находится из
-    /// Ташкента и без сети. Записи справочника из самой клетки в её файле уже
-    /// есть — второй раз не добавляются.
+    /// Ташкента и без сети. Записи справочника из уже загруженных клеток не
+    /// дублируются.
     func adding(country: VenueBook?, cell: String) -> VenueBook {
+        adding(country: country, cells: [cell])
+    }
+
+    func adding(country: VenueBook?, cells: Set<String>) -> VenueBook {
         guard let country, !country.venues.isEmpty else { return self }
         var venues = self.venues, tokens = self.tokens, importance = self.importance
         let count = Double(country.venues.count)
-        for (index, venue) in country.venues.enumerated() where Self.key(for: venue.point) != cell {
+        for (index, venue) in country.venues.enumerated() where !cells.contains(Self.key(for: venue.point)) {
             venues.append(venue)
             tokens.append(country.tokens[index])
             // Круто вниз: города (начало файла) — около единицы, посёлки и
             // кишлаки — около нуля: кишлак «Мукими» не должен обгонять улицу.
             importance.append(pow(1 - Double(index) / count, AppConfig.searchImportanceCurve))
+        }
+        return VenueBook(venues: venues, tokens: tokens, importance: importance)
+    }
+
+    /// Склеить книги заведений нескольких соседних клеток (поиск у границы 0,5°).
+    static func merged(_ books: [VenueBook]) -> VenueBook {
+        if books.isEmpty { return VenueBook(venues: []) }
+        if books.count == 1 { return books[0] }
+        var venues: [Venue] = []
+        var tokens: [[String]] = []
+        var importance: [Double] = []
+        var seen = Set<String>()
+        for book in books {
+            for (index, venue) in book.venues.enumerated() where seen.insert(venue.id).inserted {
+                venues.append(venue)
+                tokens.append(book.tokens[index])
+                importance.append(book.importance[index])
+            }
         }
         return VenueBook(venues: venues, tokens: tokens, importance: importance)
     }
@@ -232,7 +262,8 @@ nonisolated struct VenueBook: Sendable {
 
     /// Ближайшие заведения вида. Без позиции — первые по файлу (честнее, чем
     /// ничего: человек всё равно видит, что они есть).
-    func nearest(_ kind: Venue.Kind, to near: CLLocationCoordinate2D?, limit: Int = 12) -> [Venue] {
+    func nearest(_ kind: Venue.Kind, to near: CLLocationCoordinate2D?,
+                 limit: Int = AppConfig.searchCategoryLimit) -> [Venue] {
         let ofKind = venues.filter { $0.kind == kind }
         guard let near else { return Array(ofKind.prefix(limit)) }
         return Array(ofKind.map { ($0, Self.distance(near, $0.point)) }
@@ -318,6 +349,29 @@ nonisolated struct VenueBook: Sendable {
         case .government:  return ([], "хокимият")
         case .station:     return ([.publicTransport], "вокзал")
         case .airport:     return ([.airport], "аэропорт")
+        case .mosque:      return ([], "мечеть")
+        }
+    }
+
+    /// Категория Apple Maps → наш вид заведения, чтобы строки Apple в поиске
+    /// несли тот же значок и тон, что и свои.
+    static func kind(forApple category: MKPointOfInterestCategory?) -> Venue.Kind? {
+        guard let category else { return nil }
+        switch category {
+        case .gasStation: return .fuel
+        case .evCharger: return .charging
+        case .parking: return .parking
+        case .automotiveRepair: return .carRepair
+        case .restaurant, .cafe, .bakery, .brewery, .winery, .foodMarket: return category == .foodMarket ? .supermarket : .food
+        case .pharmacy: return .pharmacy
+        case .atm, .bank: return .atm
+        case .hotel: return .hotel
+        case .hospital: return .hospital
+        case .university, .school: return .university
+        case .publicTransport: return .station
+        case .airport: return .airport
+        case .store: return .mall
+        default: return nil
         }
     }
 

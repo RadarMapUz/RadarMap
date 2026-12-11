@@ -70,7 +70,7 @@ struct AlongRouteSheet: View {
     // MARK: - Данные
 
     private var kinds: [Venue.Kind] {
-        CorridorVenues.kinds(fuel: env.settings.vehicleEnergy.stops)
+        CorridorVenues.alongSheetKinds(fuel: env.settings.vehicleEnergy.stops)
     }
 
     private func load() async {
@@ -108,6 +108,9 @@ struct AlongRouteSheet: View {
                 chip(.group(.fuel), title: fuelTitle)
                 chip(.group(.hotel), title: String(localized: "Гостиницы"))
                 chip(.group(.food), title: String(localized: "Кафе"))
+                chip(.group(.pharmacy), title: String(localized: "Аптеки"))
+                chip(.group(.atm), title: String(localized: "Банкоматы"))
+                chip(.group(.auto), title: String(localized: "Авто"))
             }
             .padding(.horizontal, Theme.Space.edge)
         }

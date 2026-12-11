@@ -305,6 +305,20 @@ class AliasTests(Base):
         self.assertEqual(N.read_aliases(None), [])
         self.assertEqual(N.read_aliases("/нет/такого.tsv"), [])
 
+    def test_alt_alias_stays_current_and_mosque_venue_kind(self):
+        record = [build_roads.VENUE_STATION, "Ташкент-Пассажирский", 4129104, 6928731, ["Toshkent-Yo'lovchi"]]
+        venues = {"262_498": {"version": 1, "venues": [record]}}
+        applied, missed = N.apply_aliases({}, venues, [{
+            "kind": "railway", "name_now": "Toshkent-Yo'lovchi", "name_old": "Северный вокзал",
+            "lat": 41.291039, "lon": 69.287313, "renamed": "alt",
+        }])
+        self.assertEqual((applied, missed), (1, []))
+        self.assertIn("Северный вокзал", record[4])
+        self.assertEqual(len(record), 5, "текущее народное имя не должно попадать в «бывш.»")
+        self.assertEqual(build_roads.venue_kind({"amenity": "place_of_worship", "name": "Минор"}),
+                         build_roads.VENUE_MOSQUE)
+        self.assertEqual(build_roads.VENUE_MOSQUE, 23)
+
 
 if __name__ == "__main__":
     unittest.main()

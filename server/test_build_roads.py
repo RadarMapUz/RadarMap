@@ -4656,6 +4656,69 @@ class JunctionMergeTests(unittest.TestCase):
         legs = [leg(0, 12.0), leg(155, 12.0), leg(20, 7.0), leg(175, 7.0)]
         self.assertFalse(build_roads._is_slip_merge(legs))
 
+    def test_leg_neighbour_smooths_micro_hook_but_stops_at_sharp_corner(self):
+        # Плавный 2-метровый микро-загиб на узле OSM (как Навои × Лабзак):
+        # направление подхода должно идти по 12-метровой хорде вдоль проспекта,
+        # а не стрелять под 45° в тротуар.
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        pt = lambda x, y: (69.26 + x / kx, 41.32 + y / build_roads.LAT_METERS)
+        hook = [pt(0, 0), pt(1.4, -1.4), pt(3.2, -2.2), pt(6.0, -2.5), pt(14.0, -2.5), pt(50.0, -2.5)]
+        nb = build_roads._leg_neighbour(hook, True)
+        dx = (nb[0] - hook[0][0]) * kx
+        dy = (nb[1] - hook[0][1]) * build_roads.LAT_METERS
+        angle = abs(math.degrees(math.atan2(dy, dx)))
+        self.assertLess(angle, 22.0, "хорда 8 м следует проспекту, а не 45°-загибу")
+
+        # Настоящий резкий поворот 90° через 6 м: не перескакиваем угол.
+        l_turn = [pt(0, 0), pt(6.0, 0), pt(6.0, 30.0)]
+        nb_turn = build_roads._leg_neighbour(l_turn, True)
+        self.assertAlmostEqual((nb_turn[0] - l_turn[1][0]) * kx, 0.0, delta=0.1)
+        self.assertAlmostEqual((nb_turn[1] - l_turn[1][1]) * build_roads.LAT_METERS, 0.0, delta=0.1)
+
+    def test_curved_arm_polygon_follows_bent_road_without_horn(self):
+        # Изогнутая на 35° широкая лента: полигон _curved_arm_polygon обязан
+        # идти вдоль реальной оси, а не выстреливать прямым прямоугольником.
+        pts = [(0.0, 0.0), (5.0, -3.5), (12.0, -4.5), (30.0, -4.5)]
+        made = build_roads._curved_arm_polygon(pts, half=6.0, end=20.0, index=0, cap_label=("cap", 0))
+        self.assertIsNotNone(made)
+        ring, labels, end_pt, end_d = made
+        self.assertEqual(len(ring), len(labels))
+        self.assertAlmostEqual(end_pt[1], -4.5, delta=0.1)
+        self.assertAlmostEqual(end_d[0], 1.0, delta=0.05)
+        # Край полигона не вылетает дальше полуширины от реальной оси y = -4,5.
+        self.assertGreater(min(y for _x, y in ring), -11.0)
+
+    def test_roundabout_cluster_never_fills_center_island(self):
+        # 4 узла кольца радиусом 18 м с флагом FLAG_RING: union_outline обязан
+        # вернуть None с report["hole"]=True, чтобы центр кольца не залился серым.
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.33))
+        pt = lambda x, y: (69.25 + x / kx, 41.33 + y / build_roads.LAT_METERS)
+        nodes = [pt(18, 0), pt(0, 18), pt(-18, 0), pt(0, -18)]
+        legs = []
+        for i in range(4):
+            a, b = nodes[i], nodes[(i + 1) % 4]
+            out = pt((a[0] - 69.25) * kx * 2.5, (a[1] - 41.33) * build_roads.LAT_METERS * 2.5)
+            legs.append(build_roads.Leg(a, b, 10.0, 3, far=build_roads._node_key(b), length=28.3, ring=True))
+            legs.append(build_roads.Leg(b, a, 10.0, 3, far=build_roads._node_key(a), length=28.3, ring=True))
+            legs.append(build_roads.Leg(a, out, 8.0, 3, length=30.0))
+        rep = {}
+        self.assertIsNone(build_roads.union_outline(legs, [], rep))
+        self.assertTrue(rep.get("hole"))
+
+    def test_mouth_fits_rejects_horned_outline_with_empty_sidewalk(self):
+        # Даже при малой площади контур, в котором больше 35 % пустого тротуара,
+        # не должен проходить _mouth_fits.
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        pt = lambda x, y: (69.26 + x / kx, 41.32 + y / build_roads.LAT_METERS)
+        legs = [
+            build_roads.Leg(pt(0, 0), pt(30, 0), 10.0, 3),
+            build_roads.Leg(pt(0, 0), pt(-30, 0), 10.0, 3),
+            build_roads.Leg(pt(0, 0), pt(0, 30), 8.0, 4),
+        ]
+        # Огромный «рог» на юг, где вообще нет дороги.
+        horned = [pt(-12, 6), pt(12, 6), pt(12, -26), pt(-12, -26)]
+        self.assertFalse(build_roads._mouth_fits(legs, horned))
+
 
 if __name__ == "__main__":
     unittest.main()

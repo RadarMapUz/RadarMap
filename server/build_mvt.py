@@ -2348,6 +2348,8 @@ def tree_tiers(point, size, planted=False):
 # проспекта (Бунёдкор, 07.10.2026). Обе ленты у стыка сходятся к средней
 # ширине клином длиной TAPER_METERS, ступенями по TAPER_STEPS.
 TAPER_METERS = 30.0
+# Пять ступеней на 30 м (по 6 м): короче 6 м квантование MVT-сетки (0,3 м)
+# наклоняет локальную ось отрезка на 3–4° и кривит стоящие на нём стрелки полос.
 TAPER_STEPS = 5
 TAPER_MIN_DIFF_METERS = 1.5
 TAPER_MAX_DEGREES = 25.0
@@ -2372,9 +2374,16 @@ def taper_targets(roads, widths):
     out = {}
     for key, leaving in starts.items():
         arriving = ends.get(key, ())
-        if len(leaving) != 1 or len(arriving) != 1:
-            continue                        # узел, а не продолжение
-        a, b = arriving[0], leaving[0]
+        # Обычный стык (1 в 1) или прямой проспект с примыканием одного
+        # узкого съезда (*_link): съезд не должен превращать смену полос в
+        # кирпичную ступеньку.
+        main_in = [r for r in arriving if not (r[1] & FLAG_LINK)]
+        main_out = [r for r in leaving if not (r[1] & FLAG_LINK)]
+        if len(main_in) != 1 or len(main_out) != 1:
+            continue                        # настоящий перекрёсток, а не продолжение
+        if len(arriving) > 2 or len(leaving) > 2:
+            continue
+        a, b = main_in[0], main_out[0]
         turn = abs((heading(a[2][-2], a[2][-1]) - heading(b[2][0], b[2][1]) + 180) % 360 - 180)
         wa, wb = width_of(a), width_of(b)
         if turn > TAPER_MAX_DEGREES or abs(wa - wb) < TAPER_MIN_DIFF_METERS:
@@ -3174,12 +3183,16 @@ STOP_LIGHT_MIN_METERS = 3.0      # ближе к центру — это лин�
 STOP_LIGHT_MAX_METERS = 45.0     # как REGULATED_REACH: дальше — уже не этот узел
 STOP_LIGHT_DEGREES = 40.0        # стоп-линия в секторе подхода (ленты дублёра смещены вбок)
 STOP_LIGHT_BACK_METERS = 3.0     # от линии навстречу движению: значок не закрывает краску
+# Сдвиг значка светофора к правому бордюру подхода (как столб в правостороннем
+# движении): не садится посреди полосы и не перекрывает синюю линию маршрута.
+LIGHT_CURB_OFFSET_METERS = 1.2
+LIGHT_MAX_HALF_SPAN_METERS = 9.0
 # От оси зебры — до места стоп-линии перед ней (approach_stop_lines) и дальше.
 ZEBRA_LIGHT_BACK_METERS = ZEBRA_DEPTH_METERS / 2 + STOP_BEFORE_ZEBRA_METERS + STOP_LIGHT_BACK_METERS
 
 
 def light_at_stop(cx, cy, ux, uy, stops, back=STOP_LIGHT_BACK_METERS, used=None):
-    """Точка значка у стоп-линии подхода (единичный вектор u из центра) или None.
+    """Точка значка у правого края стоп-линии подхода (единичный вектор u из центра) или None.
 
     stops — StopIndex стоп-линий или зебр; back — на сколько метров от линии
     навстречу движению; used — id линий, уже занятых другими подходами узла
@@ -3217,7 +3230,13 @@ def light_at_stop(cx, cy, ux, uy, stops, back=STOP_LIGHT_BACK_METERS, used=None)
                     nx, ny = -ly / length, lx / length
                     if nx * mx + ny * my < 0:
                         nx, ny = -nx, -ny
-                    best = (along, mx + nx * back, my + ny * back, id(line))
+                    # Вдоль линии к правому краю по ходу движения (-nx, -ny):
+                    # правый вектор — (-ny, nx).
+                    rx, ry = lx / length, ly / length
+                    if rx * (-ny) + ry * nx < 0:
+                        rx, ry = -rx, -ry
+                    lateral = min(length / 2.0, LIGHT_MAX_HALF_SPAN_METERS) + LIGHT_CURB_OFFSET_METERS
+                    best = (along, mx + nx * back + rx * lateral, my + ny * back + ry * lateral, id(line))
     if best is None:
         return None
     if used is not None:

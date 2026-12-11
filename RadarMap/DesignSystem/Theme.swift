@@ -318,7 +318,8 @@ enum Theme {
 
     // MARK: - Поверхности и текст
 
-    static let background    = adaptive(0xF2F1EE, 0x121212)
+    nonisolated static let backgroundUIColor = adaptiveUIColor(0xF2F1EE, 0x121212)
+    static let background    = Color(uiColor: backgroundUIColor)
     static let surface       = adaptive(WidgetPalette.surface)
     static let stroke        = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
     /// Подложка экрана тревоги — всегда графит, днём тоже: на белом фоне

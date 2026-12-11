@@ -33,12 +33,11 @@ struct MapShortSheet<Content: View>: View {
             // Та же шапка, что у остальных листов с карты: заголовок 24 слева,
             // крестик справа — короткая справка закрывается одним касанием.
             SheetHeader(title: Text(title), close: .cross, onClose: { dismiss() })
-                .padding(.trailing, -Theme.Space.gap)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, Theme.Space.edge)
-        .padding(.top, Theme.Space.edge)
+        .padding(.top, Theme.Space.section)
         .padding(.bottom, Theme.Space.section)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -46,6 +45,6 @@ struct MapShortSheet<Content: View>: View {
         .background(Theme.background)
         .presentationDetents([.height(contentHeight > 0 ? contentHeight + Self.chromeHeight
                                                         : Self.fallbackHeight)])
-        .presentationDragIndicator(.visible)
+        .sheetChrome()
     }
 }

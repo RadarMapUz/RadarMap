@@ -74,7 +74,7 @@ struct FineEntrySheet: View {
                     }
             }
             .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .sheetChrome()
         }
     }
 

@@ -32,7 +32,7 @@ struct ItogiMethodPage: View {
             }
             .padding(Theme.Space.edge)
         }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Как считаем")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -148,7 +148,7 @@ struct AchievementInfoSheet: View {
     /// статус — серым тегом, «Поделиться» — главное действие; не полученное —
     /// прогресс без кнопки.
     var body: some View {
-        NavigationStack {
+        SheetPage(title: Text(badge.title), scrolls: false) {
             // Прокрутка обязательна: длинное описание на узбекском и крупный
             // шрифт не влезали в фиксированную высоту.
             ScrollView {
@@ -208,18 +208,11 @@ struct AchievementInfoSheet: View {
                 .padding(.bottom, Theme.Space.edge)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .background(Theme.background)
-            .navigationTitle(Text(badge.title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-            }
         }
         .sheet(item: $shareSubject) { box in
             SharePreviewSheet(subject: box.subject)
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     private static func count(_ value: Double) -> String {
@@ -241,23 +234,24 @@ struct AlertRecallInfoSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.edge) {
-                    numbers
-                    limits
-                    ItogiMethodLink()
+            VStack(alignment: .leading, spacing: 0) {
+                SheetHeader(title: Text("Предупреждения"), onClose: { dismiss() })
+                    .sheetHeaderPadding()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.edge) {
+                        numbers
+                        limits
+                        ItogiMethodLink()
+                    }
+                    .padding(Theme.Space.edge)
                 }
-                .padding(Theme.Space.edge)
             }
             .background(Theme.background)
             .navigationTitle("Предупреждения")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .sheetChrome()
     }
 
     private var numbers: some View {

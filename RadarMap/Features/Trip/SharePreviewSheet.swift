@@ -40,26 +40,17 @@ struct SharePreviewSheet: View {
     @State private var payload: ShareImagePayload?
 
     var body: some View {
-        NavigationStack {
+        SheetPage(title: Text("Поделиться"), scrolls: false) {
             VStack(spacing: Theme.Space.edge) {
                 preview
                 formatPicker
                 shareButton
             }
-            .padding(Theme.Space.edge)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.bottom, Theme.Space.edge)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.background)
-            .navigationTitle("Поделиться")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // «Готово» — справа, как во всех остальных листах приложения.
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
         // Первый рендер и перерисовка на смену формата — одним путём.
         .task(id: format) { image = await render() }
         .sheet(item: $payload) { item in

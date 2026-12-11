@@ -85,8 +85,7 @@ struct PassDetailView: View {
             }
             .padding(Theme.Space.edge)
         }
-        .backport.scrollEdgeEffectStyle(.hard, for: .top)
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Проезд камеры")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $pushedEntry) { FineEntrySheet(request: $0, pushed: true) }
@@ -480,14 +479,16 @@ struct PassMapSheet: View {
 
     var body: some View {
         NavigationStack {
-            PassDetailView(pass: pass, track: track, record: record)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Готово") { dismiss() }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                SheetHeader(title: Text("Проезд камеры"), onClose: { dismiss() })
+                    .sheetHeaderPadding()
+                PassDetailView(pass: pass, track: track, record: record)
+            }
+            .background(Theme.background)
+            .navigationTitle("Проезд камеры")
+            .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .sheetChrome()
     }
 }

@@ -44,7 +44,9 @@ struct PeriodMapSheet: View {
     #endif
 
     var body: some View {
-        NavigationStack {
+        SheetPage(title: Text("Карта проездов"),
+                  caption: periodTitle.map { Text(verbatim: $0) },
+                  scrolls: false) {
             VStack(spacing: 0) {
                 filterRow
                 ZStack(alignment: .bottom) {
@@ -57,15 +59,8 @@ struct PeriodMapSheet: View {
                 .motionAnimation(Motion.standard, value: selected)
                 legend
             }
-            .background(Theme.background)
-            .navigationTitle("Карта проездов")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-            }
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
         .onAppear {
             selected = focus
             // Фокус на зоне риска — близко, чтобы было видно улицу; иначе всё.
@@ -91,29 +86,21 @@ struct PeriodMapSheet: View {
         data.markers.contains(where: \.hasViolation) && data.markers.contains(where: { !$0.hasViolation })
     }
 
-    /// Период под заголовком и фильтр словом-чипом (каркас 8): воронка в углу
-    /// навбара не показывала, включена ли она.
+    /// Фильтр словом-чипом под шапкой (каркас 8): период уже в подписи `SheetHeader`.
     @ViewBuilder private var filterRow: some View {
-        if periodTitle != nil || showsFilter {
+        if showsFilter {
             HStack(spacing: Theme.Space.gap) {
-                if let periodTitle {
-                    Text(periodTitle)
-                        .font(.ui(12))
-                        .foregroundStyle(Theme.textSecondary)
+                ChoiceChip(title: "Только превышения", isSelected: onlyViolations) {
+                    withMotion(Motion.standard) {
+                        onlyViolations.toggle()
+                        if onlyViolations, selected?.hasViolation == false { selected = nil }
+                    }
+                    content.dots = HistoryMapContent.dots(data.markers, onlyViolations: onlyViolations)
                 }
                 Spacer(minLength: 0)
-                if showsFilter {
-                    ChoiceChip(title: "Только превышения", isSelected: onlyViolations) {
-                        withMotion(Motion.standard) {
-                            onlyViolations.toggle()
-                            if onlyViolations, selected?.hasViolation == false { selected = nil }
-                        }
-                        content.dots = HistoryMapContent.dots(data.markers, onlyViolations: onlyViolations)
-                    }
-                }
             }
             .padding(.horizontal, Theme.Space.edge)
-            .padding(.vertical, showsFilter ? 0 : Theme.Space.gap)
+            .padding(.bottom, Theme.Space.gap)
         }
     }
 

@@ -73,7 +73,7 @@ struct MaintenanceEditSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.background)
+            .navigationPageChrome()
             .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -90,6 +90,7 @@ struct MaintenanceEditSheet: View {
                 }
             }
         }
+        .sheetChrome()
         .interactiveDismissDisabled(draft != original)
     }
 
@@ -240,7 +241,7 @@ struct OdometerSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.background)
+            .navigationPageChrome()
             .navigationTitle("Пробег")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -257,5 +258,6 @@ struct OdometerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .sheetChrome()
     }
 }

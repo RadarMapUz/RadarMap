@@ -78,6 +78,8 @@ struct JournalEntrySheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollContentBackground(.hidden)
+            .navigationPageChrome()
             .navigationTitle(JournalText.sheetTitle(request.mode))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -109,7 +111,7 @@ struct JournalEntrySheet: View {
             }
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .sheetChrome()
         .onAppear {
             // Новая запись — сразу печатать количество: одно касание до ввода.
             if request.editing == nil, form.quantity.isEmpty { focus = .quantity }

@@ -21,6 +21,14 @@ import Charts
 import MapKit
 import CoreLocation
 
+/// Снимок дороги на работу/домой для перехода по стеку «Итогов».
+struct CommuteRoute: Hashable {
+    let summary: Commute.Summary
+
+    static func == (lhs: CommuteRoute, rhs: CommuteRoute) -> Bool { lhs.summary == rhs.summary }
+    func hash(into hasher: inout Hasher) { hasher.combine(summary.id) }
+}
+
 /// Куда проваливаться из «Итогов». Путь — идентификаторы: записи достаются
 /// из истории в момент показа.
 enum ItogiRoute: Hashable {
@@ -28,6 +36,8 @@ enum ItogiRoute: Hashable {
     case trips
     case archive
     case calendar
+    case rating
+    case commute(CommuteRoute)
     case road(RoadHabitPayload.Kind)
     case shifts, expenses, expensesJournal, expensesSettings
     /// «Все разделы»: смены и свои отметки радаров — то, что открывают редко.
@@ -77,9 +87,8 @@ struct TripStatsSheet: View {
     @State var pendingDay: Date?
     /// Сводка выбранного дня — деньги дня, вне main.
     @State var dayScreen: ItogiScreen?
-    @State var path: [ItogiRoute] = []
+    @State var path = NavigationPath()
     @State var shareSubject: ShareSubjectBox?
-    @State var showRatingInfo = false
     /// Один экран «Штрафы» (Ш-A) — окно и вкладка задаются входом.
     @State var finesRequest: FinesRequest?
     @State var selectedBadge: Achievement?
@@ -97,8 +106,6 @@ struct TripStatsSheet: View {
     @State var mapData = PeriodMapData()
     /// Чьи это данные карты: ключ кэша картинки (ставится вместе с mapData).
     @State var mapStamp = ""
-    /// Открытая «Дорога на работу/домой».
-    @State var commuteDetail: Commute.Summary?
     /// «Заправился» / «Зарядился» со страницы расходов (21.6).
     @State var journalRequest: JournalEntryRequest?
     /// Выгрузка периода (31E): готовые файлы для «Поделиться» и признак работы.
@@ -184,52 +191,54 @@ struct TripStatsSheet: View {
         let summary = itogi.summary
 
         NavigationStack(path: $path) {
-            ScrollView {
-                ScrollViewReader { proxy in
-                LazyVStack(spacing: Theme.Space.edge, pinnedViews: [.sectionHeaders]) {
-                    // Живая поездка — вне периодов. Отдельная вью: она читает
-                    // метрики поездки, а в body листа это пересчитывало бы
-                    // сводку периода на каждый тик.
-                    if active {
-                        LiveTripRow()
-                    }
-                    Section {
-                        if isFirstRun {
-                            if !active { firstRunState }
-                        } else if lifetime {
-                            lifetimeBody(trip: trip)
-                        } else {
-                            periodBody(itogi)
-                        }
-                        // «Сохранять поездки в iCloud?» — вопрос, а не итог: внизу.
-                        if !active, env.cloud.shouldOffer(storedTrips: trip.storedTripCount) {
-                            CloudOfferCard()
-                        }
-                    } header: {
-                        sheetHeader(summary: summary)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                SheetHeader(title: Text("Итоги"), onClose: { dismiss() }) {
+                    headerActions(summary: summary)
                 }
-                .padding(.horizontal, Theme.Space.edge)
-                .padding(.bottom, Theme.Space.section)
-                #if DEBUG
-                .onAppear {
-                    // `-scrollTo how|trips` — снимки «сверху донизу».
-                    let args = ProcessInfo.processInfo.arguments
-                    if let index = args.firstIndex(of: "-scrollTo"), index + 1 < args.count {
-                        let target = args[index + 1]
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: -0.2))
+                .sheetHeaderPadding()
+                ScrollView {
+                    ScrollViewReader { proxy in
+                        LazyVStack(spacing: Theme.Space.edge) {
+                            // Живая поездка — вне периодов. Отдельная вью: она читает
+                            // метрики поездки, а в body листа это пересчитывало бы
+                            // сводку периода на каждый тик.
+                            if active {
+                                LiveTripRow()
+                            }
+                            periodControls
+                            if isFirstRun {
+                                if !active { firstRunState }
+                            } else if lifetime {
+                                lifetimeBody(trip: trip)
+                            } else {
+                                periodBody(itogi)
+                            }
+                            // «Сохранять поездки в iCloud?» — вопрос, а не итог: внизу.
+                            if !active, env.cloud.shouldOffer(storedTrips: trip.storedTripCount) {
+                                CloudOfferCard()
+                            }
                         }
+                        .padding(.horizontal, Theme.Space.edge)
+                        .padding(.top, Theme.Space.tight)
+                        .padding(.bottom, Theme.Space.section)
+                        #if DEBUG
+                        .onAppear {
+                            // `-scrollTo how|trips` — снимки «сверху донизу».
+                            let args = ProcessInfo.processInfo.arguments
+                            if let index = args.firstIndex(of: "-scrollTo"), index + 1 < args.count {
+                                let target = args[index + 1]
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                    proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: -0.2))
+                                }
+                            }
+                        }
+                        #endif
                     }
-                }
-                #endif
                 }
             }
-            // Жёсткий край прокрутки: карточки не просвечивают сквозь бар.
-            .backport.scrollEdgeEffectStyle(.hard, for: .top)
             .background(Theme.background)
-            // Шапка — SheetHeader в закреплённом заголовке; заголовок стека
-            // остаётся подписью «назад» у вложенных страниц.
+            // Шапка — SheetHeader сверху; заголовок стека остаётся подписью
+            // «назад» у вложенных страниц.
             .navigationTitle("Итоги")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: ItogiRoute.self) { destination($0) }
@@ -292,26 +301,16 @@ struct TripStatsSheet: View {
             #endif
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .sheetChrome()
         .sheet(item: $mapPayload) { payload in
             PeriodMapSheet(data: payload.data, focus: payload.focus,
                            periodTitle: period.rangeTitle(containing: anchor))
-        }
-        .sheet(isPresented: $showRatingInfo) {
-            RatingDetailSheet(summary: current.summary,
-                              period: period,
-                              interval: period.interval(containing: anchor),
-                              anchor: anchor)
         }
         .sheet(item: $journalRequest) { request in
             JournalEntrySheet(request: request,
                               kinds: request.mode == .charge ? env.journalChargeKinds : env.journalFillKinds)
         }
         .sheet(item: $selectedBadge) { badge in AchievementInfoSheet(badge: badge) }
-        .sheet(item: $commuteDetail) { commute in
-            CommuteDetailSheet(summary: commute)
-                .presentationDetents([.large])
-        }
         .sheet(item: $shareSubject) { box in
             SharePreviewSheet(subject: box.subject)
         }
@@ -335,16 +334,12 @@ struct TripStatsSheet: View {
         period == .week && period.interval(containing: anchor).contains(Date())
     }
 
-    // MARK: - Шапка
+    // MARK: - Шапка и период
 
-    /// «Итоги» и «Готово», сегмент и дата окна. Первый запуск — только
-    /// сегмент: листать нечего.
-    func sheetHeader(summary: PeriodSummary) -> some View {
+    /// Сегмент и дата окна в начале прокрутки: уходят вверх вместе со сводкой,
+    /// не режут карточки пополам и оставляют шапку листа единой высоты.
+    var periodControls: some View {
         VStack(spacing: Theme.Space.gap) {
-            SheetHeader(title: Text("Итоги"), onClose: { dismiss() }) {
-                headerActions(summary: summary)
-            }
-            .padding(.trailing, -Theme.Space.gap)
             Picker("", selection: segment) {
                 ForEach(ItogiSegment.allCases) { item in
                     Text(item.title).tag(item)
@@ -361,21 +356,9 @@ struct TripStatsSheet: View {
                 }
             }
         }
-        .padding(.top, Theme.Space.edge)
-        .padding(.bottom, Theme.Space.gap)
-        .background {
-            // Под шапкой проезжают карточки — свой фон и волосяная линия
-            // снизу, чтобы срез был намеренным.
-            Rectangle()
-                .fill(Theme.background)
-                .padding(.horizontal, -Theme.Space.edge)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(Theme.stroke)
-                        .frame(height: 1)
-                }
-        }
     }
+
+    func push(_ route: ItogiRoute) { path.append(route) }
 
     /// «Поделиться» и выгрузка — слева от «Готово».
     @ViewBuilder
@@ -443,6 +426,15 @@ struct TripStatsSheet: View {
         case .archive: archivePage
         case .calendar:
             ItogiCalendarPage(days: env.trip.days) { day in pick(day: day) }
+        case .rating:
+            RatingDetailSheet(summary: current.summary,
+                              period: period,
+                              interval: period.interval(containing: anchor),
+                              anchor: anchor,
+                              pushed: true,
+                              externalPath: $path)
+        case .commute(let route):
+            CommuteDetailSheet(summary: route.summary, pushed: true)
         case .road(let kind):
             RoadHabitPage(payload: payload(kind, current))
         case .shifts: shiftsPage
@@ -452,7 +444,7 @@ struct TripStatsSheet: View {
                 ItogiRowGroup(items: sectionItems())
                     .padding(Theme.Space.edge)
             }
-            .background(Theme.background)
+            .navigationPageChrome()
             .navigationTitle("Все разделы")
             .navigationBarTitleDisplayMode(.inline)
         case .expenses: expensesPage
@@ -464,7 +456,7 @@ struct TripStatsSheet: View {
                                   onRoute: onRoute.map { route in
                                       { coord, name in dismiss(); route(coord, name) }
                                   },
-                                  onOpenPass: { path.append(.pass(trip: id, pass: $0.id)) })
+                                  onOpenPass: { push(.pass(trip: id, pass: $0.id)) })
                     .navigationTitle(Formatting.tripTitle(record.startedAt))
                     .navigationBarTitleDisplayMode(.inline)
             }
@@ -487,7 +479,7 @@ struct TripStatsSheet: View {
     /// День из календаря выбирается на главном листе: окно — то, где он лежит.
     func pick(day: Date) {
         let start = Calendar.current.startOfDay(for: day)
-        path = []
+        path = NavigationPath()
         withMotion(Motion.standard) {
             autoShifted = false
             lifetime = false
@@ -513,40 +505,44 @@ struct TripStatsSheet: View {
                 selectedDay = Calendar.current.startOfDay(for: first.startedAt)
             }
             if args.contains("-openFirstTrip"), let first = env.trip.history.first {
-                path = [.trips, .trip(first.id)]
+                path = NavigationPath([ItogiRoute.trips, .trip(first.id)])
             }
             if args.contains("-openLongestTrip"),
                let longest = env.trip.history.max(by: { $0.distanceMeters < $1.distanceMeters }) {
-                path = [.trips, .trip(longest.id)]
+                path = NavigationPath([ItogiRoute.trips, .trip(longest.id)])
             }
-            if args.contains("-scrollHistory") { path = [.trips] }
+            if args.contains("-scrollHistory") { path = NavigationPath([ItogiRoute.trips]) }
             if let index = args.firstIndex(of: "-itogiPage"), index + 1 < args.count {
                 switch args[index + 1] {
-                case "trips": path = [.trips]
+                case "trips": path = NavigationPath([ItogiRoute.trips])
                 case "lifetime": lifetime = true
-                case "archive": path = [.archive]
-                case "calendar": path = [.calendar]
-                case "jams": path = [.road(.jams)]
-                case "overLimit": path = [.road(.overLimit)]
-                case "shifts": path = [.shifts]
-                case "expenses": path = [.expenses]
-                case "icons": path = [.iconGallery]
-                case "sections": path = [.sections]
-                case "method": path = [.method]
+                case "archive": path = NavigationPath([ItogiRoute.archive])
+                case "calendar": path = NavigationPath([ItogiRoute.calendar])
+                case "jams": path = NavigationPath([ItogiRoute.road(.jams)])
+                case "overLimit": path = NavigationPath([ItogiRoute.road(.overLimit)])
+                case "shifts": path = NavigationPath([ItogiRoute.shifts])
+                case "expenses": path = NavigationPath([ItogiRoute.expenses])
+                case "icons": path = NavigationPath([ItogiRoute.iconGallery])
+                case "sections": path = NavigationPath([ItogiRoute.sections])
+                case "method": path = NavigationPath([ItogiRoute.method])
                 default: break
                 }
             }
-            if args.contains("-showRatingInfo") { showRatingInfo = true }
-            if args.contains("-showRingsCalendar") || args.contains("-scrollCalendar") { path = [.calendar] }
+            if args.contains("-showRatingInfo") { path = NavigationPath([ItogiRoute.rating]) }
+            if args.contains("-showRingsCalendar") || args.contains("-scrollCalendar") {
+                path = NavigationPath([ItogiRoute.calendar])
+            }
             if args.contains("-showSavingsInfo") || args.contains("-showFines") {
                 finesRequest = FinesRequest(window: .period(period, anchor), tab: .possible,
                                             periodRisk: current.summary.fineRisk)
             }
             if args.contains("-showReceivedFines") { finesRequest = FinesRequest(tab: .received) }
             if args.contains("-showPeriodMap") { openMap(focus: nil) }
-            if args.contains("-showAllTrips") { path = [.archive] }
-            if args.contains("-showCommute") { commuteDetail = env.commute.first }
-            if args.contains("-showRoads") { path = [.road(.jams)] }
+            if args.contains("-showAllTrips") { path = NavigationPath([ItogiRoute.archive]) }
+            if args.contains("-showCommute"), let first = env.commute.first {
+                path = NavigationPath([ItogiRoute.commute(CommuteRoute(summary: first))])
+            }
+            if args.contains("-showRoads") { path = NavigationPath([ItogiRoute.road(.jams)]) }
             if args.contains("-shareStats") {
                 share(summary: TripHistory.summary(days: env.trip.days, history: env.trip.history,
                                                   period: period, anchor: anchor))

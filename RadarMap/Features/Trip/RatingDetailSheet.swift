@@ -41,10 +41,14 @@ struct RatingDetailSheet: View {
     var interval: DateInterval = DateInterval(start: .distantPast, end: Date())
     /// Якорь окна — по нему берутся прошлые такие же окна для «вашей нормы».
     var anchor: Date = Date()
+    /// Открыт уровнем стека «Итогов» (без второго листа поверх него).
+    var pushed = false
+    /// Общий путь родительского `NavigationStack` при `pushed == true`.
+    var externalPath: Binding<NavigationPath>? = nil
 
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
-    @State private var path: [RatingRoute] = []
+    @State private var localPath = NavigationPath()
     @State private var data = RatingScreen()
     /// «Что было бы» для самой дорогой камеры — из .task, не из body.
     @State private var cameraRating: Int?
@@ -61,34 +65,48 @@ struct RatingDetailSheet: View {
         let latest: Double?
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
-                    hero
-                    takenGroup
-                    tipsGroup
-                    moreGroup
-                }
-                .padding(Theme.Space.edge)
-            }
-            .backport.scrollEdgeEffectStyle(.hard, for: .top)
-            .background(Theme.background)
-            .navigationTitle(Text(ItogiHeroWords.ratingTitle(period)))
-            .onAppear { env.usage.noteScreen("rating") }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-            }
-            .navigationDestination(for: RatingRoute.self) { destination($0) }
+    private var dataKey: DataKey {
+        DataKey(period: period, anchor: anchor, trips: env.trip.history.count,
+                days: env.trip.days.count, latest: env.trip.history.first?.id)
+    }
+
+    private func push(_ route: RatingRoute) {
+        if let externalPath {
+            externalPath.wrappedValue.append(route)
+        } else {
+            localPath.append(route)
         }
-        // Разбор — второй лист поверх «Итогов»: «Пришёл» на проезде открывает
-        // форму штрафа уровнем этого стека, а не третьим листом.
-        .environment(\.fineEntryInStack, true)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .task(id: DataKey(period: period, anchor: anchor, trips: env.trip.history.count,
-                          days: env.trip.days.count, latest: env.trip.history.first?.id)) {
+    }
+
+    var body: some View {
+        Group {
+            if pushed {
+                ratingScroll
+                    .navigationPageChrome()
+                    .navigationTitle(Text(ItogiHeroWords.ratingTitle(period)))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationDestination(for: RatingRoute.self) { destination($0) }
+            } else {
+                NavigationStack(path: $localPath) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        SheetHeader(title: Text(ItogiHeroWords.ratingTitle(period)), onClose: { dismiss() })
+                            .sheetHeaderPadding()
+                        ratingScroll
+                    }
+                    .background(Theme.background)
+                    .navigationTitle(Text(ItogiHeroWords.ratingTitle(period)))
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: RatingRoute.self) { destination($0) }
+                }
+                // Разбор — отдельный лист: «Пришёл» на проезде открывает форму
+                // штрафа уровнем этого стека, а не третьим листом.
+                .environment(\.fineEntryInStack, true)
+                .presentationDetents([.large])
+                .sheetChrome()
+            }
+        }
+        .onAppear { env.usage.noteScreen("rating") }
+        .task(id: dataKey) {
             let history = env.trip.history
             let days = env.trip.days
             let window = interval
@@ -102,13 +120,25 @@ struct RatingDetailSheet: View {
         }
     }
 
+    private var ratingScroll: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
+                hero
+                takenGroup
+                tipsGroup
+                moreGroup
+            }
+            .padding(Theme.Space.edge)
+        }
+    }
+
     // MARK: - Уровни разбора
 
     @ViewBuilder private func destination(_ route: RatingRoute) -> some View {
         switch route {
         case .allContributions:
             AllContributionsView(items: data.contributions, period: period,
-                                 days: env.trip.days) { path.append(.trip($0)) }
+                                 days: env.trip.days) { push(.trip($0)) }
         case .cameras:
             camerasPage
         case .method:
@@ -116,7 +146,7 @@ struct RatingDetailSheet: View {
         case .trip(let id):
             if let record = env.trip.history.first(where: { $0.id == id }) {
                 TripDetailContent(record: record, rating: ratingContext(for: id),
-                                  onOpenPass: { path.append(.pass(trip: id, pass: $0.id)) })
+                                  onOpenPass: { push(.pass(trip: id, pass: $0.id)) })
                     .navigationTitle(Formatting.tripTitle(record.startedAt))
                     .navigationBarTitleDisplayMode(.inline)
             }
@@ -208,7 +238,7 @@ struct RatingDetailSheet: View {
                 ItogiRowItem(id: "days", symbol: Icon.byDays,
                              title: String(localized: "Из 100 сняли \(total)"),
                              caption: String(localized: "Полные записи за это время уже удалены — остались итоги по дням"),
-                             action: { path.append(.allContributions) }),
+                             action: { push(.allContributions) }),
             ])
         }
     }
@@ -225,7 +255,7 @@ struct RatingDetailSheet: View {
                 },
                 value: Formatting.points(smooth), valueTint: Theme.danger,
                 action: {
-                    if let roughest { path.append(.trip(roughest.id)) } else { path.append(.allContributions) }
+                    if let roughest { push(.trip(roughest.id)) } else { push(.allContributions) }
                 })))
         }
         let hotspots = data.sources.cameras
@@ -240,7 +270,7 @@ struct RatingDetailSheet: View {
                 id: "cameras", symbol: Icon.cameras, title: String(localized: "Камеры: выше лимита"),
                 caption: caption,
                 value: Formatting.points(cameras), valueTint: Theme.danger,
-                action: { path.append(.cameras) })))
+                action: { push(.cameras) })))
         }
         // Больше снявшее — первым: блок обещает «за что сняли».
         return rows.sorted { $0.points > $1.points }.map(\.item)
@@ -292,12 +322,12 @@ struct RatingDetailSheet: View {
                     ? String(localized: "Ещё \(data.unrated) поездок без известных лимитов и трека — в рейтинг они не вошли")
                     : String(localized: "длинные поездки весят больше коротких"),
                 value: "\(data.contributions.count)",
-                action: { path.append(.allContributions) }))
+                action: { push(.allContributions) }))
         }
         items.append(ItogiRowItem(
             id: "method", symbol: Icon.method,
             title: String(localized: "Как считаем"),
-            action: { path.append(.method) }))
+            action: { push(.method) }))
         return ItogiRowGroup(items: items)
     }
 
@@ -324,13 +354,13 @@ struct RatingDetailSheet: View {
                                  value: Formatting.points(points), valueTint: Theme.danger,
                                  action: {
                                      guard let found = worstPass(cameraID: hotspot.id) else { return }
-                                     path.append(.pass(trip: found.record.id, pass: found.pass.id))
+                                     push(.pass(trip: found.record.id, pass: found.pass.id))
                                  })
                 })
             }
             .padding(Theme.Space.edge)
         }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Камеры")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -376,7 +406,7 @@ struct RatingDetailSheet: View {
             }
             .padding(Theme.Space.edge)
         }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Как считаем")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -401,7 +431,7 @@ struct RatingDetailSheet: View {
                 Spacer(minLength: 0)
             }
             ContributionBar(rating: rating, items: data.contributions, highlighted: nil) { id in
-                path.append(.trip(id))
+                push(.trip(id))
             }
             HStack(spacing: Theme.Space.inset) {
                 ItogiLegendDot(color: Theme.scoreMark(rating), title: String(localized: "удержано"))
@@ -745,8 +775,7 @@ private struct AllContributionsView: View {
             }
             .padding(Theme.Space.edge)
         }
-        .backport.scrollEdgeEffectStyle(.hard, for: .top)
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("По поездкам")
         .navigationBarTitleDisplayMode(.inline)
     }

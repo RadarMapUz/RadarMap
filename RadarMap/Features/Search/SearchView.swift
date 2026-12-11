@@ -80,9 +80,7 @@ struct SearchView: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
                 SheetHeader(title: navigationTitle, close: isPicking ? .cross : .done, onClose: close)
-                    .padding(.leading, Theme.Space.edge)
-                    .padding(.trailing, Theme.Space.gap)
-                    .padding(.top, Theme.Space.edge)
+                    .sheetHeaderPadding(bottom: 0)
                 SheetSearchField(text: $model.query,
                                  prompt: isPicking ? Text("Адрес, улица") : Text("Адрес, место, улица"),
                                  focus: $fieldFocused)
@@ -125,7 +123,7 @@ struct SearchView: View {
         // На стеке, а не на корне: вопрос задаёт и экран вида места поверх.
         .placeChoiceDialog($choice, actions: actions)
         .presentationDetents([.large])
-        .presentationBackground(Theme.background)
+        .sheetChrome()
         .onAppear {
             assigning = initialAssign
             if here == nil { here = env.location.currentCoordinate }

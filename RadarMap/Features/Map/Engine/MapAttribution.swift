@@ -86,32 +86,34 @@ struct MapAttributionSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    ForEach(DataSource.map, id: \.self) { DataSourceRow(source: $0) }
-                } footer: {
-                    Text("Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.")
-                }
-                Section {
-                    NavigationLink {
-                        DataSourcesPage()
-                    } label: {
-                        SettingsRow(.openData)
+            VStack(alignment: .leading, spacing: 0) {
+                SheetHeader(title: Text("Данные карты"), onClose: { dismiss() })
+                    .sheetHeaderPadding(bottom: 0)
+                List {
+                    Section {
+                        ForEach(DataSource.map, id: \.self) { DataSourceRow(source: $0) }
+                    } footer: {
+                        Text("Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.")
                     }
-                    NavigationLink {
-                        LicensesPage()
-                    } label: {
-                        SettingsRow(.licenses)
+                    Section {
+                        NavigationLink {
+                            DataSourcesPage()
+                        } label: {
+                            SettingsRow(.openData)
+                        }
+                        NavigationLink {
+                            LicensesPage()
+                        } label: {
+                            SettingsRow(.licenses)
+                        }
                     }
                 }
+                .settingsPage("Данные карты")
             }
-            .settingsPage("Данные карты")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
+            .background(Theme.background)
+            .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents([.medium, .large])
+        .sheetChrome()
     }
 }

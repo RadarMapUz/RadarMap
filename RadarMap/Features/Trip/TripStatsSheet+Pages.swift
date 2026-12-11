@@ -39,7 +39,7 @@ extension TripStatsSheet {
         .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Поездки")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -59,7 +59,7 @@ extension TripStatsSheet {
             Section {
                 ForEach(group.records) { record in
                     Button {
-                        path.append(.trip(record.id))
+                        push(.trip(record.id))
                     } label: {
                         TripListRow(record: record, title: Formatting.clock(record.startedAt))
                     }
@@ -150,7 +150,7 @@ extension TripStatsSheet {
     // MARK: - Поездки за всё время
 
     var archivePage: some View {
-        ArchiveTripsPage { record in path.append(.trip(record.id)) }
+        ArchiveTripsPage { record in push(.trip(record.id)) }
     }
 
     // MARK: - Смены
@@ -162,7 +162,7 @@ extension TripStatsSheet {
             }
             .padding(Theme.Space.edge)
         }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Смены")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -200,8 +200,6 @@ struct CameraNewsPage: View {
             .padding(Theme.Space.edge)
         }
         .background(Theme.background)
-        .navigationTitle(String(localized: "Новые камеры: \(items.count)"))
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: items.map(\.id)) {
             let ids = Set(items.map(\.id))
             let order = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })

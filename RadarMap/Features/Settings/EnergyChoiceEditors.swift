@@ -38,13 +38,12 @@ struct EnergyTypePicker: View {
 /// (`VehicleEnergy.stops`); запас хода — только у машин с розеткой.
 struct VehicleTypeSheet: View {
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let settings = env.settings
         let current = settings.vehicleEnergy
         let confirmed = !settings.needsHybridQuestion
-        NavigationStack {
+        SheetPage(title: Text("Тип машины"), scrolls: false) {
             Form {
                 Section {
                     ForEach(VehicleEnergy.allCases) { energy in
@@ -69,15 +68,9 @@ struct VehicleTypeSheet: View {
                     }
                 }
             }
-            .settingsPage("Тип машины")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
+            .settingsPage()
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
     }
 
     /// «в «Куда» — АГНКС и АЗС».

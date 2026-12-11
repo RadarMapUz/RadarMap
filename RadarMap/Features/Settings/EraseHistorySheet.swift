@@ -57,7 +57,7 @@ struct EraseHistorySheet: View {
         }
         .background(Theme.background)
         .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
+        .sheetChrome()
         .onAppear {
             // С крупным шрифтом половина экрана — это заголовок и кнопки без
             // единой строки списка: сразу во весь рост.

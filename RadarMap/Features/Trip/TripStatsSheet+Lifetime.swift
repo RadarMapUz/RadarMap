@@ -74,7 +74,7 @@ extension TripStatsSheet {
             id: "archive", symbol: Icon.archive,
             title: String(localized: "Поездки по месяцам"),
             value: "\(trip.storedTripCount)", valueTint: Theme.textSecondary,
-            action: { path.append(.archive) }))
+            action: { push(.archive) }))
         return items
     }
 

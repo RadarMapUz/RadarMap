@@ -63,7 +63,7 @@ struct RoadHabitPage: View {
             }
             .padding(Theme.Space.edge)
         }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle(Text(kind == .jams ? String(localized: "Пробки")
                                             : String(localized: "Скорость вне камер")))
         .navigationBarTitleDisplayMode(.inline)

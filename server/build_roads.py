@@ -4236,11 +4236,12 @@ class Leg(tuple):
     """
 
     def __new__(cls, node, neighbour, width, code=None, link=False, bridge=False, far=None, length=None,
-                piece=None, forward=True, name=""):
+                piece=None, forward=True, name="", ring=False):
         leg = super().__new__(cls, (node, neighbour, width))
         leg.code = code
         leg.link = link
         leg.bridge = bridge
+        leg.ring = ring
         # Другой конец куска (ключ узла) и длина куска, м: перемычку между
         # узлами одного перекрёстка видно по ним (cluster_junctions).
         leg.far = far
@@ -4260,6 +4261,36 @@ class Leg(tuple):
         return list(self.piece) if self.forward else list(reversed(self.piece))
 
 
+# На каком расстоянии вдоль оси куска берём направление подхода перекрёстка:
+# в OSM поворотные ленты часто подходят к узлу серией 1,5–2-метровых отрезков
+# под углом 30–50° к проспекту (Навои × Лабзак). Направление по points[1]
+# выстреливало «рогами» асфальта в тротуар; хорда на 12 м следует самой улице.
+LEG_DIRECTION_METERS = 8.0
+LEG_RING_DIRECTION_METERS = 6.0
+LEG_CORNER_STOP_DEGREES = 55.0
+
+
+def _leg_neighbour(points, forward, is_ring=False):
+    """Точка вдоль оси куска на расстоянии до ~12 м для направления подхода."""
+    seq = points if forward else list(reversed(points))
+    if len(seq) < 2:
+        return seq[0]
+    reach = LEG_RING_DIRECTION_METERS if is_ring else LEG_DIRECTION_METERS
+    if len(seq) == 2 or meters_between(seq[0], seq[1]) >= reach:
+        return seq[1]
+    walked = 0.0
+    for i in range(1, len(seq)):
+        a, b = seq[i - 1], seq[i]
+        seg = meters_between(a, b)
+        if walked + seg >= reach and seg > 0:
+            t = (reach - walked) / seg
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+        walked += seg
+        if i + 1 < len(seq) and walked >= 4.0 and _turn_degrees(a, b, seq[i + 1]) >= LEG_CORNER_STOP_DEGREES:
+            return b
+    return seq[-1]
+
+
 def junction_arms(chains):
     """Что сходится в каждом узле сети: (точка, направление наружу, ширина)."""
     arms = defaultdict(list)
@@ -4267,15 +4298,19 @@ def junction_arms(chains):
         width = street[4]
         if street[0] > SURFACE_MAX_CLASS:
             continue
+        is_ring = bool(street[1] & FLAG_RING)
         for piece in chain:
             points = piece[2]
             length = sum(meters_between(a, b) for a, b in zip(points, points[1:]))
-            for node, neighbour, far, forward in ((points[0], points[1], points[-1], True),
-                                                  (points[-1], points[-2], points[0], False)):
+            for node, neighbour, far, forward in (
+                (points[0], _leg_neighbour(points, True, is_ring), points[-1], True),
+                (points[-1], _leg_neighbour(points, False, is_ring), points[0], False),
+            ):
                 arms[_node_key(node)].append(Leg(node, neighbour, width, street[0],
                                                  bool(street[1] & FLAG_LINK),
                                                  bool(street[1] & FLAG_BRIDGE),
-                                                 _node_key(far), length, points, forward, street[3] or ""))
+                                                 _node_key(far), length, points, forward, street[3] or "",
+                                                 ring=is_ring))
     # Сколько ног у дальнего конца: подход к соседнему узлу не заходит за
     # середину куска, иначе площади двух узлов ложатся внахлёст (union_outline).
     for legs in arms.values():
@@ -4851,8 +4886,24 @@ def uncovered_share(legs, ring):
         return ((point[0] - origin[0]) * kx, (point[1] - origin[1]) * LAT_METERS)
 
     shape = [local(p) for p in ring]
-    segments = [(local(node), local(neighbour), width / 2.0 + JUNCTION_COVER_SLACK_METERS)
-                for node, neighbour, width in legs]
+    segments = []
+    for leg in legs:
+        node, neighbour, width = leg
+        reach = width / 2.0 + JUNCTION_COVER_SLACK_METERS
+        path = leg.path() if hasattr(leg, "path") else None
+        if path and len(path) >= 2:
+            walked = 0.0
+            for a, b in zip(path, path[1:]):
+                seg = meters_between(a, b)
+                if walked >= UNION_MOUTH_MAX_METERS:
+                    break
+                if walked + seg > UNION_MOUTH_MAX_METERS and seg > 0:
+                    t = (UNION_MOUTH_MAX_METERS - walked) / seg
+                    b = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+                segments.append((local(a), local(b), reach))
+                walked += seg
+        else:
+            segments.append((local(node), local(neighbour), reach))
     xs = [p[0] for p in shape]
     ys = [p[1] for p in shape]
     inside = covered = 0
@@ -5158,14 +5209,15 @@ def _compactness(ring):
 
 
 def _mouth_fits(legs, outline):
-    """Годится ли контур по устьям по площади."""
+    """Годится ли контур по устьям по площади и доле пустого тротуара."""
     want = max(leg[2] for leg in legs) ** 2
     area = abs(signed_area_meters(outline))
+    if uncovered_share(legs, outline) > JUNCTION_MAX_UNCOVERED:
+        return False
     if area <= want * JUNCTION_MAX_AREA:
         return True
     return (area <= want * JUNCTION_MOUTH_MAX_AREA
-            and _compactness(outline) >= JUNCTION_MOUTH_MIN_COMPACTNESS
-            and uncovered_share(legs, outline) <= JUNCTION_MAX_UNCOVERED)
+            and _compactness(outline) >= JUNCTION_MOUTH_MIN_COMPACTNESS)
 
 
 def iter_junctions(arms, outlined=None, colours=None):
@@ -5727,12 +5779,20 @@ UNION_CORNER_WIDTHS = 3.0
 # Насколько больше земли (доля площади вне полотна) должен залить контур по
 # устьям кластера, чтобы вместо него взять объединение лент.
 UNION_PREFER_UNCOVERED = 0.08
+# Если контур по устьям даже у одного узла заливает больше этой доли пустоты,
+# пробуем объединение лент — оно точнее облегает кривые съезды и перекрёстки.
+UNION_TRY_UNCOVERED = 0.18
 # Клин между лентами, расходящимися из одной точки, уже этого — закрывается.
 UNION_WEDGE_DEGREES = 35.0
 # Пустота внутри кластера больше этой — квартал, а не середина перекрёстка
 # (середина между четырьмя лентами двух проспектов — до 30 × 30 м):
 # заливать её асфальтом нельзя, контура нет.
 UNION_HOLE_MAX_M2 = 900.0
+# Кольцевую развязку нельзя заливать целиком асфальтом: даже малый остров > 50 м²
+# должен остаться открытым, а узел строится по своим примыканиям.
+UNION_ROUNDABOUT_HOLE_MAX_M2 = 50.0
+CURVED_LEG_REACH_METERS = 25.0
+CURVED_LEG_MIN_DEGREES = 15.0
 # Пустота длиннее этого и уже UNION_HOLE_THIN_METERS в среднем —
 # разделительная между лентами, запертая разворотом в полусотне метров от
 # узла (Каратош у Бунёдкора): залитая, она стирала газон разделительной на
@@ -6357,6 +6417,119 @@ def _line_hit(p, d, a, e):
     return (qx * e[1] - qy * e[0]) / den, (qx * d[1] - qy * d[0]) / den
 
 
+def _truncate_xy(pts, end):
+    """Усечь ломаную в метрах на расстоянии `end` от начала."""
+    if len(pts) < 2 or end <= 0:
+        return pts[:1]
+    out = [pts[0]]
+    walked = 0.0
+    for b in pts[1:]:
+        a = out[-1]
+        seg = math.hypot(b[0] - a[0], b[1] - a[1])
+        if seg < 1e-4:
+            continue
+        if walked + seg >= end:
+            t = (end - walked) / seg
+            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            return out
+        out.append(b)
+        walked += seg
+    return out
+
+
+def _ring_has_self_cross(ring):
+    n = len(ring)
+    if n < 4:
+        return False
+    for i in range(n):
+        a, b = ring[i], ring[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            if _seg_cross(a, b, ring[j], ring[(j + 1) % n]) is not None:
+                return True
+    return False
+
+
+def _curved_arm_polygon(path_xy, half, end, index, cap_label):
+    """Кривая лента подхода по реальной оси `path_xy` длиной `end` или None (прямая/вырождена).
+
+    Вместо жёсткого прямоугольника, торчащего рогом в тротуар на изогнутом
+    подходе (Навои × Лабзак), контур идёт точно по кривой оси дороги, а его
+    устье стыкуется с продолжением дороги без ступеньки и клиньев.
+    """
+    sub = _truncate_xy(path_xy, end)
+    if len(sub) < 3:
+        return None
+    clean = [sub[0]]
+    tangs = []
+    for b in sub[1:]:
+        u = _unit(b[0] - clean[-1][0], b[1] - clean[-1][1])
+        if u != (0.0, 0.0):
+            tangs.append(u)
+            clean.append(b)
+    if len(clean) < 3:
+        return None
+    left_pts, right_pts = [], []
+    m = len(clean)
+    for i in range(m):
+        if i == 0:
+            tx, ty = tangs[0]
+            nx, ny, scale = -ty, tx, half
+        elif i == m - 1:
+            tx, ty = tangs[-1]
+            nx, ny, scale = -ty, tx, half
+        else:
+            t0, t1 = tangs[i - 1], tangs[i]
+            n0, n1 = (-t0[1], t0[0]), (-t1[1], t1[0])
+            bx, by = n0[0] + n1[0], n0[1] + n1[1]
+            bl = math.hypot(bx, by)
+            if bl < 1e-6:
+                nx, ny, scale = n0[0], n0[1], half
+            else:
+                nx, ny = bx / bl, by / bl
+                dot = nx * n0[0] + ny * n0[1]
+                scale = half / max(0.65, dot)
+        p = clean[i]
+        left_pts.append((p[0] + nx * scale, p[1] + ny * scale))
+        right_pts.append((p[0] - nx * scale, p[1] - ny * scale))
+    ring = right_pts + list(reversed(left_pts))
+    labels = ([("side", index)] * (m - 1)
+              + [cap_label]
+              + [("side", index)] * (m - 1)
+              + [("back", index)])
+    if abs(_ring_area(ring)) < 0.5 or _ring_has_self_cross(ring):
+        return None
+    if _ring_area(ring) < 0:
+        ring = ring[::-1]
+        labels = labels[::-1]
+    return ring, labels, clean[-1], tangs[-1]
+
+
+def _has_curved_leg(legs):
+    """Есть ли у узла широкий внешний подход с изгибом ≥ 15° в пределах устья."""
+    keys = {_node_key(leg[0]) for leg in legs}
+    for leg in legs:
+        if getattr(leg, "far", None) in keys or leg[2] < 6.0:
+            continue
+        path = leg.path() if hasattr(leg, "path") else None
+        if not path or len(path) < 3:
+            continue
+        kx = LAT_METERS * math.cos(math.radians(path[0][1]))
+        pxy = [((p[0] - path[0][0]) * kx, (p[1] - path[0][1]) * LAT_METERS) for p in path]
+        sub = _truncate_xy(pxy, CURVED_LEG_REACH_METERS)
+        if len(sub) < 3:
+            continue
+        d0 = _unit(sub[1][0] - sub[0][0], sub[1][1] - sub[0][1])
+        d1 = _unit(sub[-1][0] - sub[-2][0], sub[-1][1] - sub[-2][1])
+        if d0 == (0.0, 0.0) or d1 == (0.0, 0.0):
+            continue
+        cos = max(-1.0, min(1.0, d0[0] * d1[0] + d0[1] * d1[1]))
+        if math.degrees(math.acos(cos)) >= CURVED_LEG_MIN_DEGREES:
+            return True
+    return False
+
+
 def union_outline(legs, kerbs=None, report=None):
     """Кольцо узла объединением лент кластера с бордюрными дугами или None.
 
@@ -6380,6 +6553,7 @@ def union_outline(legs, kerbs=None, report=None):
 
     arms, seen = [], set()
     widest_at = defaultdict(float)
+    is_roundabout = any(getattr(leg, "ring", False) for leg in legs)
     for leg in legs:
         node, neighbour, width = leg
         key = _node_key(node)
@@ -6391,6 +6565,7 @@ def union_outline(legs, kerbs=None, report=None):
         far = getattr(leg, "far", None)
         internal = far is not None and far != key and far in nodes
         length = 0.0
+        piece = getattr(leg, "length", None)
         if internal:
             if (far, key) in seen or (key, far) in seen:
                 continue
@@ -6399,13 +6574,23 @@ def union_outline(legs, kerbs=None, report=None):
             length = math.hypot(target[0] - n[0], target[1] - n[1])
             if length > 0.5:
                 d = _unit(target[0] - n[0], target[1] - n[1])
-        piece = getattr(leg, "length", None)
+            if piece is not None and length > 1.0 and piece > 18.0 and piece > length * 1.12:
+                is_roundabout = True
         # Подход к соседнему узлу (другому перекрёстку): устье не дальше
         # середины куска — там начинается площадь соседа.
         shared = (None if internal or piece is None or getattr(leg, "far_arms", 0) < MIN_JUNCTION_ARMS
                   else max(MOUTH_MIN_METERS, piece / 2.0))
+        path = leg.path() if hasattr(leg, "path") else None
+        path_xy = [xy(p) for p in path] if path and len(path) >= 2 else None
         arms.append({"n": n, "d": d, "half": width / 2.0, "width": width, "internal": internal,
-                     "length": length, "code": getattr(leg, "code", None), "key": key, "shared": shared})
+                     "length": length, "code": getattr(leg, "code", None), "key": key, "shared": shared,
+                     "path_xy": path_xy})
+    if is_roundabout and len(nodes) >= 3:
+        # Кольцевую развязку на 3+ узлах не сливаем в один сплошной блин:
+        # её центральный остров обязан остаться открытым (Зульфияхоним).
+        if report is not None:
+            report["hole"] = True
+        return None
     outside = [a for a in arms if not a["internal"]]
     if len(outside) < 2:
         return None
@@ -6485,9 +6670,18 @@ def union_outline(legs, kerbs=None, report=None):
     polygons = []
     for index, a in enumerate(arms):
         end = a["length"] if a["internal"] else a["mouth"]
-        ring = _rect(a["n"], a["d"], a["half"], 0.0, end)
         cap = ("back", index) if a["internal"] else ("cap", index)
-        polygons.append((ring, [("side", index), cap, ("side", index), ("back", index)]))
+        curved = (None if a["internal"] or not a["path_xy"]
+                  else _curved_arm_polygon(a["path_xy"], a["half"], end, index, cap))
+        if curved is not None:
+            ring, labels, end_pt, end_d = curved
+            a["end_pt"], a["end_d"] = end_pt, end_d
+            polygons.append((ring, labels))
+        else:
+            a["end_pt"] = (a["n"][0] + a["d"][0] * end, a["n"][1] + a["d"][1] * end)
+            a["end_d"] = a["d"]
+            ring = _rect(a["n"], a["d"], a["half"], 0.0, end)
+            polygons.append((ring, [("side", index), cap, ("side", index), ("back", index)]))
     for key, node in nodes.items():
         half = widest_at.get(key, 0.0)
         if half <= 0:
@@ -6533,9 +6727,10 @@ def union_outline(legs, kerbs=None, report=None):
                 continue
             sa = 1 if side > 0 else -1
             ia = (a["n"][0] - a["d"][1] * a["half"] * sa, a["n"][1] + a["d"][0] * a["half"] * sa)
+            ia_end = (a["end_pt"][0] - a["end_d"][1] * a["half"] * sa, a["end_pt"][1] + a["end_d"][0] * a["half"] * sa)
             ib = (b["n"][0] + b["d"][1] * b["half"] * sa, b["n"][1] - b["d"][0] * b["half"] * sa)
-            ring = _hull_xy([ia, (ia[0] + a["d"][0] * a["mouth"], ia[1] + a["d"][1] * a["mouth"]),
-                             (ib[0] + b["d"][0] * b["mouth"], ib[1] + b["d"][1] * b["mouth"]), ib])
+            ib_end = (b["end_pt"][0] + b["end_d"][1] * b["half"] * sa, b["end_pt"][1] - b["end_d"][0] * b["half"] * sa)
+            ring = _hull_xy([ia, ia_end, ib_end, ib])
             if len(ring) < 3 or abs(_ring_area(ring)) < 0.5:
                 continue
             # Своя метка: пустота за перемычкой устья — нос разделительной
@@ -6567,13 +6762,14 @@ def union_outline(legs, kerbs=None, report=None):
     outer = [r for r in outer if _ring_area([p for p, _l in r]) > 1.0]
     if not outer:
         return None
+    max_hole = UNION_ROUNDABOUT_HOLE_MAX_M2 if is_roundabout else UNION_HOLE_MAX_M2
     for hole in holes:
         points = [p for p, _l in hole]
         span = max(math.hypot(a[0] - b[0], a[1] - b[1]) for a in points for b in points)
         area = -_ring_area(points)
         thin = (not _median_nose(hole, arms) and span > UNION_HOLE_MAX_SPAN_METERS
                 and UNION_HOLE_SLIT_METERS <= area / span < UNION_HOLE_THIN_METERS)
-        if area > UNION_HOLE_MAX_M2 or thin:
+        if area > max_hole or thin:
             if report is not None:
                 report["hole"] = True
             return None
@@ -6844,16 +7040,21 @@ def _junction_figures(legs, outlined, retry=True, colour=_UNSET):
     report = {}
     outline = _mouth_figure(legs, kerbs)
     way = "mouth"
-    if len(legs) >= MIN_JUNCTION_ARMS and len(keys) > 1 and not _is_chain(legs) or not outline \
-            and len(legs) >= MIN_JUNCTION_ARMS and not _is_chain(legs):
+    mouth_uncovered = uncovered_share(legs, outline) if outline else 1.0
+    curved = _has_curved_leg(legs)
+    try_union = (len(legs) >= MIN_JUNCTION_ARMS and not _is_chain(legs)
+                 and (len(keys) > 1 or not outline or curved or mouth_uncovered > UNION_TRY_UNCOVERED))
+    if try_union:
         found = []
         candidate = _union_figure(legs, found, report)
-        # Контур по устьям у кластера бывает косым: устья двух лент одной
-        # улицы разошлись вдоль неё, и кромка группы режет разделительную
-        # клином (Навои × Рашидов, 28.O). Объединение лент лежит на полотне;
-        # если устья заливают заметно больше земли — берётся оно.
-        if candidate and (not outline or uncovered_share(legs, outline)
-                          > uncovered_share(legs, candidate) + UNION_PREFER_UNCOVERED):
+        # Контур по устьям строит подходы прямыми лучами и на кривых дорогах
+        # выстреливает рогом в тротуар (Навои × Лабзак). Объединение лент идёт
+        # по кривой оси и берётся при изогнутых подходах или меньшей пустоте.
+        cand_uncovered = uncovered_share(legs, candidate) if candidate else 1.0
+        prefer = (not outline
+                  or (curved and cand_uncovered <= mouth_uncovered + UNION_PREFER_UNCOVERED)
+                  or mouth_uncovered > cand_uncovered + UNION_PREFER_UNCOVERED)
+        if candidate and prefer:
             outline = candidate
             kerbs[:] = found
             way = "union"

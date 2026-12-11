@@ -855,6 +855,18 @@ class TaperTests(unittest.TestCase):
         c = (3, build_mvt.FLAG_ONEWAY, [(69.2812, 41.31), (69.2812, 41.312)], "Y")
         self.assertEqual(build_mvt.taper_targets([a, b, c], {}), {})
 
+    def test_slip_link_does_not_block_avenue_taper(self):
+        # Прямой проспект меняет ширину на узле, где примыкает 1-полосный съезд:
+        # переход обязан остаться плавным клином, а не кирпичной ступенькой.
+        a = (3, build_mvt.FLAG_ONEWAY, [(69.28, 41.31), (69.2812, 41.31)], "X")
+        b = (3, build_mvt.FLAG_ONEWAY, [(69.2812, 41.31), (69.2824, 41.31)], "X")
+        slip = (3, build_mvt.FLAG_ONEWAY | build_mvt.FLAG_LINK,
+                [(69.2806, 41.3104), (69.2812, 41.31)], "")
+        targets = build_mvt.taper_targets([a, b, slip], {id(a): 15.0, id(b): 11.2, id(slip): 3.8})
+        self.assertIn(id(a), targets)
+        self.assertIn(id(b), targets)
+        self.assertNotIn(id(slip), targets)
+
 
 class ApproachStopTests(unittest.TestCase):
     """Регулируемый узел: стоп-линия перед зеброй каждого подхода, не на выезде."""
@@ -976,7 +988,8 @@ class JunctionLightTests(unittest.TestCase):
         local = sorted(((lon - 69.2428) * self.kx, (lat - 41.3219) * 111_320) for lon, lat in lights)
         south = min(local, key=lambda p: p[1])
         self.assertAlmostEqual(south[1], -22 - build_mvt.STOP_LIGHT_BACK_METERS, places=1)
-        self.assertAlmostEqual(south[0], 3.4, places=1)
+        # У правого бордюра подхода (правый край стоп-линии 6,5 м + вынос), а не посреди полосы.
+        self.assertAlmostEqual(south[0], 6.5 + build_mvt.LIGHT_CURB_OFFSET_METERS, places=1)
         north = max(local, key=lambda p: p[1])
         self.assertLessEqual(math.hypot(*north), build_mvt.LIGHT_MAX_METERS + 0.5, "без линии — как раньше")
         east = max(local, key=lambda p: p[0])
@@ -987,7 +1000,7 @@ class JunctionLightTests(unittest.TestCase):
         lights = build_mvt.approach_lights(self.box, [self.m(0, -40)], build_mvt.StopIndex([]), zebra)
         (lon, lat), = lights
         self.assertAlmostEqual((lat - 41.3219) * 111_320, -20 - build_mvt.ZEBRA_LIGHT_BACK_METERS, places=1)
-        self.assertAlmostEqual((lon - 69.2428) * self.kx, 0, places=1)
+        self.assertAlmostEqual((lon - 69.2428) * self.kx, 6.0 + build_mvt.LIGHT_CURB_OFFSET_METERS, places=1)
 
     def test_one_stop_line_gives_one_icon(self):
         # Два подхода в 56° друг от друга видят одну линию в своих секторах.

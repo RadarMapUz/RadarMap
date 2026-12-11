@@ -176,11 +176,32 @@ nonisolated enum JunctionInset {
 
     /// Масштаб движка (тайл 512), при котором `reach` метров ложатся в
     /// `halfHeight` точек на широте `latitude`, в пределах ступеней врезки.
-    static func zoom(reach: Double, halfHeight: Double, latitude: Double) -> Double {
+    static func zoom(reach: Double, halfHeight: Double, latitude: Double,
+                     minZoom: Double = AppConfig.junctionInsetMinZoom) -> Double {
         let metersPerPointAtZero = 40_075_016.686 * cos(latitude * .pi / 180) / 512
         guard reach > 0, halfHeight > 0, metersPerPointAtZero > 0 else { return AppConfig.junctionInsetMaxZoom }
         let zoom = log2(metersPerPointAtZero * halfHeight / reach)
-        return min(AppConfig.junctionInsetMaxZoom, max(AppConfig.junctionInsetMinZoom, zoom))
+        return min(AppConfig.junctionInsetMaxZoom, max(minZoom, zoom))
+    }
+
+    /// Узкая развилка: ветки расходятся на `divergence` градусов — меньше
+    /// `junctionInsetNarrowForkDegrees`. Стрелка обычной длины кончалась
+    /// раньше, чем ветки видимо разойдутся, и врезка у Навои → Беруни (10°)
+    /// показывала стрелку прямо (снимок владельца 11.12). Здесь — сколько
+    /// метров за узлом стрелка должна пройти, чтобы до соседней ветки было
+    /// `junctionInsetForkSeparationMeters` вбок. nil — развилка не узкая.
+    static func forkAhead(divergence: Double?) -> Double? {
+        guard let divergence, divergence > 0, divergence < AppConfig.junctionInsetNarrowForkDegrees
+        else { return nil }
+        let ahead = AppConfig.junctionInsetForkSeparationMeters / sin(divergence * .pi / 180)
+            + AppConfig.junctionInsetArrowAheadRampMeters
+        return min(AppConfig.junctionInsetForkAheadMaxMeters, ahead)
+    }
+
+    /// Угол между нашим выходом и ближайшим соседним выходом узла, градусы.
+    static func divergence(_ node: ManeuverRule.Node?) -> Double? {
+        guard let node else { return nil }
+        return node.rivals.map { abs(ManeuverRule.signed($0 - node.deviation)) }.min()
     }
 
     /// Линия маршрута у узла: узел, курс подъезда (верх картинки), кусок линии
@@ -190,12 +211,19 @@ nonisolated enum JunctionInset {
         let course: Double
         let path: [CLLocationCoordinate2D]
         let arrow: [CLLocationCoordinate2D]
+        /// Центр снимка; nil — узел. У узкой развилки центр вынесен вперёд:
+        /// снизу виден подъезд, сверху — где ветки разошлись.
+        var center: CLLocationCoordinate2D? = nil
+        /// Метров от центра до края снимка; nil — по типу узла (`reach`).
+        var reach: Double? = nil
+        /// Нижняя граница масштаба; nil — обычная.
+        var minZoom: Double? = nil
     }
 
     /// Геометрия узла в `along` метрах от старта линии `points` (кумулятив
     /// `cumulative`). nil — узла на линии нет или подъезд короче замера курса.
     static func geometry(along: Double, reason: Reason?, points: [MKMapPoint],
-                         cumulative: [Double]) -> Geometry? {
+                         cumulative: [Double], divergence: Double? = nil) -> Geometry? {
         guard points.count >= 2, cumulative.count == points.count, let total = cumulative.last,
               along > 0, along < total else { return nil }
         let probe = AppConfig.junctionInsetCourseProbeMeters
@@ -205,14 +233,21 @@ nonisolated enum JunctionInset {
               node.distance(to: back) >= probe / 4 else { return nil }
         let course = GeoMath.bearing(from: back.coordinate, to: node.coordinate)
         // Линия — с запасом за края снимка (диагональ полосы шире высоты).
-        let span = reach(reason) * AppConfig.junctionInsetPathSpanFactor
-        let ahead = reason == .ramp || reason == .multiLevel
-            ? AppConfig.junctionInsetArrowAheadRampMeters : AppConfig.junctionInsetArrowAheadMeters
+        let fork = reason == .ramp ? forkAhead(divergence: divergence) : nil
+        let span = max(reach(reason), fork ?? 0) * AppConfig.junctionInsetPathSpanFactor
+        let ahead = fork ?? (reason == .ramp || reason == .multiLevel
+            ? AppConfig.junctionInsetArrowAheadRampMeters : AppConfig.junctionInsetArrowAheadMeters)
         let path = slice(points, cumulative, from: along - span, to: along + span)
         let arrow = slice(points, cumulative, from: along - AppConfig.junctionInsetArrowBackMeters, to: along + ahead)
         guard path.count >= 2, arrow.count >= 2 else { return nil }
-        return Geometry(node: node.coordinate, course: course,
-                        path: path.map(\.coordinate), arrow: arrow.map(\.coordinate))
+        var geometry = Geometry(node: node.coordinate, course: course,
+                                path: path.map(\.coordinate), arrow: arrow.map(\.coordinate))
+        if let fork, let center = point(at: along + fork * AppConfig.junctionInsetForkCenterShare, points, cumulative) {
+            geometry.center = center.coordinate
+            geometry.reach = fork * (1 - AppConfig.junctionInsetForkCenterShare) + AppConfig.junctionInsetForkHeadroomMeters
+            geometry.minZoom = AppConfig.junctionInsetForkMinZoom
+        }
+        return geometry
     }
 
     /// Точка линии в `along` метрах от старта; вне линии — nil.
@@ -256,6 +291,8 @@ nonisolated enum JunctionInset {
         let daylight: Bool
         let width: Int
         let height: Int
+        /// Узкая развилка снимается иначе (центр вперёд, свой масштаб).
+        let reachMeters: Int
 
         init(geometry: Geometry, reason: Reason?, daylight: Bool, width: Double, height: Double) {
             latitudeE5 = Int((geometry.node.latitude * 1e5).rounded())
@@ -265,6 +302,7 @@ nonisolated enum JunctionInset {
             self.daylight = daylight
             self.width = Int(width.rounded())
             self.height = Int(height.rounded())
+            reachMeters = Int((geometry.reach ?? 0).rounded())
         }
     }
 }

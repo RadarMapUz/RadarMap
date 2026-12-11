@@ -53805,6 +53805,70 @@
           }
         }
       }
+    },
+    "Прямо": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прямо"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toʻgʻriga"
+          }
+        }
+      }
+    },
+    "%@ — левее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — левее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — chaproqda"
+          }
+        }
+      }
+    },
+    "%@ — правее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — правее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — oʻngroqda"
+          }
+        }
+      }
+    },
+    "Перекрёсток прямо: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перекрёсток прямо: %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chorrahadan toʻgʻriga: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

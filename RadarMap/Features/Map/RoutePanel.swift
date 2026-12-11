@@ -507,6 +507,8 @@ struct ManeuverBanner: View {
     /// Порог зависит от скорости, и на 68–72 км/ч между 600 и 1000 м ряд
     /// мигал бы — появился, исчез, появился.
     @State private var lanesShownFor: CLLocationDistance?
+    /// Плавный манёвр, уже показанный крупно: к «Прямо» карточка не возвращается.
+    @State private var maneuverShownFor: CLLocationDistance?
     /// Карточка манёвра — синяя заливка с белым текстом (вариант А, 10.10):
     /// главный предмет экрана в поездке, и он должен отделяться от белых
     /// панелей и от карты одним взглядом, как у Amap.
@@ -516,16 +518,29 @@ struct ManeuverBanner: View {
     /// Фраза над рядом — только при 5+ полосах: меньше считается взглядом.
     nonisolated static func showsLanePhrase(laneCount: Int) -> Bool { laneCount >= 5 }
 
+    private var stage: ManeuverPresentation.Stage {
+        ManeuverPresentation.stage(kind: step.kind, isFork: step.isFork, distance: distance,
+                                   speedKmh: speedKmh, shownBefore: maneuverShownFor == step.distanceAlong)
+    }
+
     var body: some View {
         let _ = Perf.event(Perf.Name.maneuver)
+        let ahead = stage == .ahead
         VStack(spacing: 0) {
             HStack(spacing: Theme.Space.inset) {
                 // Стрелка без подложки: синяя часть сама и есть фон (принцип 3).
-                Image(systemName: step.icon)
-                    .font(.dense(38, .bold))
-                    .foregroundStyle(ink)
-                    .frame(width: 56, height: 56)
-                    .accessibilityHidden(true)
+                Group {
+                    if ahead {
+                        Image(systemName: "arrow.up")
+                            .font(.dense(38, .bold))
+                    } else {
+                        maneuverGlyph(step, size: 56)
+                    }
+                }
+                .foregroundStyle(ink)
+                .frame(width: 56, height: 56)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     // Моноширинные цифры — как у CarPlay: дистанция тает
                     // каждый тик, и без них карточка дрожала шириной.
@@ -534,42 +549,99 @@ struct ManeuverBanner: View {
                         .foregroundStyle(ink)
                         .lineLimit(1)
                         .liveNumber()
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
-                        // Инструкция — до двух строк и без сжатия (4.2): она же
-                        // называет улицу, отдельной строки улицы в навигации нет.
-                        Text(step.text)
+                    if ahead {
+                        Text("Прямо")
                             .font(.dense(19, .semibold))
                             .foregroundStyle(ink)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let then, distance <= AppConfig.maneuverThenShowMeters {
-                            Spacer(minLength: Theme.Space.tight)
-                            // «Затем ↰» — как у Яндекса: второй поворот близко,
-                            // и ряд под него выбирают ещё до первого.
-                            HStack(spacing: Theme.Space.tight) {
-                                Text("затем")
-                                    .font(.dense(15, .semibold))
-                                    .foregroundStyle(Theme.onAccentFillSecondary)
-                                Image(systemName: then.icon)
-                                    .font(.dense(19, .bold))
-                                    .foregroundStyle(ink)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
+                            // Инструкция — до двух строк и без сжатия (4.2): она же
+                            // называет улицу, отдельной строки улицы в навигации нет.
+                            Text(step.text)
+                                .font(.dense(19, .semibold))
+                                .foregroundStyle(ink)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let then, distance <= AppConfig.maneuverThenShowMeters {
+                                Spacer(minLength: Theme.Space.tight)
+                                // «Затем ↰» — как у Яндекса: второй поворот близко,
+                                // и ряд под него выбирают ещё до первого.
+                                HStack(spacing: Theme.Space.tight) {
+                                    Text("затем")
+                                        .font(.dense(15, .semibold))
+                                        .foregroundStyle(Theme.onAccentFillSecondary)
+                                    Image(systemName: then.icon)
+                                        .font(.dense(19, .bold))
+                                        .foregroundStyle(ink)
+                                }
+                                .fixedSize()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(Text(String(format: String(localized: "Затем: %@"), then.text)))
                             }
-                            .fixedSize()
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text(String(format: String(localized: "Затем: %@"), then.text)))
+                        }
+                        // «улица Навои — левее»: на развилке называем и ту ветку,
+                        // по которой НЕ едем — её водитель видит перед собой.
+                        if let caption = step.forkCaption {
+                            Text(caption)
+                                .font(.dense(15, .semibold))
+                                .foregroundStyle(Theme.onAccentFillSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .padding(.top, Theme.Space.tight)
                         }
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(Theme.Space.inset)
+            if ahead {
+                aheadLine
+            }
             laneSection
         }
         // Синяя часть верхней карточки поездки (TripTopCard): форму, кромку и
         // скругление даёт карточка — своих здесь нет.
         .background(fill)
+        .motionAnimation(Motion.standard, value: ahead)
         .onChange(of: distance <= LaneAdvice.showDistance(speedKmh: speedKmh), initial: true) { _, near in
             if near { lanesShownFor = step.distanceAlong }
+        }
+        .onChange(of: ahead, initial: true) { _, isAhead in
+            if !isAhead, ManeuverPresentation.isGentle(kind: step.kind, isFork: step.isFork) {
+                maneuverShownFor = step.distanceAlong
+            }
+        }
+    }
+
+    /// «затем ⑂ держитесь правее на улицу Беруни» под «Прямо»: что будет и
+    /// где — без требования действовать сейчас.
+    private var aheadLine: some View {
+        HStack(spacing: Theme.Space.gap) {
+            Text("затем")
+                .font(.dense(15, .semibold))
+                .foregroundStyle(Theme.onAccentFillSecondary)
+            maneuverGlyph(step, size: 24)
+                .foregroundStyle(ink)
+                .frame(width: 24, height: 24)
+            Text(step.text)
+                .font(.dense(15, .semibold))
+                .foregroundStyle(ink)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
+        .background(ink.opacity(0.12))
+    }
+
+    /// Значок манёвра: на развилке — развилка с нашей веткой, иначе — стрелка.
+    @ViewBuilder private func maneuverGlyph(_ step: RouteStep, size: CGFloat) -> some View {
+        if step.isFork, let side = step.kind?.side {
+            ForkGlyph(side: side, color: ink, size: size)
+        } else {
+            Image(systemName: step.icon)
+                .font(size >= 56 ? .dense(38, .bold) : .dense(19, .bold))
         }
     }
 
@@ -580,8 +652,10 @@ struct ManeuverBanner: View {
         if let notice, Self.noticeFirst(noticeDistance: notice.distance, maneuverDistance: distance),
            !notice.lanes.isEmpty, notice.lanes.count <= 8 {
             LaneRowView(lanes: notice.lanes, kind: .straight,
-                        phrase: LaneAdvice.phrase(notice.lanes) ?? String(localized: "Ряд для проезда прямо"),
+                        phrase: ManeuverPresentation.noticePhrase(LaneAdvice.phrase(notice.lanes)),
                         distance: notice.distance)
+        } else if stage == .ahead {
+            EmptyView()
         } else if showsLaneRow, !step.lanes.isEmpty, step.lanes.count <= 8, step.lanes.contains(where: \.isValid) {
             LaneRowView(lanes: step.lanes, kind: step.kind,
                         phrase: Self.showsLanePhrase(laneCount: step.lanes.count) ? LaneAdvice.phrase(step.lanes) : nil)
@@ -686,7 +760,7 @@ struct LaneNoticeCard: View {
 
     var body: some View {
         LaneRowView(lanes: lanes, kind: .straight,
-                    phrase: LaneAdvice.phrase(lanes) ?? String(localized: "Ряд для проезда прямо"),
+                    phrase: ManeuverPresentation.noticePhrase(LaneAdvice.phrase(lanes)),
                     distance: distance)
             .padding(.top, Theme.Space.inset)
             .background(Theme.accentFill)

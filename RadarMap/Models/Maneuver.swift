@@ -204,6 +204,19 @@ nonisolated struct RouteStep: Equatable, Sendable {
     /// Что известно об узле манёвра — для врезки развязки (JunctionInset).
     /// nil — движок узла не описал (MKDirections, прибытие).
     var junction: JunctionInset.Facts? = nil
+    /// Улица, по которой едем К манёвру — имя OSM предыдущего шага; nil — нет.
+    var approachStreet: String? = nil
+    /// Соседняя ветка развилки, доказанная своей сетью (ForkBranch), — когда
+    /// манёвр стал ближайшим. nil — не развилка или не доказали.
+    var forkOther: ForkBranch.Other? = nil
+    /// Та же ветка строкой на языке приложения: «улица Навои — левее».
+    var forkCaption: String? = nil
+
+    /// Развилка или съезд: два близких выхода, и значок — развилка, а не стрелка.
+    var isFork: Bool {
+        guard let type = junction?.type else { return false }
+        return type == "fork" || type == "off ramp" || type == "on ramp"
+    }
 
     /// Сложный ли узел для врезки; nil — врезки нет.
     var junctionReason: JunctionInset.Reason? { JunctionInset.reason(facts: junction, kind: kind) }

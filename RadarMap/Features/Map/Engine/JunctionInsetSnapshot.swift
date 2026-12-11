@@ -31,9 +31,11 @@ enum JunctionInsetSnapshot {
     @MainActor
     static func render(_ geometry: JunctionInset.Geometry, reason: JunctionInset.Reason?, size: CGSize,
                        daylight: Bool, scale: CGFloat) async -> UIImage? {
-        let zoom = JunctionInset.zoom(reach: JunctionInset.reach(reason), halfHeight: Double(size.height) / 2,
-                                      latitude: geometry.node.latitude)
-        guard let base = await EngineMapSnapshot.render(center: geometry.node, zoom: zoom, heading: geometry.course,
+        let zoom = JunctionInset.zoom(reach: geometry.reach ?? JunctionInset.reach(reason),
+                                      halfHeight: Double(size.height) / 2, latitude: geometry.node.latitude,
+                                      minZoom: geometry.minZoom ?? AppConfig.junctionInsetMinZoom)
+        guard let base = await EngineMapSnapshot.render(center: geometry.center ?? geometry.node, zoom: zoom,
+                                                        heading: geometry.course,
                                                         size: size, daylight: daylight, scale: scale)
         else { return nil }
         let path = geometry.path.map(base.project)

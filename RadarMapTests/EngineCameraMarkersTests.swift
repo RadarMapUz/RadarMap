@@ -357,7 +357,8 @@ struct EngineCameraMarkersTests {
         let registered = Set(EnginePlaceIcons.imageNames)
         var checked = 0
         for (name, layers) in try drivingStyles() {
-            for layer in layers where MapDetailLayers.placeRows.contains(layer["id"] as? String ?? "") {
+            for layer in layers where (MapDetailLayers.placeRows + MapDetailLayers.orientation)
+                .contains(layer["id"] as? String ?? "") {
                 let image = try #require((layer["layout"] as? [String: Any])?["icon-image"], "\(name)")
                 #expect(image as? String != PoiClassIcons.spriteToken, "\(name): \(layer["id"] ?? "")")
                 for value in Self.strings(image) where value.hasPrefix("radar-") {

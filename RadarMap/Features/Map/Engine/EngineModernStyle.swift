@@ -358,10 +358,13 @@ nonisolated enum EngineModernStyle {
     // MARK: - Режим «в поездке»
 
     /// Слой, которого в поездке нет: общие POI (кафе, банки, магазины),
-    /// номера домов и подписи пешеходных дорожек. Заправки, парковки, подписи
-    /// улиц, камеры и маршрут — остаются: это то, что нужно за рулём.
+    /// ориентиры и метро (на ходу читают дорогу; стоя их возвращает
+    /// MapDetailLayers вместе с заведениями), номера домов и подписи пешеходных
+    /// дорожек. Заправки, парковки, подписи улиц, камеры и маршрут — остаются:
+    /// это то, что нужно за рулём.
     static func hiddenWhileDriving(_ id: String) -> Bool {
-        id.hasPrefix("poi-level") || id == "housenumber" || id == "highway-name-path"
+        id.hasPrefix("poi-level") || MapDetailLayers.orientation.contains(id) || id == "housenumber"
+            || id == "highway-name-path"
     }
 
     /// Слои стиля для поездки: лишнее убрано. Дома НЕ приглушаются

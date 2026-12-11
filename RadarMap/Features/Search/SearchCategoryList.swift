@@ -58,9 +58,7 @@ struct SearchCategoryList: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .navigationPageChrome()
-        .navigationTitle(Text(String(format: String(localized: "%@ рядом"), kind.title)))
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text(String(format: String(localized: "%@ рядом"), kind.title)))
     }
 
     /// «Метан» — сначала где газ есть, «Газа нет» в конце.

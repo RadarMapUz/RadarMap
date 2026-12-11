@@ -79,13 +79,11 @@ struct SearchView: View {
 
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: navigationTitle, close: isPicking ? .cross : .done, onClose: close)
-                    .sheetHeaderPadding(bottom: 0)
-                SheetSearchField(text: $model.query,
-                                 prompt: isPicking ? Text("Адрес, улица") : Text("Адрес, место, улица"),
-                                 focus: $fieldFocused)
-                    .padding(.horizontal, Theme.Space.edge)
-                    .padding(.top, Theme.Space.gap)
+                BandHero {
+                    SheetSearchField(text: $model.query,
+                                     prompt: isPicking ? Text("Адрес, улица") : Text("Адрес, место, улица"),
+                                     focus: $fieldFocused, onBand: true)
+                }
                 List {
                     if isPicking {
                         pickSection
@@ -104,7 +102,7 @@ struct SearchView: View {
                 .scrollDismissesKeyboard(.immediately)
             }
             .background(Theme.background)
-            .toolbar(.hidden, for: .navigationBar)
+            .bandChrome(navigationTitle, nav: isPicking ? .close(close) : .done(close), cap: false)
             .onAppear {
                 env.usage.noteScreen("search")
                 // Поиск открывают, чтобы печатать: клавиатура сразу, без

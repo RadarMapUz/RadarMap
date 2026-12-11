@@ -27,6 +27,8 @@ struct PassDetailView: View {
     var track: [TrackPoint] = []
     /// Поездка, в которой был проезд: из неё считаются снятые баллы.
     var record: TripRecord? = nil
+    /// Корень отдельного листа — «Готово»; в стеке — «назад».
+    var nav: BandNav = .back
 
     @Environment(AppEnvironment.self) private var env
     /// Уже второй лист подряд (разбор рейтинга): форма — уровнем стека.
@@ -43,10 +45,11 @@ struct PassDetailView: View {
     @State private var entry: FineEntryRequest?
     @State private var pushedEntry: FineEntryRequest?
 
-    init(pass: PassedCamera, track: [TrackPoint] = [], record: TripRecord? = nil) {
+    init(pass: PassedCamera, track: [TrackPoint] = [], record: TripRecord? = nil, nav: BandNav = .back) {
         self.pass = pass
         self.track = track
         self.record = record
+        self.nav = nav
     }
 
     /// Проезд как он сейчас в истории: `pass` — слепок, а отметки штрафа
@@ -85,9 +88,7 @@ struct PassDetailView: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("Проезд камеры")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Проезд камеры"), nav: nav)
         .navigationDestination(item: $pushedEntry) { FineEntrySheet(request: $0, pushed: true) }
         .onAppear {
             guard !noted else { return }
@@ -479,14 +480,7 @@ struct PassMapSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: Text("Проезд камеры"), onClose: { dismiss() })
-                    .sheetHeaderPadding()
-                PassDetailView(pass: pass, track: track, record: record)
-            }
-            .background(Theme.background)
-            .navigationTitle("Проезд камеры")
-            .toolbar(.hidden, for: .navigationBar)
+            PassDetailView(pass: pass, track: track, record: record, nav: .done({ dismiss() }))
         }
         .presentationDetents([.large])
         .sheetChrome()

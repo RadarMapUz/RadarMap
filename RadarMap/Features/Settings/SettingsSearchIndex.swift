@@ -10,8 +10,12 @@ import Foundation
 
 enum SettingsSearchIndex {
     /// Строки, что видны сейчас: «Длина фраз» — только при «Обо всех»,
-    /// «Ночью короче» — при голосе, «Голос диктора» — при записанном голосе.
-    static func entries(voiceMode: VoiceMode, recordedVoice: Bool) -> [SettingsSearchEntry] {
+    /// «Ночью короче» — при голосе, «Голос диктора» — при записанном голосе,
+    /// допуск и голос о превышении — при лимитах, «Моя машина» — не при ручном
+    /// старте, «Журнал заправок» — при автодневнике. Найденная строка, которой
+    /// на странице нет, — переход в никуда.
+    static func entries(voiceMode: VoiceMode, recordedVoice: Bool, speedLimits: Bool = true,
+                        carLink: Bool = true, carLog: Bool = true) -> [SettingsSearchEntry] {
         func page(_ item: SettingsItem, _ rows: [(String, [String])]) -> [SettingsSearchEntry] {
             [SettingsSearchEntry(title: item.title, page: String(localized: "Настройки"), route: item.route)]
                 + rows.map { SettingsSearchEntry(title: $0.0, page: item.title, route: item.route, keywords: $0.1) }
@@ -38,8 +42,10 @@ enum SettingsSearchIndex {
             (String(localized: "Вибрация у камеры"), []),
             (String(localized: "Прослушать и показать пример"), [sound]),
             (String(localized: "Лимиты скорости"), [String(localized: "скорость")]),
+        ] + (speedLimits ? [
             (String(localized: "Допуск к лимиту, км/ч"), [String(localized: "скорость"), String(localized: "превышение")]),
             (String(localized: "Голос о превышении"), [voice, String(localized: "скорость")]),
+        ] : []) + [
             (String(localized: "Уведомления о камерах"), [notice, String(localized: "фон")]),
             (String(localized: "Без голоса"), [sound, voice, String(localized: "выключить")]),
         ])
@@ -47,7 +53,7 @@ enum SettingsSearchIndex {
                                        route: "hidden", keywords: [String(localized: "камера")]))
         all += page(.trip, [
             (String(localized: "Старт поездки"), [String(localized: "автостарт")]),
-            (String(localized: "Моя машина"), ["Bluetooth", "CarPlay"]),
+        ] + (carLink ? [(String(localized: "Моя машина"), ["Bluetooth", "CarPlay"])] : []) + [
             (String(localized: "Не гасить экран"), [String(localized: "экран")]),
             (String(localized: "Работаю водителем"), [String(localized: "такси"), String(localized: "смена")]),
         ])
@@ -64,7 +70,6 @@ enum SettingsSearchIndex {
             (String(localized: "Тема"), [String(localized: "тёмная"), String(localized: "светлая"), String(localized: "ночь")]),
             (String(localized: "Значок на карте"), [String(localized: "машина"), String(localized: "стрелка")]),
             (String(localized: "Камеры на карте"), [String(localized: "фильтр")]),
-            (String(localized: "Следующая камера в панели"), []),
         ])
         all += page(.offline, [(String(localized: "Удалить все карты"), [String(localized: "без интернета")])])
         all += page(.vehicle, [
@@ -74,8 +79,7 @@ enum SettingsSearchIndex {
             (String(localized: "Госномер"), [String(localized: "штрафы")]),
             (String(localized: "Мои штрафы"), []),
             (String(localized: "Вести автодневник"), [String(localized: "журнал")]),
-            (String(localized: "Журнал заправок"), [String(localized: "заправка")]),
-        ])
+        ] + (carLog ? [(String(localized: "Журнал заправок"), [String(localized: "заправка")])] : []))
         all += page(.family, [(String(localized: "Добавить близкого"), [String(localized: "прибытие")])])
         all += page(.learning, [
             (String(localized: "Молчать у знакомых камер"), [voice]),

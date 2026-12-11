@@ -3,8 +3,9 @@
 //  RadarMap
 //
 //  Меню «…» — панель «Ещё» над нижними панелями, в слое меню над картой
-//  (MapScreen+Popovers). Строки текстом, без плиток (docs/design_language.md,
-//  4.4): девять цветных квадратов подряд ничего не различали.
+//  (MapScreen+Popovers). 4.2 «Сочная» (11.12): «Начать поездку» жёлтой во
+//  всю ширину, остальное — круги со значком цвета смысла и подписью, три в
+//  ряд; круги появляются лесенкой, панель закрывается свайпом вниз.
 //
 //  Не системный `Menu` и не лист: те живут в своём окне поверх всего и
 //  накрыли бы карточку камеры. Слой меню лежит ПОД предупреждением о камере,
@@ -27,41 +28,170 @@ struct TripMenuPanel: View {
     /// «Я пассажир» на ходу взведён — ждёт второго касания (PassengerTap).
     @State private var passengerArmedAt: Date?
     @State private var disarmTask: Task<Void, Never>?
+    /// Круги появляются лесенкой после того, как панель выросла.
+    @State private var shown = false
+
+    private let columns = [GridItem(.flexible(), spacing: Theme.Space.gap, alignment: .top),
+                           GridItem(.flexible(), spacing: Theme.Space.gap, alignment: .top),
+                           GridItem(.flexible(), spacing: Theme.Space.gap, alignment: .top)]
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            MapPopoverHeader(title: shareChoice == nil ? "Ещё" : "Поделиться", onClose: onClose)
-                .padding(.leading, RowMetrics.horizontal)
-                .padding(.trailing, Theme.Space.tight)
+        let all = shownTiles
+        let primary = all.first { $0.action == .startTrip }
+        let grid = all.filter { $0.action != .startTrip }
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            handle
+            if let primary {
+                primaryButton(primary)
+            }
             ViewThatFits(in: .vertical) {
-                rows
-                ScrollView { rows }
+                circles(grid)
+                ScrollView { circles(grid) }
                     .scrollBounceBehavior(.basedOnSize)
             }
+            // Последствие — словами во всю ширину: под кругом оно не помещалось.
+            if passengerArmedAt != nil {
+                Text("Оповещения выключатся, поездка не сохранится")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                    .transition(.opacity)
+            }
         }
-        .padding(.top, Theme.Space.tight)
-        .padding(.bottom, Theme.Space.tight)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.bottom, Theme.Space.inset)
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
         .mapSurface(shape)
         .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil,
                                               armed: passengerArmedAt != nil), onClose: onClose)
+        .onAppear { withMotion(Motion.standard) { shown = true } }
         .onDisappear { disarmTask?.cancel() }
-        // Предел снаружи подложки: панель облегает строки и стоит низом над
+        // Предел снаружи подложки: панель облегает круги и стоит низом над
         // нижними панелями (рамка внутри растягивала подложку до предела).
         .frame(maxHeight: maxHeight, alignment: .bottom)
     }
 
-    private var rows: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(shownTiles.enumerated()), id: \.offset) { index, tile in
-                if index > 0 {
-                    Divider().overlay(Theme.stroke)
-                        .padding(.horizontal, RowMetrics.horizontal)
-                }
-                row(tile)
+    /// Ручка сверху: свайп вниз закрывает. Жест — только на ней: на всей
+    /// панели он спорил бы с прокруткой кругов на маленьком экране. В выборе
+    /// «Поделиться» рядом — его название, иначе три круга без контекста.
+    private var handle: some View {
+        VStack(spacing: Theme.Space.gap) {
+            RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                .fill(Theme.stroke)
+                .frame(width: Theme.controlSize - Theme.Space.gap, height: Theme.Space.tight)
+            if shareChoice != nil {
+                Text("Поделиться")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
             }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.Space.gap)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: AppConfig.mapPopoverDragSlop).onEnded { value in
+            if value.translation.height > Theme.Space.section { onClose() }
+        })
+    }
+
+    /// «Начать поездку» — жёлтой во всю ширину: главное действие покоя.
+    private func primaryButton(_ tile: TripMenuSlots.Tile) -> some View {
+        Button { pick(tile) } label: {
+            VStack(spacing: 0) {
+                Label { Self.title(tile.action) } icon: { Image(systemName: "play.fill") }
+                    .font(.dense(19, .bold))
+                if let note = tile.note {
+                    Self.noteText(note)
+                        .font(.dense(12))
+                        .opacity(0.8)
+                }
+            }
+            .foregroundStyle(Theme.onAction)
+            .frame(maxWidth: .infinity, minHeight: Theme.controlSize + Theme.Space.inset)
+            .background(Theme.action, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(.primary))
+        .disabled(!tile.enabled)
+        .accessibilityElement(children: .combine)
+        .opacity(shown ? (tile.enabled ? 1 : 0.4) : 0)
+        .offset(y: shown ? 0 : Theme.Space.edge)
+    }
+
+    private func circles(_ items: [TripMenuSlots.Tile]) -> some View {
+        LazyVGrid(columns: columns, spacing: Theme.Space.inset) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, tile in
+                circle(tile)
+                    .opacity(shown ? 1 : 0)
+                    .scaleEffect(shown ? 1 : 0.6)
+                    .motionAnimation(Motion.release.delay(Double(index) * 0.03), value: shown)
+            }
+        }
+        .motionAnimation(Motion.standard, value: items.map(\.id))
+    }
+
+    private func circle(_ tile: TripMenuSlots.Tile) -> some View {
+        let armed = tile.action == .passenger && passengerArmedAt != nil
+        let title = armed ? Text("Точно? Нажмите ещё раз") : Self.title(tile.action)
+        let look = Self.look(tile.action, armed: armed)
+        return Button { pick(tile) } label: {
+            VStack(spacing: Theme.Space.gap) {
+                Image(systemName: look.symbol)
+                    .font(.dense(19, .bold))
+                    .foregroundStyle(look.glyph)
+                    .frame(width: Theme.controlSize + Theme.Space.inset,
+                           height: Theme.controlSize + Theme.Space.inset)
+                    .background(look.fill, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+                VStack(spacing: 0) {
+                    title
+                        .font(.dense(12, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    if let note = tile.note, !armed, tile.action != .startTrip {
+                        Self.noteText(note)
+                            .font(.dense(12))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(.regular))
+        .disabled(!tile.enabled)
+        .opacity(tile.enabled ? 1 : 0.4)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Значок и цвет круга по действию: цвет — смысл (синий — карта, зелёный —
+    /// свои места, красный — камера), серый — служебное.
+    static func look(_ action: TripMenuSlots.Action, armed: Bool = false)
+        -> (symbol: String, fill: Color, glyph: Color) {
+        let white = Theme.onAccentFill
+        switch action {
+        case .layers:        return (Icon.layers, Theme.accentFill, white)
+        case .myPlaces:      return (Icon.myPlaces, Theme.successFill, white)
+        case .addCamera:     return (Icon.ownCamera, Theme.dangerFill, white)
+        case .startTrip:     return ("play.fill", Theme.action, Theme.onAction)
+        case .alongRoute:    return (Icon.fuel, Theme.Band.warningFill, white)
+        case .routeOverview: return ("point.topleft.down.to.point.bottomright.curvepath", Theme.accentFill, white)
+        case .soundToggles:  return ("speaker.wave.2.fill", Theme.Band.settings, white)
+        case .shareArrival, .shareChoice: return (Icon.export, Theme.accentFill, white)
+        case .stopSharing:   return ("location.slash.fill", Theme.dangerFill, white)
+        case .goingHome:     return ("house.fill", Theme.successFill, white)
+        case .pauseFamily:   return ("pause.fill", Theme.Band.settings, white)
+        case .back:          return ("chevron.left", Theme.quietFill, Theme.textPrimary)
+        case .settings:      return ("gearshape.fill", Theme.quietFill, Theme.textPrimary)
+        case .passenger:
+            return armed ? ("exclamationmark", Theme.dangerFill, white)
+                         : (Icon.community, Theme.Band.settings, white)
         }
     }
 
@@ -80,33 +210,6 @@ struct TripMenuPanel: View {
                 .init(slot: .along, action: arrival, enabled: choice.arrivalEnabled,
                       note: choice.arrivalEnabled ? nil : .unavailable),
                 .init(slot: .share, action: choice.watching ? .pauseFamily : .goingHome, enabled: true)]
-    }
-
-    private func row(_ tile: TripMenuSlots.Tile) -> some View {
-        let armed = tile.action == .passenger && passengerArmedAt != nil
-        let title = armed ? Text("Точно? Нажмите ещё раз") : Self.title(tile.action)
-        let note = armed ? Text("Оповещения выключатся, поездка не сохранится") : tile.note.map(Self.noteText)
-        return Button { pick(tile) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                title
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                if let note {
-                    note
-                        .font(.dense(15))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: Theme.controlSize, alignment: .leading)
-            .padding(.horizontal, RowMetrics.horizontal)
-            .padding(.vertical, note == nil ? 0 : Theme.Space.tight)
-            .contentShape(Rectangle())
-        }
-        // Бледнеет стилем (PressableStyle) — своей прозрачности не добавлять.
-        .buttonStyle(PressableStyle(.row))
-        .disabled(!tile.enabled)
-        .accessibilityElement(children: .combine)
     }
 
     private func pick(_ tile: TripMenuSlots.Tile) {

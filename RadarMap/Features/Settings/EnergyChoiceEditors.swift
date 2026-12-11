@@ -68,7 +68,7 @@ struct VehicleTypeSheet: View {
                     }
                 }
             }
-            .settingsPage()
+            .settingsListStyle()
         }
         .presentationDetents([.large])
     }

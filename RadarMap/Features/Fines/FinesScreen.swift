@@ -147,50 +147,16 @@ struct FinesScreen: View {
             }
             .padding(Theme.Space.edge)
         }
-        return Group {
-            if pushed {
-                scroll
-                    .navigationPageChrome()
-                    .navigationTitle("Штрафы")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        // Добавить — «+» в навбаре (каркас 29): жёлтая кнопка над списком
-                        // толкала штрафы вниз. Пустой список зовёт внести сам.
-                        if showsAdd {
-                            ToolbarItem(placement: .primaryAction) {
-                                Button {
-                                    entry = FineEntryRequest()
-                                } label: {
-                                    Image(systemName: "plus")
-                                }
-                                .accessibilityLabel(Text("Внести штраф"))
-                            }
-                        }
+        // «+» в шапке (каркас 29): жёлтая кнопка над списком толкала штрафы
+        // вниз. Пустой список зовёт внести сам.
+        return scroll
+            .bandChrome(Text("Штрафы"), nav: pushed ? .back : .done { dismiss() }, tint: Theme.Band.fines) {
+                if showsAdd {
+                    BandIconButton(systemName: "plus", label: "Внести штраф") {
+                        entry = FineEntryRequest()
                     }
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    SheetHeader(title: Text("Штрафы"), onClose: { dismiss() }) {
-                        if showsAdd {
-                            Button {
-                                entry = FineEntryRequest()
-                            } label: {
-                                Image(systemName: "plus")
-                                    .font(.ui(19, .semibold))
-                                    .foregroundStyle(Theme.accent)
-                                    .tapTarget()
-                            }
-                            .buttonStyle(PressableStyle())
-                            .accessibilityLabel(Text("Внести штраф"))
-                        }
-                    }
-                    .sheetHeaderPadding()
-                    scroll
                 }
-                .background(Theme.background)
-                .navigationTitle("Штрафы")
-                .toolbar(.hidden, for: .navigationBar)
             }
-        }
         .navigationDestination(item: $selectedPass) { passPage($0) }
         .navigationDestination(isPresented: $explainerOpen) { ItogiMethodPage() }
         .sheet(item: $entry) { request in FineEntrySheet(request: request) }

@@ -69,9 +69,6 @@ struct FineEntrySheet: View {
         } else {
             NavigationStack {
                 formBody(match, choosing: choosing, matchFirst: matchFirst)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                    }
             }
             .presentationDetents([.large])
             .sheetChrome()
@@ -98,14 +95,11 @@ struct FineEntrySheet: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .settingsPage()
-        .navigationTitle(request.editing == nil ? "Штраф пришёл" : "Штраф")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Сохранить") { save(match) }
-                    .disabled(!canSave(match))
-            }
+        .settingsListStyle()
+        .bandChrome(Text(request.editing == nil ? "Штраф пришёл" : "Штраф"),
+                    nav: pushed ? .back : .cancel { dismiss() },
+                    tint: pushed ? nil : Theme.Band.fines) {
+            BandPillButton(title: "Сохранить", enabled: canSave(match)) { save(match) }
         }
         .confirmationDialog("Удалить штраф?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {

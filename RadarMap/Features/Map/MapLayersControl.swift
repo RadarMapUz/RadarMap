@@ -24,9 +24,10 @@ struct MapMoreButton: View {
     let action: () -> Void
 
     var body: some View {
-        CircleControl(systemName: "ellipsis",
+        // Открытое меню — крестик на месте «…»: видно, чем его закрыть.
+        CircleControl(systemName: isOpen ? "xmark" : "ellipsis",
                       tint: isOpen ? Theme.accent : Theme.textPrimary,
-                      accessibilityLabel: "Ещё",
+                      accessibilityLabel: isOpen ? "Закрыть меню" : "Ещё",
                       action: action)
             .accessibilityAddTraits(isOpen ? .isSelected : [])
     }

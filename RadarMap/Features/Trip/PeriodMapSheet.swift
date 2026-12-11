@@ -86,7 +86,7 @@ struct PeriodMapSheet: View {
         data.markers.contains(where: \.hasViolation) && data.markers.contains(where: { !$0.hasViolation })
     }
 
-    /// Фильтр словом-чипом под шапкой (каркас 8): период уже в подписи `SheetHeader`.
+    /// Фильтр словом-чипом под шапкой (каркас 8): период уже в подписи шапки.
     @ViewBuilder private var filterRow: some View {
         if showsFilter {
             HStack(spacing: Theme.Space.gap) {

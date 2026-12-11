@@ -59,7 +59,7 @@ extension TripStatsSheet {
     }
 
     /// «Карта проездов ›» с миниатюрой: снимок, не живая карта (правило: нет
-    /// живой карты в прокрутке).
+    /// живой карты в прокрутке). Стоит в цветной шапке — подписи белые.
     @ViewBuilder
     func mapRow(_ itogi: ItogiScreen) -> some View {
         if !mapData.isEmpty {
@@ -67,7 +67,7 @@ extension TripStatsSheet {
             let passes = selectedDay.map { Self.daySummary($0, days: env.trip.days).cameras }
                 ?? itogi.summary.cameras
             let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
-            Divider().overlay(Theme.stroke).padding(.top, Theme.Space.inset)
+            Rectangle().fill(Theme.Band.barMuted).frame(height: 1).padding(.top, Theme.Space.inset)
             Button {
                 openMap(focus: nil)
             } label: {
@@ -76,24 +76,24 @@ extension TripStatsSheet {
                                    picture: heroMapPicture(itogi), height: 56)
                         .frame(width: 56)
                         .clipShape(shape)
-                        .overlay(shape.strokeBorder(Theme.stroke, lineWidth: 1))
+                        .overlay(shape.strokeBorder(Theme.Band.bar, lineWidth: 1))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         Text("Карта проездов")
                             .font(.ui(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
+                            .foregroundStyle(Theme.onAccentFill)
                         // Число проездов уже сказано в «Как ездили» — здесь
                         // только «камер не было», если не было.
                         if passes == 0 {
                             Text("Камер по пути не было")
                                 .font(.ui(15))
-                                .foregroundStyle(Theme.textSecondary)
+                                .foregroundStyle(Theme.Band.ink)
                         }
                     }
                     Spacer(minLength: Theme.Space.gap)
                     Image(systemName: "chevron.right")
                         .font(.ui(12, .semibold))
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.Band.ink)
                         .accessibilityHidden(true)
                 }
                 .padding(.top, Theme.Space.inset)

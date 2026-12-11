@@ -7,7 +7,8 @@
 //  ради которого заходят («Авто · +10 км/ч», «По солнцу», «Метан»), и поиск
 //  по всем строкам. Проблема с разрешениями — та же строка «Разрешения»,
 //  поднятая первой с янтарной плиткой; остальные плитки нейтральные. Шапка —
-//  `SheetHeader` и поле поиска под ней; вложенные страницы — системный стек.
+//  графитовая `BandHeader`, поле поиска — её продолжение; вложенные страницы —
+//  стек с той же шапкой.
 //  Страницы — SettingsPages.swift и соседние файлы, маршруты — SettingsRoute.
 //
 
@@ -39,25 +40,23 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: Text("Настройки"), onClose: { dismiss() })
-                    .sheetHeaderPadding(bottom: 0)
-                SheetSearchField(text: $query, prompt: Text("Поиск в настройках"), focus: $searchFocused)
-                    .padding(.horizontal, Theme.Space.edge)
-                    .padding(.top, Theme.Space.gap)
-                List {
-                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        groups
-                    } else {
-                        results
-                    }
+            List {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    groups
+                } else {
+                    results
                 }
-                .scrollDismissesKeyboard(.immediately)
-                // Заголовок остаётся подписью «Назад» у вложенных страниц.
-                .settingsPage("Настройки")
             }
-            .background(Theme.background)
-            .toolbar(.hidden, for: .navigationBar)
+            .scrollDismissesKeyboard(.immediately)
+            .settingsListStyle()
+            // Поиск закреплён под шапкой, на её цвете: прокрутка и фокус поля не связаны.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                BandHero {
+                    SheetSearchField(text: $query, prompt: Text("Поиск в настройках"), focus: $searchFocused, onBand: true)
+                }
+            }
+            // Заголовок остаётся подписью «Назад» у вложенных страниц.
+            .bandChrome(Text("Настройки"), nav: .done({ dismiss() }), tint: Theme.Band.settings, cap: false)
             .navigationDestination(for: String.self) { SettingsRoute.page($0) }
             .onAppear {
                 env.usage.noteScreen("settings")
@@ -75,6 +74,7 @@ struct SettingsView: View {
                 FeedbackFormView()
             }
         }
+        .environment(\.bandTint, Theme.Band.settings)
         .sheetChrome()
     }
 
@@ -139,7 +139,10 @@ struct SettingsView: View {
     @ViewBuilder private var results: some View {
         let found = SettingsSearch.filter(
             SettingsSearchIndex.entries(voiceMode: env.settings.voiceMode,
-                                        recordedVoice: env.alerts.recorded.isAvailable),
+                                        recordedVoice: env.alerts.recorded.offersSourceChoice,
+                                        speedLimits: env.settings.speedLimitsEnabled,
+                                        carLink: env.settings.tripStartMode != .manual,
+                                        carLog: env.settings.carLog),
             query: query)
         if found.isEmpty {
             Section {
@@ -394,30 +397,24 @@ enum SettingsRoute {
 }
 
 extension View {
-    /// Общий вид страницы настроек: шрифт 15, поля 16, секции через 24
-    /// (сетка 2.1), фон приложения, заголовок вложенной страницы посередине.
-    func settingsPage(_ title: LocalizedStringKey? = nil) -> some View {
+    /// Общий вид списка настроек: шрифт 15, поля 16, секции через 24
+    /// (сетка 2.1), фон приложения.
+    func settingsListStyle() -> some View {
         self
             .font(.ui(15))
             .listSectionSpacing(Theme.Space.section)
             .contentMargins(.horizontal, Theme.Space.edge, for: .scrollContent)
             .scrollContentBackground(.hidden)
-            .navigationPageChrome()
-            .modifier(SettingsTitle(title: title))
+            .background(Theme.background)
     }
-}
 
-private struct SettingsTitle: ViewModifier {
-    let title: LocalizedStringKey?
+    /// Страница настроек: вид списка и цветная шапка с заголовком, «назад» слева.
+    func settingsPage(_ title: LocalizedStringKey) -> some View {
+        settingsPage(Text(title))
+    }
 
-    func body(content: Content) -> some View {
-        if let title {
-            content
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-        } else {
-            content.navigationBarTitleDisplayMode(.inline)
-        }
+    func settingsPage(_ title: Text) -> some View {
+        settingsListStyle().bandChrome(title)
     }
 }
 

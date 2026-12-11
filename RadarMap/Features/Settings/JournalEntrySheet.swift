@@ -79,15 +79,9 @@ struct JournalEntrySheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
-            .navigationPageChrome()
-            .navigationTitle(JournalText.sheetTitle(request.mode))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") { save(draft) }
-                        .disabled(draft == nil)
-                }
+            .background(Theme.background)
+            .bandChrome(Text(verbatim: JournalText.sheetTitle(request.mode)), nav: .cancel({ dismiss() })) {
+                BandPillButton(title: "Сохранить", enabled: draft != nil) { save(draft) }
             }
             .alert(priceTitle, isPresented: Binding(get: { priceAsk != nil },
                                                     set: { if !$0 { priceAsk = nil } }),
@@ -131,7 +125,7 @@ struct JournalEntrySheet: View {
                         Text(JournalText.choice(kind)).tag(kind)
                     }
                 } label: {
-                    Text(JournalText.sheetTitle(request.mode))
+                    Text(verbatim: JournalText.sheetTitle(request.mode))
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)

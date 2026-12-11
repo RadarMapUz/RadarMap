@@ -26,9 +26,7 @@ struct CommuteDetailSheet: View {
         Group {
             if pushed {
                 scrollBody
-                    .navigationPageChrome()
-                    .navigationTitle(summary.direction.title)
-                    .navigationBarTitleDisplayMode(.inline)
+                    .bandChrome(Text(summary.direction.title))
             } else {
                 SheetPage(title: Text(summary.direction.title), scrolls: false) {
                     scrollBody

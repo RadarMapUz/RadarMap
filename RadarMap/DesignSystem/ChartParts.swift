@@ -40,6 +40,8 @@ struct ChartLegendItem: View, Identifiable {
 
     var id: String { title }
 
+    @Environment(\.onBand) private var onBand
+
     static func dot(_ color: Color, _ title: String) -> ChartLegendItem {
         ChartLegendItem(swatch: .dot, color: color, title: title)
     }
@@ -58,7 +60,7 @@ struct ChartLegendItem: View, Identifiable {
             sample
             Text(title)
                 .font(.ui(12))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(onBand ? Theme.Band.ink : Theme.textSecondary)
         }
         .accessibilityElement(children: .combine)
     }

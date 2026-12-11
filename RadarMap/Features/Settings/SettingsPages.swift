@@ -64,11 +64,15 @@ struct CamerasSoundPage: View {
                                        isOn: $settings.nightVoice)
                     }
                     if env.alerts.recorded.isAvailable {
-                        SettingsSegment("Голос диктора", selection: Binding(
-                            get: { VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: true) },
-                            set: { settings.voiceSourceChoice = $0 }),
-                            options: [.init(value: .recorded, label: String(localized: "Записанный")),
-                                      .init(value: .system, label: String(localized: "Системный"))])
+                        // У узбекского голоса iOS нет: «Системный» читал бы турецким
+                        // синтезатором — выбора не даём, звучит запись.
+                        if env.alerts.recorded.offersSourceChoice {
+                            SettingsSegment("Голос диктора", selection: Binding(
+                                get: { VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: true) },
+                                set: { settings.voiceSourceChoice = $0 }),
+                                options: [.init(value: .recorded, label: String(localized: "Записанный")),
+                                          .init(value: .system, label: String(localized: "Системный"))])
+                        }
                         if env.alerts.recorded.genders.count > 1, env.alerts.recorded.isActive {
                             SettingsSegment("Голос", selection: Binding(
                                 get: { settings.voiceGender },
@@ -343,7 +347,6 @@ struct MapSettingsPage: View {
                                 options: [.init(value: .all, label: String(localized: "Все")),
                                           .init(value: .radars, label: String(localized: "Радары")),
                                           .init(value: .cameras, label: String(localized: "Нарушения"))])
-                SettingsToggle("Следующая камера в панели", isOn: $settings.showNextCamera)
                 #if DEBUG && canImport(MapLibre)
                 NavigationLink(value: "roadpilot") { Text(verbatim: "Пилот дорог · черновик") }
                 #endif

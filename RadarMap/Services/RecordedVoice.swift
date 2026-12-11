@@ -33,10 +33,18 @@ enum VoiceSource: String, CaseIterable, Identifiable {
 
     /// Что звучит на деле. Пакета нет — системный, что бы ни было выбрано
     /// (выбор при этом сохраняется). Пакет есть, а человек не выбирал —
-    /// записанный: ради него пакет и везут.
-    nonisolated static func effective(choice: VoiceSource?, packAvailable: Bool) -> VoiceSource {
+    /// записанный: ради него пакет и везут. Языка нет среди голосов iOS
+    /// (узбекский: его читал бы турецкий синтезатор) — только запись, выбора нет.
+    nonisolated static func effective(choice: VoiceSource?, packAvailable: Bool,
+                                      systemSpeaks: Bool = true) -> VoiceSource {
         guard packAvailable else { return .system }
+        guard systemSpeaks else { return .recorded }
         return choice ?? .recorded
+    }
+
+    /// Есть ли у языка свой голос в iOS: у узбекского нет (AlertPlayer.voiceLanguage).
+    nonisolated static func systemSpeaks(_ language: VoiceLanguage) -> Bool {
+        language != .uz
     }
 }
 
@@ -120,8 +128,13 @@ final class RecordedVoice {
 
     /// Звучит ли сейчас запись (выбор человека + наличие пакета).
     var isActive: Bool {
-        VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: pack != nil) == .recorded
+        VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: pack != nil,
+                              systemSpeaks: VoiceSource.systemSpeaks(language)) == .recorded
     }
+
+    /// Показывать ли выбор «Записанный / Системный»: есть пакет и есть из чего
+    /// выбирать — у языка есть голос iOS.
+    var offersSourceChoice: Bool { isAvailable && VoiceSource.systemSpeaks(language) }
 
     /// Перечитать пакет (запуск и отладочный переключатель заглушки). Чтение
     /// манифеста и проверка файлов — вне главного потока.

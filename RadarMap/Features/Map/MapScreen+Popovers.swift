@@ -117,7 +117,8 @@ extension MapScreen {
                 .frame(width: rect.width)
                 .alignmentGuide(.leading) { _ in -rect.minX }
                 .alignmentGuide(.top) { panel in panel.height - (rect.minY - gap) }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                // Растёт из нижней панели, на которой стоит.
+                .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
         }
     }
 

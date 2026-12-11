@@ -27,9 +27,6 @@ struct MaintenanceEditSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                // Название — заголовком в самой форме: в строке навигации между
-                // «Отмена» и «Сохранить» «Масло двигателя» резалось до
-                // «Масло двигат…», а узбекские названия длиннее.
                 Section {
                     if Maintenance.canMarkDone(kind, record: draft) {
                         // Действие пишет в черновик, а не закрывает лист:
@@ -43,17 +40,6 @@ struct MaintenanceEditSheet: View {
                             Label(doneTitle, systemImage: "checkmark.circle.fill")
                         }
                     }
-                } header: {
-                    HStack(spacing: Theme.Space.inset) {
-                        IconBadge(symbol: kind.symbol, size: 44)
-                        Text(kind.title)
-                            .font(.ui(19, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    .textCase(nil)
-                    .padding(.bottom, Theme.Space.gap)
                 } footer: {
                     if Maintenance.canMarkDone(kind, record: draft) {
                         FormFooter(verbatim: doneFooter)
@@ -73,20 +59,11 @@ struct MaintenanceEditSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .navigationPageChrome()
-            .navigationTitle(kind.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // Заголовок — в форме (см. выше); строка навигации — только кнопки.
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
-                        env.maintenance.update(kind, record: draft)
-                        dismiss()
-                    }
+            .background(Theme.background)
+            .bandChrome(Text(verbatim: kind.title), nav: .cancel({ dismiss() })) {
+                BandPillButton(title: "Сохранить") {
+                    env.maintenance.update(kind, record: draft)
+                    dismiss()
                 }
             }
         }
@@ -241,19 +218,11 @@ struct OdometerSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .navigationPageChrome()
-            .navigationTitle("Пробег")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
-                        if let km, km > 0 { env.maintenance.setOdometer(km: km) }
-                        dismiss()
-                    }
-                    .disabled((km ?? 0) <= 0)
+            .background(Theme.background)
+            .bandChrome(Text("Пробег"), nav: .cancel({ dismiss() })) {
+                BandPillButton(title: "Сохранить", enabled: (km ?? 0) > 0) {
+                    if let km, km > 0 { env.maintenance.setOdometer(km: km) }
+                    dismiss()
                 }
             }
         }

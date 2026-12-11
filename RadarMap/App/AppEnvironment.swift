@@ -1102,17 +1102,19 @@ final class AppEnvironment {
             )
         }
 
-        // Голосовое сопровождение маршрута: перестроение, прибытие, манёвры.
-        // Ведение уступлено другому навигатору (Р8) — молчим о маршруте;
-        // камеры говорят своим путём.
+        // Голосовое сопровождение маршрута: перестроение, прибытие, манёвры —
+        // одной группой по «Повороты голосом» (не по голосу о камерах); кнопка
+        // беззвучия на карте глушит и их. Ведение уступлено другому навигатору
+        // (Р8) — молчим о маршруте; камеры говорят своим путём.
+        let speaksRoute = { settings.turnByTurnVoice && !settings.isMuted }
         route.onRerouted = { [weak alerts, weak self] in
-            guard settings.voiceEnabled, self?.speaksGuidance() != false else { return }
+            guard speaksRoute(), self?.speaksGuidance() != false else { return }
             alerts?.speak(String(localized: "Маршрут перестроен"))
         }
         // Объезд пробки: сказать — голосом, решить — касанием (телефон или
         // машина). Маршрут сам не меняется.
         route.onDetourOffer = { [weak alerts, weak self] offer in
-            guard settings.voiceEnabled, self?.speaksGuidance() != false else { return }
+            guard speaksRoute(), self?.speaksGuidance() != false else { return }
             alerts?.speak(offer.spoken, event: offer.voiceEvent)
         }
         route.onArrived = { [weak alerts, weak location, weak route, weak self] in
@@ -1122,7 +1124,7 @@ final class AppEnvironment {
             location?.watchArrival(route?.lastArrival)
             let speaks = self?.speaksGuidance() != false
             self?.endGuidanceYield(.arrived)
-            guard settings.voiceEnabled, speaks else { return }
+            guard speaksRoute(), speaks else { return }
             alerts?.speak(ArrivalDoor.phrase(route?.lastArrival?.doorSide))
         }
         route.onCleared = { [weak self] in self?.endGuidanceYield(.routeCleared) }
@@ -1177,7 +1179,7 @@ final class AppEnvironment {
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }
         route.onManeuver = { [weak alerts, weak self] text, event in
-            guard settings.turnByTurnVoice, self?.speaksGuidance() != false else { return }
+            guard speaksRoute(), self?.speaksGuidance() != false else { return }
             alerts?.speak(text, event: event)
         }
         // Совет о ряде без полос OSRM: сколько полос в нашу сторону на подъезде

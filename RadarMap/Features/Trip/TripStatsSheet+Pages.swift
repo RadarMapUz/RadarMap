@@ -39,9 +39,7 @@ extension TripStatsSheet {
         .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
-        .navigationPageChrome()
-        .navigationTitle("Поездки")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Поездки"))
     }
 
     /// «30 ноя – 6 дек · 14 поездок · 248 км».
@@ -162,9 +160,7 @@ extension TripStatsSheet {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("Смены")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Смены"))
     }
 }
 

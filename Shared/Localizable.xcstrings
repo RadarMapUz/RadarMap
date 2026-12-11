@@ -53022,22 +53022,6 @@
         }
       }
     },
-    "«Обо всех» — голос о каждой камере. «При превышении» — молчит, пока вы в лимите, и говорит о превышении и внезапных точках: передвижной радар, тренога, ДТП. «Без голоса» — панель и вибрация.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Обо всех» — голос о каждой камере. «При превышении» — молчит, пока вы в лимите, и говорит о превышении и внезапных точках: передвижной радар, тренога, ДТП. «Без голоса» — панель и вибрация."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Barchasi haqida» — har bir kamera haqida ovoz. «Oshirganda» — limitda ketayotganingizda jim turadi, tezlik oshganda va kutilmagan nuqtalar haqida aytadi: koʻchma radar, uchoyoq, YTH. «Ovozli xabarsiz» — panel va tebranish."
-          }
-        }
-      }
-    },
     "Как выключить голос?": {
       "localizations": {
         "ru": {
@@ -53050,22 +53034,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ovozni qanday oʻchirish mumkin?"
-          }
-        }
-      }
-    },
-    "«Без голоса» в «Камеры и звук» — ни слова: камеру показывает панель, отмечает вибрация.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Без голоса» в «Камеры и звук» — ни слова: камеру показывает панель, отмечает вибрация."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Kameralar va ovoz»dagi «Ovozli xabarsiz» — bir soʻz ham yoʻq: kamerani panel koʻrsatadi, tebranish belgilaydi."
           }
         }
       }
@@ -53802,6 +53770,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chorraha sxemasi"
+          }
+        }
+      }
+    },
+    "Закрыть меню": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть меню"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menyuni yopish"
+          }
+        }
+      }
+    },
+    "«Обо всех» — голос о каждой камере. «При превышении» — молчит, пока вы в лимите, и говорит о превышении и внезапных точках: передвижной радар, тренога, ДТП. «Без голоса» — о камерах панель и вибрация; повороты по маршруту читаются, если включены в «Маршрут и погода».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Обо всех» — голос о каждой камере. «При превышении» — молчит, пока вы в лимите, и говорит о превышении и внезапных точках: передвижной радар, тренога, ДТП. «Без голоса» — о камерах панель и вибрация; повороты по маршруту читаются, если включены в «Маршрут и погода»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Barchasi haqida» — har bir kamera haqida ovoz. «Oshirganda» — limitda ketayotganingizda jim turadi, tezlik oshganda va kutilmagan nuqtalar haqida aytadi: koʻchma radar, uchoyoq, YTH. «Ovozli xabarsiz» — kameralar haqida panel va tebranish; yoʻnalishdagi burilishlar «Yoʻnalish va ob-havo»da yoqilgan boʻlsa, oʻqiladi."
+          }
+        }
+      }
+    },
+    "«Без голоса» в «Камеры и звук» — о камерах ни слова: камеру показывает панель, отмечает вибрация. Повороты — отдельно, в «Маршрут и погода».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Без голоса» в «Камеры и звук» — о камерах ни слова: камеру показывает панель, отмечает вибрация. Повороты — отдельно, в «Маршрут и погода»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Kameralar va ovoz»dagi «Ovozli xabarsiz» — kameralar haqida bir soʻz ham yoʻq: kamerani panel koʻrsatadi, tebranish belgilaydi. Burilishlar — alohida, «Yoʻnalish va ob-havo»da."
+          }
+        }
+      }
+    },
+    "Занято %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Занято %@."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Band: %@."
           }
         }
       }

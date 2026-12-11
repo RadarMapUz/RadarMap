@@ -1,0 +1,10 @@
+[Unit]
+Description=RadarMap: дороги на Pi раз в неделю (после выгрузки на VPS в вс 04:17)
+
+[Timer]
+OnCalendar=Sun *-*-* 05:15:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

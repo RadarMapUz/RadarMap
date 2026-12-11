@@ -26,3 +26,7 @@
 # завести канал, сделать бота его администратором, положить /opt/radarmap/telegram.conf (token=, chat_id=@канал) и раскомментировать.
 # Без конфига скрипт выходит с кодом 0 — строку можно включить и раньше, он просто молчит.
 # */5 * * * * flock -n /tmp/radarmap-telegram.lock /usr/bin/python3 /opt/radarmap/api/telegram_publish.py >> /var/log/radarmap-telegram.log 2>&1
+# Сборки на Pi (server/pi/README.md): приём кандидатов из ящика /opt/radarmap/pi/inbox и проверка срока. Включено 11.12.2026; граф подменяется сам (RADARMAP_PI_AUTOSWITCH=1, с пробой и откатом).
+40 * * * * /usr/bin/python3 /opt/radarmap/pi/code/server/pi/pi_vps.py accept roads >> /var/log/radarmap-pi.log 2>&1
+*/20 2-5 * * * RADARMAP_PI_AUTOSWITCH=1 /usr/bin/python3 /opt/radarmap/pi/code/server/pi/pi_vps.py accept osrm >> /var/log/radarmap-pi.log 2>&1
+0 9 * * 1 /usr/bin/python3 /opt/radarmap/pi/code/server/pi/pi_vps.py check >> /var/log/radarmap-pi.log 2>&1

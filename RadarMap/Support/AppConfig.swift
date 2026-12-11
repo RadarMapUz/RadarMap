@@ -2265,6 +2265,8 @@ nonisolated enum AppConfig {
     nonisolated static let junctionInsetForkAheadMaxMeters: CLLocationDistance = 220
     /// Центр снимка узкой развилки — на этой доле стрелки за узлом.
     nonisolated static let junctionInsetForkCenterShare = 0.4
+    /// Стрелка узкой развилки начинается за столько метров до узла: подъезд.
+    nonisolated static let junctionInsetForkArrowBackMeters: CLLocationDistance = 70
     /// Запас над острием стрелки до верхнего края снимка, м.
     nonisolated static let junctionInsetForkHeadroomMeters: CLLocationDistance = 25
     /// z14.5: острие самой длинной стрелки (220 м) с запасом входит в полосу 140 pt.

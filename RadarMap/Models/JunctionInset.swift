@@ -218,6 +218,16 @@ nonisolated enum JunctionInset {
         var reach: Double? = nil
         /// Нижняя граница масштаба; nil — обычная.
         var minZoom: Double? = nil
+        /// Подписи веток развилки: наша — синим у острия стрелки, соседняя —
+        /// серым на её дороге. Откуда и куда — словами прямо на схеме.
+        var labels: [Label] = []
+    }
+
+    struct Label: Sendable {
+        let coordinate: CLLocationCoordinate2D
+        let text: String
+        /// Ветка маршрута.
+        let ours: Bool
     }
 
     /// Геометрия узла в `along` метрах от старта линии `points` (кумулятив
@@ -238,7 +248,10 @@ nonisolated enum JunctionInset {
         let ahead = fork ?? (reason == .ramp || reason == .multiLevel
             ? AppConfig.junctionInsetArrowAheadRampMeters : AppConfig.junctionInsetArrowAheadMeters)
         let path = slice(points, cumulative, from: along - span, to: along + span)
-        let arrow = slice(points, cumulative, from: along - AppConfig.junctionInsetArrowBackMeters, to: along + ahead)
+        // У узкой развилки стрелка начинается раньше: снизу виден подъезд —
+        // откуда въезжаем, а не только куда уходим.
+        let behind = fork == nil ? AppConfig.junctionInsetArrowBackMeters : AppConfig.junctionInsetForkArrowBackMeters
+        let arrow = slice(points, cumulative, from: along - behind, to: along + ahead)
         guard path.count >= 2, arrow.count >= 2 else { return nil }
         var geometry = Geometry(node: node.coordinate, course: course,
                                 path: path.map(\.coordinate), arrow: arrow.map(\.coordinate))
@@ -291,8 +304,9 @@ nonisolated enum JunctionInset {
         let daylight: Bool
         let width: Int
         let height: Int
-        /// Узкая развилка снимается иначе (центр вперёд, свой масштаб).
+        /// Узкая развилка снимается иначе (центр вперёд, свой масштаб, подписи).
         let reachMeters: Int
+        let labels: String
 
         init(geometry: Geometry, reason: Reason?, daylight: Bool, width: Double, height: Double) {
             latitudeE5 = Int((geometry.node.latitude * 1e5).rounded())
@@ -303,6 +317,7 @@ nonisolated enum JunctionInset {
             self.width = Int(width.rounded())
             self.height = Int(height.rounded())
             reachMeters = Int((geometry.reach ?? 0).rounded())
+            labels = geometry.labels.map(\.text).joined(separator: "|")
         }
     }
 }

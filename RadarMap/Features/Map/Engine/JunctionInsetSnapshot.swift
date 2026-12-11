@@ -24,6 +24,9 @@ enum JunctionInsetSnapshot {
         static let arrowOutline: CGFloat = 2
         static let headLength: CGFloat = 15
         static let headHalfWidth: CGFloat = 11
+        static let chipFont: CGFloat = 13
+        static let chipPadding: CGFloat = 8
+        static let chipMargin: CGFloat = 6
     }
 
     /// Врезка узла размером `size` точек. nil — снимка нет (офлайн, нет
@@ -40,11 +43,19 @@ enum JunctionInsetSnapshot {
         else { return nil }
         let path = geometry.path.map(base.project)
         let arrow = geometry.arrow.map(base.project)
-        return await compose(base.image, path: path, arrow: arrow, daylight: daylight, scale: scale)
+        let labels = geometry.labels.map { Chip(point: base.project($0.coordinate), text: $0.text, ours: $0.ours) }
+        return await compose(base.image, path: path, arrow: arrow, labels: labels, daylight: daylight, scale: scale)
+    }
+
+    /// Подпись ветки на снимке: точка дороги и текст.
+    private struct Chip: Sendable {
+        let point: CGPoint
+        let text: String
+        let ours: Bool
     }
 
     @concurrent
-    private static func compose(_ image: UIImage, path: [CGPoint], arrow: [CGPoint],
+    private static func compose(_ image: UIImage, path: [CGPoint], arrow: [CGPoint], labels: [Chip],
                                 daylight: Bool, scale: CGFloat) async -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -59,7 +70,33 @@ enum JunctionInsetSnapshot {
             stroke(path, width: Ink.routeCasing, color: casing, in: cg)
             stroke(path, width: Ink.routeBody, color: body, in: cg)
             drawArrow(arrow, fill: white, outline: casing, in: cg)
+            for label in labels {
+                drawChip(label, daylight: daylight, bounds: CGRect(origin: .zero, size: image.size), in: cg)
+            }
         }
+    }
+
+    /// Плашка с названием улицы: наша ветка — цветом карточки манёвра, соседняя
+    /// — графитом. Внутри кадра, у своей точки; на острие стрелки — чуть выше.
+    private static func drawChip(_ chip: Chip, daylight: Bool, bounds: CGRect, in cg: CGContext) {
+        let font = UIFont.systemFont(ofSize: Ink.chipFont, weight: .bold)
+        let ink = Theme.rgb(0xFFFFFF)
+        let accent = daylight ? WidgetPalette.accentFill.light : WidgetPalette.accentFill.dark
+        let fill = chip.ours ? Theme.rgb(accent) : Theme.rgb(0x3A3A39)
+        let text = NSAttributedString(string: chip.text, attributes: [.font: font, .foregroundColor: ink])
+        let size = text.size()
+        let width = min(size.width + 2 * Ink.chipPadding, bounds.width - 2 * Ink.chipMargin)
+        let height = size.height + Ink.chipPadding
+        var origin = CGPoint(x: chip.point.x - width / 2,
+                             y: chip.point.y - height - (chip.ours ? Ink.headLength : 0))
+        origin.x = min(max(Ink.chipMargin, origin.x), bounds.maxX - width - Ink.chipMargin)
+        origin.y = min(max(Ink.chipMargin, origin.y), bounds.maxY - height - Ink.chipMargin)
+        let rect = CGRect(origin: origin, size: CGSize(width: width, height: height))
+        cg.setFillColor(fill.cgColor)
+        cg.addPath(UIBezierPath(roundedRect: rect, cornerRadius: height / 2).cgPath)
+        cg.fillPath()
+        text.draw(with: rect.insetBy(dx: Ink.chipPadding, dy: Ink.chipPadding / 2),
+                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
     }
 
     private static func stroke(_ points: [CGPoint], width: CGFloat, color: UIColor, in cg: CGContext) {

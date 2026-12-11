@@ -1941,9 +1941,25 @@ final class RouteService {
             selectedCumulative = Self.cumulative(of: variant.points)
         }
         // Узкая развилка тянет стрелку дальше — по углу между ветками узла.
-        let node = variant.steps.first { abs($0.distanceAlong - along) < 1 }?.junction?.node
-        return JunctionInset.geometry(along: along, reason: reason, points: variant.points,
-                                      cumulative: selectedCumulative, divergence: JunctionInset.divergence(node))
+        // Ближайший манёвр — с соседней веткой, доказанной сетью (forkOther).
+        let step = nextStep.flatMap { abs($0.distanceAlong - along) < 1 ? $0 : nil }
+            ?? variant.steps.first { abs($0.distanceAlong - along) < 1 }
+        guard var geometry = JunctionInset.geometry(along: along, reason: reason, points: variant.points,
+                                                    cumulative: selectedCumulative,
+                                                    divergence: JunctionInset.divergence(step?.junction?.node))
+        else { return nil }
+        if let step, step.isFork {
+            let language = streetNameLanguage?() ?? "ru"
+            if let street = step.street, let tip = geometry.arrow.last {
+                geometry.labels.append(.init(coordinate: tip, text: StreetName.display(street, language: language),
+                                             ours: true))
+            }
+            if let other = step.forkOther {
+                geometry.labels.append(.init(coordinate: other.point,
+                                             text: StreetName.display(other.name, language: language), ours: false))
+            }
+        }
+        return geometry
     }
 
     /// Голос манёвров старой линии во время перестроения — только если мы

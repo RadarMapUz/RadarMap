@@ -39,6 +39,7 @@ struct JunctionInsetSlot: View {
                     .frame(height: height)
                     .clipped()
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+                    .overlay(alignment: .bottomLeading) { laneHint }
                     .transition(.opacity)
                     .accessibilityLabel(Text("Схема развязки"))
             }
@@ -49,6 +50,26 @@ struct JunctionInsetSlot: View {
         .onChange(of: width) { _, _ in refreshKey() }
         .onChange(of: env.interfaceIsDaylight) { _, _ in refreshKey() }
         .motionAnimation(Motion.standard, value: shown != nil)
+    }
+
+    /// «В какой ряд»: у развилки без полос OSRM — куда перестроиться до
+    /// раздвоения. Полосы есть — их показывает карточка над врезкой.
+    @ViewBuilder private var laneHint: some View {
+        if let step = env.route.nextStep, step.distanceAlong == phase.along, step.isFork, step.lanes.isEmpty,
+           let side = step.kind?.side {
+            Label {
+                Text(side == .right ? "Перестройтесь правее до развилки" : "Перестройтесь левее до развилки")
+            } icon: {
+                Image(systemName: side == .right ? "arrow.right.to.line" : "arrow.left.to.line")
+            }
+            .font(.dense(15, .semibold))
+            .foregroundStyle(Theme.onAccentFill)
+            .padding(.horizontal, Theme.Space.inset)
+            .padding(.vertical, Theme.Space.gap)
+            .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+            .padding(Theme.Space.gap)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     /// Снимок на экран — только в фазе показа и когда он уже готов.

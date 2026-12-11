@@ -70,7 +70,12 @@ final class ManeuverClarityTests: XCTestCase {
         let roads = [road("Navoiy ko'chasi", bearing: 94, to: 200),       // позади — подъезд
                      road("Navoiy ko'chasi", bearing: 265),               // соседняя ветка
                      road("Beruniy shoh ko'chasi", bearing: 275)]
-        XCTAssertEqual(other(roads: roads), ForkBranch.Other(name: "Navoiy ko'chasi", side: .left))
+        let found = other(roads: roads)
+        XCTAssertEqual(found?.name, "Navoiy ko'chasi")
+        XCTAssertEqual(found?.side, .left)
+        // Подпись врезки — на самой дальней доказавшей точке соседней ветки.
+        let far = GeoMath.destination(from: node, bearing: 265, distanceMeters: 200)
+        XCTAssertEqual(found?.latitude ?? 0, far.latitude, accuracy: 1e-6)
     }
 
     func testNoProofNoCaption() {

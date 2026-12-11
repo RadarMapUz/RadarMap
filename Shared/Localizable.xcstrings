@@ -53869,6 +53869,38 @@
           }
         }
       }
+    },
+    "Перестройтесь правее до развилки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перестройтесь правее до развилки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrilishdan oldin oʻngroqqa oʻting"
+          }
+        }
+      }
+    },
+    "Перестройтесь левее до развилки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перестройтесь левее до развилки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrilishdan oldin chaproqqa oʻting"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

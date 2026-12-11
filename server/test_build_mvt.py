@@ -1081,6 +1081,57 @@ class JunctionLightTests(unittest.TestCase):
         self.assertIsNotNone(waffles.add(first[0]))
         self.assertIsNone(waffles.add(second[0]), "второй центр того же узла — дубль")
 
+    def test_clean_junction_area_without_a_box_keeps_its_lights(self):
+        # Айбек × Малая кольцевая (41.2913, 69.2843): чистая площадь узла не
+        # оставляет середины (вид 10), ядра двух улиц нет — центром становится
+        # сама площадь, и светофоры подходов остаются.
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))])
+        area = [self.m(-20, -20), self.m(20, -20), self.m(20, 20), self.m(-20, 20)]
+        found = build_mvt.regulated_junctions([], [area], grid)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(len(build_mvt.approach_lights(*found[0])), 4)
+
+    def test_junction_area_around_a_box_adds_no_second_zone(self):
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))])
+        area = [self.m(-20, -20), self.m(20, -20), self.m(20, 20), self.m(-20, 20)]
+        found = build_mvt.regulated_junctions([self.box], [area], grid)
+        self.assertEqual(len(found), 1)
+
+    def test_core_and_slip_piece_share_one_centre(self):
+        # Айбек: ядро узла и кусок у съезда касаются; по отдельности центр
+        # куска отбирал светофор у ядра, и ни один не набирал трёх.
+        m = self.m
+        core = [m(-10, -10), m(10, -10), m(10, 10), m(-10, 10)]
+        slip = [m(10, -5), m(50, -5), m(50, 5), m(10, 5)]
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((-38, 0), (5, 45), (62, 0))])
+        self.assertEqual(build_mvt.regulated_junctions([], [core], grid), [], "ядру одному не хватает")
+        self.assertEqual(len(build_mvt.regulated_junctions([], [core, slip], grid)), 1)
+
+    def test_area_next_to_a_lit_junction_adds_no_second_zone(self):
+        # Карасарай × Самарканд Дарвоза: площадь подхода в 49 м от узла с
+        # серединой ставила второй значок рядом с прежним.
+        m = self.m
+
+        def towards(x, y, cx, cy):
+            bearing = math.degrees(math.atan2(cx - x, cy - y)) % 360
+            return (1, build_roads.point_flags(bearing, 12), [m(x, y)])
+        signals = [self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))]
+        signals += [towards(x, y, 50, 0) for x, y in ((95, 0), (50, 45), (50, -45))]
+        grid = build_mvt._signal_grid(signals)
+        approach = [m(35, -15), m(65, -15), m(65, 15), m(35, 15)]
+        self.assertEqual(len(build_mvt.regulated_junctions([self.box], [approach], grid)), 1)
+
+    def test_far_apart_areas_stay_separate_centres(self):
+        m = self.m
+        one = [m(-15, -15), m(15, -15), m(15, 15), m(-15, 15)]
+        two = [m(185, -15), m(215, -15), m(215, 15), m(185, 15)]
+        self.assertEqual(len(build_mvt._area_groups([one, two])), 2)
+
+    def test_small_area_is_not_a_light_centre(self):
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))])
+        patch = [self.m(-5, -5), self.m(5, -5), self.m(5, 5), self.m(-5, 5)]
+        self.assertEqual(build_mvt.regulated_junctions([], [patch], grid), [])
+
 
 class PlantedTreeTests(unittest.TestCase):
     """Досаженные в парках кроны (30.A): лёгкий объём и метка planted."""

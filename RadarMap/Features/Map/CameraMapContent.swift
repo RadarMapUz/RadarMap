@@ -151,11 +151,13 @@ nonisolated enum CameraMapContent {
 
     /// Лимиты дорог одиночных маркеров — считаются здесь же, вне main.
     private static func limits(of cameras: [Camera], in index: LimitIndex?) -> [Int: Int] {
-        guard let index else { return [:] }
         var result: [Int: Int] = [:]
         result.reserveCapacity(cameras.count)
         for camera in cameras {
-            if let limit = index.limit(near: camera.coordinate) { result[camera.id] = limit }
+            if let limit = SpeedLimitService.effectiveLimit(roadLimit: index?.limit(near: camera.coordinate),
+                                                            cameraLimit: camera.speedLimit) {
+                result[camera.id] = limit
+            }
         }
         return result
     }

@@ -111,7 +111,7 @@ struct CameraDetailSheet: View {
     @ViewBuilder private var facts: some View {
         let place = placeLine
         let trust = isMobile ? trustLine : nil
-        let limit = env.speedLimits.limit(near: camera.coordinate)
+        let limit = env.speedLimits.knownLimit(for: camera)
         let hasSummary = place != nil || trust != nil || limit != nil
         let rows = [hasSummary, camera.isApproximate, aimIsOneWay,
                     !isMobile && !camera.localizedViolations.isEmpty]
@@ -162,7 +162,7 @@ struct CameraDetailSheet: View {
                 }
             }
             Spacer(minLength: Theme.Space.gap)
-            // Лимит дороги, на которой стоит камера (данные OSM).
+            // Лимит в точке камеры (данные OSM и базы камер).
             if let limit {
                 SpeedLimitSign(limit: limit, diameter: Theme.controlSize)
             }

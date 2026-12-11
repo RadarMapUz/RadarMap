@@ -277,7 +277,7 @@ final class CarPlayCameraBanner {
 
     private func text(for camera: Camera, distance: Double) -> CarPlayCameraBannerText.Text {
         if limit?.cameraID != camera.id {
-            limit = (camera.id, env.speedLimits.limit(near: camera.coordinate))
+            limit = (camera.id, env.speedLimits.knownLimit(for: camera))
         }
         // Минуты отметки обновляются вместе с расстоянием (не чаще раза в
         // секунду, shouldUpdate) — отдельного таймера баннеру не нужно.
@@ -300,7 +300,7 @@ final class CarPlayCameraBanner {
     private func art(for camera: Camera, distance: Double) -> CarPlayCameraBannerLook.Art? {
         guard #available(iOS 27.0, *) else { return nil }
         if limit?.cameraID != camera.id {
-            limit = (camera.id, env.speedLimits.limit(near: camera.coordinate))
+            limit = (camera.id, env.speedLimits.knownLimit(for: camera))
         }
         return CarPlayCameraBannerLook.art(limit: limit?.value, distance: distance,
                                            radius: env.location.effectiveAlertRadius)

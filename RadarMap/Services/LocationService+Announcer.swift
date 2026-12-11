@@ -57,7 +57,48 @@ extension LocationService {
             familiarCameraIDs = []
             return
         }
-        familiarCameraIDs = CameraFamiliarity.familiarIDs(history: trip.history, now: Date())
+        let here = cameraCoordinates()
+        familiarCameraIDs = CameraFamiliarity.familiarIDs(history: familiarHistory, now: Date(),
+                                                          cameraCoordinate: { here[$0] })
+    }
+
+    /// «Забыть» знакомые камеры: голос у них вернётся, знакомство — заново.
+    func forgetFamiliarCameras(now: Date = Date()) {
+        Storage.set(now, for: .familiarForgottenAt)
+        refreshFamiliarCameras()
+    }
+
+    /// История для знакомства — без поездок до «Забыть».
+    private var familiarHistory: [TripRecord] {
+        guard let cutoff = Storage.date(.familiarForgottenAt) else { return trip.history }
+        return trip.history.filter { $0.startedAt > cutoff }
+    }
+
+    /// Сводка «своих» камер для страницы «Приложение учится». Считает историю
+    /// за окно — звать из `.task`, не из body.
+    func familiaritySummary(now: Date = Date()) -> CameraFamiliarity.Summary {
+        let here = cameraCoordinates()
+        return CameraFamiliarity.summary(CameraFamiliarity.statuses(history: familiarHistory, now: now,
+                                                                    cameraCoordinate: { here[$0] }))
+    }
+
+    /// Нынешние точки камер: проезды у точки, откуда камеру перенесли, тишину
+    /// не покупают. База ещё не прочитана — пусто, перенос не проверяем.
+    private func cameraCoordinates() -> [Int: CLLocationCoordinate2D] {
+        Dictionary(repository.cameras.map { ($0.id, $0.coordinate) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Превышение — только УСТОЙЧИВОЕ: мгновенный флаг щёлкает от шума GPS,
+    /// и «превысил на 1 км/ч» поднимал спокойный анонс до сирены.
+    var sustainedOverKmh: Double? {
+        guard speedLimits?.isOverspeedingSustained == true, let limit = speedLimits?.currentLimit else { return nil }
+        return speedKmh - Double(limit)
+    }
+
+    /// Своя камера, и сегодня едем у неё спокойно — голос молчит. Одно
+    /// решение для голоса, HUD, верхней карточки и баннера CarPlay.
+    func isQuietFamiliar(_ cameraID: Int) -> Bool {
+        familiarCameraIDs.contains(cameraID) && CameraFamiliarity.holdsSilence(overKmh: sustainedOverKmh)
     }
 
     func voicePlan(for camera: Camera, crawling: Bool) -> VoiceDirector.Plan {
@@ -75,19 +116,13 @@ extension LocationService {
         case .city: .city
         case .highway: .highway
         }
-        // Превышение — только УСТОЙЧИВОЕ: мгновенный флаг щёлкает от шума GPS,
-        // и «превысил на 1 км/ч» поднимал спокойный анонс до сирены.
-        let over: Double? = if speedLimits?.isOverspeedingSustained == true,
-                               let limit = speedLimits?.currentLimit {
-            speedKmh - Double(limit)
-        } else {
-            nil
-        }
+        let over = sustainedOverKmh
         return VoiceDirector.Situation(
             mode: settings.voiceMode,
             context: context,
             isSudden: camera.kind.isSudden,
-            isFamiliar: familiarCameraIDs.contains(camera.id),
+            // Своя, пока и сегодня едем у неё спокойно.
+            isFamiliar: isQuietFamiliar(camera.id),
             overKmh: over,
             limitKmh: speedLimits?.currentLimit,
             isCrawling: crawling,
@@ -225,32 +260,49 @@ extension LocationService {
     /// доверия ко всему приложению. Точка при этом остаётся на карте: показать
     /// и сказать — разные вещи.
     func announceHotspotIfNeeded(from coordinate: CLLocationCoordinate2D) {
-        guard let hotspots, !hotspots.spots.isEmpty, settings.voiceMode != .off else { return }
+        guard let hotspots, settings.voiceMode != .off else { return }
+        let own = hotspots.memory?.ownPlaces ?? []
+        guard !hotspots.spots.isEmpty || !own.isEmpty else { return }
+        // Превышение — устойчивое, как у камер: мгновенный флаг щёлкает от
+        // шума GPS, и догадка о прошлом звучала бы на одном фиксе.
+        let speeding = speedLimits?.isOverspeedingSustained ?? false
+        let now = Date()
         // «Здесь вечером часто стоит тренога» (82) — заранее и без превышения,
-        // но не поверх камеры: камера рядом — скажем после неё.
+        // но не поверх камеры: камера рядом — скажем после неё. Место, которое
+        // водитель уже знает, — только при превышении.
         let cameraClose = alertLevel > 0 || distanceToNearest.map {
             $0 <= effectiveAlertRadius + speedKmh / 3.6 * AppConfig.roadEventCameraGapSeconds } ?? false
         if !cameraClose, let habit = TripodHabit.spotToAnnounce(
             in: hotspots.spots,
             situation: .init(coordinate: coordinate, course: currentCourse, speedKmh: speedKmh,
                              isTripActive: isTripActive,
-                             isOverspeeding: speedLimits?.isOverspeeding ?? false,
-                             enabled: settings.tripodHints && settings.tripodHabitVoice, now: Date()),
-            alreadyVoiced: voicedHotspots) {
+                             isOverspeeding: speeding,
+                             enabled: settings.tripodHints && settings.tripodHabitVoice, now: now),
+            alreadyVoiced: voicedHotspots,
+            quiet: hotspots.habitQuietKeys(now: now)) {
             voicedHotspots.insert(habit.key)
-            alerts.speak(TripodHabit.phrase(for: habit, slowDown: speedLimits?.isOverspeeding ?? false))
+            hotspots.noteHabitHeard(habit.key, at: now)
+            alerts.speak(TripodHabit.phrase(for: habit, slowDown: speeding))
             return
         }
         let situation = HotspotAlert.Situation(
             coordinate: coordinate,
             course: currentCourse,   // уже прошёл LocationFilter; < 0 — курса нет
             isTripActive: isTripActive,
-            isOverspeeding: speedLimits?.isOverspeeding ?? false,
+            isOverspeeding: speeding,
             hintsEnabled: settings.tripodHints)
-        guard let spot = HotspotAlert.spotToAnnounce(in: hotspots.spots, situation: situation,
-                                                     alreadyVoiced: voicedHotspots) else { return }
-        voicedHotspots.insert(spot.key)
-        alerts.speak(HotspotAlert.phrase(for: spot))
+        if let spot = HotspotAlert.spotToAnnounce(in: hotspots.spots, situation: situation,
+                                                  alreadyVoiced: voicedHotspots) {
+            voicedHotspots.insert(spot.key)
+            alerts.speak(HotspotAlert.phrase(for: spot))
+            return
+        }
+        // Своё место: водитель сам видел здесь треногу в разные дни.
+        guard let place = HotspotAlert.ownPlaceToAnnounce(in: own, server: hotspots.spots,
+                                                          situation: situation,
+                                                          alreadyVoiced: voicedHotspots) else { return }
+        voicedHotspots.insert(place.key)
+        alerts.speak(HotspotAlert.phrase(forOwn: place))
     }
 
     /// «Впереди ремонт дороги» (12б.5): решение — в чистом RoadEventRules,

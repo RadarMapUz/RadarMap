@@ -37,6 +37,10 @@ extension AppEnvironment {
         Storage.remove(.mergeSuggestDismissedID)
         // «Это не мой дом» — точки, посчитанные из тех же поездок.
         Storage.remove(.rejectedLearnedPlaces)
+        // Где вставали у целей — тоже из этих поездок.
+        Storage.remove(.arrivalMemory)
+        // Где и когда проезжали места треног — кусок маршрута.
+        hotspots.clearHabit()
         // Конец прошлой поездки и цели маршрутов — те же координаты из
         // истории (15.6). Сразу и в памяти: чип «Машина · 330 м» и строки
         // «Недавние» пропадают, не дожидаясь перезапуска.
@@ -80,7 +84,7 @@ extension AppEnvironment {
          ErasureLine(symbol: "sparkles",
                      text: String(localized: "Выученные Дом и Работа, знакомые камеры")),
          ErasureLine(symbol: "car.fill",
-                     text: String(localized: "Где оставили машину")),
+                     text: String(localized: "Где оставили машину и где обычно встаёте у целей")),
          ErasureLine(symbol: "clock.arrow.circlepath",
                      text: String(localized: "Недавние места")),
          ErasureLine(symbol: "road.lanes",

@@ -47,6 +47,9 @@ final class MotionService {
     /// Поездку закрыло прибытие к цели, а CoreMotion всё ещё видит «в машине,
     /// стоим»: следующий старт — только по настоящему движению (ArrivalFinish).
     @ObservationIgnored private var needsMovementToStart = false
+    /// С какого момента CoreMotion уверенно видит «пешком», не в машине; nil —
+    /// в машине или не знаем. Признак парковки у цели (ArrivalPhase, ArrivalFinish).
+    @ObservationIgnored private(set) var outOfCarSince: Date?
 
     /// Колбэки — вешает AppEnvironment/RootView (старт/стоп поездки).
     @ObservationIgnored var onDrivingStart: (() -> Void)? {
@@ -56,6 +59,11 @@ final class MotionService {
     @ObservationIgnored var onDrivingStop: (() -> Void)? {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onDrivingStop,
                                                "MotionService.onDrivingStop") }
+    }
+    /// Вышли из машины (первый уверенный сэмпл «пешком») — прибытие у цели.
+    @ObservationIgnored var onOutOfCar: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onOutOfCar,
+                                               "MotionService.onOutOfCar") }
     }
 
     @ObservationIgnored private var stopTask: Task<Void, Never>?
@@ -98,10 +106,14 @@ final class MotionService {
         }
     }
 
+    /// Новая поездка — старая отметка «вышли из машины» не про неё.
+    func resetOutOfCar() { outOfCarSince = nil }
+
     func stop() {
         guard isMonitoring else { return }
         isMonitoring = false
         isStationary = false
+        outOfCarSince = nil
         stopTask?.cancel(); stopTask = nil
         startTask?.cancel(); startTask = nil
         manager.stopActivityUpdates()
@@ -161,6 +173,22 @@ final class MotionService {
         return !(needsMovement && stationary)
     }
 
+    private func noteOutOfCar(_ activity: CMMotionActivity) {
+        if activity.automotive {
+            outOfCarSince = nil
+        } else if Self.isOutOfCar(automotive: false, walking: activity.walking, running: activity.running,
+                                  lowConfidence: activity.confidence == .low), outOfCarSince == nil {
+            outOfCarSince = Date()
+            onOutOfCar?()
+        }
+    }
+
+    /// Уверенно пешком и не в машине: «стоим» (мотор, светофор) — не выход.
+    nonisolated static func isOutOfCar(automotive: Bool, walking: Bool, running: Bool,
+                                       lowConfidence: Bool) -> Bool {
+        !automotive && !lowConfidence && (walking || running)
+    }
+
     private func beginDriving() {
         guard !isDriving else { return }
         needsMovementToStart = false
@@ -174,6 +202,7 @@ final class MotionService {
         isStationary = activity.stationary && activity.confidence != .low
         // Вышли из машины — закрытие у цели больше не держит старт.
         if !activity.automotive { needsMovementToStart = false }
+        noteOutOfCar(activity)
         let drivingNow = Self.countsAsDriving(automotive: activity.automotive,
                                               stationary: activity.stationary,
                                               lowConfidence: activity.confidence == .low,

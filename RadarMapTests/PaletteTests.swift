@@ -168,6 +168,26 @@ final class PaletteTests: XCTestCase {
         }
     }
 
+    /// Цветные шапки листов (BandHeader): белый заголовок на каждой заливке
+    /// раздела и подпись `Band.ink` (белый 88 %) — не ниже 4,5:1 в обеих темах.
+    func testBandFillsCarryWhiteText() {
+        let fills: [(String, Color)] = [
+            ("Итоги", Theme.Band.itogi), ("Настройки", Theme.Band.settings),
+            ("Штрафы", Theme.Band.fines), ("рейтинг 87", Theme.Band.score(87)),
+            ("рейтинг 70", Theme.Band.score(70)), ("рейтинг 40", Theme.Band.score(40)),
+        ]
+        inBothThemes { theme in
+            for (name, fill) in fills {
+                XCTAssertGreaterThanOrEqual(contrast(Theme.onAccentFill, fill), 4.5,
+                                            "белый на шапке «\(name)» \(theme)")
+                let (r, g, b) = components(fill)
+                let ink = Color(red: 0.88 + 0.12 * r, green: 0.88 + 0.12 * g, blue: 0.88 + 0.12 * b)
+                XCTAssertGreaterThanOrEqual(contrast(ink, fill), 4.5,
+                                            "подпись на шапке «\(name)» \(theme)")
+            }
+        }
+    }
+
     /// Кольцо превышения у значка «я» — линия `danger` на фоне темы (не текст: порог 3:1).
     func testSpeedRingLineReadable() {
         inBothThemes { theme in

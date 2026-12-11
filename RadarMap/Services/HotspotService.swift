@@ -44,12 +44,28 @@ final class HotspotService {
     /// Действующий список. До первой удачной загрузки — пусто.
     private(set) var spots: [TripodHotspots.Spot] = []
 
+    /// Своя память о треногах — её места тоже звучат (HotspotAlert.ownPlaceToAnnounce).
+    /// Ставит AppEnvironment; nil — говорим только о серверных точках.
+    @ObservationIgnored weak var memory: TripodMemoryStore?
+
+    /// Когда водитель слышал «здесь вечером часто стоит тренога» (TripodHabit,
+    /// привыкание). Только на телефоне, вне резервной копии.
+    @ObservationIgnored private(set) var habitHeard: [TripodHabit.Heard] = []
+    /// Места, о которых без превышения молчим; пересчёт раз в сутки или на записи.
+    private(set) var habitQuiet: Set<Int64> = []
+    @ObservationIgnored private var habitQuietDay: Date?
+
     @ObservationIgnored private let api = APIClient(timeout: 10)
     @ObservationIgnored private var isRefreshing = false
 
     private static var cacheURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("hotspots.json")
+    }
+
+    nonisolated private static var heardURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("tripod_habit_heard.json")
     }
 
     init() {
@@ -60,6 +76,43 @@ final class HotspotService {
                                         from: Self.cacheURL, log: Log.network),
            let payload = envelope.verified(), payload.isUsable {
             spots = payload.spots
+        }
+        let url = Self.heardURL
+        let loaded = JSONFile.orderedSync { JSONFile.load([TripodHabit.Heard].self, from: url, log: Log.trips) } ?? []
+        habitHeard = TripodHabit.pruned(loaded, now: Date())
+        recomputeQuiet(now: Date())
+    }
+
+    /// Места, которые водитель уже знает, — для голоса на тике.
+    func habitQuietKeys(now: Date = Date()) -> Set<Int64> {
+        if habitQuietDay != Calendar.current.startOfDay(for: now) { recomputeQuiet(now: now) }
+        return habitQuiet
+    }
+
+    private func recomputeQuiet(now: Date) {
+        habitQuietDay = Calendar.current.startOfDay(for: now)
+        let fresh = TripodHabit.quietKeys(habitHeard, now: now)
+        if fresh != habitQuiet { habitQuiet = fresh }
+    }
+
+    /// Фраза о месте прозвучала.
+    func noteHabitHeard(_ key: Int64, at date: Date = Date()) {
+        habitHeard = TripodHabit.noted(.init(key: key, at: date), into: habitHeard, now: date)
+        recomputeQuiet(now: date)
+        saveHeard()
+    }
+
+    private func saveHeard() {
+        let snapshot = habitHeard
+        let url = Self.heardURL
+        JSONFile.enqueue(wait: false) {
+            guard JSONFile.save(snapshot, to: url, log: Log.trips) else { return }
+            var file = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            do { try file.setResourceValues(values) } catch {
+                Log.trips.error("привычные места треног: не исключены из копии — \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -122,8 +175,18 @@ final class HotspotService {
 
     /// Настройка выключена — данные не нужны ни в памяти, ни на диске.
     func clear() {
+        clearHabit()
         guard !spots.isEmpty else { return }
         spots = []
         JSONFile.remove(at: Self.cacheURL, log: Log.network)
+    }
+
+    /// Журнал «слышал» — где и когда проезжали места треног: кусок маршрута.
+    /// Стирается всегда целиком, и файл тоже (в нём могли остаться старые записи).
+    func clearHabit() {
+        habitHeard = []
+        habitQuiet = []
+        habitQuietDay = nil
+        JSONFile.removeOrdered(at: Self.heardURL, log: Log.trips)
     }
 }

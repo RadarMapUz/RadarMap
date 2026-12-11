@@ -191,13 +191,12 @@ struct TripStatsSheet: View {
         let summary = itogi.summary
 
         NavigationStack(path: $path) {
-            VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: Text("Итоги"), onClose: { dismiss() }) {
-                    headerActions(summary: summary)
-                }
-                .sheetHeaderPadding()
-                ScrollView {
-                    ScrollViewReader { proxy in
+            ScrollView {
+                ScrollViewReader { proxy in
+                    VStack(spacing: 0) {
+                        // Шапка продолжается в прокрутке: период, окно и итог
+                        // недели — на цвете раздела (4.2 «Сочная»).
+                        BandHero { bandTop(itogi) }
                         LazyVStack(spacing: Theme.Space.edge) {
                             // Живая поездка — вне периодов. Отдельная вью: она читает
                             // метрики поездки, а в body листа это пересчитывало бы
@@ -205,7 +204,6 @@ struct TripStatsSheet: View {
                             if active {
                                 LiveTripRow()
                             }
-                            periodControls
                             if isFirstRun {
                                 if !active { firstRunState }
                             } else if lifetime {
@@ -221,26 +219,24 @@ struct TripStatsSheet: View {
                         .padding(.horizontal, Theme.Space.edge)
                         .padding(.top, Theme.Space.tight)
                         .padding(.bottom, Theme.Space.section)
-                        #if DEBUG
-                        .onAppear {
-                            // `-scrollTo how|trips` — снимки «сверху донизу».
-                            let args = ProcessInfo.processInfo.arguments
-                            if let index = args.firstIndex(of: "-scrollTo"), index + 1 < args.count {
-                                let target = args[index + 1]
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                    proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: -0.2))
-                                }
+                    }
+                    #if DEBUG
+                    .onAppear {
+                        // `-scrollTo how|trips` — снимки «сверху донизу».
+                        let args = ProcessInfo.processInfo.arguments
+                        if let index = args.firstIndex(of: "-scrollTo"), index + 1 < args.count {
+                            let target = args[index + 1]
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: -0.2))
                             }
                         }
-                        #endif
                     }
+                    #endif
                 }
             }
-            .background(Theme.background)
-            // Шапка — SheetHeader сверху; заголовок стека остаётся подписью
-            // «назад» у вложенных страниц.
-            .navigationTitle("Итоги")
-            .toolbar(.hidden, for: .navigationBar)
+            .bandChrome(Text("Итоги"), nav: .done({ dismiss() }), tint: Theme.Band.itogi, cap: false) {
+                headerActions(summary: summary)
+            }
             .navigationDestination(for: ItogiRoute.self) { destination($0) }
             // «Штрафы» — уровнем стека (каркас 28): листом поверх «Итогов»
             // бывает только форма штрафа.
@@ -336,35 +332,35 @@ struct TripStatsSheet: View {
 
     // MARK: - Шапка и период
 
-    /// Сегмент и дата окна в начале прокрутки: уходят вверх вместе со сводкой,
-    /// не режут карточки пополам и оставляют шапку листа единой высоты.
-    var periodControls: some View {
-        VStack(spacing: Theme.Space.gap) {
-            Picker("", selection: segment) {
-                ForEach(ItogiSegment.allCases) { item in
-                    Text(item.title).tag(item)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityLabel(Text("Период"))
+    /// Продолжение шапки: сегмент, окно и итог периода — на цвете раздела.
+    /// Уезжают вверх вместе с прокруткой, шапка листа остаётся одной высоты.
+    @ViewBuilder
+    func bandTop(_ itogi: ItogiScreen) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            ItogiSegmentBar(selection: segment)
             if !isFirstRun {
                 if lifetime {
                     lifetimeSince
                 } else {
                     windowNotice
                     periodNavigator
+                    if !itogi.summary.isEmpty {
+                        periodHero(itogi)
+                            .transition(.opacity)
+                    }
                 }
             }
         }
+        .motionAnimation(Motion.standard, value: lifetime)
     }
 
     func push(_ route: ItogiRoute) { path.append(route) }
 
-    /// «Поделиться» и выгрузка — слева от «Готово».
+    /// «Поделиться» и выгрузка — кругами на цвете шапки, слева от «Готово».
     @ViewBuilder
     func headerActions(summary: PeriodSummary) -> some View {
         if !isFirstRun, lifetime, env.trip.isLifetimeTrusted {
-            headerIcon(Icon.export, label: String(localized: "Поделиться итогами")) { shareLifetime() }
+            BandIconButton(systemName: Icon.export, label: "Поделиться итогами") { shareLifetime() }
         }
         if !isFirstRun, !lifetime, !summary.isEmpty {
             // Выгрузка — часть автодневника и закрыта тем же флагом, что
@@ -379,27 +375,20 @@ struct TripStatsSheet: View {
                     }
                 } label: {
                     Group {
-                        if exporting { ProgressView() } else { Image(systemName: "ellipsis.circle") }
+                        if exporting {
+                            ProgressView()
+                                .tint(Theme.onAccentFill)
+                                .frame(width: Theme.controlSize, height: Theme.controlSize)
+                                .background(Theme.Band.control, in: Circle())
+                        } else {
+                            BandIconLabel(systemName: "ellipsis")
+                        }
                     }
-                    .font(.ui(19, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .tapTarget()
                 }
                 .accessibilityLabel(Text("Выгрузить период"))
             }
-            headerIcon(Icon.export, label: String(localized: "Поделиться итогами")) { share(summary: summary) }
+            BandIconButton(systemName: Icon.export, label: "Поделиться итогами") { share(summary: summary) }
         }
-    }
-
-    private func headerIcon(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.ui(19, .semibold))
-                .foregroundStyle(Theme.accent)
-                .tapTarget()
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(Text(label))
     }
 
     // MARK: - Окно периода
@@ -409,7 +398,6 @@ struct TripStatsSheet: View {
         if itogi.summary.isEmpty {
             emptyPeriodState
         } else {
-            periodHero(itogi)
             if let day = selectedDay {
                 dayGroups(itogi, day: day)
             } else {
@@ -444,9 +432,7 @@ struct TripStatsSheet: View {
                 ItogiRowGroup(items: sectionItems())
                     .padding(Theme.Space.edge)
             }
-            .navigationPageChrome()
-            .navigationTitle("Все разделы")
-            .navigationBarTitleDisplayMode(.inline)
+            .bandChrome(Text("Все разделы"))
         case .expenses: expensesPage
         case .expensesJournal: EnergyJournalPage()
         case .expensesSettings: EnergySettingsPage()
@@ -457,14 +443,11 @@ struct TripStatsSheet: View {
                                       { coord, name in dismiss(); route(coord, name) }
                                   },
                                   onOpenPass: { push(.pass(trip: id, pass: $0.id)) })
-                    .navigationTitle(Formatting.tripTitle(record.startedAt))
-                    .navigationBarTitleDisplayMode(.inline)
             }
         case .iconGallery:
             #if DEBUG
             ItogiIconGallery()
-                .navigationTitle(Text(verbatim: "Значки «Итогов»"))
-                .navigationBarTitleDisplayMode(.inline)
+                .bandChrome(Text(verbatim: "Значки «Итогов»"))
             #else
             EmptyView()
             #endif

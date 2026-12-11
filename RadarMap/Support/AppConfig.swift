@@ -633,6 +633,14 @@ nonisolated enum AppConfig {
     static let familiarMinPasses = 6
     /// За какое окно смотрим историю.
     static let familiarWindowDays = 30
+    /// Спокойные проезды — в стольких разных днях: шесть кругов за один вечер — не привычка.
+    static let familiarMinDays = 3
+    /// Запас до лимита, при котором проезд спокойный; выше (до штрафа) — впритык, тишину не покупает.
+    static let familiarHeadroomKmh: Double = 2
+    /// Доля проездов впритык, выше которой камера своей не становится.
+    static let familiarMaxTightShare = 0.25
+    /// Проезд записан дальше этого от нынешней точки камеры — её перенесли, проезд не в счёт.
+    static let familiarMovedMeters: CLLocationDistance = 25
 
     // MARK: - Догадка о направлении камеры (CameraAim)
 
@@ -815,6 +823,26 @@ nonisolated enum AppConfig {
 
     /// Окно истории для обучения местам.
     nonisolated static let placeLearningWindowDays = 30
+    /// Смена работы: новое место вытесняет прежнее, когда за последние
+    /// `placeShiftRecentDays` на нём набралось `placeShiftMinDays` рабочих
+    /// дней, а на прежнем — ни одного. Без правила старая работа держалась
+    /// около двух недель, пока её визиты не выходили из окна. Для дома правила
+    /// нет: две недели на даче сделали бы дачу «домом» как раз к дороге назад.
+    nonisolated static let placeShiftRecentDays = 14
+    nonisolated static let placeShiftMinDays = 5
+    /// …и считаются только дни, когда машина простояла там рабочий день:
+    /// утренний заезд в лагерь с ребёнком в отпуске — не новая работа.
+    nonisolated static let placeShiftMinStayHours: Double = 4
+    /// С этого числа разных дней место на странице «Приложение учится» —
+    /// «выучено уверенно», раньше — «пока догадка».
+    nonisolated static let placeConfidentDays = 10
+    /// Сколько выученных точек закрывать от пробок (дом, работа, дача, второе
+    /// место по распорядку): защищаем больше, чем подсказываем.
+    nonisolated static let placePrivateZonesMax = 6
+    /// «На работу» и вне утра 5–12 — в окне вокруг своего обычного выезда
+    /// (вторая смена, вечерняя смена): за 90 мин до и 60 мин после.
+    nonisolated static let placeWorkWindowBeforeMinutes = 90
+    nonisolated static let placeWorkWindowAfterMinutes = 60
 
     // MARK: - Стоянка (Standstill)
 
@@ -1075,6 +1103,15 @@ nonisolated enum AppConfig {
     /// Окно-совет — если в нём быстрее обычного хотя бы две поездки из трёх:
     /// одна удачная рядом с обычной — не закономерность.
     nonisolated static let commuteBucketFasterShare = 2.0 / 3
+    /// День недели «знаем» с трёх наблюдений (дат на неделях, где вообще
+    /// ездили); «ездят» — в половине таких дат и чаще.
+    nonisolated static let commuteDayMinObserved = 3
+    nonisolated static let commuteDayShare = 0.5
+    /// «По пятницам дольше»: от трёх поездок дня, медиана дальше 5 мин от
+    /// «обычно», и в ту же сторону — две поездки дня из трёх.
+    nonisolated static let commuteWeekdayMinTrips = 3
+    nonisolated static let commuteWeekdayNoticeableSeconds: TimeInterval = 5 * 60
+    nonisolated static let commuteWeekdayConsistentShare = 2.0 / 3
 
     // MARK: Профиль дороги по участкам (CommuteProfile, «призрак»)
     /// Короче — не дорога на работу, а переезд через двор.
@@ -1676,6 +1713,12 @@ nonisolated enum AppConfig {
     nonisolated static let tripodHabitLeadTravelSeconds: Double = 25
     nonisolated static let tripodHabitWarnMinMeters: CLLocationDistance = 350
     nonisolated static let tripodHabitWarnMaxMeters: CLLocationDistance = 800
+    /// Фразу о месте слышали в стольких разных днях — дальше без превышения молчим: место водитель знает.
+    nonisolated static let tripodHabitQuietAfterDays = 3
+    /// Окно, в котором считаем эти дни; старше — забыто, и место снова напомнит о себе.
+    nonisolated static let tripodHabitQuietWindowDays = 14
+    /// Потолок записей «слышал» на диске.
+    nonisolated static let tripodHabitHeardMax = 300
     /// «Стоит»/«Уже нет» в карточке — не дальше этого от отметки.
     static let tripodCardVoteMeters: CLLocationDistance = 1000
 
@@ -2042,11 +2085,39 @@ nonisolated enum AppConfig {
     /// (от 200 м) — 400 м и больше. Мимо линии (дальше `rerouteDriftMeters`)
     /// остаток не спрашиваем (ArrivalReached).
     static let arrivalNearRemainingMeters: CLLocationDistance = 350
-    /// «Проехали финиш по линии»: осталось меньше этого по маршруту И до
-    /// цели не дальше `arrivalPassedRadiusMeters` — парковка чуть в стороне,
-    /// фикс не попал в малый радиус, а маршрут выполнен.
+    /// «Линия кончилась»: осталось меньше этого по маршруту И до цели не
+    /// дальше `arrivalPassedRadiusMeters` — начало последних метров, с 11.12
+    /// не прибытие: линия у бордюра, цель во дворе (ArrivalPhase).
     static let arrivalPassedRemainingMeters: CLLocationDistance = 80
     static let arrivalPassedRadiusMeters: CLLocationDistance = 250
+    /// Зона цели: ближе этого — последние метры (если по линии не дальше
+    /// `arrivalZoneAlongMeters`), и здесь признак парковки — уже прибытие.
+    static let arrivalZoneMeters: CLLocationDistance = 300
+    static let arrivalZoneAlongMeters: CLLocationDistance = 500
+    /// Последние метры кончаются, только когда уехали дальше этого — гистерезис к зоне.
+    static let arrivalZoneLeaveMeters: CLLocationDistance = 450
+    /// Удалились от ближайшей точки к цели на столько на ходу — «проехали цель».
+    static let arrivalPassedMarginMeters: CLLocationDistance = 60
+    /// Цель — Дом или Работа: в этих метрах от неё стоянки `arrivalKnownPlaceStandSeconds` хватает.
+    static let arrivalKnownPlaceMeters: CLLocationDistance = 150
+    static let arrivalKnownPlaceStandSeconds: TimeInterval = 120
+    /// «Ещё не приехал»: прибытие у точки — только на столько ближе, чем было, но не ближе минимума.
+    static let arrivalResumeCloserMeters: CLLocationDistance = 25
+    static let arrivalResumeMinMeters: CLLocationDistance = 15
+    /// Память стоянки у целей (ArrivalMemory): целей не больше, мест у цели не больше.
+    static let arrivalMemoryMaxTargets = 50
+    static let arrivalMemoryMaxSpots = 4
+    /// Та же цель — ближе этого; то же место стоянки — ближе этого; стоянка дальше от цели — не про неё.
+    static let arrivalMemoryTargetMeters: CLLocationDistance = 150
+    static let arrivalMemorySpotMeters: CLLocationDistance = 40
+    static let arrivalMemoryMaxDistanceMeters: CLLocationDistance = 300
+    /// Вести к месту — от двух визитов и веса не ниже этого; ближе `arrivalMemoryMinGapMeters` к цели — незачем.
+    static let arrivalMemoryMinVisits = 2
+    static let arrivalMemoryMinWeight: Double = 1.2
+    static let arrivalMemoryMinGapMeters: CLLocationDistance = 40
+    /// Вес визита вдвое меньше через столько дней; ниже `arrivalMemoryForgetWeight` — место забыто.
+    static let arrivalMemoryHalfLifeDays: Double = 60
+    static let arrivalMemoryForgetWeight: Double = 0.1
     /// У цели мимо линии (подъехали двором) — прибытие только не быстрее
     /// этого и столько фиксов подряд: соседняя улица на 40 км/ч и одиночный
     /// скачок GPS не завершают (план 03.12, 2.3).
@@ -2080,10 +2151,10 @@ nonisolated enum AppConfig {
     /// Автоконец поездки (CoreMotion, обрыв связи с машиной) — прибытие,
     /// только если по линии осталось не больше этого (план 03.12, 2.2).
     static let arrivalOnTripEndAlongMeters: CLLocationDistance = 150
-    /// Приехали к цели и стоим столько — поездка закрывается сама
-    /// (ArrivalFinish). Полторы минуты: дольше красного светофора у самой
-    /// цели; ожидание пассажира дольше этого склейка вернёт в ту же поездку.
-    static let arrivalAutoFinishSeconds: TimeInterval = 90
+    /// Стоим у цели столько без других признаков — прибытие в зоне
+    /// (ArrivalPhase) и закрытие поездки (ArrivalFinish). Четыре минуты, а не
+    /// полторы (до 11.12): шлагбаум, очередь на въезд и поиск места дольше.
+    static let arrivalAutoFinishSeconds: TimeInterval = 240
     /// «У цели» для автозакрытия: до точки цели или до точки, где сработало
     /// прибытие. Дальше — уехали, прибытие кончилось.
     static let arrivalAutoFinishRadiusMeters: CLLocationDistance = 150
@@ -4012,6 +4083,24 @@ nonisolated enum AppConfig {
     static let parkedCarReachedMeters = 30.0
     /// Через трое суток точку забываем: машину за это время двигали.
     static let parkedCarMaxAgeSeconds: TimeInterval = 3 * 24 * 3600
+    /// Грубый фикс езды не затирает точный, пришедший не раньше стольких
+    /// секунд: на въезде в паркинг и под здание GPS грубеет на последних
+    /// 100–150 м (20 км/ч × 30 с ≈ 170 м) — дольше точка уже не машины.
+    static let parkedCarPreciseHoldSeconds: TimeInterval = 30
+    /// У Дома и Работы ближе этого не паркуем: машина там на своём месте.
+    /// Адрес из поиска — подъезд, а стоянка бывает во дворе и через дом.
+    static let parkedCarOwnPlaceMeters = 200.0
+    /// «Рядом с машиной» для съезда: в паркинге GPS ошибается на десятки
+    /// метров, 30 м возвращения там не набрать.
+    static let parkedCarNearMeters = 100.0
+    /// Отметка «были рядом» обновляется не чаще: точка пишется на диск.
+    static let parkedCarNearStepSeconds: TimeInterval = 60
+    /// Скорость, на которой мы точно в машине, а не пешком или бегом
+    /// (спидометр сглажен, но запас от бега — вдвое).
+    static let parkedCarDriveOffKmh = 20.0
+    /// Были у машины не раньше этого и едем — уехали на ней: дойти до машины
+    /// в паркинге, сесть и выехать — минуты. Дольше — скорее такси мимо.
+    static let parkedCarDriveOffWindowSeconds: TimeInterval = 300
 
     // MARK: - Проверить штрафы (FineCheck, 12б.8)
 

@@ -5,7 +5,8 @@
 //  Хвост до двери (план 03.12, 2.5): линия кончилась дальше
 //  `arrivalDoorGapMeters` от выбранной точки — после прибытия флаг цели и
 //  пунктир от конца линии остаются, пока не встанем у цели или не уедем на
-//  `arrivalDoorLeaveMeters`. Сторона цели — по векторному произведению курса
+//  `arrivalDoorLeaveMeters`. В последних метрах (ArrivalPhase) — карточка и
+//  голос «Цель справа, 120 метров». Сторона цели — по векторному произведению курса
 //  и вектора на цель. Чистая логика, ArrivalDoorTests.
 //
 
@@ -52,6 +53,30 @@ nonisolated struct ArrivalDoor: Sendable {
         case .left: return String(localized: "Вы рядом, цель слева")
         case nil: return String(localized: "Вы прибыли")
         }
+    }
+
+    /// Карточка манёвра в последних метрах (телефон и CarPlay).
+    static func approachText(_ side: Side?) -> String {
+        switch side {
+        case .right: return String(localized: "Цель справа")
+        case .left: return String(localized: "Цель слева")
+        case nil: return String(localized: "Цель рядом")
+        }
+    }
+
+    /// Голос на входе в последние метры: «Цель справа, 120 метров».
+    static func approachPhrase(_ side: Side?, meters: CLLocationDistance) -> String {
+        let spoken = spokenMeters(meters)
+        switch side {
+        case .right: return String(format: String(localized: "Цель справа, %lld метров"), spoken)
+        case .left: return String(format: String(localized: "Цель слева, %lld метров"), spoken)
+        case nil: return String(format: String(localized: "До цели %lld метров"), spoken)
+        }
+    }
+
+    /// Десятками и не меньше десяти: все числа на ноль — «метров» без склонений.
+    static func spokenMeters(_ meters: CLLocationDistance) -> Int {
+        max(10, Int((meters / 10).rounded()) * 10)
     }
 
     private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {

@@ -70,8 +70,6 @@ extension TripStatsSheet {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("Расходы")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Расходы"))
     }
 }

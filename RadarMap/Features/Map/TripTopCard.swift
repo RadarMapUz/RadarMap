@@ -221,7 +221,7 @@ private struct TripCameraBlock: View {
         let alerting = NearestCameraReadout.isAlerting(distance: distance, radius: radius,
                                                        positionCoarse: location.isPositionCoarse,
                                                        approaching: location.isApproachingCamera)
-        let familiar = location.familiarCameraIDs.contains(camera.id)
+        let familiar = location.isQuietFamiliar(camera.id)
         // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
         _ = env.cameras.liveLookRevision
         let now = Date()

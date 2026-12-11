@@ -88,10 +88,8 @@ struct ArchiveTripsPage: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
+        .bandChrome(Text("Поездки"))
         .onAppear { env.usage.noteScreen("allTrips") }
-        .navigationTitle("Поездки")
-        .navigationBarTitleDisplayMode(.inline)
         // Группировка — на смену истории или фильтра, не в body.
         .task(id: Key(revision: env.trip.dataRevision, onlyFined: onlyFined)) {
             let grouped = TripArchive.months(env.trip.history, onlyFined: onlyFined)

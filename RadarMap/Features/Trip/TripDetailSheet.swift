@@ -284,7 +284,7 @@ struct TripDetailContent: View {
     /// Открыто из разбора рейтинга — показываем, что поездка отняла у периода.
     var rating: TripRatingContext? = nil
     var onRoute: ((CLLocationCoordinate2D, String) -> Void)? = nil
-    /// Закрытие модального листа: задано — рисуем общую шапку `SheetHeader`.
+    /// Закрытие модального листа: задано — «Готово» в шапке, иначе «назад».
     var onClose: (() -> Void)? = nil
     /// Тап по камере: лист показывает карту проезда, стек — толкает её
     /// следующим уровнем.
@@ -302,7 +302,7 @@ struct TripDetailContent: View {
 
     var body: some View {
         let items = penalties
-        let scroll = ScrollView {
+        ScrollView {
             ScrollViewReader { proxy in
             VStack(spacing: Theme.Space.edge) {
                 factsHeader
@@ -336,27 +336,9 @@ struct TripDetailContent: View {
             #endif
             }
         }
-        Group {
-            if let onClose {
-                VStack(alignment: .leading, spacing: 0) {
-                    SheetHeader(title: Text(Formatting.tripTitle(record.startedAt)), onClose: onClose) {
-                        headerShareControl
-                    }
-                    .sheetHeaderPadding()
-                    scroll
-                }
-                .background(Theme.background)
-                .navigationTitle(Formatting.tripTitle(record.startedAt))
-                .toolbar(.hidden, for: .navigationBar)
-            } else {
-                scroll
-                    .navigationPageChrome()
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            toolbarShareControl
-                        }
-                    }
-            }
+        .bandChrome(Text(Formatting.tripTitle(record.startedAt)),
+                    nav: onClose.map { close in BandNav.done(close) } ?? .back) {
+            shareControl
         }
         #if DEBUG
         .onAppear {
@@ -373,44 +355,18 @@ struct TripDetailContent: View {
         }
     }
 
-    @ViewBuilder private var toolbarShareControl: some View {
+    @ViewBuilder private var shareControl: some View {
         // Карточка — для людей, GPX — для разбора видео регистратора
         // и редакторов OSM. Трек уходит с телефона только так, руками.
         if record.hasTrack, env.showsCarLog(.export) {
             Menu {
                 shareMenuItems
             } label: {
-                Image(systemName: Icon.export)
+                BandIconLabel(systemName: Icon.export)
             }
             .accessibilityLabel(Text("Поделиться поездкой"))
         } else {
-            Button { share() } label: {
-                Image(systemName: Icon.export)
-            }
-            .accessibilityLabel(Text("Поделиться поездкой"))
-        }
-    }
-
-    @ViewBuilder private var headerShareControl: some View {
-        if record.hasTrack, env.showsCarLog(.export) {
-            Menu {
-                shareMenuItems
-            } label: {
-                Image(systemName: Icon.export)
-                    .font(.ui(19, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .tapTarget()
-            }
-            .accessibilityLabel(Text("Поделиться поездкой"))
-        } else {
-            Button { share() } label: {
-                Image(systemName: Icon.export)
-                    .font(.ui(19, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .tapTarget()
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel(Text("Поделиться поездкой"))
+            BandIconButton(systemName: Icon.export, label: "Поделиться поездкой") { share() }
         }
     }
 

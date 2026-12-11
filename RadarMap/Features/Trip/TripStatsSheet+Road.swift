@@ -63,10 +63,8 @@ struct RoadHabitPage: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle(Text(kind == .jams ? String(localized: "Пробки")
-                                            : String(localized: "Скорость вне камер")))
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text(kind == .jams ? String(localized: "Пробки")
+                                       : String(localized: "Скорость вне камер")))
         .task(id: payload.periodTitle) {
             named = nil
             await loadStreets()

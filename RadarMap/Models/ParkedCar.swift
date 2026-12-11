@@ -22,7 +22,15 @@
 //    * показ — когда отошли ≥ 150 м и прошло ≥ 2 мин: у подъезда стрелка на
 //      машину в десяти метрах — шум;
 //    * сброс — подошли к машине (≤ 30 м) ПОСЛЕ того, как отходили: сразу
-//      после парковки человек и так стоит рядом; или прошло трое суток.
+//      после парковки человек и так стоит рядом; или прошло трое суток;
+//    * въезд в паркинг и под землю: GPS там грубеет на последних метрах, и
+//      грубый фикс не затирает точный, если пришёл вслед за ним (≤ 30 с) —
+//      иначе метки не было ровно там, где машину ищут дольше всего;
+//    * у дома и работы не паркует: там машина стоит на своём месте, а
+//      «Машина · 400 м» по дороге в магазин — шум;
+//    * уехали на ней без поездки (ручной режим, поздний автостарт): были у
+//      машины недавно и едем на скорости машины — метка снимается, иначе
+//      «Машина · 2 км» ехала бы вместе с ней.
 //
 //  Точка живёт только на телефоне (Storage), на сервер не уходит.
 //
@@ -37,6 +45,9 @@ nonisolated struct ParkedCar: Codable, Equatable, Sendable {
     /// Отходили ли от машины дальше порога показа: только после этого
     /// «подошли на 30 м» значит «вернулись к машине».
     var hasLeft: Bool = false
+    /// Когда последний раз были рядом с машиной (≤ `parkedCarNearMeters`);
+    /// nil — с парковки не были. Optional: точки старых сборок (правило 18).
+    var nearAt: Date? = nil
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: lat, longitude: lon)
@@ -49,6 +60,9 @@ nonisolated struct ParkedCar: Codable, Equatable, Sendable {
         let lat: Double
         let lon: Double
         let accuracy: Double
+        let at: Date
+
+        var isPrecise: Bool { accuracy > 0 && accuracy <= AppConfig.parkedCarMaxAccuracyMeters }
     }
 
     /// Фикс годится в «последнюю точку езды»: скорость выше пешей и бега.
@@ -56,15 +70,29 @@ nonisolated struct ParkedCar: Codable, Equatable, Sendable {
         speedKmh >= AppConfig.parkedCarDrivingKmh
     }
 
+    /// Новая «последняя точка езды». Грубый фикс сразу после точного — это
+    /// въезд в паркинг или под здание, а не другое место: держим точный.
+    /// Грубая езда дольше `parkedCarPreciseHoldSeconds` — где машина, уже
+    /// неизвестно, и парковки не будет.
+    static func driven(previous: Fix?, next: Fix) -> Fix {
+        guard !next.isPrecise, let previous, previous.isPrecise,
+              next.at.timeIntervalSince(previous.at) <= AppConfig.parkedCarPreciseHoldSeconds else { return next }
+        return previous
+    }
+
     /// Машина встала: конец поездки за рулём при точной последней точке езды.
     /// `speedKmh` — спидометр в момент конца: «Стоп» рукой (или Siri) на ходу —
     /// не парковка, машина едет дальше вместе с человеком, и точка «последней
     /// езды» — место нажатия. Через две минуты капсула звала бы назад к нему,
     /// а после настоящей парковки без поездки — в чужой квартал (ревью 14.1).
-    static func park(lastDriven: Fix?, asPassenger: Bool, speedKmh: Double = 0, now: Date) -> ParkedCar? {
-        guard !asPassenger, !isDriving(speedKmh: speedKmh), let fix = lastDriven,
-              fix.accuracy > 0, fix.accuracy <= AppConfig.parkedCarMaxAccuracyMeters else { return nil }
-        return ParkedCar(lat: fix.lat, lon: fix.lon, parkedAt: now)
+    /// `ownPlaces` — Дом и Работа (заданные и выученные): там машина на своём месте.
+    static func park(lastDriven: Fix?, asPassenger: Bool, speedKmh: Double = 0,
+                     ownPlaces: [CLLocationCoordinate2D] = [], now: Date) -> ParkedCar? {
+        guard !asPassenger, !isDriving(speedKmh: speedKmh), let fix = lastDriven, fix.isPrecise else { return nil }
+        let atOwnPlace = ownPlaces.contains {
+            GeoMath.fastDistance(fix.lat, fix.lon, $0.latitude, $0.longitude) <= AppConfig.parkedCarOwnPlaceMeters
+        }
+        return atOwnPlace ? nil : ParkedCar(lat: fix.lat, lon: fix.lon, parkedAt: now)
     }
 
     /// Что показать сейчас.
@@ -74,19 +102,32 @@ nonisolated struct ParkedCar: Codable, Equatable, Sendable {
         case hidden(recheckIn: TimeInterval?)
         /// Показать: расстояние и азимут от нас на машину (0–360°, от севера).
         case shown(meters: Double, bearing: Double)
-        /// Точку пора забыть: вернулись к машине или прошло трое суток.
+        /// Точку пора забыть: вернулись к машине, уехали на ней или прошло трое суток.
         case expired
     }
 
-    /// Решение по нашей позиции. Мутирует только `hasLeft` — вызывающий
-    /// сохраняет точку, если она изменилась.
-    mutating func update(here: CLLocationCoordinate2D?, now: Date) -> State {
+    /// Решение по нашей позиции. Мутирует только `hasLeft` и `nearAt` —
+    /// вызывающий сохраняет точку, если она изменилась. `speedKmh` —
+    /// спидометр на этом фиксе: по нему видно, что уехали на машине.
+    mutating func update(here: CLLocationCoordinate2D?, speedKmh: Double = 0, now: Date) -> State {
         let age = now.timeIntervalSince(parkedAt)
         if age >= AppConfig.parkedCarMaxAgeSeconds { return .expired }
         guard let here else { return .hidden(recheckIn: nil) }
         let meters = GeoMath.fastDistance(here.latitude, here.longitude, lat, lon)
         if meters >= AppConfig.parkedCarShowMeters { hasLeft = true }
         if hasLeft, meters <= AppConfig.parkedCarReachedMeters { return .expired }
+        // В паркинге GPS до 30 м не дотягивает — «подошли» не случается, а
+        // выезжаем уже на скорости. Решаем по «были рядом» ДО этого фикса:
+        // такси, проезжающее мимо машины, само себе «рядом» не засчитывает.
+        if speedKmh >= AppConfig.parkedCarDriveOffKmh,
+           now.timeIntervalSince(nearAt ?? parkedAt) <= AppConfig.parkedCarDriveOffWindowSeconds {
+            return .expired
+        }
+        // «Были рядом» — только пешком; ступенью: точка пишется на диск при каждой смене.
+        if meters <= AppConfig.parkedCarNearMeters, speedKmh < AppConfig.parkedCarDrivingKmh,
+           now.timeIntervalSince(nearAt ?? .distantPast) >= AppConfig.parkedCarNearStepSeconds {
+            nearAt = now
+        }
         guard meters >= AppConfig.parkedCarShowMeters else { return .hidden(recheckIn: nil) }
         let wait = AppConfig.parkedCarShowAfterSeconds - age
         guard wait <= 0 else { return .hidden(recheckIn: wait) }

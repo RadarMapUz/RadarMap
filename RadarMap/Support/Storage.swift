@@ -59,6 +59,9 @@ enum Storage {
         case alwaysAccessAsked      // окно повышения до «Всегда» уже запрашивали (LocationAccessStep, 40D)
         case alwaysPromptDeferred   // «Позже» на шаге «Всегда» в онбординге: само не просим, только с баннера карты
         case rejectedLearnedPlaces  // догадки Дом/Работа, которые отвергли «Это не мой дом» (FrequentPlaces)
+        case familiarForgottenAt    // «Забыть» знакомые камеры: проезды раньше не в счёт
+        case commuteForgottenAt     // «Забыть» дорогу дом — работа: поездки раньше не в счёт
+        case arrivalMemory          // где обычно встают у целей (ArrivalMemory, только на телефоне)
         case offlineOfferAnswered   // на предложение «скачать карту области» ответили (любой ответ; до 09.11 — одно на жизнь)
         case offlineOfferRegions    // области, по которым на предложение уже ответили (id через запятую)
         case mergeSuggestDismissedID // id поездки, для которой «Объединить?» отклонили

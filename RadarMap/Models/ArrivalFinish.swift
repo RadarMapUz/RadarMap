@@ -15,13 +15,17 @@
 //  Пока водитель не вышел, автостоп не наступает; в режиме «Ручной» его нет
 //  вовсе.
 //
-//  Здесь — когда закрывать поездку самим. После прибытия к цели маршрута:
-//    * машина стоит у цели (или у точки, где сработало прибытие) не меньше
-//      `arrivalAutoFinishSeconds` — припарковались;
-//    * или CarPlay отключился, пока стоим у цели — заглушили машину.
+//  Здесь — когда закрывать поездку самим. После прибытия к цели маршрута —
+//  по признакам парковки с весами (план 11.12: шлагбаум, очередь на въезд,
+//  поиск места дольше полутора минут закрывали поездку до парковки):
+//    * вышли из машины (CoreMotion «пешком») или заглушили её (CarPlay или
+//      магнитола отключились) — сразу;
+//    * само прибытие уже доказало стоянку (ArrivalPhase.Reason.provesParking) — сразу;
+//    * просто стоим у цели (или у точки прибытия) — `arrivalAutoFinishSeconds`.
 //  Никогда — на ходу, вдали от цели (уехали дальше — прибытие уже не про
-//  эту поездку) и если водитель поставил новую цель. И только в режимах
-//  со стартом по движению: закрытую поездку там поднимет автостарт, если
+//  эту поездку), если водитель поставил новую цель, и в смене таксиста: у
+//  цели заказа высаживают пассажира, а поездку закроет обычный автостоп.
+//  И только в режимах со стартом по движению: закрытую поездку там поднимет автостарт, если
 //  поехали дальше (и склейка вернёт её в ту же запись), а в «Ручном» её
 //  продолжение не записалось бы вовсе.
 //
@@ -50,12 +54,15 @@ nonisolated enum ArrivalFinish {
         let at: Date
         /// Цель маршрута.
         let destination: Point?
-        /// Где была машина, когда сработало прибытие: «проехали финиш по
-        /// линии» срабатывает и в 250 м от точки цели (цель внутри квартала).
+        /// Где была машина, когда сработало прибытие: признак парковки
+        /// снимает маршрут и в 300 м от точки цели (цель внутри квартала).
         let point: Point?
-        /// CarPlay отключился уже после прибытия. Защёлка: отключили, пока
-        /// ещё катились по парковке, — встанем, и поездка закроется сразу.
-        var carPlayDisconnected = false
+        /// Прибытие само доказало стоянку (вышли, заглушили, долго стояли).
+        var provenParking = false
+        /// CarPlay или магнитола отключились уже после прибытия. Защёлка:
+        /// отключили, пока ещё катились по парковке, — встанем, и поездка
+        /// закроется сразу.
+        var carDisconnected = false
     }
 
     /// Всё, что известно о машине сейчас.
@@ -73,13 +80,19 @@ nonisolated enum ArrivalFinish {
         let lastMovementAt: Date
         /// Где машина сейчас; nil — позиции нет.
         let here: Point?
+        /// CoreMotion: пешком, не в машине.
+        var outOfCar = false
+        /// Режим «Работаю водителем».
+        var workDriver = false
     }
 
     enum Reason: String, Equatable, Sendable {
-        /// Простояли у цели `arrivalAutoFinishSeconds`.
+        /// Простояли у цели `arrivalAutoFinishSeconds` или прибытие уже это доказало.
         case parked
-        /// CarPlay отключился у цели.
-        case carPlayDisconnected
+        /// CarPlay или магнитола отключились у цели.
+        case carDisconnected
+        /// Вышли из машины у цели.
+        case leftCar
     }
 
     enum Decision: Equatable, Sendable {
@@ -98,6 +111,8 @@ nonisolated enum ArrivalFinish {
         // В «Ручном» поездку открывает и закрывает только человек: закрытую
         // нами поездку там не поднял бы никто, и дорога дальше пропала бы.
         guard s.startsByItself else { return .drop }
+        // Смена таксиста: у цели заказа — высадка, а не конец пути.
+        guard !s.workDriver else { return .drop }
         // Новая цель — едем дальше, это уже другое ведение.
         guard !s.hasNewRoute else { return .drop }
         // Без позиции «у цели» не доказано — ждём фикса или таймера.
@@ -111,9 +126,13 @@ nonisolated enum ArrivalFinish {
         guard s.speedKmh < AppConfig.movementSeenSpeedKmh else {
             return .wait(recheckIn: AppConfig.arrivalAutoFinishSeconds)
         }
-        if s.arrival.carPlayDisconnected { return .finish(.carPlayDisconnected) }
+        if s.outOfCar { return .finish(.leftCar) }
+        if s.arrival.carDisconnected { return .finish(.carDisconnected) }
         // Стоим с прибытия или с последнего движения после него.
         let parked = s.now.timeIntervalSince(max(s.arrival.at, s.lastMovementAt))
+        // Прибытие по стоянке уже отсчитало своё — второй раз не ждём; но
+        // тронулись после него — снова обычный срок.
+        if s.arrival.provenParking, s.lastMovementAt <= s.arrival.at { return .finish(.parked) }
         if parked >= AppConfig.arrivalAutoFinishSeconds { return .finish(.parked) }
         return .wait(recheckIn: max(1, AppConfig.arrivalAutoFinishSeconds - parked))
     }

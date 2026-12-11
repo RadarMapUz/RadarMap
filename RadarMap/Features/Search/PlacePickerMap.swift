@@ -153,16 +153,7 @@ struct PlacePickerMap: View {
                 panel
             }
             .background(Theme.surface.ignoresSafeArea())
-            .toolbarBackground(Theme.background, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
-                        .disabled(isSaving)
-                }
-            }
+            .bandChrome(navigationTitle, nav: .cancel { if !isSaving { dismiss() } })
         }
         .sheetChrome()
         .onAppear {

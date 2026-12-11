@@ -15,6 +15,10 @@
 //  отправить на сервер дом и работу человека, которых он не просил строить.
 //  Время с пробками он увидит, нажав «Поехали».
 //
+//  Свой распорядок (`FrequentPlaces.Routine`) — суббота шестидневки, пятница
+//  удалёнки, выезд второй смены — сверх часов по умолчанию; праздник не
+//  рабочий день и без него.
+//
 //  Пока своих поездок меньше трёх, «обычно» берётся у водителей (8.8.16):
 //  своя линия пути, сложенная на телефоне с обычными скоростями чужих
 //  поездок в этот час (TypicalTraffic) — «обычно ~35 мин (по водителям)».
@@ -107,11 +111,14 @@ struct DestinationGuess: Equatable {
     ///   - usual: медиана поездок по направлению (Commute), nil — нет данных.
     ///   - crowd: обычное время по водителям (8.8.16); берётся, только если
     ///     своего `usual` нет.
+    ///   - routine: свой распорядок работы (`FrequentPlaces.Routine(commute:)`):
+    ///     суббота шестидневки, пятница удалёнки, выезд второй смены.
     static func make(learned: [FrequentPlaces.Place],
                      manual: (FrequentPlaces.Kind) -> SavedPlace?,
                      usual: (Commute.Direction) -> TimeInterval?,
                      crowd: (Commute.Direction) -> TimeInterval? = { _ in nil },
                      estimate: (Commute.Direction) -> CommuteEstimate.Estimate? = { _ in nil },
+                     routine: FrequentPlaces.Routine? = nil,
                      from coordinate: CLLocationCoordinate2D?,
                      now: Date,
                      calendar: Calendar = .current) -> DestinationGuess? {
@@ -122,8 +129,8 @@ struct DestinationGuess: Equatable {
             places.append(FrequentPlaces.Place(kind: kind, lat: place.lat, lon: place.lon,
                                                days: AppConfig.placeMinDistinctDays))
         }
-        guard let place = FrequentPlaces.suggestion(places: places, from: coordinate,
-                                                    now: now, calendar: calendar) else { return nil }
+        guard let place = FrequentPlaces.suggestion(places: places, from: coordinate, now: now,
+                                                    routine: routine, calendar: calendar) else { return nil }
         let direction: Commute.Direction = place.kind == .work ? .toWork : .toHome
         let typical = usual(direction)
         // «Сейчас» — только от начала этой дороги: у дома, если едем на работу,

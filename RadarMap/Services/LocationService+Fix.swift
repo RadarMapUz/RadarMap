@@ -477,9 +477,10 @@ extension LocationService {
         // Live Activity — только в поездке (условие внутри).
         refreshLiveActivity()
         pushWatch()
-        // Приехали к цели — стоим у неё достаточно, и поездка закроется сама
-        // (ArrivalFinish). Последним в тике: закрытая посреди тика поездка
-        // оставила бы его хвост работать по уже закрытой.
+        // Последние метры — признаки парковки снимают маршрут (ArrivalPhase);
+        // приехали — поездка закроется сама (ArrivalFinish). Последним в тике:
+        // закрытая посреди тика поездка оставила бы его хвост работать по ней.
+        if route?.arrivalPhase == .lastMeters || routeParking != nil { checkRouteParking() }
         if arrivalWatch != nil { checkArrivalFinish() }
     }
 

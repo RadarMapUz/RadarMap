@@ -23,6 +23,8 @@ struct ItogiBarsChart: View {
 
     /// Час под пальцем: у дня выбор не меняет итог, только показывает значение.
     @State private var scrubbedHour: Date?
+    /// График в цветной шапке «Итогов»: белые столбики, жёлтые точки.
+    @Environment(\.onBand) private var onBand
 
     private let barMax: CGFloat = 72
 
@@ -97,13 +99,13 @@ struct ItogiBarsChart: View {
                 if isSelected, bar.km > 0 {
                     Text(Self.value(bar.km))
                         .font(ChartStyle.valueFont)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(onBand ? Theme.onAccentFill : Theme.accent)
                         .lineLimit(1)
                         .fixedSize()
                 } else if state == .empty, unit == .weekday {
                     Text(verbatim: "—")
                         .font(ChartStyle.valueFont)
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(onBand ? Theme.Band.inkMuted : Theme.textTertiary)
                 } else {
                     mark(bar)
                 }
@@ -174,17 +176,22 @@ struct ItogiBarsChart: View {
     }
 
     private func fill(_ isSelected: Bool) -> Color {
-        isSelected ? ChartStyle.selected : (anySelected ? ChartStyle.barMuted : ChartStyle.bar)
+        if onBand {
+            return isSelected ? Theme.onAccentFill : (anySelected ? Theme.Band.barMuted : Theme.Band.bar)
+        }
+        return isSelected ? ChartStyle.selected : (anySelected ? ChartStyle.barMuted : ChartStyle.bar)
     }
+
+    private var overInk: Color { onBand ? Theme.action : ChartStyle.over }
 
     /// Точка над столбиком: превышение у камеры — красная, «на грани» — полый
     /// красный кружок (штрафа нет, но это про камеру и скорость).
     @ViewBuilder private func mark(_ bar: DayBar) -> some View {
         if bar.overPasses > 0 {
-            Circle().fill(ChartStyle.over)
+            Circle().fill(overInk)
                 .frame(width: ChartStyle.markDiameter, height: ChartStyle.markDiameter)
         } else if bar.edgePasses > 0 {
-            Circle().strokeBorder(ChartStyle.over, lineWidth: 1.2)
+            Circle().strokeBorder(overInk, lineWidth: 1.2)
                 .frame(width: ChartStyle.markDiameter + 1, height: ChartStyle.markDiameter + 1)
         } else {
             Color.clear.frame(width: 1, height: 1)
@@ -197,8 +204,8 @@ struct ItogiBarsChart: View {
         let edge = bars.contains { $0.overPasses == 0 && $0.edgePasses > 0 }
         if over || edge {
             ChartLegend(items: [
-                over ? ChartLegendItem.dot(ChartStyle.over, String(localized: "штрафуемое превышение у камеры")) : nil,
-                edge ? ChartLegendItem.ring(ChartStyle.over, String(localized: "на грани: +2…5 км/ч, штрафа нет")) : nil,
+                over ? ChartLegendItem.dot(overInk, String(localized: "штрафуемое превышение у камеры")) : nil,
+                edge ? ChartLegendItem.ring(overInk, String(localized: "на грани: +2…5 км/ч, штрафа нет")) : nil,
             ].compactMap { $0 })
         }
     }
@@ -220,9 +227,7 @@ struct ItogiBarsChart: View {
                     let chosen = selected.map { Calendar.current.isDate($0, inSameDayAs: bar.day) } ?? false
                     Text(Self.weekday(bar.day))
                         .font(today || chosen ? .ui(12, .bold) : ChartStyle.axisFont)
-                        .foregroundStyle(chosen ? Theme.accent
-                                         : today ? Theme.textPrimary
-                                         : (state(of: bar) == .future ? ChartStyle.future : ChartStyle.axisColor))
+                        .foregroundStyle(axisInk(chosen: chosen, today: today, future: state(of: bar) == .future))
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -231,7 +236,7 @@ struct ItogiBarsChart: View {
                 ForEach(Array(bars.enumerated()), id: \.element.id) { index, bar in
                     Text(index % 7 == 0 ? "\(Calendar.current.component(.day, from: bar.day))" : "")
                         .font(ChartStyle.axisFont)
-                        .foregroundStyle(ChartStyle.axisColor)
+                        .foregroundStyle(onBand ? Theme.Band.ink : ChartStyle.axisColor)
                         .fixedSize()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -241,11 +246,18 @@ struct ItogiBarsChart: View {
                 ForEach(["00", "06", "12", "18", "24"], id: \.self) { hour in
                     Text(verbatim: hour)
                         .font(ChartStyle.axisFont)
-                        .foregroundStyle(ChartStyle.axisColor)
+                        .foregroundStyle(onBand ? Theme.Band.ink : ChartStyle.axisColor)
                     if hour != "24" { Spacer(minLength: 0) }
                 }
             }
         }
+    }
+
+    private func axisInk(chosen: Bool, today: Bool, future: Bool) -> Color {
+        if onBand {
+            return chosen || today ? Theme.onAccentFill : (future ? Theme.Band.inkMuted : Theme.Band.ink)
+        }
+        return chosen ? Theme.accent : today ? Theme.textPrimary : (future ? ChartStyle.future : ChartStyle.axisColor)
     }
 
     // MARK: - Подписи

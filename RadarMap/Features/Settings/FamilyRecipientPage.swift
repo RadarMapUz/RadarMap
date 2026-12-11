@@ -108,8 +108,7 @@ struct FamilyRecipientPage: View {
                 Button("Убрать", role: .destructive) { confirmRemove = true }
             }
         }
-        .settingsPage()
-        .navigationTitle(Text(verbatim: recipient.title))
+        .settingsPage(Text(verbatim: recipient.title))
         .sheet(item: $sharePayload) { payload in
             ActivityTextSheet(text: payload.text) { sent in
                 if sent { family.markSent(id) }

@@ -193,8 +193,7 @@ struct LicenseTextPage: View {
             .padding(.horizontal, Theme.Space.edge)
             .padding(.vertical, Theme.Space.inset)
         }
-        .settingsPage(nil)
-        .navigationTitle(Text(verbatim: license.name))
+        .settingsPage(Text(verbatim: license.name))
         .task {
             let license = license
             do {

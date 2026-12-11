@@ -25,7 +25,7 @@ struct FeedbackFormView: View {
     }
 
     var body: some View {
-        // Шапка — общая `SheetHeader` (дубль 22), «Отправить» — главной
+        // Шапка — общая `BandHeader` (дубль 22), «Отправить» — главной
         // кнопкой под полем, а не в строке навигации.
         SheetPage(title: Text("Написать разработчику"), close: .cross, onClose: close) {
             if state == .sent || state == .queued {

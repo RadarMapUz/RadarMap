@@ -26,8 +26,11 @@ struct ItogiPeriodHero<MapRow: View>: View {
     let dayFacts: (Date) -> (meters: Double, moving: TimeInterval, trips: Int, verdict: CameraVerdict?)
     @ViewBuilder var mapRow: MapRow
 
+    /// В цветной шапке (BandHero): без карточки, белым.
+    @Environment(\.onBand) private var onBand
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let stack = VStack(alignment: .leading, spacing: 0) {
             titleRow
             headline
                 .padding(.top, Theme.Space.tight)
@@ -37,8 +40,14 @@ struct ItogiPeriodHero<MapRow: View>: View {
             }
             mapRow
         }
-        .statCard()
+        if onBand {
+            stack
+        } else {
+            stack.statCard()
+        }
     }
+
+    private var secondary: Color { onBand ? Theme.Band.ink : Theme.textSecondary }
 
     // MARK: - Заголовок и чип дня
 
@@ -46,15 +55,12 @@ struct ItogiPeriodHero<MapRow: View>: View {
         HStack(spacing: Theme.Space.gap) {
             Text("Пробег")
                 .font(.ui(15, .semibold))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(secondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Theme.Space.gap)
             if let day = selectedDay {
-                ChoiceChip(title: LocalizedStringKey(Self.shortDay(day)), systemImage: "xmark", isSelected: true) {
-                    withMotion(Motion.standard) { selectedDay = nil }
-                }
-                .accessibilityLabel(Text(String(format: String(localized: "%@. Снять выбор дня"),
-                                                Formatting.dayTitle(day))))
+                dayChip(day)
+                    .transition(.scale(scale: 0.8, anchor: .trailing).combined(with: .opacity))
             }
         }
         .frame(minHeight: Theme.controlSize)
@@ -74,17 +80,18 @@ struct ItogiPeriodHero<MapRow: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
                 Text(parts.number)
                     .font(.numeral(TypeRole.hero, .bold))
-                    .foregroundStyle(selectedDay == nil ? Theme.textPrimary : Theme.accent)
+                    .foregroundStyle(onBand ? Theme.onAccentFill
+                                     : (selectedDay == nil ? Theme.textPrimary : Theme.accent))
                     .contentTransition(.numericText())
                 Text(parts.unit)
                     .font(.ui(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(secondary)
             }
             .motionAnimation(Motion.quick, value: meters)
             .accessibilityElement(children: .combine)
             Text(Self.factsLine(moving: moving, count: count))
                 .font(.ui(15))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let verdict {
                 ItogiVerdictLine(verdict: verdict)
@@ -93,9 +100,38 @@ struct ItogiPeriodHero<MapRow: View>: View {
             if selectedDay != nil {
                 Text(totalLine)
                     .font(.ui(15))
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(secondary)
             }
         }
+    }
+
+    /// «Чт, 3 дек ×» — единственный способ снять выбор дня. На цвете шапки —
+    /// белая плашка, иначе — чип выбора.
+    @ViewBuilder private func dayChip(_ day: Date) -> some View {
+        let clear = { withMotion(Motion.standard) { selectedDay = nil } }
+        Group {
+            if onBand {
+                Button(action: clear) {
+                    HStack(spacing: Theme.Space.tight) {
+                        Text(verbatim: Self.shortDay(day))
+                        Image(systemName: "xmark").font(.ui(12, .bold))
+                    }
+                    .font(.ui(15, .semibold))
+                    .foregroundStyle(Theme.Band.itogi)
+                    .padding(.horizontal, Theme.Space.inset)
+                    .frame(minHeight: Theme.controlSize - Theme.Space.gap)
+                    .background(Theme.onAccentFill,
+                                in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                    .tapTarget()
+                }
+                .buttonStyle(PressableStyle(.choice))
+            } else {
+                ChoiceChip(title: LocalizedStringKey(Self.shortDay(day)), systemImage: "xmark", isSelected: true,
+                           action: clear)
+            }
+        }
+        .accessibilityLabel(Text(String(format: String(localized: "%@. Снять выбор дня"),
+                                        Formatting.dayTitle(day))))
     }
 
     /// «3 ч 10 мин за рулём · 9 поездок» — одна запись на «Итоги», виджет и
@@ -132,11 +168,14 @@ struct ItogiPeriodHero<MapRow: View>: View {
 struct ItogiVerdictLine: View {
     let verdict: CameraVerdict
 
+    @Environment(\.onBand) private var onBand
+
     var body: some View {
-        let tint = verdict.isClean ? Theme.success : Theme.danger
+        let tint = onBand ? (verdict.isClean ? Theme.onAccentFill : Theme.action)
+                          : (verdict.isClean ? Theme.success : Theme.danger)
         Label {
             Text(verdict.title)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(onBand ? Theme.onAccentFill : Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: verdict.symbol)

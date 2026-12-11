@@ -32,9 +32,7 @@ struct ItogiCalendarPage: View {
         .defaultScrollAnchor(.bottom)
         .safeAreaInset(edge: .top, spacing: 0) { weekdays }
         .safeAreaInset(edge: .bottom, spacing: 0) { legend }
-        .navigationPageChrome()
-        .navigationTitle("Календарь")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Календарь"))
         .task(id: days) {
             months = ItogiCalendar.months(days: days, now: Date())
         }

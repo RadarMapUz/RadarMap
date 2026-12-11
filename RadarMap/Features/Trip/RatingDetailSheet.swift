@@ -82,21 +82,16 @@ struct RatingDetailSheet: View {
         Group {
             if pushed {
                 ratingScroll
-                    .navigationPageChrome()
-                    .navigationTitle(Text(ItogiHeroWords.ratingTitle(period)))
-                    .navigationBarTitleDisplayMode(.inline)
+                    .bandChrome(Text(ItogiHeroWords.ratingTitle(period)), tint: bandTint, cap: false)
                     .navigationDestination(for: RatingRoute.self) { destination($0) }
+                    .environment(\.bandTint, bandTint)
             } else {
                 NavigationStack(path: $localPath) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        SheetHeader(title: Text(ItogiHeroWords.ratingTitle(period)), onClose: { dismiss() })
-                            .sheetHeaderPadding()
-                        ratingScroll
-                    }
-                    .background(Theme.background)
-                    .navigationTitle(Text(ItogiHeroWords.ratingTitle(period)))
-                    .toolbar(.hidden, for: .navigationBar)
-                    .navigationDestination(for: RatingRoute.self) { destination($0) }
+                    ratingScroll
+                        .bandChrome(Text(ItogiHeroWords.ratingTitle(period)), nav: .done({ dismiss() }),
+                                    tint: bandTint, cap: false)
+                        .navigationDestination(for: RatingRoute.self) { destination($0) }
+                        .environment(\.bandTint, bandTint)
                 }
                 // Разбор — отдельный лист: «Пришёл» на проезде открывает форму
                 // штрафа уровнем этого стека, а не третьим листом.
@@ -120,15 +115,24 @@ struct RatingDetailSheet: View {
         }
     }
 
+    /// Цвет шапки — цвет оценки; рейтинга ещё нет — цвет раздела «Итоги».
+    private var bandTint: Color {
+        summary.rating.map(Theme.Band.score) ?? Theme.Band.itogi
+    }
+
     private var ratingScroll: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
-                hero
-                takenGroup
-                tipsGroup
-                moreGroup
+            VStack(spacing: 0) {
+                BandHero { hero }
+                LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
+                    takenGroup
+                    tipsGroup
+                    moreGroup
+                }
+                .padding(.horizontal, Theme.Space.edge)
+                .padding(.top, Theme.Space.tight)
+                .padding(.bottom, Theme.Space.edge)
             }
-            .padding(Theme.Space.edge)
         }
     }
 
@@ -147,8 +151,6 @@ struct RatingDetailSheet: View {
             if let record = env.trip.history.first(where: { $0.id == id }) {
                 TripDetailContent(record: record, rating: ratingContext(for: id),
                                   onOpenPass: { push(.pass(trip: id, pass: $0.id)) })
-                    .navigationTitle(Formatting.tripTitle(record.startedAt))
-                    .navigationBarTitleDisplayMode(.inline)
             }
         case .pass(let tripID, let passID):
             if let record = env.trip.history.first(where: { $0.id == tripID }),
@@ -176,37 +178,39 @@ struct RatingDetailSheet: View {
                     .frame(width: 92, height: 92)
             } else {
                 // Рейтинга ещё нет — тихий круг: зелёная плитка в «Итогах» читалась бы хорошим баллом.
-                IconBadge(symbol: Icon.ratingPending, tint: Theme.textTertiary, size: 92)
+                Image(systemName: Icon.ratingPending)
+                    .font(.ui(30, .bold))
+                    .frame(width: 92, height: 92)
+                    .background(Theme.Band.control, in: Circle())
             }
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(period.rangeTitle(containing: anchor))
-                    .font(.ui(12, .regular))
-                    .foregroundStyle(Theme.textSecondary)
+                    .font(.ui(15))
+                    .foregroundStyle(Theme.Band.ink)
                 if let rating = summary.rating {
                     Text(ItogiRating.Level(rating: rating).title)
-                        .font(.ui(19, .semibold))
-                        .foregroundStyle(Theme.score(rating))
+                        .font(.ui(24, .bold))
                     if let usual = ItogiRating.baselineWords(data.baseline, rating: rating, period: period) {
                         Text(usual)
                             .font(.ui(15))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Theme.Band.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let words = ItogiRating.deltaWords(summary.ratingDelta, period: period) {
-                        Text(words)
-                            .font(.ui(15))
-                            .foregroundStyle((summary.ratingDelta ?? 0) > 0 ? Theme.success : Theme.danger)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Label {
+                            Text(words).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: (summary.ratingDelta ?? 0) > 0 ? "arrow.up.right" : "arrow.down.right")
+                        }
+                        .font(.ui(15, .semibold))
                     }
                 } else {
                     Text("Пока не из чего считать рейтинг")
                         .font(.ui(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
                 }
             }
             Spacer(minLength: 0)
         }
-        .statCard()
         .accessibilityElement(children: .combine)
     }
 
@@ -360,9 +364,7 @@ struct RatingDetailSheet: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("Камеры")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Камеры"))
     }
 
     /// «3 проезда · до 88 при 60». Одна улица может нести несколько камер с
@@ -406,9 +408,7 @@ struct RatingDetailSheet: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("Как считаем")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Как считаем"))
     }
 
     /// `100 − 35 = 65` плюс сама сотня, разложенная в полосу вкладов поездок.
@@ -775,9 +775,7 @@ private struct AllContributionsView: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("По поездкам")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("По поездкам"))
     }
 
     private var controls: some View {

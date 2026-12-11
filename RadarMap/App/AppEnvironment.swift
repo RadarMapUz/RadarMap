@@ -210,6 +210,15 @@ final class AppEnvironment {
         NavigationFlow.speaksGuidance(yielded: guidanceYielded())
     }
 
+    /// Говорить ли фразу сейчас (VoiceGate). Уступку ведения читаем только для
+    /// фраз маршрута: чтение её снимает, а остальным она не нужна.
+    func speaks(_ phrase: VoiceGate.Phrase) -> Bool {
+        VoiceGate.speaks(phrase, in: VoiceGate.State(
+            voiceMode: settings.voiceMode, isMuted: settings.isMuted,
+            turnByTurnVoice: settings.turnByTurnVoice,
+            guidanceYielded: phrase.followsGuidance && !speaksGuidance()))
+    }
+
     /// Какие сцены машины подключены: основная и плитки главного экрана.
     @ObservationIgnored private var carPresence = CarPlayPresence()
 
@@ -618,6 +627,8 @@ final class AppEnvironment {
         self.location.route = route
         self.location.speedLimits = speedLimits
         self.location.hotspots = hotspots
+        // Свои места треног (видел сам в 2+ дня) — голосом при превышении.
+        hotspots.memory = tripodMemory
         self.location.roadWeather = roadWeather
         self.location.weatherToday = weatherToday
         self.location.watchBridge = watchBridge
@@ -656,6 +667,8 @@ final class AppEnvironment {
             }
             location.startTrip(auto: true)   // незнакомая машина → вопрос «вы за рулём?»
         }
+        // Вышел из машины у цели — прибытие и конец поездки сразу (ArrivalPhase).
+        motion.onOutOfCar = { [weak location] in location?.noteOutOfCar() }
         motion.onDrivingStop = { [weak location] in
             guard let location else { return }
             location.endPassengerSession()   // «я в такси» действует до конца езды
@@ -812,10 +825,11 @@ final class AppEnvironment {
             // «Впереди пробка» — только без маршрута: с маршрутом пробки уже в
             // ETA и в предложении объезда. Одна фраза на пробку (JamAhead) и,
             // в машине, баннер (27.E) — он и при выключенном голосе.
+            let speaksJam = self?.speaks(.jamAhead) == true
             if let traffic, let location, let route, location.isTripActive, !route.isActive,
-               settings.voiceEnabled || self?.isCarPlayConnected == true,
+               speaksJam || self?.isCarPlayConnected == true,
                let jam = traffic.jamToAnnounce(position: coordinate, course: location.currentCourse) {
-                if settings.voiceEnabled { alerts?.speak(jam.spoken, event: jam.voiceEvent) }
+                if speaksJam { alerts?.speak(jam.spoken, event: jam.voiceEvent) }
                 self?.noteJamAhead(jam)
             }
         }
@@ -950,7 +964,7 @@ final class AppEnvironment {
             let learned = self.learnedProtectedPlaces.isEmpty
                 ? FrequentPlaces.learn(history: self.trip.history, now: Date())
                 : self.learnedProtectedPlaces
-            var zones = learned.map(\.coordinate)
+            var zones = learned.map(\.coordinate) + self.privateZones
             zones += [self.settings.place(for: .home), self.settings.place(for: .work)]
                 .compactMap { $0?.coordinate }
             return zones
@@ -1102,17 +1116,18 @@ final class AppEnvironment {
             )
         }
 
-        // Голосовое сопровождение маршрута: перестроение, прибытие, манёвры.
-        // Ведение уступлено другому навигатору (Р8) — молчим о маршруте;
-        // камеры говорят своим путём.
+        // Голосовое сопровождение маршрута: перестроение, прибытие, манёвры —
+        // одной группой по «Повороты голосом» (не по голосу о камерах); кнопка
+        // беззвучия на карте глушит и их. Ведение уступлено другому навигатору
+        // (Р8) — молчим о маршруте; камеры говорят своим путём (VoiceGate).
         route.onRerouted = { [weak alerts, weak self] in
-            guard settings.voiceEnabled, self?.speaksGuidance() != false else { return }
+            guard let self, self.speaks(.reroute) else { return }
             alerts?.speak(String(localized: "Маршрут перестроен"))
         }
         // Объезд пробки: сказать — голосом, решить — касанием (телефон или
         // машина). Маршрут сам не меняется.
         route.onDetourOffer = { [weak alerts, weak self] offer in
-            guard settings.voiceEnabled, self?.speaksGuidance() != false else { return }
+            guard let self, self.speaks(.detour) else { return }
             alerts?.speak(offer.spoken, event: offer.voiceEvent)
         }
         route.onArrived = { [weak alerts, weak location, weak route, weak self] in
@@ -1120,10 +1135,32 @@ final class AppEnvironment {
             // машину (ArrivalFinish) — до 21.10 она шла дальше, пока не
             // нажмут «Завершить поездку».
             location?.watchArrival(route?.lastArrival)
-            let speaks = self?.speaksGuidance() != false
+            // До снятия уступки: прибытие к уступленному маршруту — молча.
+            let voiced = self?.speaks(.arrival) == true
             self?.endGuidanceYield(.arrived)
-            guard settings.voiceEnabled, speaks else { return }
+            guard voiced else { return }
             alerts?.speak(ArrivalDoor.phrase(route?.lastArrival?.doorSide))
+        }
+        // Последние метры: линия кончилась, цель во дворе — «Цель справа, 120 метров».
+        route.onLastMeters = { [weak alerts, weak self] side, meters in
+            guard let self, self.speaks(.arrival) else { return }
+            alerts?.speak(ArrivalDoor.approachPhrase(side, meters: meters))
+        }
+        // Цель — Дом или Работа: стоянка у неё — прибытие быстрее (2 мин).
+        route.isKnownPlace = { [weak self] point in
+            guard let self, !self.settings.workDriverMode else { return false }
+            let places = [self.settings.place(for: .home)?.coordinate, self.settings.place(for: .work)?.coordinate]
+                .compactMap { $0 } + self.learnedPlaces.map(\.coordinate)
+            return places.contains {
+                GeoMath.fastDistance($0.latitude, $0.longitude, point.latitude, point.longitude)
+                    <= AppConfig.arrivalKnownPlaceMeters
+            }
+        }
+        // Привычное место стоянки у цели — туда ведут последние метры.
+        route.usualParkingSpot = { destination in
+            let memory = Storage.decoded(ArrivalMemory.self, for: .arrivalMemory) ?? ArrivalMemory()
+            return memory.usualSpot(for: .init(lat: destination.latitude, lon: destination.longitude), now: Date())
+                .map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
         }
         route.onCleared = { [weak self] in self?.endGuidanceYield(.routeCleared) }
         route.onQuietReplace = { [weak self] previous in
@@ -1177,7 +1214,7 @@ final class AppEnvironment {
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }
         route.onManeuver = { [weak alerts, weak self] text, event in
-            guard settings.turnByTurnVoice, self?.speaksGuidance() != false else { return }
+            guard let self, self.speaks(.maneuver) else { return }
             alerts?.speak(text, event: event)
         }
         // Совет о ряде без полос OSRM: сколько полос в нашу сторону на подъезде
@@ -1402,6 +1439,9 @@ final class AppEnvironment {
     /// Те же места без отказов «Это не мой дом» — только для зон защиты
     /// (пробки, тихий фон): отказ касается подсказки, а не приватности.
     private(set) var learnedProtectedPlaces: [FrequentPlaces.Place] = []
+    /// Все места с распорядком дома или работы (дача, вторая квартира) —
+    /// только для защиты от пробок, не для подсказок (FrequentPlaces.privateZones).
+    @ObservationIgnored private var privateZones: [CLLocationCoordinate2D] = []
 
     /// Дорога на работу и домой (Commute) за 30 дней — пересчитывается там же,
     /// где места: на старте сцены, в конце поездки, после загрузки истории и
@@ -1521,6 +1561,8 @@ final class AppEnvironment {
     func refreshLearnedPlaces() {
         // Тем же тактом (старт сцены, конец поездки) — журнал смен (12б.9).
         defer { refreshWorkShifts() }
+        // Защита от пробок — и при выключенных подсказках.
+        privateZones = FrequentPlaces.privateZones(history: trip.history.filter { $0.work != true }, now: Date())
         guard settings.destinationSuggestions else {
             // Выключили подсказки — забываем и выученное: держать в памяти
             // домашний адрес, которым не пользуемся, незачем. Дорога на работу
@@ -1567,6 +1609,8 @@ final class AppEnvironment {
                       now.timeIntervalSince(at) <= AppConfig.commuteEstimateMaxAgeSeconds else { return nil }
                 return departureEstimates[direction]
             },
+            // Распорядок: шестидневка, удалёнка, смены, праздники.
+            routine: FrequentPlaces.Routine(commute: commute),
             // Грубая точка: «у места» — 250 м, а точная будила док каждым фиксом.
             // Гадаем от «где сели» (DestinationGuess.origin), «у места» — от нынешней.
             from: DestinationGuess.origin(.init(isTripActive: location.isTripActive,
@@ -1641,7 +1685,7 @@ final class AppEnvironment {
     /// камера ждала бы конца «Прибытие сдвинулось…», 24.3).
     private func wireCommuteVoice() {
         commuteLive.onAnnounce = { [weak self] phrase in
-            guard let self, self.settings.voiceEnabled else { return true }
+            guard let self, self.speaks(.commute) else { return true }
             guard !self.location.isCameraBusyForRoadNotes, !self.route.isActive else { return false }
             self.alerts.speak(phrase)
             return true
@@ -1729,11 +1773,23 @@ final class AppEnvironment {
     /// сразу, а не на финише.
     func commuteLearningChanged() {
         if !settings.commuteLearning {
+            // Выключили — забываем по-настоящему: отсечка, иначе история вернула бы «обычно».
+            Storage.set(Date(), for: .commuteForgottenAt)
             commuteGhostPending = false
             commuteLive.stop()
             commuteProfiles.clear()
             resetDepartureEstimates()
         }
+        refreshCommute()
+    }
+
+    /// «Забыть» дорогу дом — работа, не выключая обучения: начать с нуля.
+    func forgetCommute(now: Date = Date()) {
+        Storage.set(now, for: .commuteForgottenAt)
+        commuteGhostPending = false
+        commuteLive.stop()
+        commuteProfiles.clear()
+        resetDepartureEstimates()
         refreshCommute()
     }
 
@@ -1782,10 +1838,15 @@ final class AppEnvironment {
             refreshCommuteWidget()
             return
         }
+        // «Забыть» дорогу: поездки раньше отсечки не в счёт — иначе журнал
+        // наполнился бы из истории заново, и «обычно» вернулось.
+        // Отсечка — и на входе журнала: иначе забытые выезды снова легли бы в его файл.
+        let cutoff = Storage.date(.commuteForgottenAt) ?? .distantPast
+        let own = trip.history.filter { $0.work != true && $0.startedAt > cutoff }
         let trips = settings.commuteLearning
-            ? Commute.trips(history: commuteProfiles.updateLedger(with: trip.history.filter { $0.work != true }),
+            ? Commute.trips(history: commuteProfiles.updateLedger(with: own).filter { $0.startedAt > cutoff },
                             home: ends.home, work: ends.work)
-            : Commute.trips(history: trip.history.filter { $0.work != true }, home: ends.home, work: ends.work)
+            : Commute.trips(history: own, home: ends.home, work: ends.work)
         commute = Commute.summaries(trips: trips, now: Date())
         refreshCommuteWidget()
         // Вопрос о сроке — про выученный распорядок: обучение выключено —

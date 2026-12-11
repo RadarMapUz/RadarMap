@@ -138,8 +138,9 @@ extension LocationService {
     func setCarPlayConnected(_ connected: Bool) {
         isCarPlayConnected = connected
         applyLocationMode()
-        // Отключили у цели — заглушили машину: поездка закроется (ArrivalFinish).
-        if !connected { noteCarPlayDisconnectedForArrival() }
+        // Отключили у цели — заглушили машину: прибытие (ArrivalPhase) и
+        // закрытие поездки (ArrivalFinish).
+        if !connected { noteCarDisconnected() }
     }
 
     /// Настройки сменили GPS-политику (например, тумблер адаптивности) — применить сразу,

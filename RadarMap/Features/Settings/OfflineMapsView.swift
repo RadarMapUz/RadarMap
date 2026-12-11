@@ -66,7 +66,6 @@ struct OfflineMapsView: View {
                 }
             }
         }
-        .navigationTitle("Офлайн-карты")
         .task { await service.refreshCatalog() }
         .confirmationDialog("Удалить все карты?", isPresented: $confirmsDeleteAll, titleVisibility: .visible) {
             Button("Удалить все карты", role: .destructive) { env.offlineMaps.deleteAll() }

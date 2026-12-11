@@ -32,7 +32,9 @@ struct CarOnlyOfferSection: View {
     }
 }
 
-/// «Моя машина»: CarPlay — всегда своя; Bluetooth — выбранный здесь.
+/// «Моя машина»: CarPlay — всегда своя; Bluetooth — выбранный здесь. Строки
+/// одной сетки — плитка 30, имя, справа значение или кнопка; пока магнитолы
+/// нет — тихая строка, как её добавить, без сноски (она повторяла бы то же).
 struct CarLinkDevicesSection: View {
     @Environment(AppEnvironment.self) private var env
 
@@ -41,72 +43,64 @@ struct CarLinkDevicesSection: View {
         let chosen = settings.carDevices
         let connected = CarLink.candidates(env.carLink.ports)
             .filter { port in port.kind == .bluetooth && !CarLink.matches(port, chosen) }
+        let empty = chosen.isEmpty && connected.isEmpty
         Section {
-            LabeledContent {
-                Text("всегда")
-            } label: {
-                row(Text(verbatim: "CarPlay"), symbol: "car.fill")
-            }
+            RowContent(symbol: "carplay", tone: .blue, title: "CarPlay", titleWeight: .regular,
+                       value: String(localized: "всегда"), valueKind: .choice)
             ForEach(chosen) { device in
-                LabeledContent {
+                HStack(spacing: RowMetrics.gap) {
+                    RowContent(symbol: "car.side.fill", tone: .blue, title: device.name, titleWeight: .regular)
                     Button(role: .destructive) {
                         settings.carDevices.removeAll { $0.uid == device.uid }
                         env.carLink.chosenChanged()
                     } label: {
                         Image(systemName: "minus.circle.fill")
+                            .font(.ui(19))
                     }
                     .buttonStyle(.borderless) // lint:allow строка Form: иначе касание забирает вся строка
                     .tapTarget()
                     .accessibilityLabel(Text("Убрать"))
-                } label: {
-                    row(Text(verbatim: device.name), symbol: "car.side.fill")
                 }
             }
             ForEach(connected, id: \.uid) { port in
+                let headphones = CarLink.looksLikeHeadphones(port.name)
                 Button {
                     settings.carDevices.append(CarAudioDevice(uid: port.uid, name: port.name))
                     env.carLink.chosenChanged()
                 } label: {
-                    HStack(spacing: Theme.Space.gap) {
-                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
-                            row(Text(verbatim: port.name),
-                                symbol: CarLink.looksLikeHeadphones(port.name)
-                                    ? "headphones" : "dot.radiowaves.left.and.right")
-                                .foregroundStyle(Theme.textPrimary)
-                            if CarLink.looksLikeHeadphones(port.name) {
-                                Text("Похоже на наушники — с ними поездка начнётся и в такси")
-                                    .font(.ui(12))
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
+                    HStack(spacing: RowMetrics.gap) {
+                        RowContent(symbol: headphones ? "headphones" : "antenna.radiowaves.left.and.right",
+                                   tone: .neutral, title: port.name, titleWeight: .regular,
+                                   caption: headphones
+                                       ? String(localized: "Похоже на наушники — с ними поездка начнётся и в такси")
+                                       : nil)
+                        Image(systemName: "plus.circle.fill")
+                            .font(.ui(19))
+                            .foregroundStyle(Theme.accent)
+                            .accessibilityHidden(true)
                     }
+                    .contentShape(Rectangle())
                 }
+                .tint(Theme.textPrimary)
+                .accessibilityHint(Text("Добавить как свою машину"))
             }
-            if chosen.isEmpty, connected.isEmpty {
-                Text("Сядьте в машину, подключите телефон к магнитоле по Bluetooth — она появится здесь.")
-                    .font(.ui(15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if empty {
+                HStack(spacing: RowMetrics.gap) {
+                    IconBadge(symbol: "plus", tint: Theme.textTertiary, size: RowMetrics.badge)
+                    Text("Подключите магнитолу по Bluetooth — она появится здесь")
+                        .font(.ui(15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
             }
         } header: {
             FormHeader("Моя машина")
         } footer: {
-            FormFooter("Поездка начинается при подключении к этим устройствам.")
+            if !empty {
+                FormFooter("Поездка начинается при подключении к этим устройствам.")
+            }
         }
         .onAppear { env.carLink.refresh(reason: "настройки") }
-    }
-
-    /// Строка «значок + имя» в одну линию (Label внутри LabeledContent
-    /// ставил значок над текстом).
-    private func row(_ title: Text, symbol: String) -> some View {
-        HStack(spacing: Theme.Space.inset) {
-            Image(systemName: symbol)
-                .foregroundStyle(Theme.accent)
-                .frame(width: 28)
-            title
-        }
     }
 }

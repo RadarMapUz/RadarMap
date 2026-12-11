@@ -2,9 +2,9 @@
 //  TripStatsSheet+Hero.swift
 //  RadarMap
 //
-//  Итоги: строка окна под сегментом — стрелки и синяя дата с ▾ (вход в
-//  календарь), подпись подменённого окна, начало «всего времени» и пустые
-//  состояния. Итог периода — ItogiPeriodHero.
+//  Итоги: строка окна под сегментом в цветной шапке — стрелки и белая дата
+//  с ▾ (вход в календарь), подпись подменённого окна, начало «всего времени»
+//  и пустые состояния. Итог периода — ItogiPeriodHero.
 //
 
 import SwiftUI
@@ -13,8 +13,8 @@ extension TripStatsSheet {
 
     // MARK: - Окно
 
-    /// «‹ 30 ноя – 6 дек ▾ ›»: дата синяя — она нажимается и открывает
-    /// календарь; стрелки листают окна.
+    /// «‹ 30 ноя – 6 дек ▾ ›»: дата нажимается и открывает календарь;
+    /// стрелки листают окна.
     var periodNavigator: some View {
         HStack(spacing: Theme.Space.gap) {
             navArrow("chevron.left", enabled: true) { step(-1) }
@@ -28,7 +28,7 @@ extension TripStatsSheet {
                         .font(.ui(12, .bold))
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.onAccentFill)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                 .contentShape(Rectangle())
             }
@@ -45,9 +45,10 @@ extension TripStatsSheet {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.ui(15, .bold))
-                .foregroundStyle(enabled ? Theme.accent : Theme.textTertiary)
+                .foregroundStyle(enabled ? Theme.onAccentFill : Theme.Band.inkMuted)
                 .frame(width: Theme.controlSize, height: Theme.controlSize)
-                .contentShape(Rectangle())
+                .background(enabled ? Theme.Band.control : Color.clear, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(PressableStyle())
         .disabled(!enabled)
@@ -74,7 +75,7 @@ extension TripStatsSheet {
         if autoShifted, let text = ItogiWindow.notice(period: period, shown: anchor, now: Date()) {
             Text(text)
                 .font(.ui(15))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Theme.Band.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.horizontal, Theme.Space.tight)
@@ -87,7 +88,7 @@ extension TripStatsSheet {
             Text(String(format: String(localized: "с %@"),
                         first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale))))
                 .font(.ui(15, .semibold))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Theme.Band.ink)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
         }
     }

@@ -87,8 +87,6 @@ struct MapAttributionSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: Text("Данные карты"), onClose: { dismiss() })
-                    .sheetHeaderPadding(bottom: 0)
                 List {
                     Section {
                         ForEach(DataSource.map, id: \.self) { DataSourceRow(source: $0) }
@@ -108,10 +106,10 @@ struct MapAttributionSheet: View {
                         }
                     }
                 }
-                .settingsPage("Данные карты")
+                .settingsListStyle()
             }
             .background(Theme.background)
-            .toolbar(.hidden, for: .navigationBar)
+            .bandChrome(Text("Данные карты"), nav: .done { dismiss() }, tint: Theme.Band.settings)
         }
         .presentationDetents([.medium, .large])
         .sheetChrome()

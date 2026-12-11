@@ -32,9 +32,7 @@ struct ItogiMethodPage: View {
             }
             .padding(Theme.Space.edge)
         }
-        .navigationPageChrome()
-        .navigationTitle("Как считаем")
-        .navigationBarTitleDisplayMode(.inline)
+        .bandChrome(Text("Как считаем"))
     }
 }
 
@@ -234,21 +232,15 @@ struct AlertRecallInfoSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: Text("Предупреждения"), onClose: { dismiss() })
-                    .sheetHeaderPadding()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.edge) {
-                        numbers
-                        limits
-                        ItogiMethodLink()
-                    }
-                    .padding(Theme.Space.edge)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.edge) {
+                    numbers
+                    limits
+                    ItogiMethodLink()
                 }
+                .padding(Theme.Space.edge)
             }
-            .background(Theme.background)
-            .navigationTitle("Предупреждения")
-            .toolbar(.hidden, for: .navigationBar)
+            .bandChrome(Text("Предупреждения"), nav: .done({ dismiss() }))
         }
         .presentationDetents([.large])
         .sheetChrome()

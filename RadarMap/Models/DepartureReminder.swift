@@ -16,8 +16,10 @@
 //  Ни того, ни другого — напоминаний нет: «пора ехать» в обычное время человек
 //  знает и без нас, и ежедневный пинг без пользы быстро выключают целиком.
 //
-//  Не напоминаем: в выходные (суббота — только у шестидневки со сроком), если
+//  Не напоминаем: в выходные (суббота — только у шестидневки со сроком), в
+//  дни недели, когда на работу доказанно не ездят (Commute.DayPattern), если
 //  сегодня уже ехали на работу, и в отпуске — больше 10 дней без поездки.
+//  Срок считается по «обычно» своего дня недели: по пятницам — раньше.
 //
 
 import Foundation
@@ -44,25 +46,38 @@ enum DepartureReminder {
         guard let summary, summary.direction == .toWork, let usual = summary.usual else { return [] }
         let vacation = Double(AppConfig.departureReminderVacationDays) * 86_400
 
-        let leave: (minute: Int, body: String)
-        if let target, let minute = leaveBy(target: target, usual: usual) {
-            leave = (minute, String(format: String(localized: "Выезжайте к %1$@ — к %2$@ с запасом (обычно %3$@ в пути)"),
-                                    Formatting.clock(minuteOfDay: minute, calendar: calendar),
-                                    Formatting.clock(minuteOfDay: target.minute, calendar: calendar),
-                                    Formatting.unbreakable(Formatting.duration(usual))))
-        } else if let best = summary.best, let usualDeparture = summary.usualDepartureMinute {
-            leave = (best.startMinute,
-                     String(format: String(localized: "В %1$@ до работы обычно %2$@ — на %3$@ быстрее, чем в %4$@"),
-                            Formatting.clock(minuteOfDay: best.startMinute, calendar: calendar),
-                            Formatting.unbreakable(Formatting.duration(best.medianDuration)),
-                            Formatting.unbreakable(Formatting.duration(best.saving)),
-                            Formatting.clock(minuteOfDay: usualDeparture, calendar: calendar)))
-        } else {
-            return []
+        // Когда выезжать в этот день и что сказать; nil — сказать нечего.
+        func leave(on day: Date) -> (minute: Int, body: String)? {
+            // Срок — по своему «обычно» ЭТОГО дня недели: по пятницам дорога
+            // дольше — и выезд раньше.
+            let weekday = calendar.component(.weekday, from: day)
+            let dayUsual = summary.usual(on: weekday) ?? usual
+            if let target, let minute = leaveBy(target: target, usual: dayUsual) {
+                let leaveText = Formatting.clock(minuteOfDay: minute, calendar: calendar)
+                let targetText = Formatting.clock(minuteOfDay: target.minute, calendar: calendar)
+                let durationText = Formatting.unbreakable(Formatting.duration(dayUsual))
+                if dayUsual != usual {
+                    return (minute, String(format: String(localized: "Выезжайте к %1$@ — к %2$@ с запасом (%3$@ обычно %4$@ в пути)"),
+                                           leaveText, targetText, Commute.weekdayPhrase(weekday), durationText))
+                }
+                return (minute, String(format: String(localized: "Выезжайте к %1$@ — к %2$@ с запасом (обычно %3$@ в пути)"),
+                                       leaveText, targetText, durationText))
+            }
+            guard let best = summary.best, let usualDeparture = summary.usualDepartureMinute else { return nil }
+            return (best.startMinute,
+                    String(format: String(localized: "В %1$@ до работы обычно %2$@ — на %3$@ быстрее, чем в %4$@"),
+                           Formatting.clock(minuteOfDay: best.startMinute, calendar: calendar),
+                           Formatting.unbreakable(Formatting.duration(best.medianDuration)),
+                           Formatting.unbreakable(Formatting.duration(best.saving)),
+                           Formatting.clock(minuteOfDay: usualDeparture, calendar: calendar)))
         }
 
         let today = calendar.startOfDay(for: now)
-        let drovePastToday = calendar.isDate(summary.last.departure, inSameDayAs: now)
+        // Сегодня уже ехали — и в своё время, и вне его: выехали в 6:30 вместо
+        // обычных 8:20 — «Выезжайте к 8:05» на работе не нужно.
+        let drovePastToday = ([summary.last] + summary.other)
+            .contains { calendar.isDate($0.departure, inSameDayAs: now) }
+        let latest = summary.latestDeparture
         var result: [Reminder] = []
         for offset in 0..<days {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
@@ -71,15 +86,22 @@ enum DepartureReminder {
             let workday = target?.applies(on: day, calendar: calendar)
                 ?? UzHolidays.isWorkday(day, calendar: calendar)
             guard workday, !(offset == 0 && (drovePastToday || tripActive)) else { continue }
-            let fireMinute = leave.minute - AppConfig.departureReminderLeadMinutes
+            // День недели, в который на работу доказанно не ездят (удалёнка по
+            // пятницам, четырёхдневка), — без будильника. Субботу, отмеченную
+            // в сроке рукой, выученное не отменяет.
+            let weekday = calendar.component(.weekday, from: day)
+            let chosenSaturday = weekday == 7 && target?.saturday == true
+            guard chosenSaturday || summary.days?.goes(on: weekday) != false else { continue }
+            guard let say = leave(on: day) else { continue }
+            let fireMinute = say.minute - AppConfig.departureReminderLeadMinutes
             guard fireMinute >= 0,
                   let fire = calendar.date(bySettingHour: fireMinute / 60, minute: fireMinute % 60,
                                            second: 0, of: day),
                   fire > now,
                   // Отпуск или работа из дома — по КАЖДОМУ дню: неделя, уже
                   // поставленная, не должна звонить в первый день отпуска.
-                  fire.timeIntervalSince(summary.last.departure) <= vacation else { continue }
-            result.append(Reminder(id: id(for: day, calendar: calendar), fire: fire, body: leave.body))
+                  fire.timeIntervalSince(latest) <= vacation else { continue }
+            result.append(Reminder(id: id(for: day, calendar: calendar), fire: fire, body: say.body))
         }
         return result
     }

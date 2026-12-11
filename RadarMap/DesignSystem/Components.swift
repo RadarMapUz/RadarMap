@@ -316,11 +316,14 @@ struct RatingRing: View {
         _shown = State(initialValue: !animated)
     }
 
-    private var color: Color { Theme.scoreMark(rating) }
+    /// На цвете шапки рейтинга кольцо белое: цвет оценки уже у самой шапки.
+    @Environment(\.onBand) private var onBand
+
+    private var color: Color { onBand ? Theme.onAccentFill : Theme.scoreMark(rating) }
 
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.stroke.opacity(0.7), lineWidth: compact ? 5 : 7)
+            Circle().stroke(onBand ? Theme.Band.barMuted : Theme.stroke.opacity(0.7), lineWidth: compact ? 5 : 7)
             Circle()
                 .trim(from: 0, to: shown ? Double(rating) / 100 : 0)
                 .stroke(color,
@@ -331,13 +334,13 @@ struct RatingRing: View {
             VStack(spacing: 0) {
                 Text("\(rating)")
                     .font(.numeral(compact ? 19 : 30, .bold).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(onBand ? Theme.onAccentFill : Theme.textPrimary)
                 // «из 100», а не «рейтинг» (аудит «Итогов» 05.11): число
                 // без шкалы читалось наравне с километрами рядом.
                 if !compact {
                     Text("из 100")
                         .font(.ui(12, .regular))
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(onBand ? Theme.Band.ink : Theme.textTertiary)
                 }
             }
         }

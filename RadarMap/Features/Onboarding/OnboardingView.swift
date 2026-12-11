@@ -2,10 +2,10 @@
 //  OnboardingView.swift
 //  RadarMap
 //
-//  Первый запуск — три экрана: что умеет приложение (B1), разрешения по
+//  Первый запуск — четыре экрана: что умеет приложение (B1), разрешения по
 //  шагам (B2: подсказка перед каждым окном iOS, путь через Настройки, если
-//  окна больше не будет) и два выбора (B3, OnboardingSetup.swift). На каждой
-//  странице одна жёлтая кнопка.
+//  окна больше не будет), «Как вы ездите?» (OnboardingDriverPage.swift) и два
+//  выбора (B3, OnboardingSetup.swift). На каждой странице одна жёлтая кнопка.
 //
 //  Подписи — `LocalizedStringKey` и `\.locale`: выбранный здесь язык виден
 //  сразу, без перезапуска, поэтому `String(localized:)` тут не годится.
@@ -25,7 +25,11 @@ struct OnboardingView: View {
 
     @State private var page = Self.startPage
     private let permissionsIndex = 1
-    private let lastPage = 2
+    private let driverIndex = 2
+    private let lastPage = Self.lastPageIndex
+    private static let lastPageIndex = 3
+    /// «Как вы ездите?» отвечено на этом показе (до ответа галки нет).
+    @State private var driverAnswered = false
 
     private typealias Step = OnboardingPermissions.Step
     /// Окно iOS открыто: кнопки ждут ответа.
@@ -43,7 +47,7 @@ struct OnboardingView: View {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-onboardingPage"), i + 1 < args.count, let n = Int(args[i + 1]) {
-            return max(0, min(2, n))
+            return max(0, min(lastPageIndex, n))
         }
         #endif
         return 0
@@ -62,7 +66,11 @@ struct OnboardingView: View {
                 TabView(selection: $page) {
                     welcomePage.tag(0)
                     permissionsPage.tag(1)
-                    scrollingPage { OnboardingSetupPage(playing: page == 2) }.tag(2)
+                    scrollingPage {
+                        OnboardingDriverPage(playing: page == driverIndex, answered: $driverAnswered)
+                    }
+                    .tag(2)
+                    scrollingPage { OnboardingSetupPage(playing: page == lastPage) }.tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 // Прокручиваемая страница не рисуется под точками и кнопкой:
@@ -183,7 +191,7 @@ struct OnboardingView: View {
         } catch {
             return
         }
-        if page == permissionsIndex { go(to: lastPage) }
+        if page == permissionsIndex { go(to: driverIndex) }
     }
 
     /// У окон геолокации нет ответа «закрыто». Закрытыми считаем их, когда
@@ -213,6 +221,8 @@ struct OnboardingView: View {
             PrimaryButton(title: "Продолжить", systemImage: "chevron.right") { go(to: 1) }
         case permissionsIndex:
             permissionActions(step)
+        case driverIndex:
+            driverActions
         default:
             PrimaryButton(title: "Открыть карту", systemImage: "checkmark") { finish() }
         }
@@ -234,8 +244,19 @@ struct OnboardingView: View {
                     skip(step)
                 }
             case .done:
-                PrimaryButton(title: "Далее", systemImage: "chevron.right") { go(to: lastPage) }
+                PrimaryButton(title: "Далее", systemImage: "chevron.right") { go(to: driverIndex) }
             }
+        }
+        .typeDensity(isCompactHeight ? .dense : .reading)
+    }
+
+    /// «Далее» — после ответа; «Пропустить» — оставить как есть (по умолчанию «Для себя»).
+    private var driverActions: some View {
+        VStack(spacing: Theme.Space.gap) {
+            PrimaryButton(title: "Далее", systemImage: "chevron.right") { go(to: lastPage) }
+                .disabled(!driverAnswered && !env.settings.workDriverMode)
+            // «Пропустить» ничего не пишет: режим, вернувшийся из iCloud, не трогаем.
+            QuietButton(title: "Пропустить") { go(to: lastPage) }
         }
         .typeDensity(isCompactHeight ? .dense : .reading)
     }

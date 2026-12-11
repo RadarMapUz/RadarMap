@@ -440,7 +440,7 @@ nonisolated enum TypeRole {
     static let maneuver: CGFloat = 38
     /// Время прибытия, расстояние до камеры в поездке. Bold.
     static let figure: CGFloat = 30
-    /// Заголовок листа (`SheetHeader`). Bold.
+    /// Заголовок листа (`BandHeader`). Bold.
     static let sheetTitle: CGFloat = 24
     /// Инструкция манёвра, улица, заголовок панели и группы, поле поиска,
     /// кнопки. Semibold.

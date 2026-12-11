@@ -39,6 +39,8 @@ extension AppEnvironment {
             // «Умном» его снимает CoreMotion, здесь CoreMotion не следит).
             location.endPassengerSession()
         }
+        // Магнитола отключилась у цели — заглушили машину (ArrivalPhase, ArrivalFinish).
+        if !linked, was { location.noteCarDisconnected() }
         let action = CarLink.onChange(.init(
             mode: settings.tripStartMode, linked: linked, wasLinked: was,
             tripActive: location.isTripActive, tripFromLink: location.tripFromCarLink,

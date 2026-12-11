@@ -41,6 +41,15 @@ final class RecordedVoiceTests: XCTestCase {
         XCTAssertEqual(VoiceSource.effective(choice: .system, packAvailable: true), .system)
     }
 
+    /// Узбекского голоса в iOS нет: с пакетом звучит только запись, даже если
+    /// раньше был выбран «Системный»; без пакета — синтезатор, иначе тишина.
+    func testUzbekHasNoSystemVoiceChoice() {
+        XCTAssertFalse(VoiceSource.systemSpeaks(.uz))
+        XCTAssertTrue(VoiceSource.systemSpeaks(.ru))
+        XCTAssertEqual(VoiceSource.effective(choice: .system, packAvailable: true, systemSpeaks: false), .recorded)
+        XCTAssertEqual(VoiceSource.effective(choice: .system, packAvailable: false, systemSpeaks: false), .system)
+    }
+
     // MARK: - Решение «запись или синтезатор»
 
     func testDecisionNeedsMatchingTextAndEverySegment() {

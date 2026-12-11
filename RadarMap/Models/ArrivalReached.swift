@@ -13,8 +13,9 @@
 //  близким разворотом не завершает. Мимо линии (дальше `rerouteDriftMeters`)
 //  остаток ничего не значит — подъехали двором, другой улицей, — но там
 //  нужны медленный ход и два фикса подряд: соседняя улица на 40 км/ч и
-//  одиночный скачок GPS не завершают. (Б) Финиш по линии пройден, парковка
-//  чуть в стороне — прежняя. (В) Конец поездки — `onTripEnd`.
+//  одиночный скачок GPS не завершают. (Б) «Финиш по линии пройден» с 11.12
+//  маршрут не снимает — это начало последних метров (ArrivalPhase): линия
+//  кончается у бордюра, цель во дворе. (В) Конец поездки — `onTripEnd`.
 //  Чистая логика, ArrivalReachedTests.
 //
 
@@ -26,9 +27,16 @@ nonisolated enum ArrivalReached {
     /// Почему маршрут снят — для журнала.
     enum Branch: String, Equatable, Sendable {
         case near = "А"
-        case passed = "Б"
         case tripEnd = "В"
         case manualEnd = "ручной конец у цели"
+
+        var reason: ArrivalPhase.Reason {
+            switch self {
+            case .near: return .near
+            case .tripEnd: return .tripEnd
+            case .manualEnd: return .manualEnd
+            }
+        }
     }
 
     /// Один фикс глазами прибытия.
@@ -68,11 +76,14 @@ nonisolated enum ArrivalReached {
                 return .near
             }
         }
-        if fix.remainingAlong < AppConfig.arrivalPassedRemainingMeters
-            && fix.destinationDistance < AppConfig.arrivalPassedRadiusMeters {
-            return .passed
-        }
         return nil
+    }
+
+    /// Линия кончилась, цель чуть в стороне (бывшая ветка Б) — последние
+    /// метры, а не прибытие.
+    static func lineEnded(_ fix: Fix) -> Bool {
+        fix.remainingAlong < AppConfig.arrivalPassedRemainingMeters
+            && fix.destinationDistance < AppConfig.arrivalPassedRadiusMeters
     }
 
     static func isOffLineCandidate(_ fix: Fix) -> Bool {
@@ -90,8 +101,8 @@ nonisolated enum ArrivalReached {
     }
 
     /// Поездка кончилась при живом маршруте. Автоконец (180 с без «за
-    /// рулём», обрыв связи с машиной) — прибытие только у самого финиша
-    /// линии: пробка у шлагбаума и обрыв Bluetooth маршрут не снимают.
+    /// рулём», обрыв связи с машиной) — признак парковки: прибытие у финиша
+    /// линии или в зоне цели (`arrivalZoneMeters`), дальше — маршрут остаётся.
     /// Ручной конец рядом с целью — прибытие (иначе маршрут и так снимет
     /// NavigationFlow, без «Вы прибыли»).
     static func onTripEnd(_ end: NavigationFlow.TripEnd, remainingAlong: CLLocationDistance,
@@ -101,7 +112,8 @@ nonisolated enum ArrivalReached {
             return remainingAlong < AppConfig.arrivalOnTripEndMeters
                 || destinationDistance < AppConfig.arrivalOnTripEndMeters ? .manualEnd : nil
         case .auto:
-            return remainingAlong <= AppConfig.arrivalOnTripEndAlongMeters ? .tripEnd : nil
+            return remainingAlong <= AppConfig.arrivalOnTripEndAlongMeters
+                || destinationDistance <= AppConfig.arrivalZoneMeters ? .tripEnd : nil
         case .passenger:
             return nil
         }

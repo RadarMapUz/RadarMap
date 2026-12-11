@@ -332,12 +332,7 @@ struct CameraDetailSheet: View {
                 Text(String(format: String(localized: "Камера №%@"), String(camera.id)))
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.ui(15, .semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 30, height: 30)
-                .background(Theme.quietFill, in: Circle())
-                .tapTarget()
+            BandIconLabel(systemName: "ellipsis")
         }
         .accessibilityLabel(Text("Ещё"))
     }

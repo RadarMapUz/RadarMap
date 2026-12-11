@@ -27,6 +27,12 @@ nonisolated enum EngineModernStyle {
     static let lightResource = "map_style_light"
     static let darkResource = "map_style_dark"
 
+    /// Рельеф (docs/plan_relief_2026-12-11.md) — имена из make_style
+    /// (RELIEF_SOURCE, RELIEF_LAYER). Тень гор нужна на обзоре: в поездке и на
+    /// горячем телефоне слой гаснет, и движок не качает его тайлы.
+    static let reliefSource = "relief"
+    static let reliefLayer = "radar-hillshade"
+
     /// Свои источники приложения — пустые при сборке, наполняются на тике.
     static let liveSources = ["cameras", "route", "traveled", "maneuver", "traffic", "route-traffic",
                               "route-near", "route-arrows", "route-connector", "route-camera-zone",
@@ -49,6 +55,7 @@ nonisolated enum EngineModernStyle {
         let key = [String(daylight), base.absoluteString,
                    release.tilesTemplate(base: base, set: "omt") ?? "-",
                    release.tilesTemplate(base: base, set: "mvt") ?? "-",
+                   release.tilesTemplate(base: base, set: TileRelease.demSet) ?? "-",
                    String(houses), String(places), String(landmarks), String(driving),
                    offline.map { $0.omt.absoluteString + " " + $0.mvt.absoluteString } ?? "-",
                    labelLanguage, bundle.bundlePath].joined(separator: "\u{1F}")
@@ -79,6 +86,18 @@ nonisolated enum EngineModernStyle {
             guard var source = sources[name] as? [String: Any] else { return nil }
             source["tiles"] = [tiles]
             sources[name] = source
+        }
+        // Рельеф — из подписанного корня и только с сетью. Набора «dem» в
+        // выпуске нет (не опубликован) или карта идёт из скачанного региона —
+        // ни источника, ни слоя: карта ровно как до рельефа, без запросов,
+        // ошибок и серых клеток.
+        let relief = offline == nil ? release.tilesTemplate(base: base, set: TileRelease.demSet) : nil
+        if let relief, var source = sources[reliefSource] as? [String: Any] {
+            source["tiles"] = [relief]
+            sources[reliefSource] = source
+        } else {
+            sources[reliefSource] = nil
+            layers.removeAll { $0["source"] as? String == reliefSource }
         }
         // Без связи внутри скачанного региона — локальные файлы PMTiles.
         // Они проверены sha256 при скачивании (OfflineMapService), поэтому
@@ -131,6 +150,8 @@ nonisolated enum EngineModernStyle {
         // (снимки 12.10 — огни остались цветными). Своё имя спрайту не
         // перебить.
         layers = layers.map { Self.ownTrafficLight($0, daylight: daylight) }
+        // Лежачий и плашка указателя — тоже свои (RoadSignArt): ставятся набором темы.
+        layers = layers.map(Self.ownRoadSigns)
         // АЗС и парковка — значками набора (EnginePlaceIcons, план 4.7).
         layers = layers.map(Self.ownPlaceIcons)
         // Места основы — значки набора стилем Б и лестница по зуму вместо
@@ -278,6 +299,15 @@ nonisolated enum EngineModernStyle {
         return own
     }
 
+    static func ownRoadSigns(_ layer: [String: Any]) -> [String: Any] {
+        guard var layout = layer["layout"] as? [String: Any], let name = layout["icon-image"] as? String,
+              let own = RoadSignArt.ownNames[name] else { return layer }
+        var out = layer
+        layout["icon-image"] = own
+        out["layout"] = layout
+        return out
+    }
+
     // MARK: - Подписи не на линии маршрута (план 03.12, 6.1)
 
     static let routeGuardImage = "radar-route-guard"
@@ -358,10 +388,13 @@ nonisolated enum EngineModernStyle {
     // MARK: - Режим «в поездке»
 
     /// Слой, которого в поездке нет: общие POI (кафе, банки, магазины),
-    /// номера домов и подписи пешеходных дорожек. Заправки, парковки, подписи
-    /// улиц, камеры и маршрут — остаются: это то, что нужно за рулём.
+    /// ориентиры и метро (на ходу читают дорогу; стоя их возвращает
+    /// MapDetailLayers вместе с заведениями), номера домов, подписи пешеходных
+    /// дорожек и рельеф. Заправки, парковки, подписи улиц, камеры и маршрут —
+    /// остаются: это то, что нужно за рулём.
     static func hiddenWhileDriving(_ id: String) -> Bool {
-        id.hasPrefix("poi-level") || id == "housenumber" || id == "highway-name-path"
+        id.hasPrefix("poi-level") || MapDetailLayers.orientation.contains(id) || id == "housenumber"
+            || id == "highway-name-path" || id == reliefLayer
     }
 
     /// Слои стиля для поездки: лишнее убрано. Дома НЕ приглушаются

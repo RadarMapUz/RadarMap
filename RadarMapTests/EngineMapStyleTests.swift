@@ -281,6 +281,21 @@ struct EngineMapStyleTests {
                 == "fuel_11")
     }
 
+    @Test("Лежачий и плашка указателя — свои картинки набора, спрайт их не перебьёт")
+    @MainActor func ownRoadSigns() {
+        for (sprite, own) in [("speed-bump", RoadSignArt.speedBumpImage), ("sign-board", RoadSignArt.signBoardImage)] {
+            let layer: [String: Any] = ["id": "x", "layout": ["icon-image": sprite, "icon-text-fit": "both"]]
+            let layout = EngineModernStyle.ownRoadSigns(layer)["layout"] as? [String: Any]
+            #expect(layout?["icon-image"] as? String == own)
+            #expect(layout?["icon-text-fit"] as? String == "both")
+            #expect(EnginePlaceIcons.imageNames.contains(own))
+        }
+        let shield: [String: Any] = ["id": "highway-shield", "layout": ["icon-image": "road_3"]]
+        #expect((EngineModernStyle.ownRoadSigns(shield)["layout"] as? [String: Any])?["icon-image"] as? String
+                == "road_3")
+        #expect(!EngineCarScale.shieldLayers.contains("highway-shield"), "щит тянется под текст сам")
+    }
+
     @Test("Разметка берётся из готового слоя, светофоры без онлайн-фаз")
     func roadFurniture() {
         let all = layers(style())

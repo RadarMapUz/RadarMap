@@ -252,6 +252,9 @@ final class AppEnvironment {
     /// берёт его, а не interfaceIsDaylight: в «Авто» у машины своя тема
     /// (фары), и смешивать её с результатом под прежнюю настройку нельзя.
     private(set) var sunIsUp = false
+    /// Доля ночи на карте телефона в сумерках «Авто» (Dusk); nil — вне
+    /// сумерек или тема выбрана вручную. Панели меняются на середине.
+    private(set) var mapDuskShare: Double?
 
     /// Пересчёт темы: на старте, при открытии, при смене настройки и раз в
     /// пять минут, пока на экран смотрят (themeClock) — закат не ждёт
@@ -259,14 +262,27 @@ final class AppEnvironment {
     /// HUD, CarPlay и плитки: до 19.10 их было пять, со своими точками и
     /// циклами (аудит архитектуры).
     func refreshInterfaceAppearance() {
-        let sun = Sun.isDaytime(at: location.currentCoordinate, now: Date())
+        let now = Date()
+        let coordinate = location.currentCoordinate
+        let sun = Sun.isDaytime(at: coordinate, now: now)
         if sun != sunIsUp { sunIsUp = sun }
-        let day: Bool
+        var day: Bool
         switch settings.mapAppearance {
         case .dark:  day = false
         case .light: day = true
         case .auto:  day = sun
         }
+        var dusk = settings.mapAppearance == .auto ? Dusk.ramp(at: coordinate, now: now).map(Dusk.quantized) : nil
+        #if DEBUG
+        // Снимки сумерек: -duskShare 0.3 держит карту на этой доле ночи.
+        // Аргумент запуска приходит строкой: double(forKey:) её разбирает.
+        if UserDefaults.standard.object(forKey: "duskShare") != nil {
+            let forced = UserDefaults.standard.double(forKey: "duskShare")
+            dusk = Dusk.quantized(forced)
+            day = forced < 0.5
+        }
+        #endif
+        if dusk != mapDuskShare { mapDuskShare = dusk }
         if day != interfaceIsDaylight { interfaceIsDaylight = day }
     }
 
@@ -278,6 +294,7 @@ final class AppEnvironment {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.refreshInterfaceAppearance()
+                self?.restartThemeClock()
                 self?.observeAppearanceSetting()
             }
         }
@@ -299,13 +316,27 @@ final class AppEnvironment {
             themeClock = Task { [weak self] in
                 while !Task.isCancelled {
                     self?.refreshInterfaceAppearance()
-                    await Task.pause(seconds: AppConfig.interfaceThemeRefreshSeconds)
+                    // В сумерках — шаг перекраски, иначе прежние 5 минут, но к их началу.
+                    let wait = self.map {
+                        Dusk.secondsToNextRefresh(at: $0.location.currentCoordinate, now: Date(),
+                                                  auto: $0.settings.mapAppearance == .auto)
+                    } ?? AppConfig.interfaceThemeRefreshSeconds
+                    await Task.pause(seconds: wait)
                 }
             }
         } else {
             themeClock?.cancel()
             themeClock = nil
         }
+    }
+
+    /// Такт темы заново: сменилась настройка или пришла первая точка, а
+    /// прежний сон рассчитан без них.
+    private func restartThemeClock() {
+        guard themeClock != nil else { return }
+        themeClock?.cancel()
+        themeClock = nil
+        updateThemeClock()
     }
 
     /// Пробки нужны, пока на них кто-то смотрит: экран телефона, машина или
@@ -739,6 +770,7 @@ final class AppEnvironment {
             if let self, !self.themeHadPosition {
                 self.themeHadPosition = true
                 self.refreshInterfaceAppearance()
+                self.restartThemeClock()
             }
             // Улицы вокруг машины — для посадки «Радар!» на дорогу и числа
             // полос на подъезде к манёвру (совет о ряде, 20.2). После

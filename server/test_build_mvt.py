@@ -1081,6 +1081,57 @@ class JunctionLightTests(unittest.TestCase):
         self.assertIsNotNone(waffles.add(first[0]))
         self.assertIsNone(waffles.add(second[0]), "второй центр того же узла — дубль")
 
+    def test_clean_junction_area_without_a_box_keeps_its_lights(self):
+        # Айбек × Малая кольцевая (41.2913, 69.2843): чистая площадь узла не
+        # оставляет середины (вид 10), ядра двух улиц нет — центром становится
+        # сама площадь, и светофоры подходов остаются.
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))])
+        area = [self.m(-20, -20), self.m(20, -20), self.m(20, 20), self.m(-20, 20)]
+        found = build_mvt.regulated_junctions([], [area], grid)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(len(build_mvt.approach_lights(*found[0])), 4)
+
+    def test_junction_area_around_a_box_adds_no_second_zone(self):
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))])
+        area = [self.m(-20, -20), self.m(20, -20), self.m(20, 20), self.m(-20, 20)]
+        found = build_mvt.regulated_junctions([self.box], [area], grid)
+        self.assertEqual(len(found), 1)
+
+    def test_core_and_slip_piece_share_one_centre(self):
+        # Айбек: ядро узла и кусок у съезда касаются; по отдельности центр
+        # куска отбирал светофор у ядра, и ни один не набирал трёх.
+        m = self.m
+        core = [m(-10, -10), m(10, -10), m(10, 10), m(-10, 10)]
+        slip = [m(10, -5), m(50, -5), m(50, 5), m(10, 5)]
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((-38, 0), (5, 45), (62, 0))])
+        self.assertEqual(build_mvt.regulated_junctions([], [core], grid), [], "ядру одному не хватает")
+        self.assertEqual(len(build_mvt.regulated_junctions([], [core, slip], grid)), 1)
+
+    def test_area_next_to_a_lit_junction_adds_no_second_zone(self):
+        # Карасарай × Самарканд Дарвоза: площадь подхода в 49 м от узла с
+        # серединой ставила второй значок рядом с прежним.
+        m = self.m
+
+        def towards(x, y, cx, cy):
+            bearing = math.degrees(math.atan2(cx - x, cy - y)) % 360
+            return (1, build_roads.point_flags(bearing, 12), [m(x, y)])
+        signals = [self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))]
+        signals += [towards(x, y, 50, 0) for x, y in ((95, 0), (50, 45), (50, -45))]
+        grid = build_mvt._signal_grid(signals)
+        approach = [m(35, -15), m(65, -15), m(65, 15), m(35, 15)]
+        self.assertEqual(len(build_mvt.regulated_junctions([self.box], [approach], grid)), 1)
+
+    def test_far_apart_areas_stay_separate_centres(self):
+        m = self.m
+        one = [m(-15, -15), m(15, -15), m(15, 15), m(-15, 15)]
+        two = [m(185, -15), m(215, -15), m(215, 15), m(185, 15)]
+        self.assertEqual(len(build_mvt._area_groups([one, two])), 2)
+
+    def test_small_area_is_not_a_light_centre(self):
+        grid = build_mvt._signal_grid([self.facing(x, y) for x, y in ((48, 8), (-48, -8), (8, -48), (-8, 48))])
+        patch = [self.m(-5, -5), self.m(5, -5), self.m(5, 5), self.m(-5, 5)]
+        self.assertEqual(build_mvt.regulated_junctions([], [patch], grid), [])
+
 
 class PlantedTreeTests(unittest.TestCase):
     """Досаженные в парках кроны (30.A): лёгкий объём и метка planted."""
@@ -1259,6 +1310,88 @@ class ZebraStepTests(unittest.TestCase):
         self.assertAlmostEqual((out[1][1][1] - out[0][1][1]) * 111_320, 5.0, delta=0.05)
         out = self.align(18.0, {"w": "Навои", "e": "Навои"})
         self.assertAlmostEqual((out[1][1][1] - out[0][1][1]) * 111_320, 18.0, delta=0.05)
+
+
+class ExitSignTests(unittest.TestCase):
+    """Указатель у съезда: куда ведёт, одной точкой на съезд, без повтора имени улицы."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def source(self, *ways):
+        path = os.path.join(self.dir, "roads.geojsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            for props, coords in ways:
+                handle.write("\x1e" + json.dumps({"type": "Feature", "properties": props,
+                                                  "geometry": {"type": "LineString", "coordinates": coords}},
+                                                 ensure_ascii=False) + "\n")
+        return path
+
+    def test_text_puts_the_route_number_first_and_caps_the_lines(self):
+        self.assertEqual(build_mvt.sign_text({"destination": "Termiz;Samarqand", "destination:ref": "M39"}),
+                         "M39 · Termiz\nSamarqand")
+        self.assertEqual(build_mvt.sign_text({"destination": "A;B;C;D"}), "A\nB\nC")
+        self.assertEqual(build_mvt.sign_text({"destination:ref": "4Р12"}), "4Р12")
+        self.assertIsNone(build_mvt.sign_text({}))
+
+    def test_street_names_are_not_repeated(self):
+        props = {"destination": "Bunyodkor shoh ko‘chasi;Chilanzar"}
+        self.assertEqual(build_mvt.sign_text(props, ["bunyodkor shoh ko'chasi"]), "Chilanzar")
+        self.assertIsNone(build_mvt.sign_text({"destination": "Keles", "name": "Keles"}))
+        self.assertEqual(build_mvt.sign_text({"destination": "карвонсарой улица;Karvonsaroy ko‘chasi;Sergeli"}),
+                         "Sergeli")
+        self.assertEqual(build_mvt.sign_text({"destination": "m39;M 34"}), "M39\nM34")
+
+    def test_one_sign_at_the_start_of_a_split_link(self):
+        a, b, c = [69.20, 41.30], [69.2012, 41.3], [69.2018, 41.30]
+        path = self.source(
+            ({"highway": "trunk_link", "oneway": "yes", "destination": "Keles"}, [a, b]),
+            ({"highway": "trunk_link", "oneway": "yes", "destination": "Keles"}, [b, c]),
+            ({"highway": "residential", "destination": "Keles"}, [[69.3, 41.3], [69.301, 41.3]]),
+            ({"highway": "tertiary", "name": "Keles yo'li"}, [c, [69.202, 41.301]]))
+        signs = build_mvt.collect_signs(path)
+        self.assertEqual(len(signs), 1, "продолжение и жилая улица — без указателя")
+        (lon, lat), props = signs[0]
+        self.assertEqual(props, {"text": "Keles"})
+        along = (lon - a[0]) * 111_320 * math.cos(math.radians(lat))
+        self.assertAlmostEqual(along, build_mvt.SIGN_ALONG_METERS, delta=0.5)
+
+    def test_reversed_oneway_starts_at_its_end(self):
+        path = self.source(({"highway": "primary_link", "oneway": "-1", "destination": "Center"},
+                            [[69.2, 41.3], [69.21, 41.3]]))
+        (lon, _lat), _props = build_mvt.collect_signs(path)[0]
+        self.assertGreater(lon, 69.209)
+
+    def test_sign_lands_in_its_own_layer(self):
+        build_mvt.build_mvt([(2, build_mvt.FLAG_ONEWAY, [(69.20, 41.30), (69.201, 41.30)], "")], self.dir,
+                            signs=[((69.2005, 41.30), {"text": "Keles"})])
+        layers = {}
+        for folder, _dirs, names in os.walk(os.path.join(self.dir, "mvt")):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    layers.update(parse(handle.read()))
+        layer = layers[build_mvt.LAYER_SIGNS]
+        self.assertEqual(layer["features"][0]["type"], mvt.POINT)
+        self.assertIn("Keles", layer["values"])
+
+    def test_sign_text_dedups_destination_ref_and_filters_known_ref(self):
+        self.assertEqual(build_mvt.sign_text({"destination": "M39;Samarkand", "destination:ref": "M39"}),
+                         "M39 · Samarkand")
+        self.assertIsNone(build_mvt.sign_text({"destination:ref": "M39"}, street_names=["M39"]))
+        self.assertIsNone(build_mvt.sign_text({"destination:ref": "M39", "ref": "M39"}))
+
+    def test_area_groups_merges_transitively_and_stays_fast(self):
+        # Три касающиеся площади в цепочке (10 м каждая): средняя связывает крайние.
+        kx = 111_320 * math.cos(math.radians(41.3))
+        def sq(xm, ym, size=10.0):
+            return [(69.2 + (xm + dx) / kx, 41.3 + (ym + dy) / 111_320)
+                    for dx, dy in ((0, 0), (size, 0), (size, size), (0, size))]
+        groups = build_mvt._area_groups([sq(0, 0), sq(20, 0), sq(10, 0)])
+        self.assertEqual(len(groups), 1)
+        # Разрозненные площади далеко друг от друга — быстро через сетку.
+        many = [sq(i * 400, 0) for i in range(400)]
+        self.assertEqual(len(build_mvt._area_groups(many)), 400)
 
 
 if __name__ == "__main__":

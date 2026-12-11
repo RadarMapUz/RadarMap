@@ -4331,8 +4331,40 @@ JUNCTION_TWIN_MAX_CLASS = 5
 
 
 def _is_crossing_node(legs):
+    # Вливание съезда в улицу — не узел-близнец: стянутые к перекрёстку, такие
+    # узлы в 25 м по каждой улице давали объединение лент со срезанными
+    # хордой углами поверх островков (Нурафшон × Карасарай, 41.3417, 69.2420).
     return sum(1 for leg in legs
-               if getattr(leg, "code", None) is not None and leg.code <= JUNCTION_TWIN_MAX_CLASS) >= 3
+               if getattr(leg, "code", None) is not None and leg.code <= JUNCTION_TWIN_MAX_CLASS) >= 3 \
+        and not _is_slip_merge(legs)
+
+
+# Съезд вливается в улицу под углом до этого; поперечная улица — под 60–120°.
+SLIP_MERGE_MAX_DEGREES = 50.0
+
+
+def _is_slip_merge(legs):
+    """Улица насквозь и только узкие съезды, вливающиеся в неё острым углом —
+    при любой ширине улицы (у _joins_cluster — только магистральной)."""
+    if len(legs) < 3:
+        return False
+    headings = [_leg_heading(leg) for leg in legs]
+    for i in range(len(legs)):
+        for j in range(i + 1, len(legs)):
+            if _angle_between(headings[i], headings[j]) < 180.0 - THROUGH_MAX_TURN_DEGREES:
+                continue
+            narrow = min(legs[i][2], legs[j][2])
+            rest = [k for k in range(len(legs)) if k not in (i, j)]
+            # Съезды — по одну сторону кривой сквозной улицы (i, j): косая
+            # поперечная улица уходит от узла в оба сектора, и это перекрёсток.
+            span = (headings[j] - headings[i]) % 360.0
+            sides = {((headings[k] - headings[i]) % 360.0) < span for k in rest}
+            if len(sides) == 1 and all(
+                    legs[k][2] < narrow and min(_angle_between(headings[k], headings[i]),
+                                                _angle_between(headings[k], headings[j])) < SLIP_MERGE_MAX_DEGREES
+                    for k in rest):
+                return True
+    return False
 
 
 def _twin_links(spots):
@@ -4413,6 +4445,66 @@ def _other_levels(one, other):
     return a is not None and b is not None and a != b
 
 
+def _seam_ends(legs):
+    """Ключи дальних концов ног стыка двух лент или None: не стык или концы
+    неизвестны (ноги без far — тогда стык сводится по близости, как раньше)."""
+    if len(legs) != 2:
+        return None
+    ends = [getattr(leg, "far", None) for leg in legs]
+    return None if None in ends else ends
+
+
+def _seam_walk(spots, index, seams, start, leg):
+    """От стыка start по ноге leg через стыки подряд: (индекс узла-не-стыка
+    или None, пройденные стыки, метров)."""
+    prev, far = spots[start][0], leg.far
+    walked, travelled = [], getattr(leg, "length", None) or 0.0
+    while True:
+        j = index.get(far)
+        if j is None or j == start or j in walked:
+            return None, walked, travelled
+        if j not in seams:
+            return j, walked, travelled
+        onward = [other for other in spots[j][1] if other.far != prev]
+        if len(onward) != 1:
+            return None, walked, travelled
+        walked.append(j)
+        prev, far = spots[j][0], onward[0].far
+        travelled += getattr(onward[0], "length", None) or 0.0
+
+
+def _attach_seams(spots, seams, root, unite):
+    """Стык входит в перекрёсток только по связи с его узлами.
+
+    Простой стык (без заплатки) — если он лежит на куске между двумя узлами
+    одного перекрёстка: тогда он часть его площади. Стык со сменой ширины или
+    изломом — ещё и если соседний по ленте узел перекрёстка ближе порога
+    сведения: заплатка на нём — край площади узла. Стык, не связанный с
+    перекрёстком (дорога под ним, лента за ним), остаётся своим узлом.
+    """
+    index = {key: i for i, (key, _legs) in enumerate(spots)}
+    for i in sorted(seams):
+        legs = spots[i][1]
+        if not _is_major_node(legs):
+            continue
+        walks = [_seam_walk(spots, index, seams, i, leg) for leg in legs]
+        ends = [end for end, _walked, _metres in walks]
+        if None not in ends and root(ends[0]) == root(ends[1]) \
+                and sum(metres for _e, _w, metres in walks) <= JUNCTION_CLUSTER_MAX_SPAN:
+            for j in [i] + walks[0][1] + walks[1][1]:
+                unite(ends[0], j)
+            continue
+        if not _seam_needs_patch(legs):
+            continue
+        near = sorted((meters_between(legs[0][0], spots[end][1][0][0]), end) for end, walked, _m in walks
+                      if end is not None and not walked)
+        for metres, end in near:
+            if metres <= JUNCTION_CLUSTER_METERS and _is_major_node(spots[end][1]) \
+                    and not _other_levels(legs, spots[end][1]):
+                unite(end, i)
+                break
+
+
 def cluster_junctions(arms):
     """Свести узлы одного перекрёстка вместе. Возвращает список списков ног."""
     # Берём и узлы с ДВУМЯ концами, а не только перекрёстки.
@@ -4459,6 +4551,7 @@ def cluster_junctions(arms):
     for index, (_key, legs) in enumerate(spots):
         node = legs[0][0]
         buckets[(int(node[0] / cell), int(node[1] / cell))].append(index)
+    seams = {index for index, (_key, legs) in enumerate(spots) if _seam_ends(legs) is not None}
     for (bx, by), here in buckets.items():
         neighbours = []
         for dx in (0, 1):
@@ -4468,7 +4561,17 @@ def cluster_junctions(arms):
                 neighbours.extend(buckets.get((bx + dx, by + dy), ()))
         for one in here:
             for other in neighbours:
-                if one >= other:
+                # Порядок индексов — только внутри своей клетки: у соседней
+                # клетки сверху узел западнее имеет меньший индекс, и пара
+                # прежним «one >= other» не проверялась вовсе.
+                if one == other or (one > other and other in here):
+                    continue
+                # Стык лент сводится не по близости, а по связи (ниже): рядом
+                # с перекрёстком проходит и чужая дорога — улица в тоннеле под
+                # ним (Айбек над Малой кольцевой, 41.2913, 69.2843), и стык
+                # той же ленты за перекрёстком, тянувший площадь узла вдоль
+                # проспекта (ТКАД у Охангарабо, 41.2454, 69.3439).
+                if one in seams or other in seams:
                     continue
                 if meters_between(spots[one][1][0][0],
                                   spots[other][1][0][0]) > JUNCTION_CLUSTER_METERS:
@@ -4482,6 +4585,7 @@ def cluster_junctions(arms):
                     unite(one, other)
     for one, other in _twin_links(spots):
         unite(one, other)
+    _attach_seams(spots, seams, root, unite)
 
     groups = {}
     for index, (_key, legs) in enumerate(spots):
@@ -4802,6 +4906,9 @@ MOUTH_MIN_METERS = 2.0
 MOUTH_PARALLEL_DEGREES = 20.0
 MOUTH_ARC_STEP_DEGREES = 15.0
 MOUTH_MAX_TANGENT_METERS = 30.0
+# Насколько узлы лент одной группы могут стоять вразбег вдоль улицы: дальше
+# общее устье залило бы ближнюю ленту на полквартала — контур не годится.
+MOUTH_GROUP_STAGGER_METERS = 20.0
 
 
 def mouth_outline(legs, kerbs=None, uniform=False):
@@ -4887,7 +4994,10 @@ def mouth_outline(legs, kerbs=None, uniform=False):
     # кромка B справа, дуга между ними; запоминаем, на сколько дуга уходит
     # вдоль каждого подхода, — оттуда начинается устье.
     corners = []
-    reach = [MOUTH_MIN_METERS] * len(approaches)
+    # Вылет устья отдельно у правой (первой) и левой (последней) ленты группы:
+    # у двух лент проспекта узлы стоят вразбег вдоль улицы.
+    reach_right = [MOUTH_MIN_METERS] * len(approaches)
+    reach_left = [MOUTH_MIN_METERS] * len(approaches)
     for i, group in enumerate(approaches):
         a = group["last"]
         b = approaches[(i + 1) % len(approaches)]["first"]
@@ -4936,17 +5046,36 @@ def mouth_outline(legs, kerbs=None, uniform=False):
         arc = [(centre_arc[0] + radius * math.cos(a0 + sweep * k / steps),
                 centre_arc[1] + radius * math.sin(a0 + sweep * k / steps)) for k in range(steps + 1)]
         corners.append(arc)
-        reach[i] = max(reach[i], ta + 1.0)
-        reach[(i + 1) % len(approaches)] = max(reach[(i + 1) % len(approaches)], tb + 1.0)
+        reach_left[i] = max(reach_left[i], ta + 1.0)
+        reach_right[(i + 1) % len(approaches)] = max(reach_right[(i + 1) % len(approaches)], tb + 1.0)
 
     mouths = []
     for i, group in enumerate(approaches):
-        m = reach[i]
         first, last = group["first"], group["last"]
         right = edge(first, -1)
         left = edge(last, 1)
-        mouths.append(((right[0] + first["d"][0] * m, right[1] + first["d"][1] * m),
-                       (left[0] + last["d"][0] * m, left[1] + last["d"][1] * m)))
+        m_right, m_left = reach_right[i], reach_left[i]
+        if first is last:
+            m_right = m_left = max(m_right, m_left)
+        else:
+            # Устье группы — поперёк улицы, на вылете дальней из лент: устья,
+            # отложенные каждое от своего узла, давали косую кромку через обе
+            # ленты и разделительную (Навои × Рашидов, ТКАД у Охангарабо).
+            u = _unit(first["d"][0] + last["d"][0], first["d"][1] + last["d"][1])
+            cos_r = first["d"][0] * u[0] + first["d"][1] * u[1]
+            cos_l = last["d"][0] * u[0] + last["d"][1] * u[1]
+            if u != (0.0, 0.0) and cos_r > 0.5 and cos_l > 0.5:
+                s_right = right[0] * u[0] + right[1] * u[1]
+                s_left = left[0] * u[0] + left[1] * u[1]
+                line = max(s_right + m_right * cos_r, s_left + m_left * cos_l)
+                m_right = (line - s_right) / cos_r
+                m_left = (line - s_left) / cos_l
+                if max(m_right, m_left) > MOUTH_MAX_TANGENT_METERS + MOUTH_GROUP_STAGGER_METERS:
+                    return None
+            else:
+                m_right = m_left = max(m_right, m_left)
+        mouths.append(((right[0] + first["d"][0] * m_right, right[1] + first["d"][1] * m_right),
+                       (left[0] + last["d"][0] * m_left, left[1] + last["d"][1] * m_left)))
 
     ring = []
     chains = []
@@ -6409,7 +6538,9 @@ def union_outline(legs, kerbs=None, report=None):
                              (ib[0] + b["d"][0] * b["mouth"], ib[1] + b["d"][1] * b["mouth"]), ib])
             if len(ring) < 3 or abs(_ring_area(ring)) < 0.5:
                 continue
-            polygons.append((ring, [("bridge",)] * len(ring)))
+            # Своя метка: пустота за перемычкой устья — нос разделительной
+            # (ниже), а не полоса, запертая разворотом.
+            polygons.append((ring, [("mouth-bridge",)] * len(ring)))
     # Щель между параллельными лентами одной улицы (разделительная уже 8 м,
     # карман поворота у ленты) внутри прежней оболочки узла — асфальт узла:
     # иначе внутри площади видны светлые полосы и кромки лент (Навои ×
@@ -6426,9 +6557,12 @@ def union_outline(legs, kerbs=None, report=None):
                 gap = _parallel_gap(a, b)
                 if gap is None:
                     continue
+                # Щель между двумя подходами — у устья, как перемычка выше;
+                # с внутренней лентой — внутри узла, там нос не узнаётся.
+                label = ("bridge",) if a["internal"] or b["internal"] else ("mouth-bridge",)
                 for piece in polygon_intersection(gap, hull_env):
                     if abs(_ring_area(piece)) >= 0.5:
-                        polygons.append((piece, [("bridge",)] * len(piece)))
+                        polygons.append((piece, [label] * len(piece)))
     outer, holes = polygon_union_outline(polygons)
     outer = [r for r in outer if _ring_area([p for p, _l in r]) > 1.0]
     if not outer:
@@ -6437,7 +6571,7 @@ def union_outline(legs, kerbs=None, report=None):
         points = [p for p, _l in hole]
         span = max(math.hypot(a[0] - b[0], a[1] - b[1]) for a in points for b in points)
         area = -_ring_area(points)
-        thin = (span > UNION_HOLE_MAX_SPAN_METERS
+        thin = (not _median_nose(hole, arms) and span > UNION_HOLE_MAX_SPAN_METERS
                 and UNION_HOLE_SLIT_METERS <= area / span < UNION_HOLE_THIN_METERS)
         if area > UNION_HOLE_MAX_M2 or thin:
             if report is not None:
@@ -6469,6 +6603,52 @@ def union_outline(legs, kerbs=None, report=None):
     if kerbs is not None:
         kerbs.extend(parts[0][1])
     return parts[0][0]
+
+
+# Лента поперёк пустоты (к её оси под углом больше этого) — разворот,
+# запирающий разделительную.
+NOSE_TRANSVERSE_DEGREES = 45.0
+
+
+def _median_nose(hole, arms):
+    """Пустота объединения — нос разделительной у устья, а не полоса,
+    запертая разворотом.
+
+    Нос на дальнем от центра конце закрыт заливкой (перемычкой устья или щели
+    между лентами), у запертой полосы там лента разворота поперёк. Без этого различия носы считались запертыми
+    полосами, узел рассыпался по узлам, и между кусками светились щели
+    (Мирзо Улугбек × Паркент, 41.3169, 69.3164); а одна метка заливки на
+    обе роли пропустила бы и саму запертую полосу (Каратош).
+    """
+    if not any(label[0] in ("bridge", "mouth-bridge") for _p, label in hole):
+        return False
+    points = [p for p, _l in hole]
+    a, b = max(((p, q) for p in points for q in points),
+               key=lambda pq: math.hypot(pq[0][0] - pq[1][0], pq[0][1] - pq[1][1]))
+    axis = _unit(b[0] - a[0], b[1] - a[1])
+    if axis == (0.0, 0.0):
+        return False
+    # Дальний от центра узла конец полосы: у носа там заливка устья, у
+    # запертой полосы — разворот поперёк (ближний конец у обоих упирается в
+    # поперечную улицу самого перекрёстка).
+    far, near = (a, b) if math.hypot(*a) > math.hypot(*b) else (b, a)
+
+    def at_far(p):
+        return math.hypot(p[0] - far[0], p[1] - far[1]) < math.hypot(p[0] - near[0], p[1] - near[1])
+
+    limit = math.cos(math.radians(NOSE_TRANSVERSE_DEGREES))
+    filled = False
+    for index, (p, label) in enumerate(hole):
+        q = hole[(index + 1) % len(hole)][0]
+        if not at_far(((p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0)):
+            continue
+        if label[0] in ("bridge", "mouth-bridge"):
+            filled = True
+        elif label[0] in ("side", "back", "cap") and label[1] < len(arms):
+            d = arms[label[1]]["d"]
+            if abs(d[0] * axis[0] + d[1] * axis[1]) < limit:
+                return False
+    return filled
 
 
 def _arm_width(label, arms):
@@ -8316,12 +8496,14 @@ def main():
         osm_trees = collect_trees(args.trees)
         planted = tree_planting.plant_from_files(args.areas, args.source, args.houses, osm_trees)
         print(f"деревья: OSM {len(osm_trees)}, досажено в парках {len(planted)}")
+        signs = build_mvt.collect_signs(args.source)
+        print(f"указатели у съездов: {len(signs)}")
         made = build_mvt.build_mvt(roads, args.tiles_dir, areas=areas,
                                    points=mvt_points, far=far,
                                    far_areas=far_areas, places=places,
                                    trees=osm_trees, planted=planted,
                                    parking=collect_parking_areas(args.areas),
-                                   widths=widths, crossings=crossings)
+                                   widths=widths, crossings=crossings, signs=signs)
         del widths
         print(f"MVT обзор: местности {len(far_areas)} площадей, мест {len(places)}; "
               f"переходов линиями {len(crossings)}")

@@ -16266,6 +16266,22 @@
         }
       }
     },
+    "Рельеф гор на обзоре карты": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рельеф гор на обзоре карты"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritaning umumiy koʻrinishida togʻ relyefi"
+          }
+        }
+      }
+    },
     "Ремень ГРМ": {
       "localizations": {
         "ru": {

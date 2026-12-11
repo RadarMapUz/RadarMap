@@ -1409,6 +1409,8 @@ nonisolated enum AppConfig {
     static let metroNamesSourceURL = URL(
         string: "https://ru.wikipedia.org/wiki/%D0%A1%D0%BF%D0%B8%D1%81%D0%BE%D0%BA_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D0%B9_%D0%A2%D0%B0%D1%88%D0%BA%D0%B5%D0%BD%D1%82%D1%81%D0%BA%D0%BE%D0%B3%D0%BE_%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B5%D0%BD%D0%B0")!
     static let osmBrightURL = URL(string: "https://github.com/openmaptiles/osm-bright-gl-style")!
+    /// Рельеф: страница набора Terrain Tiles в реестре AWS Open Data.
+    static let terrainTilesURL = URL(string: "https://registry.opendata.aws/terrain-tiles/")!
     static let mapLibreURL = URL(string: "https://github.com/maplibre/maplibre-native")!
     static let notoFontsURL = URL(string: "https://github.com/openmaptiles/fonts")!
     static let odblURL = URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!
@@ -2876,6 +2878,76 @@ nonisolated enum AppConfig {
     /// Как часто пробовать дорогу впереди.
     static let limitAheadCheckSeconds: TimeInterval = 3
 
+    // MARK: - Знаки лимита на карте (LimitSigns, EngineLimitSigns)
+
+    /// Знаки видны с этого масштаба: дальше они рябь поверх кварталов.
+    static let limitSignMinZoom: Double = 15
+    /// Шаг сетки повторов: вдоль дороги повтор — через 600–850 м.
+    static let limitSignRepeatMeters: Double = 600
+    /// Повтор — не ближе этого к любому знаку того же направления.
+    static let limitSignRepeatClearMeters: Double = 250
+    /// Знак смены — за узлом, а не в перекрёстке.
+    static let limitSignInsetMeters: Double = 15
+    /// Продолжение дороги в узле — поворот не круче; круче — это поворот на другую улицу.
+    static let limitSignContinueDegrees: Double = 45
+    /// Знак въезда — только у участка не короче: короткий съезд знаком не метим.
+    static let limitSignEntryMinMeters: Double = 150
+    /// Одинаковые знаки одного направления ближе — две проезжие части, знак один.
+    static let limitSignDedupeMeters: Double = 45
+    /// «То же направление» для отбора: разворот знака больше — встречный.
+    static let limitSignSameFacingDegrees: Double = 60
+    /// Сдвиг знака вправо от оси: у магистрали проезжая часть шире.
+    static let limitSignSideMajorMeters: Double = 11
+    static let limitSignSideMinorMeters: Double = 7
+    /// Потолок знаков: обзор области и путь впереди в поездке.
+    static let limitSignMaxInView = 40
+    static let limitSignMaxAhead = 8
+    /// Поездка: окно впереди и шаг проб (125 проб ≈ 13 мс вне main в плотном центре).
+    static let limitSignAheadMeters: Double = 2_500
+    static let limitSignProbeStepMeters: Double = 20
+    /// Новый лимит подтверждают столько проб подряд: одна — шум съезда.
+    static let limitSignConfirmProbes = 2
+    /// Участок без данных длиннее — лимит после него снова знак (въезд).
+    static let limitSignGapResetMeters: Double = 200
+    /// Поездка: пересчёт, когда машина сдвинулась на столько, а не на тике.
+    static let limitSignRecomputeMeters: Double = 150
+    /// Без маршрута: дорога под машиной — не дальше и по курсу не круче.
+    static let limitSignSnapMeters: Double = 30
+    static let limitSignMatchDegrees: Double = 40
+    /// Обзор: область с запасом на долю размера — сдвиг в запасе без пересчёта.
+    static let limitSignViewPadShare: Double = 0.5
+    /// Обзор: область больше — не z15, считать незачем.
+    static let limitSignMaxViewMeters: Double = 9_000
+    /// Знак на карте, pt: меньше значка камеры — красное главное на карте камера.
+    static let limitSignDiameter: CGFloat = 22
+    /// Знаки начинают считаться на полступени раньше порога слоя: на пороге
+    /// они проявляются, и пустой источник там означал бы щелчок.
+    static let limitSignZoomLead: Double = 0.5
+    /// Потолок посчитанной области обзора — предохранитель, не отбор: отбор
+    /// для экрана (limitSignMaxInView) делается по видимой области.
+    static let limitSignMaxInFrame = 400
+    /// Поля видимой области при отборе: знак у края не пропадает от сдвига на пару точек.
+    static let limitSignVisiblePadShare: Double = 0.15
+    /// Дороги берутся чуть шире посчитанной области: у узла на краю должны
+    /// быть все соседи, иначе смена у края выглядела бы как въезд.
+    static let limitSignRoadsPadShare: Double = 0.1
+    /// Азимут у конца дороги — по первым и последним метрам: последний
+    /// отрезок у перекрёстка бывает в метр длиной и смотрит куда угодно.
+    static let limitSignBearingProbeMeters: Double = 20
+    /// Широта отсчёта шага сетки повторов по долготе (Ташкент): сетка одна
+    /// на всю страну, шаг не зависит от того, где открыта карта.
+    static let limitSignGridLatitude: Double = 41.3
+    /// Встречная проезжая часть: параллельная дорога (±20° или встречно)
+    /// справа от знака ближе его сдвига плюс этот запас — знак стоял бы
+    /// между проезжими частями. Запас — половина разделительной полосы
+    /// и шум оси в данных.
+    static let limitSignWrongSideMarginMeters: Double = 15
+    static let limitSignParallelDegrees: Double = 20
+    /// Соседняя дорога — сбоку (вбок дальше 3 м и не дальше 10 м вдоль), а не
+    /// продолжение той же дороги за узлом.
+    static let limitSignBesideMinMeters: Double = 3
+    static let limitSignBesideAlongMeters: Double = 10
+
     // MARK: - Часы прибытия (ArrivalClock, 37)
 
     /// Плашка Live Activity освежает прибытие на смене минуты — той же, что
@@ -3019,6 +3091,13 @@ nonisolated enum AppConfig {
     /// Тема по солнцу пересчитывается с этим шагом, пока на экран смотрят
     /// (телефон или машина) — AppEnvironment, один расчёт на все сцены.
     static let interfaceThemeRefreshSeconds: TimeInterval = 300
+    /// Сумерки карты в «Авто» (Dusk): подложка перетекает день ↔ ночь за это
+    /// время, середина — на восходе и закате, там же меняются панели.
+    static let duskWindowSeconds: TimeInterval = 24 * 60
+    /// Шаг перекраски в сумерках, с; вне сумерек — обычный такт темы.
+    static let duskStepSeconds: TimeInterval = 60
+    /// Переход одного шага на карте, с: шаг не щёлкает, а доплывает.
+    static let duskStepTransitionSeconds: TimeInterval = 2
     /// Где стоит «я» по высоте вида: ниже середины, впереди видно больше.
     /// Обзор вне поездки; в поездке машина над нижней панелью (TripScreenLayout.phoneMeY).
     static let mapMeY: Double = 0.78

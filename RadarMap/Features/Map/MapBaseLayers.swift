@@ -127,11 +127,14 @@ struct EngineBaseLayer: View {
                         // 5 мин и на смене настройки), а не расчёт солнца по
                         // живой координате на каждом фиксе (аудит энергии 19.10).
                         daylight: env.interfaceIsDaylight,
+                        // Сумерки «Авто»: подложка перетекает, а не щёлкает (Dusk).
+                        duskShare: env.mapDuskShare,
                         houses: env.settings.mapHouses,
                         cameras: [],
                         cameraRevision: env.cameras.revision,
                         liveLookRevision: env.cameras.liveLookRevision,
                         limitRevision: env.speedLimits.indexRevision * 2 + (env.settings.speedLimitsEnabled ? 1 : 0),
+                        limitSignIndex: env.settings.speedLimitsEnabled ? env.speedLimits.limitIndex : nil,
                         cameraProvider: { env.cameras.cameras(in: $0, limit: $1) },
                         // Лимит — только у скорости, не под каждой камерой
                         // (владелец, 12.10); заодно нет сотни запросов лимитов

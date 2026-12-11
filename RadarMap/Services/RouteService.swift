@@ -1226,7 +1226,7 @@ final class RouteService {
         // с обычным, а не после него.
         let plan = myRoadPlan?(source, destination)
         // Отдельной задачей: «Отмена» обрывает запросы, а не ждёт их таймаута.
-        let work = Task { () throws -> ([BuiltVariant], BuiltVariant?) in
+        let work = Task { () throws -> ([BuiltVariant], (variant: BuiltVariant, plan: MyRoad.Plan)?) in
             async let engine = calculate(from: source, via: nil, to: destination,
                                          alternatives: alternatives, heading: heading)
             async let ownRoute = myRoadRoute(plan, from: source, to: destination, heading: heading)
@@ -1235,26 +1235,27 @@ final class RouteService {
         }
         cancelBuildWork = { work.cancel() }
         do {
-            let (built, mine) = try await work.value
+            let (built, ownResult) = try await work.value
             guard buildFlow.isCurrent(attempt), gen == generation else { return abandonedOutcome }   // пока считали — маршрут сбросили/заменили
             buildFlow.advance(attempt, to: .comparing)
-            let merged = await offMain { Self.merge(built, mine: mine, plan: plan) }
+            let activePlan = ownResult?.plan ?? plan
+            let merged = await offMain { Self.merge(built, mine: ownResult?.variant, plan: activePlan) }
             guard buildFlow.isCurrent(attempt), gen == generation else { return abandonedOutcome }
             // Новая цель — остановка прежнего маршрута не её. Забываем ТОЛЬКО
             // после успеха: не построилось — прежняя линия (через остановку)
             // остаётся, и перестроение по ней обязано помнить заезд.
             stop = nil
-            myRoadInUse = merged.index == nil ? nil : plan
+            myRoadInUse = merged.index == nil ? nil : activePlan
             // Без выбора (3.1): решает тот же выбор, показан один — своя
             // дорога или быстрый, если на ней пробка (3.3); второй хранится
             // рядом для перехода на дорогу водителя (3.6).
             await apply(merged.variants, name: name, destination: destination,
                         cameras: cameras, gen: gen,
-                        history: personalHistory?().map { RouteChoice.narrowed($0, to: plan?.direction) },
-                        myRoad: merged.index.flatMap { index in plan.map { (index, $0) } },
+                        history: personalHistory?().map { RouteChoice.narrowed($0, to: activePlan?.direction) },
+                        myRoad: merged.index.flatMap { index in activePlan.map { (index, $0) } },
                         showOnlyRecommended: !alternatives)
             guard buildFlow.isCurrent(attempt), gen == generation else { return abandonedOutcome }
-            resetAdoption(pool: merged.variants, mine: merged.index, plan: plan)
+            resetAdoption(pool: merged.variants, mine: merged.index, plan: activePlan)
             return .built
         } catch RouteError.serverUnreachable {
             let shown = failBuild(attempt, .network,
@@ -1672,7 +1673,7 @@ final class RouteService {
             if ownPlan != nil, own == nil { noteOwnRerouteFailure("сервер отказал или вышла петля") }
             var failure: Error?
             if let own {
-                built = [own]
+                built = [own.variant]
             } else {
                 do {
                     // Курс — чтобы новый маршрут шёл туда, куда машина едет, а не
@@ -1703,12 +1704,12 @@ final class RouteService {
             let previous: AnyObject? = polyline
             RouteLineLog.note("маршрут", returned ? "возврат на прежнюю линию"
                                                   : own == nil ? "перестроено движком" : "перестроено своей дорогой")
-            myRoadInUse = own == nil ? nil : ownPlan
+            myRoadInUse = own?.plan
             if own != nil { myRoadSticky = true }
             quietPrevious = previous
             await apply(built, name: name, destination: destination,
                         cameras: cameras, gen: gen, history: nil,
-                        myRoad: own == nil ? nil : ownPlan.map { (0, $0) })
+                        myRoad: own.map { (0, $0.plan) })
             guard gen == generation else { return }
             poolIsShown = false
             rerouteLoop.rebuilt(at: Date())
@@ -1744,8 +1745,14 @@ final class RouteService {
                              heading: CLLocationDirection?) async -> BuiltVariant? {
         guard let via, isRoutingEnabled else { return nil }
         do {
-            return try await osrmRoute(from: source, via: nil, to: destination, alternatives: false,
-                                       heading: heading, pass: [via]).first
+            guard let built = try await osrmRoute(from: source, via: nil, to: destination, alternatives: false,
+                                                  heading: heading, pass: [via]).first else { return nil }
+            let path = built.points.map(\.coordinate)
+            if let loop = await offMain({ MyRoad.findLoop(in: path) }) {
+                Log.route.notice("возврат на прежнюю линию отброшен: петля \(Int(loop.length), privacy: .public) м")
+                return nil
+            }
+            return built
         } catch {
             Log.route.notice("возврат на прежнюю линию не построен: \(error.localizedDescription, privacy: .public)")
             return nil
@@ -1967,6 +1974,7 @@ final class RouteService {
         var offline = false
         var timeline: RouteTimeline?
         var edges: EdgeSpeedModel.Route?
+        var snappedWaypoints: [MyRoad.SnappedWaypoint] = []
     }
 
     /// Маршрут без сети по своему графу трасс (OfflineRouteService, 12б.10).
@@ -2216,36 +2224,52 @@ final class RouteService {
     // MARK: - Своя дорога (24.4)
 
     /// Своя дорога через опорные точки линии (MyRoad). Тот же свой сервер
-    /// маршрутов, что и всегда, без альтернатив. Не вышло — nil и строка в
-    /// журнал: варианты движка остаются, просто без своей дороги.
+    /// маршрутов, что и всегда, без альтернатив. Если OSRM выдал петлю или
+    /// съезд с линии (например, опорная точка попала в переулок или спорит с
+    /// разворотом у финиша), убираем проблемную точку и делаем ровно одну
+    /// повторную попытку. Не вышло — nil: варианты движка остаются чистыми.
     private func myRoadRoute(_ plan: MyRoad.Plan?, from source: CLLocationCoordinate2D,
                              to destination: CLLocationCoordinate2D,
-                             heading: CLLocationDirection?) async -> BuiltVariant? {
+                             heading: CLLocationDirection?) async -> (variant: BuiltVariant, plan: MyRoad.Plan)? {
         guard let plan, !plan.via.isEmpty, isRoutingEnabled else { return nil }
         do {
-            return try await osrmRoute(from: source, via: nil, to: destination, alternatives: false,
-                                       heading: heading, pass: plan.via).first
+            guard let first = try await osrmRoute(from: source, via: nil, to: destination, alternatives: false,
+                                                  heading: heading, pass: plan.via).first else { return nil }
+            let path = first.points.map(\.coordinate)
+            let dist = first.distance
+            guard let refusal = await offMain({ MyRoad.acceptance(distance: dist, path: path, plan: plan) }) else {
+                return (first, plan)
+            }
+            // Одно хирургическое лечение: снимаем виновную опорную точку и повторяем.
+            guard let healed = MyRoad.planWithoutCulprit(plan, refusal: refusal,
+                                                         waypoints: first.snappedWaypoints) else {
+                Log.route.notice("своя дорога отброшена: \(refusal.logText, privacy: .public)")
+                return nil
+            }
+            Log.route.notice("своя дорога: \(refusal.logText, privacy: .public) — снимаем проблемную точку (\(healed.via.count, privacy: .public) ост.) и повторяем")
+            guard let retry = try await osrmRoute(from: source, via: nil, to: destination, alternatives: false,
+                                                  heading: heading, pass: healed.via).first else { return nil }
+            let retryPath = retry.points.map(\.coordinate)
+            let retryDist = retry.distance
+            if let retryRefusal = await offMain({ MyRoad.acceptance(distance: retryDist, path: retryPath, plan: healed) }) {
+                Log.route.notice("своя дорога после снятия точки тоже отброшена: \(retryRefusal.logText, privacy: .public)")
+                return nil
+            }
+            return (retry, healed)
         } catch {
             Log.route.notice("своя дорога не построена (\(plan.via.count, privacy: .public) точек): \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
 
-    /// Перестроение своей дорогой: маршрут через оставшиеся опорные точки,
-    /// если он прошёл ту же отбраковку петли, что и при выборе. nil — точек
-    /// нет, сервер отказал или вышла петля: перестраивает движок.
+    /// Перестроение своей дорогой: маршрут через оставшиеся опорные точки с
+    /// той же защитой от петель и лечением опорных точек, что при построении.
     private func rerouteMyRoad(_ plan: MyRoad.Plan?, from source: CLLocationCoordinate2D,
                                to destination: CLLocationCoordinate2D,
-                               heading: CLLocationDirection?) async -> BuiltVariant? {
+                               heading: CLLocationDirection?) async -> (variant: BuiltVariant, plan: MyRoad.Plan)? {
         guard let plan, let mine = await myRoadRoute(plan, from: source, to: destination, heading: heading)
         else { return nil }
-        let path = mine.points.map(\.coordinate)
-        let distance = mine.distance
-        if let refusal = await offMain({ MyRoad.acceptance(distance: distance, path: path, plan: plan) }) {
-            Log.route.notice("перестроение своей дорогой отброшено: \(refusal.logText, privacy: .public) (\(Int(distance), privacy: .public) м против \(Int(plan.lineLength + plan.startOffset), privacy: .public) м) — ведёт движок")
-            return nil
-        }
-        Log.route.notice("перестроение своей дорогой: точек \(plan.via.count, privacy: .public)")
+        Log.route.notice("перестроение своей дорогой: точек \(mine.plan.via.count, privacy: .public)")
         return mine
     }
 
@@ -2371,11 +2395,11 @@ final class RouteService {
             let heading = course >= 0 ? course : nil
             guard let own = await rerouteMyRoad(plan, from: coordinate, to: destination, heading: heading),
                   gen == generation else { return }
-            myRoadInUse = plan
+            myRoadInUse = own.plan
             myRoadSticky = true
             quietPrevious = previous
-            await apply([own], name: name, destination: destination, cameras: cameras, gen: gen,
-                        history: nil, myRoad: (0, plan))
+            await apply([own.variant], name: name, destination: destination, cameras: cameras, gen: gen,
+                        history: nil, myRoad: (0, own.plan))
             guard gen == generation else { return }
             poolIsShown = false
             rerouteLoop.rebuilt(at: Date())
@@ -2555,13 +2579,17 @@ final class RouteService {
             }
             Log.route.notice("шаги OSRM, вариант \(variantIndex, privacy: .public): \(journal.count, privacy: .public), \(Int(route.distance), privacy: .public) м")
             for line in journal { Log.route.notice("\(line, privacy: .public)") }
+            let snapped = (response.waypoints ?? []).map {
+                MyRoad.SnappedWaypoint(name: $0.name ?? "", distance: $0.distance ?? 0)
+            }
             return BuiltVariant(points: points, distance: route.distance,
                                 travelTime: route.duration, steps: steps, laneNotices: notices,
                                 laneProbes: probes.probes, stopAlong: stopAlong,
                                 timeline: RouteTimeline(starts: anchors.map(\.along),
                                                         durations: flat.map(\.duration),
                                                         length: lineCumulative.last ?? 0),
-                                edges: edgeRoute(route, path: path))
+                                edges: edgeRoute(route, path: path),
+                                snappedWaypoints: snapped)
         }
         return variants.isEmpty ? nil : variants
     }
@@ -2590,6 +2618,11 @@ final class RouteService {
     nonisolated struct OSRMResponse: Decodable {
         let code: String
         let routes: [Route]?
+        let waypoints: [Waypoint]?
+        nonisolated struct Waypoint: Decodable {
+            let name: String?
+            let distance: Double?
+        }
         nonisolated struct Route: Decodable {
             let distance: Double
             let duration: Double

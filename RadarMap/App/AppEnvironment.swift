@@ -1148,11 +1148,23 @@ final class AppEnvironment {
                   let ends = self.commuteEnds,
                   let direction = MyRoad.direction(destination: destination, home: ends.home, work: ends.work)
             else { return nil }
+            let limitIndex = self.speedLimits.limitIndex
+            let snap: MyRoad.RoadSnap? = limitIndex.map { index in
+                { coordinate, course in
+                    guard let hit = index.matchHit(coordinate, courseDegrees: course) else { return nil }
+                    let forward = hit.bearingDegrees
+                    let reverse = (forward + 180).truncatingRemainder(dividingBy: 360)
+                    let chosen = GeoMath.angleDifference(forward, course)
+                        <= GeoMath.angleDifference(reverse, course) ? forward : reverse
+                    let bearing = (Int(chosen.rounded()) % 360 + 360) % 360
+                    return (hit.coordinate, bearing, hit.cls)
+                }
+            }
             // Только пути этого направления и первым — которым ездят в этот
             // час (3.2). Нет своей дороги — причина в журнал (3.4).
             switch MyRoad.attempt(variants: self.commuteProfiles.book[direction], direction: direction,
                                   source: source, destination: destination, home: ends.home, work: ends.work,
-                                  now: Date()) {
+                                  now: Date(), snap: snap) {
             case .success(var plan):
                 // Та же поправка журнала, что у призрака в пути (24.2).
                 plan.bias = CommuteAccuracy.biasFactor(self.commuteProfiles.accuracy, direction: direction)

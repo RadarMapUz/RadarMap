@@ -48,6 +48,18 @@ nonisolated enum ManeuverPresentation {
         return distance > showDistance(speedKmh: speedKmh) ? .ahead : .maneuver
     }
 
+    /// Фраза в карточке. На развилке без полос OSRM — только «На улицу
+    /// Беруни»: «правее» уже сказано значком развилки и строкой ряда под
+    /// фразой («Перестройтесь правее до развилки»), третий раз — шум. Голос
+    /// говорит полную фразу (`text`): у него значка нет.
+    static func cardText(_ step: RouteStep) -> String {
+        guard step.isFork, step.lanes.isEmpty, step.kind?.side != nil, let short = step.shortText,
+              step.text.hasPrefix(short) else { return step.text }
+        let rest = step.text.dropFirst(short.count).trimmingCharacters(in: .whitespaces)
+        guard let first = rest.first else { return step.text }
+        return first.uppercased() + rest.dropFirst()
+    }
+
     /// Подпись ряда на перекрёстке, который проезжаем прямо: «перекрёсток
     /// прямо: из любого ряда, кроме левого». Без «перекрёстка» фраза под
     /// разворотом читалась как совет к самому развороту — «кроме левого»

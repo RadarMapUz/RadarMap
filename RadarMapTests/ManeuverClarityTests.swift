@@ -49,6 +49,17 @@ final class ManeuverClarityTests: XCTestCase {
         XCTAssertEqual(ManeuverPresentation.noticePhrase(nil), "Ряд для проезда прямо")
     }
 
+    func testForkCardNamesTheStreetWithoutRepeatingTheSide() {
+        let fork = RouteStep(distanceAlong: 500, text: "держитесь правее на улицу Беруни", icon: "arrow.up.right",
+                             kind: .slightRight, shortText: "держитесь правее",
+                             junction: JunctionInset.Facts(type: "fork", node: nil, roads: 4))
+        XCTAssertEqual(ManeuverPresentation.cardText(fork), "На улицу Беруни")
+        // Не развилка — фраза целиком.
+        let turn = RouteStep(distanceAlong: 500, text: "поверните направо на улицу Беруни", icon: "arrow.turn.up.right",
+                             kind: .right, shortText: "поверните направо")
+        XCTAssertEqual(ManeuverPresentation.cardText(turn), "поверните направо на улицу Беруни")
+    }
+
     // MARK: - Соседняя ветка
 
     private let node = CLLocationCoordinate2D(latitude: 41.322471, longitude: 69.23772)

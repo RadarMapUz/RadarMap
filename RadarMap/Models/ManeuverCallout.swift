@@ -44,6 +44,9 @@ nonisolated enum ManeuverCallout {
         let icon: String
         /// Ряд полос; пусто — полос нет или выбирать из них нечего.
         let lanes: [LaneHint]
+        /// Развилка: вместо стрелки — значок развилки с нашей веткой, как в
+        /// карточке манёвра. nil — не развилка.
+        var forkSide: ManeuverKind.Side? = nil
     }
 
     /// Ряд полос, который стоит показывать: есть из чего выбрать.
@@ -61,7 +64,7 @@ nonisolated enum ManeuverCallout {
         default: break
         }
         return Content(along: step.distanceAlong, kind: kind, icon: step.icon,
-                       lanes: decisiveLanes(step.lanes))
+                       lanes: decisiveLanes(step.lanes), forkSide: step.isFork ? kind.side : nil)
     }
 
     // MARK: - Когда

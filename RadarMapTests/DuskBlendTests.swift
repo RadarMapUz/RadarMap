@@ -102,23 +102,27 @@ final class DuskBlendTests: XCTestCase {
         }
     }
 
-    private func release() throws -> TileRelease {
-        try JSONDecoder().decode(TileRelease.self, from: Data("""
+    private func release(withDem: Bool = false) throws -> TileRelease {
+        let dem = withDem
+            ? #","dem":{"bucketZoom":7,"buckets":{"88_47":"ee","low":"ff"},"ext":"png","path":"dem","tiles":2}"#
+            : ""
+        return try JSONDecoder().decode(TileRelease.self, from: Data("""
         {"bucketZoom":10,"sets":{"mvt":{"buckets":{"708_382":"aa","low":"bb"},"ext":"mvt","path":"mvt","tiles":2},\
-        "omt":{"buckets":{"708_382":"cc","low":"dd"},"ext":"pbf","path":"omt","tiles":2}},"version":2610071018}
+        "omt":{"buckets":{"708_382":"cc","low":"dd"},"ext":"pbf","path":"omt","tiles":2}\(dem)},"version":2610071018}
         """.utf8))
     }
 
     /// Стиль так же, как его собирает приложение для смеси (EngineDusk.makePalette).
-    private func style(daylight: Bool, places: Bool = true) throws -> [String: Any] {
+    private func style(daylight: Bool, places: Bool = true, withDem: Bool = false) throws -> [String: Any] {
         let json = try XCTUnwrap(EngineModernStyle.json(daylight: daylight, base: URL(string: "https://radarmap.uz/radarmap")!,
-                                                        release: try release(), houses: true, places: places,
+                                                        release: try release(withDem: withDem), houses: true, places: places,
                                                         driving: false, bundle: try resources))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
     }
 
-    private func palette(places: Bool = true) throws -> DuskPalette {
-        DuskPalette(day: try style(daylight: true, places: places), night: try style(daylight: false, places: places),
+    private func palette(places: Bool = true, withDem: Bool = false) throws -> DuskPalette {
+        DuskPalette(day: try style(daylight: true, places: places, withDem: withDem),
+                    night: try style(daylight: false, places: places, withDem: withDem),
                     skipSources: Set(EngineModernStyle.liveSources))
     }
 
@@ -136,18 +140,25 @@ final class DuskBlendTests: XCTestCase {
     }
 
     func testPaletteCoversTheThemeDifference() throws {
-        let palette = try palette()
-        XCTAssertGreaterThan(palette.entries.count, 150)
-        XCTAssertTrue(palette.entries.contains { $0.layer == "background" && $0.key == "backgroundColor" })
-        XCTAssertTrue(palette.entries.contains { $0.key == "fillPattern" })
-        XCTAssertTrue(palette.unsupported.isEmpty, "разошлось без ключа: \(palette.unsupported)")
-        XCTAssertNotNil(palette.lightColour)
-        XCTAssertNotNil(palette.lightIntensity)
+        for withDem in [false, true] {
+            let palette = try palette(withDem: withDem)
+            XCTAssertGreaterThan(palette.entries.count, 150)
+            XCTAssertTrue(palette.entries.contains { $0.layer == "background" && $0.key == "backgroundColor" })
+            XCTAssertTrue(palette.entries.contains { $0.key == "fillPattern" })
+            XCTAssertTrue(palette.unsupported.isEmpty, "разошлось без ключа (dem=\(withDem)): \(palette.unsupported)")
+            XCTAssertNotNil(palette.lightColour)
+            XCTAssertNotNil(palette.lightIntensity)
+            if withDem {
+                let hillshadeKeys = Set(palette.entries.filter { $0.layer == EngineModernStyle.reliefLayer }.map(\.key))
+                XCTAssertEqual(hillshadeKeys, ["hillshadeAccentColor", "hillshadeExaggeration",
+                                               "hillshadeHighlightColor", "hillshadeShadowColor"])
+            }
+        }
     }
 
     /// Каждое цветное свойство смешивается точно; ступенью — только картинки.
     func testEveryColourBlendsExactly() throws {
-        for palette in [try palette(), try palette(places: false)] {
+        for palette in [try palette(), try palette(places: false), try palette(withDem: true)] {
         for t in [0.0, 0.2, 0.5, 0.75, 1.0] {
             for item in palette.values(t: t, night: t >= 0.5) where !item.exact {
                 XCTAssertEqual(item.entry.key, "fillPattern", "\(item.entry.layer).\(item.entry.property) ступенью")

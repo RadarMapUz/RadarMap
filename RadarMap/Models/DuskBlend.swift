@@ -376,6 +376,10 @@ nonisolated struct DuskPalette: @unchecked Sendable {
         case "circle-stroke-color": return "circleStrokeColor"
         case "fill-extrusion-color": return "fillExtrusionColor"
         case "fill-extrusion-opacity": return "fillExtrusionOpacity"
+        case "hillshade-accent-color": return "hillshadeAccentColor"
+        case "hillshade-exaggeration": return "hillshadeExaggeration"
+        case "hillshade-highlight-color": return "hillshadeHighlightColor"
+        case "hillshade-shadow-color": return "hillshadeShadowColor"
         default: return nil
         }
     }

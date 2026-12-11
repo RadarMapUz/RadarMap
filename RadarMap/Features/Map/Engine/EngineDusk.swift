@@ -19,6 +19,9 @@ import os
 @MainActor
 final class EngineDusk {
 
+    /// Снос без прыжка на актор — обход падения isolated deinit на iOS 26 (см. MapState).
+    nonisolated deinit {}
+
     /// Входы, по которым собран загруженный стиль новой карты.
     struct Inputs: Equatable, Sendable {
         let release: TileRelease
@@ -43,6 +46,11 @@ final class EngineDusk {
     private var iconsNight: Bool?
 
     var isEngaged: Bool { painted != nil }
+
+    /// Остановка при разборе карты: фоновая сборка смеси не вызовет `ready`.
+    func cancel() {
+        building = nil
+    }
 
     func styleLoaded() {
         painted = nil
@@ -75,6 +83,7 @@ final class EngineDusk {
         let instant = painted == nil || share == nil
         if night != (iconsNight ?? baseNight) {
             EnginePlaceIcons.install(in: style, daylight: !night)
+            Self.paintMarkerLabels(daylight: !night, in: style)
             iconsNight = night
         }
         let transition = NSValue(mlnTransition: MLNTransition(
@@ -116,10 +125,15 @@ final class EngineDusk {
 
     /// Выражение для движка. Голый цвет — UIColor: строку в свойстве цвета
     /// движок принял бы за строку и упал бы на `mgl_color` (DriveAsphalt.colourHex).
+    /// У hillshade блик и тень (MapLibre 6.31, multidirectional) ждут массив `[UIColor]`.
     static func expression(_ value: Any, property: String) -> NSExpression? {
         if property.hasSuffix("-color"), value is String {
             guard let c = DuskBlend.colour(value) else { return nil }
-            return NSExpression(forConstantValue: UIColor(red: c.r / 255, green: c.g / 255, blue: c.b / 255, alpha: c.a))
+            let color = UIColor(red: c.r / 255, green: c.g / 255, blue: c.b / 255, alpha: c.a)
+            if property == "hillshade-highlight-color" || property == "hillshade-shadow-color" {
+                return NSExpression(forConstantValue: [color])
+            }
+            return NSExpression(forConstantValue: color)
         }
         if let number = value as? NSNumber { return NSExpression(forConstantValue: number) }
         if let text = value as? String { return NSExpression(forConstantValue: text) }
@@ -127,6 +141,20 @@ final class EngineDusk {
             return nil
         }
         return NSExpression(mglJSONObject: array)
+    }
+
+    /// Подписи живых слоёв (камеры, зоны треног) не входят в `DuskPalette`:
+    /// на середине сумерек переводятся в тон новой темы вместе со значками.
+    private static func paintMarkerLabels(daylight: Bool, in style: MLNStyle) {
+        let label = daylight ? EngineModernStyle.labelHex.day : EngineModernStyle.labelHex.night
+        let halo = daylight ? EngineModernStyle.haloHex.day : EngineModernStyle.haloHex.night
+        guard let textColor = expression(label, property: "text-color"),
+              let haloColor = expression(halo, property: "text-halo-color") else { return }
+        for id in ["camera-fresh", "hotspot-label", "camera-label"] {
+            guard let layer = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer else { continue }
+            layer.textColor = textColor
+            layer.textHaloColor = haloColor
+        }
     }
 
     private func paintLight(_ palette: DuskPalette, t: Double, instant: Bool, in style: MLNStyle) {

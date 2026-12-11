@@ -353,6 +353,7 @@ struct EngineMapView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: MLNMapView, coordinator: Coordinator) {
         coordinator.routeLine.cancel()
+        coordinator.dusk.cancel()
         coordinator.limitSigns.cancel()
         coordinator.driveRibbon.release()
         coordinator.stopMarkerLink()
@@ -413,7 +414,7 @@ struct EngineMapView: UIViewRepresentable {
         /// Асфальт поездки и тема линии маршрута (29.B).
         private let driveAsphalt = EngineDriveAsphalt()
         /// Сумерки «Авто» перекраской живого стиля (Dusk).
-        private let dusk = EngineDusk()
+        fileprivate let dusk = EngineDusk()
         /// Лента маршрута «Вождения 3D» (43).
         fileprivate let driveRibbon = EngineDriveRibbon()
         /// Кольцо компаса и знак лимита у машины (29.B).
@@ -1337,9 +1338,9 @@ struct EngineMapView: UIViewRepresentable {
         private func paintDusk(_ model: EngineMapView, in view: MLNMapView) {
             let share = model.performance == .full ? model.duskShare : nil
             guard share != nil || dusk.isEngaged, let style = view.style, let release else { return }
-            let inputs = EngineDusk.Inputs(release: release, houses: model.houses, places: model.places,
-                                           landmarks: model.landmarks, offline: model.offline,
-                                           labelLanguage: model.labelLanguage)
+            let inputs = EngineDusk.Inputs(release: release, houses: lastHouses ?? model.houses,
+                                           places: lastPlaces ?? model.places, landmarks: model.landmarks,
+                                           offline: lastOffline, labelLanguage: model.labelLanguage)
             let owned = driveAsphalt.ownedKeys
             let painted = dusk.update(share: share, night: !model.daylight, baseNight: lastDaylight == false,
                                       inputs: inputs, skip: owned, lightOwned: driveAsphalt.ownsLight,

@@ -27,7 +27,6 @@ import MapLibre
 /// стоп-линии. Фильтр меняется на входе в остановку и на сдвиге машины больше
 /// `stopViewCarClearRewriteMeters` — не на тике.
 final class EngineStopDetail {
-    static let prefix = "poi-level"
     static let anchor = "route-traveled"
 
     /// Фильтры слоёв до нас (nil внутри — у слоя фильтра не было).
@@ -42,11 +41,8 @@ final class EngineStopDetail {
         clearedAt = nil
         clearedLayers = []
         guard let route = style.layer(withIdentifier: Self.anchor) else { return }
-        // poi-level-3, -2, -1 и ориентиры — в прежнем порядке, сразу под маршрутом:
-        // в поездке подписи улиц занимают место раньше ориентиров.
-        for layer in style.layers.filter({
-            $0.identifier.hasPrefix(Self.prefix) || MapDetailLayers.orientation.contains($0.identifier)
-        }) {
+        // poi-level-3, -2, -1 — в прежнем порядке, сразу под маршрутом.
+        for layer in style.layers.filter({ MapDetailLayers.liesUnderRoute($0.identifier) }) {
             style.removeLayer(layer)
             style.insertLayer(layer, below: route)
         }

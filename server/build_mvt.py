@@ -3408,6 +3408,118 @@ class WaffleSet:
         return centre
 
 
+# Площадь узла от этого — запасной кандидат в регулируемые перекрёстки.
+LIGHT_AREA_MIN_M2 = 300.0
+
+
+# Соседние площади одного узла (ядро, куски съездов, куски на стыке тайлов)
+# ближе этого друг к другу — один центр, если вместе не шире LIGHT_GROUP_SPAN
+# (Айбек × Малая кольцевая с кусками у съездов — 130 м).
+LIGHT_GROUP_TOUCH_METERS = 3.0
+LIGHT_GROUP_SPAN_METERS = 150.0
+
+
+def _area_groups(rings):
+    """Касающиеся площади узла → по выпуклой оболочке на группу.
+
+    Узел из ядра и кусков у съездов (Айбек × Малая кольцевая) делил свои
+    светофоры между центрами кусков: ни один не набирал трёх, и узел оставался
+    без значков. Группа не растёт шире LIGHT_GROUP_SPAN_METERS — соседние
+    перекрёстки вдоль проспекта не сливаются.
+    """
+    def metres(a, b):
+        kx = 111_320 * math.cos(math.radians(a[1]))
+        return math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 111_320)
+
+    def to_edge(p, ring):
+        kx = 111_320 * math.cos(math.radians(p[1]))
+        best = float("inf")
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            ax, ay = (a[0] - p[0]) * kx, (a[1] - p[1]) * 111_320
+            bx, by = (b[0] - p[0]) * kx, (b[1] - p[1]) * 111_320
+            dx, dy = bx - ax, by - ay
+            length = dx * dx + dy * dy
+            t = 0.0 if length == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / length))
+            best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+        return best
+
+    def touch(a, b):
+        return (any(_inside(p, b) for p in a) or any(_inside(p, a) for p in b)
+                or min(to_edge(p, b) for p in a) <= LIGHT_GROUP_TOUCH_METERS
+                or min(to_edge(p, a) for p in b) <= LIGHT_GROUP_TOUCH_METERS)
+
+    groups = []
+    for ring in sorted(rings, key=_ring_area, reverse=True):
+        merged = False
+        for group in groups:
+            points = [p for member in group for p in member] + list(ring)
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            if metres((min(xs), min(ys)), (max(xs), max(ys))) > LIGHT_GROUP_SPAN_METERS:
+                continue
+            if any(touch(ring, member) for member in group):
+                group.append(ring)
+                merged = True
+                break
+        if not merged:
+            groups.append([ring])
+    return [group[0] if len(group) == 1 else _convex_hull([p for member in group for p in member])
+            for group in groups]
+
+
+def regulated_junctions(candidates, areas, grid, confirmed=frozenset()):
+    """Регулируемые узлы [(зона, светофоры)]: по серединам узла и ядрам
+    пересечений (candidates), а затем — по самим площадям узла, внутри которых
+    ни одного такого центра нет.
+
+    Середина узла (вид 10) — это остаток островка между лентами, не накрытый
+    площадью: у чистого узла его нет. Айбек × Малая кольцевая (41.2913,
+    69.2843) держал светофоры только на двух огрызках по 18 м², оставленных
+    разорванной площадью; починенный узел их потерял, а ядра двух улиц там
+    нет (вокруг — безымянные съезды). Площадь самого узла — тот же центр.
+    """
+    centres = box_centres(candidates)
+    waffles = WaffleSet()
+    junctions = []
+    for box in candidates:
+        found = junction_light_zone(box, grid, centres, confirmed)
+        if found and waffles.add(found[0]):
+            junctions.append(found)
+    lit = [waffle_centre(zone) for zone, _lights in junctions]
+
+    def near_lit(ring):
+        cx, cy = _box_centre(ring)
+        kx = 111_320 * math.cos(math.radians(cy))
+        return any(math.hypot((x - cx) * kx, (y - cy) * 111_320) <= WAFFLE_SIGNAL_REACH_METERS for x, y in lit)
+
+    spare = []
+    for ring in areas:
+        if len(ring) < 3 or _ring_area(ring) < LIGHT_AREA_MIN_M2:
+            continue
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        inside = False
+        for gx in range(int(min(xs) / _SIGNAL_CELL), int(max(xs) / _SIGNAL_CELL) + 1):
+            for gy in range(int(min(ys) / _SIGNAL_CELL), int(max(ys) / _SIGNAL_CELL) + 1):
+                if any(_inside(c, ring) for c in centres.get((gx, gy), ())):
+                    inside = True
+        if not inside:
+            spare.append(ring)
+    # Площадь в досягаемости светофоров уже регулируемого узла — его же кусок
+    # (подход, съезд): второй центр ставил лишний значок рядом с прежним
+    # (Карасарай × Самарканд Дарвоза, 49 м).
+    spare = [ring for ring in _area_groups(spare) if not near_lit(ring)]
+    if spare:
+        # Ближайший центр — среди всех: светофор соседнего узла с серединой
+        # площадь без неё не забирает.
+        everything = box_centres(candidates + spare)
+        for ring in spare:
+            found = junction_light_zone(ring, grid, everything, confirmed)
+            if found and waffles.add(found[0]):
+                junctions.append(found)
+    return junctions
+
+
 def confirmed_signals(points):
     """Светофоры, поставленные человеком: {(lon, lat)} — те же кортежи, что в
     сетке _signal_grid, поэтому их можно искать среди светофоров узла."""
@@ -3908,15 +4020,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # ближайшему узлу. Центры — и «середины узла» (вид 10), и ядра
         # перекрёстков двух улиц: середины узла у многих перекрёстков нет вовсе
         # (Беруни × Сакичмон, 05.10.2026), и светофоры там не появлялись.
-        candidates = boxes + crossing_cores(roads)
-        centres = box_centres(candidates)
         confirmed = confirmed_signals(points)
-        waffles = WaffleSet()
-        junctions = []
-        for box in candidates:
-            found = junction_light_zone(box, signals, centres, confirmed)
-            if found and waffles.add(found[0]):
-                junctions.append(found)
+        junctions = regulated_junctions(boxes + crossing_cores(roads), junction_areas, signals, confirmed)
         # Светофор, поставленный человеком, рисуется всегда: у своего узла или
         # отдельным значком (place_confirmed).
         junctions, loose = place_confirmed(junctions, confirmed)

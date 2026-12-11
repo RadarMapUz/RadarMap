@@ -4,7 +4,8 @@
 #   bash server/publish_tileset.sh            # выпустить из опубликованного
 #   bash server/publish_tileset.sh --dry-run  # собрать и подписать, не выкладывая
 #
-# Запускает ВЛАДЕЛЕЦ с мака, ПОСЛЕ publish_roads.sh и publish_omt.sh: выпуск
+# Запускает ВЛАДЕЛЕЦ с мака, ПОСЛЕ publish_roads.sh и publish_omt.sh (и
+# publish_dem.sh, если на сервере есть рельеф — тогда в выпуск входит и он): выпуск
 # ничего не собирает, он замораживает то, что уже опубликовано и подписано.
 # Источник правды — подписанные mvt_index.json и omt_index.json с сервера,
 # проверенные здесь открытым ключом: корзины не могут разойтись с тайлами.
@@ -58,10 +59,27 @@ EOF
 }
 open_signed mvt_index.json "$WORK/mvt_payload.json"
 open_signed omt_index.json "$WORK/omt_payload.json"
+# Рельеф (build_dem.py, publish_dem.sh) — по желанию: нет индекса — выпуск без
+# набора «dem», и приложение рисует карту без рельефа, как раньше.
+DEM=0
+DEM_SET=()
+# Ответ сервера — ровно yes/no: сбой ssh (код 255) не должен читаться как
+# «рельефа нет» и молча выкидывать набор из выпуска.
+HAS_DEM=$(ssh "$HOST" "if [ -f '$WEBROOT/dem_index.json' ]; then echo yes; else echo no; fi") || HAS_DEM=""
+case "$HAS_DEM" in
+    yes|no) ;;
+    *) echo "не удалось узнать, есть ли рельеф на сервере («$HAS_DEM») — выпуск остановлен"; exit 1 ;;
+esac
+if [ "$HAS_DEM" = yes ]; then
+    open_signed dem_index.json "$WORK/dem_payload.json"
+    DEM_SPEC=$(python3 -c "import json,sys;p=json.load(open(sys.argv[1]));print(f\"{p['ext']}:{p['bucketZoom']}\")" "$WORK/dem_payload.json")
+    DEM_SET=("dem=$WORK/dem_payload.json:dem:$DEM_SPEC")
+    DEM=1
+fi
 
 # --- 2. Корзины и корень ---
 python3 "$HERE/tile_buckets.py" "$VERSION" "$WORK/out" \
-    "mvt=$WORK/mvt_payload.json:mvt:mvt" "omt=$WORK/omt_payload.json:omt:pbf"
+    "mvt=$WORK/mvt_payload.json:mvt:mvt" "omt=$WORK/omt_payload.json:omt:pbf" ${DEM_SET[@]+"${DEM_SET[@]}"}
 
 sig=$(openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$WORK/out/tiles_root_payload.json" | base64 | tr -d '\n')
 payload=$(base64 < "$WORK/out/tiles_root_payload.json" | tr -d '\n')
@@ -77,21 +95,25 @@ fi
 # Самопроверка выборкой: тайл на диске обязан совпасть с подписанным sha.
 # Расхождение значит, что между скачиванием индекса и снимком прошла другая
 # публикация, — тогда выпуск не выкладывается вовсе.
-python3 - "$WORK/mvt_payload.json" "$WORK/omt_payload.json" > "$WORK/sample.txt" <<'EOF'
+python3 - "$WORK/mvt_payload.json" "$WORK/omt_payload.json" $([ "$DEM" = 1 ] && echo "$WORK/dem_payload.json") > "$WORK/sample.txt" <<'EOF'
 import json, random, sys
 rng = random.Random(0)
-for path, folder, ext in ((sys.argv[1], "mvt", "mvt"), (sys.argv[2], "omt", "pbf")):
+sets = [(sys.argv[1], "mvt", "mvt"), (sys.argv[2], "omt", "pbf")]
+if len(sys.argv) > 3:
+    sets.append((sys.argv[3], "dem", json.load(open(sys.argv[3]))["ext"]))
+for path, folder, ext in sets:
     tiles = json.load(open(path))["tiles"]
-    for key in rng.sample(sorted(tiles), 40):
+    for key in rng.sample(sorted(tiles), min(40, len(tiles))):
         meta = tiles[key]
         print(f"{meta['sha256'] if isinstance(meta, dict) else meta}  {folder}/{key}.{ext}")
 EOF
 scp -q "$WORK/sample.txt" "$HOST:/tmp/radarmap_tileset_sample.txt"
 ssh "$HOST" "set -e; D='$WEBROOT/v/$VERSION'; rm -rf \"\$D.new\"; mkdir -p \"\$D.new\"; \
     cp -al '$WEBROOT/mvt' \"\$D.new/mvt\"; cp -al '$WEBROOT/omt' \"\$D.new/omt\"; \
+    if [ '$DEM' = 1 ]; then cp -al '$WEBROOT/dem' \"\$D.new/dem\"; fi; \
     cd \"\$D.new\" && sha256sum --quiet -c /tmp/radarmap_tileset_sample.txt \
       || { echo 'выборка тайлов не сошлась с подписанным индексом — выпуск остановлен'; rm -rf \"\$D.new\"; exit 1; }; \
-    echo '    тайлы выпуска на месте, выборка 80/80 сошлась'"
+    echo \"    тайлы выпуска на месте, выборка \$(wc -l < /tmp/radarmap_tileset_sample.txt) сошлась\""
 
 # --- 4. Корзины ---
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$WORK/out" -czf - idx | \

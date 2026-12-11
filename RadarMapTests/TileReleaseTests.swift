@@ -175,6 +175,31 @@ final class TileReleaseTests: XCTestCase {
 
     /// План 03.12, 6.1: заслонки линии маршрута раскладываются раньше подписей
     /// улиц (движок идёт с верхнего слоя), светофоры — раньше заслонок.
+    /// Порядок, который получает движок (11.12): ориентиры раскладываются
+    /// раньше подписей улиц и махаллей, но после заслонок маршрута, и карта
+    /// при загрузке стиля не опускает их под линию (EngineStopDetail).
+    func testOrientationStaysAboveStreetNamesInTheAppStyle() throws {
+        for daylight in [true, false] {
+            let layers = try XCTUnwrap(try modernStyle(daylight: daylight)["layers"] as? [[String: Any]])
+            let ids = layers.compactMap { $0["id"] as? String }
+            let streets = try XCTUnwrap(ids.firstIndex(of: "highway-name-major"))
+            let districts = try XCTUnwrap(ids.firstIndex(of: "place-other"))
+            let guards = try XCTUnwrap(ids.firstIndex(of: EngineModernStyle.routeGuardLayers[0].id))
+            let route = try XCTUnwrap(ids.firstIndex(of: "route"))
+            for id in ["poi-sight", "poi-landmark", "poi-railway"] {
+                let at = try XCTUnwrap(ids.firstIndex(of: id), id)
+                XCTAssertGreaterThan(at, streets, "\(id) раньше имён улиц")
+                XCTAssertGreaterThan(at, districts, "\(id) раньше махаллей")
+                XCTAssertGreaterThan(at, route, "\(id) над линией маршрута")
+                XCTAssertLessThan(at, guards, "\(id) уступает заслонкам маршрута")
+            }
+            for id in MapDetailLayers.orientation {
+                XCTAssertFalse(MapDetailLayers.liesUnderRoute(id), "\(id) карта не опускает под маршрут")
+            }
+            XCTAssertTrue(MapDetailLayers.liesUnderRoute("poi-level-1"), "ряды заведений — под маршрутом, как было")
+        }
+    }
+
     func testRouteGuardIsPlacedBeforeStreetLabels() throws {
         for daylight in [true, false] {
             let layers = try XCTUnwrap(try modernStyle(daylight: daylight)["layers"] as? [[String: Any]])
@@ -300,6 +325,110 @@ final class TileReleaseTests: XCTestCase {
         for kept in ["radar-poi-fuel", "radar-poi-parking", "highway-name-major", "camera-icons", "route"] {
             XCTAssertFalse(EngineModernStyle.hiddenWhileDriving(kept), kept)
         }
+    }
+
+    // MARK: - Рельеф (docs/plan_relief_2026-12-11.md)
+
+    /// Корень с рельефом — как его пишет tile_buckets.py: у набора свой зум клетки.
+    private let reliefPayload = """
+    {"bucketZoom":10,"sets":{"dem":{"bucketZoom":7,"buckets":{"87_47":"ee","low":"ff"},"ext":"png","path":"dem","tiles":3},\
+    "mvt":{"buckets":{"708_382":"aa","low":"bb"},"ext":"mvt","path":"mvt","tiles":2},\
+    "omt":{"buckets":{"708_382":"cc","low":"dd"},"ext":"pbf","path":"omt","tiles":2}},"version":2612110900}
+    """
+
+    private func reliefRelease() throws -> TileRelease {
+        try JSONDecoder().decode(TileRelease.self, from: Data(reliefPayload.utf8))
+    }
+
+    func testOwnBucketZoomOfASet() throws {
+        // Те же значения, что в test_tile_buckets.test_bucket_of_with_own_zoom_matches_swift.
+        let release = try reliefRelease()
+        XCTAssertEqual(release.sets[TileRelease.demSet]?.bucketZoom, 7)
+        XCTAssertNil(release.sets["mvt"]?.bucketZoom, "старые наборы — по общей клетке")
+        func bucket(_ set: String, _ z: Int, _ x: Int, _ y: Int) -> String? {
+            release.bucketDigest(for: TileRelease.Tile(version: release.version, set: set, z: z, x: x, y: y))?.name
+        }
+        XCTAssertEqual(bucket("dem", 10, 702, 383), "87_47")
+        XCTAssertEqual(bucket("dem", 7, 87, 47), "87_47")
+        XCTAssertEqual(bucket("dem", 6, 43, 23), "low")
+        XCTAssertEqual(bucket("mvt", 15, 22686, 12246), "708_382")
+        let url = URL(string: "https://radarmap.uz/radarmap/v/2612110900/dem/10/702/383.png")!
+        XCTAssertEqual(release.tile(at: url)?.key, "10/702/383")
+        XCTAssertNil(release.tile(at: URL(string: "https://radarmap.uz/radarmap/v/2612110900/dem/10/702/383.webp")!),
+                     "расширение задаёт набор")
+    }
+
+    #if canImport(MapLibre)
+    func testGuardTakesEveryReleaseURL() throws {
+        // Чего сторож не взял, движок скачал бы мимо подписи — поэтому любое
+        // расширение адреса выпуска идёт к сторожу, а тот сверяет его с корнем.
+        for ext in ["png", "webp", "mvt", "pbf", "jpg", "json"] {
+            let url = URL(string: "https://radarmap.uz/radarmap/v/2612110900/dem/9/350/190.\(ext)")!
+            XCTAssertTrue(EngineTileGuard.canInit(with: URLRequest(url: url)), ext)
+        }
+        let foreign = URL(string: "https://radarmap.uz/radarmap/v/2612110900/dem/9/350/190.jpg")!
+        XCTAssertNil(try reliefRelease().tile(at: foreign), "расширение не того набора сторож отклонит")
+    }
+    #endif
+
+    private func reliefParts(_ release: TileRelease, daylight: Bool = true,
+                             offline: OfflineFiles? = nil) throws -> (source: [String: Any]?, layers: [[String: Any]]) {
+        let json = try XCTUnwrap(EngineModernStyle.json(daylight: daylight, base: base, release: release,
+                                                        houses: true, offline: offline))
+        let style = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let sources = try XCTUnwrap(style["sources"] as? [String: Any])
+        let layers = (style["layers"] as? [[String: Any]] ?? []).filter {
+            $0["source"] as? String == EngineModernStyle.reliefSource
+        }
+        return (sources[EngineModernStyle.reliefSource] as? [String: Any], layers)
+    }
+
+    func testReliefOnlyWhenTheReleaseCarriesIt() throws {
+        for daylight in [true, false] {
+            // Рельеф не опубликован — ни источника, ни слоя: карта как была.
+            let plain = try reliefParts(try release(), daylight: daylight)
+            XCTAssertNil(plain.source)
+            XCTAssertTrue(plain.layers.isEmpty)
+
+            let shaded = try reliefParts(try reliefRelease(), daylight: daylight)
+            let source = try XCTUnwrap(shaded.source)
+            XCTAssertEqual(source["tiles"] as? [String],
+                           ["https://radarmap.uz/radarmap/v/2612110900/dem/{z}/{x}/{y}.png"])
+            XCTAssertEqual(source["encoding"] as? String, "terrarium")
+            XCTAssertEqual(shaded.layers.compactMap { $0["id"] as? String }, [EngineModernStyle.reliefLayer])
+            XCTAssertEqual(shaded.layers.first?["type"] as? String, "hillshade")
+        }
+    }
+
+    func testReliefSitsUnderRoadsAndLabels() throws {
+        let json = try XCTUnwrap(EngineModernStyle.json(daylight: true, base: base, release: try reliefRelease(),
+                                                        houses: true))
+        let style = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let layers = try XCTUnwrap(style["layers"] as? [[String: Any]])
+        let relief = try XCTUnwrap(layers.firstIndex { $0["id"] as? String == EngineModernStyle.reliefLayer })
+        // Сетевая основа: копии слоёв из бандла (seed-…) лежат под всем и рельефом не считаются.
+        let base = { (layer: [String: Any]) in layer["source"] as? String == "openmaptiles" }
+        let road = try XCTUnwrap(layers.firstIndex { base($0) && $0["source-layer"] as? String == "transportation" })
+        let label = try XCTUnwrap(layers.firstIndex { base($0) && $0["type"] as? String == "symbol" })
+        XCTAssertLessThan(relief, road)
+        XCTAssertLessThan(relief, label)
+    }
+
+    func testOfflineRegionDropsRelief() throws {
+        // Без связи внутри скачанного региона: в PMTiles рельефа нет, а сеть
+        // только множила бы отказы и тревогу «сервер карты недоступен».
+        let files = OfflineFiles(omt: URL(fileURLWithPath: "/tmp/r.omt.pmtiles"),
+                                 mvt: URL(fileURLWithPath: "/tmp/r.mvt.pmtiles"))
+        let parts = try reliefParts(try reliefRelease(), offline: files)
+        XCTAssertNil(parts.source)
+        XCTAssertTrue(parts.layers.isEmpty)
+    }
+
+    func testReliefGoesDarkWhileDrivingAndOnAHotPhone() {
+        XCTAssertTrue(EngineModernStyle.hiddenWhileDriving(EngineModernStyle.reliefLayer))
+        #if canImport(MapLibre)
+        XCTAssertTrue(EngineMapView.Coordinator.hotHiddenLayers.contains(EngineModernStyle.reliefLayer))
+        #endif
     }
 
     func testReleaseWithoutNeededSetFallsBack() throws {

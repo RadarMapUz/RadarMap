@@ -18,7 +18,7 @@
 измеренному расстоянию осей, и из той же геометрии посчитаны разметка, зебры и
 разделительные. Две геометрии дороги на одном экране — пунктир мимо полотна.
 
-    python3 server/omt/make_style.py https://radarmap.uz/radarmap [--theme dark] [--mode roads]
+    python3 server/omt/make_style.py https://radarmap.uz/radarmap [--theme dark] [--mode roads] [--relief]
     python3 server/omt/make_style.py --app   # ресурсы приложения
 """
 import copy
@@ -1553,13 +1553,14 @@ def _layers_in_draw_order(p):
         # краю. Крупные узлы с запасной оболочкой (610 из 2856 ≥ 300 м² в
         # Ташкенте, среди них Навои × Рашидов) кромки из тайла не имеют и
         # сливались с тротуаром.
-        *([] if not p["trunk_glow"] else [
-            {"id": "radar-trunk-glow", "type": "line", "source": "radar", "source-layer": "roads",
-             "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 2]],
-             "layout": {"line-cap": "round", "line-join": "round"},
-             "paint": {"line-color": p["trunk_glow"], "line-width": measured(TRUNK_GLOW_EXTRA_PX),
-                       "line-blur": TRUNK_GLOW_EXTRA_PX,
-                       "line-opacity": p.get("trunk_glow_opacity", TRUNK_GLOW_OPACITY)}}]),
+        # Днём свечение есть с прозрачностью 0: слои тем совпадают, и сумерки
+        # приложения (Dusk) проявляют его плавно, а не скачком.
+        {"id": "radar-trunk-glow", "type": "line", "source": "radar", "source-layer": "roads",
+         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 2]],
+         "layout": {"line-cap": "round", "line-join": "round"},
+         "paint": {"line-color": p["trunk_glow"] or PALETTES["dark"]["trunk_glow"],
+                   "line-width": measured(TRUNK_GLOW_EXTRA_PX), "line-blur": TRUNK_GLOW_EXTRA_PX,
+                   "line-opacity": p.get("trunk_glow_opacity", TRUNK_GLOW_OPACITY) if p["trunk_glow"] else 0}},
         {"id": "radar-roads-case", "type": "line", "source": "radar", "source-layer": "roads",
          "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7],
                                               ["!", ["has", "stub"]], ["!", ["has", "inner"]]],
@@ -1822,10 +1823,62 @@ APP_BASE = "{{BASE}}"
 APP_TILESET = "{{TILESET}}"
 APP_STYLE_DIR = os.path.join(HERE, "..", "..", "RadarMap", "Resources", "MapStyle")
 
+# Рельеф (docs/plan_relief_2026-12-11.md): тени гор на обзоре — Чимган, Камчик,
+# края Ферганы — и ни следа на городском зуме. Тайлы высот terrarium собирает
+# server/build_dem.py; рамка и зумы — его же (test_make_style сверяет).
+# Приложение убирает источник и слой, пока набора «dem» нет в выпуске.
+RELIEF_SOURCE = "relief"
+RELIEF_LAYER = "radar-hillshade"
+RELIEF_BOUNDS = [55.8, 36.9, 74.0, 45.8]
+RELIEF_ZOOMS = (5, 10)
+# С какого зума тень гаснет и где её нет совсем. Выше z10 движок растягивает
+# тайл высот (декодирование, подшивка краёв, текстура на каждый уровень), и
+# платить за тень, которая гаснет до нуля, незачем: к 12 — уже город.
+RELIEF_FADE = (10.5, 12.0)
+# Сила тени по зуму: на обзоре горы мелкие — чуть сильнее. Ночью слабее:
+# графит темнее, и та же тень читалась бы провалом.
+RELIEF = {
+    "light": {"strength": (0.42, 0.34, 0.26), "shadow": "#3d4452", "highlight": "#ffffff",
+              "accent": "#59606e"},
+    "dark": {"strength": (0.36, 0.30, 0.22), "shadow": "#000000", "highlight": "#3b414b",
+             "accent": "#0b0c0e"},
+}
 
-def build(base, theme="light", mode="full", tileset=None, palette=None):
+
+def relief_source(tiles_root):
+    low, high = RELIEF_ZOOMS
+    return {"type": "raster-dem", "tiles": [tiles_root + "/dem/{z}/{x}/{y}.png"], "tileSize": 256,
+            "encoding": "terrarium", "minzoom": low, "maxzoom": high, "bounds": RELIEF_BOUNDS}
+
+
+def relief_layer(theme):
+    r = RELIEF[theme]
+    far, mid, near = r["strength"]
+    fade_from, fade_to = RELIEF_FADE
+    return {"id": RELIEF_LAYER, "type": "hillshade", "source": RELIEF_SOURCE,
+            "minzoom": RELIEF_ZOOMS[0], "maxzoom": fade_to,
+            "paint": {"hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"],
+                                                 RELIEF_ZOOMS[0], far, 8, mid, fade_from, near, fade_to, 0],
+                      "hillshade-shadow-color": r["shadow"], "hillshade-highlight-color": r["highlight"],
+                      "hillshade-accent-color": r["accent"],
+                      # Свет с северо-запада экрана — привычная читаемость
+                      # рельефа; на повёрнутой карте тень не выворачивается.
+                      "hillshade-illumination-direction": 315,
+                      "hillshade-illumination-anchor": "viewport"}}
+
+
+def with_relief(layers, theme):
+    """Тень гор — над землёй и зеленью, под водой, дорогами и подписями."""
+    at = next((k for k, l in enumerate(layers) if l.get("source-layer") in ("waterway", "water")),
+              next((k for k, l in enumerate(layers) if l.get("source-layer") == "transportation"), len(layers)))
+    return layers[:at] + [relief_layer(theme)] + layers[at:]
+
+
+def build(base, theme="light", mode="full", tileset=None, palette=None, relief=False):
     """tileset — номер выпуска (или плейсхолдер): тайлы из /v/<N>/, а не из
-    старых адресов без версии. palette — своя палитра темы (поездка, 29.B)."""
+    старых адресов без версии. palette — своя палитра темы (поездка, 29.B).
+    relief — источник и слой рельефа: в приложении всегда (выпуск без «dem» их
+    уберёт), на сервере — только когда рельеф опубликован (--relief)."""
     if theme not in PALETTES or mode not in ("full", "roads"):
         raise ValueError(f"тема {theme!r} / режим {mode!r}")
     p = palette or PALETTES[theme]
@@ -1840,6 +1893,8 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
         "radar": {"type": "vector", "tiles": [tiles_root + "/mvt/{z}/{x}/{y}.mvt"],
                   "minzoom": 15, "maxzoom": 15},
     }
+    if relief:
+        s["sources"][RELIEF_SOURCE] = relief_source(tiles_root)
     s["glyphs"] = base + "/glyphs/{fontstack}/{range}.pbf"
     s["sprite"] = base + "/sprite/sprite"
     out = [l for l in (_base_layer(layer, p, mode, theme) for layer in s["layers"]) if l is not None]
@@ -1953,6 +2008,8 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
                        "text-padding": 3, "text-max-width": 4},
             "paint": {"text-color": p["housenumber"], "text-halo-color": p["building"],
                       "text-halo-width": 1}})
+    if relief:
+        out = with_relief(out, theme)
     s["layers"] = _merge_layers(out)
     s["light"] = p["light"]
     s["name"] = f"RadarMap — {'светлая' if theme == 'light' else 'тёмная'}, {'полная' if mode == 'full' else 'только дорога'}"
@@ -2003,19 +2060,27 @@ def _driver_pois(out, p, theme):
 # нет: он устаревал бы с каждой выгрузкой OSM.
 METRO_SUBCLASSES = ("subway",)
 RAIL_SUBCLASSES = ("station",) + METRO_SUBCLASSES
-LANDMARK_CLASSES = ("stadium", "zoo", "theme_park", "attraction")
+LANDMARK_CLASSES = ("stadium", "zoo", "theme_park")
 LANDMARK_SUBCLASSES = ("mall", "marketplace")
 # Внутри слоя — кто первым занимает место: стадион и парк развлечений
 # видны издалека, торговый центр — ориентир района, базар — квартала.
 LANDMARK_ORDER = (("class", ("stadium", "zoo", "theme_park")), ("subclass", ("mall",)),
-                  ("class", ("attraction",)), ("subclass", ("marketplace",)))
+                  ("subclass", ("marketplace",)))
 LANDMARK_FROM = 13
+# Достопримечательность (tourism=attraction) — своим слоем и только с z15.
+# Класс у стадиона, ТЦ и базара сам говорит о величине места, у attraction —
+# нет: рядом с телебашней в нём «Столярные мастерские», «Жестянщики» и
+# «ГАЗ-24», и отличить одно от другого данные OMT не позволяют (rank —
+# порядок в клетке сетки, площади нет). С z15 на экране полтора километра:
+# имя места объясняет само себя и не забивает обзор города.
+SIGHT_CLASSES = ("attraction",)
+SIGHT_FROM = 15
 # Входы в метро — маленькой «М» без подписи (имя у входа — имя станции) и
 # только вблизи: на z15–16 их по шесть у станции.
 METRO_ENTRANCE_FROM = 17
 # Слои ориентиров — приложение показывает и прячет их вместе
 # (MapDetailLayers.orientation, сверяет test_make_style).
-ORIENTATION_LAYERS = ("poi-landmark", "poi-railway", "poi-metro-entrance")
+ORIENTATION_LAYERS = ("poi-landmark", "poi-sight", "poi-railway", "poi-metro-entrance")
 # Ориентиры — над подписями улиц и под щитами трасс: точка одна, а имя улицы
 # повторяется вдоль всей линии и найдёт себе другое место. Под линией
 # маршрута их держит приложение (route-label-guard стоит над щитами). Входы
@@ -2030,6 +2095,10 @@ ORIENTATION_OVER = ("place-other",)
 def landmark_filter():
     return ["all", ["==", "$type", "Point"], ["has", "name"],
             ["any", ["in", "class", *LANDMARK_CLASSES], ["in", "subclass", *LANDMARK_SUBCLASSES]]]
+
+
+def sight_filter():
+    return ["all", ["==", "$type", "Point"], ["has", "name"], ["in", "class", *SIGHT_CLASSES]]
 
 
 def landmark_sort_key():
@@ -2072,6 +2141,9 @@ def _landmarks(out, p, theme):
                            **_orientation_text(p), "text-optional": False},
                 "paint": {"text-color": poi_colour(p, theme), "text-halo-color": p["halo"],
                           "text-halo-width": 1.6, "text-halo-blur": 0.2}}
+    sight = copy.deepcopy(landmark)
+    sight.update({"id": "poi-sight", "minzoom": SIGHT_FROM, "filter": sight_filter()})
+    del sight["layout"]["symbol-sort-key"]
     entrance = {"id": "poi-metro-entrance", "type": "symbol", "source": "openmaptiles", "source-layer": "poi",
                 "minzoom": METRO_ENTRANCE_FROM,
                 "filter": ["all", ["==", "$type", "Point"], ["==", "subclass", "subway_entrance"]],
@@ -2081,14 +2153,14 @@ def _landmarks(out, p, theme):
     for layer in [rail, *under]:
         out.remove(layer)
     at = next(k for k, l in enumerate(out) if l["id"] == ORIENTATION_ABOVE) + 1
-    out[at:at] = [*under, landmark, rail]
+    out[at:at] = [*under, sight, landmark, rail]
 
 
 def app_styles():
     """{имя файла: текст} — стили для бандла приложения, светлый и тёмный,
     разница поездки к каждому (map_drive_<тема>.json, 29.B) и разница машины
     (map_car_*.json, 40J)."""
-    out = {f"map_style_{theme}.json": json.dumps(build(APP_BASE, theme, "full", tileset=APP_TILESET),
+    out = {f"map_style_{theme}.json": json.dumps(build(APP_BASE, theme, "full", tileset=APP_TILESET, relief=True),
                                                  ensure_ascii=False, sort_keys=True, indent=1) + "\n"
            for theme in ("light", "dark")}
     for theme in ("light", "dark"):
@@ -2122,7 +2194,8 @@ def main(argv):
     base = next((a for a in argv[1:] if not a.startswith("--")), "https://radarmap.uz/radarmap")
     theme = argv[argv.index("--theme") + 1] if "--theme" in argv else "light"
     mode = argv[argv.index("--mode") + 1] if "--mode" in argv else "full"
-    json.dump(build(base, theme, mode), sys.stdout, ensure_ascii=False, separators=(",", ":"))
+    json.dump(build(base, theme, mode, relief="--relief" in argv), sys.stdout, ensure_ascii=False,
+              separators=(",", ":"))
 
 
 if __name__ == "__main__":

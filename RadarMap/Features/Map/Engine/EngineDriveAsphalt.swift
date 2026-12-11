@@ -68,7 +68,10 @@ final class EngineDriveAsphalt {
     /// разницы поездки, свои линия маршрута и подпись камеры. nil — телефон.
     /// `drive3D` — «Вождение 3D» (43): разница 3D вместо обеих, линия и
     /// пробки — темой карты (асфальт днём светлый), без свечения.
-    func update(active: Bool, daylight: Bool, car: CarMapStyle? = nil, drive3D: Bool = false, in style: MLNStyle) {
+    /// `styleDaylight` — тема, с которой загружен стиль (в сумерках она
+    /// держится и после середины, EngineDusk); nil — та же, что `daylight`.
+    func update(active: Bool, daylight: Bool, car: CarMapStyle? = nil, drive3D: Bool = false,
+                styleDaylight: Bool? = nil, in style: MLNStyle) {
         let threeD = active && drive3D
         // В 3D машина кладёт поверх разницы 3D свой пунктир полос (Drive3D.resources).
         let wanted: [String] = active ? (threeD ? Drive3D.resources(daylight: daylight, car: car != nil)
@@ -90,8 +93,9 @@ final class EngineDriveAsphalt {
                                                        drive3D: threeD, car: car)
         let glow = threeD ? Drive3D.glowOpacity : car?.glowOpacity(daylight: daylight)
             ?? (routeDaylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night)
-        // Стиль собран с линией темы дня; перекрашивать — только если нужна другая.
-        let painted = routePainted ?? (daylight, daylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night, false)
+        // Стиль собран с линией своей темы; перекрашивать — только если нужна другая.
+        let built = styleDaylight ?? daylight
+        let painted = routePainted ?? (built, built ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night, false)
         if painted.daylight != routeDaylight || painted.glow != glow || painted.quiet != threeD {
             routePainted = (routeDaylight, glow, threeD)
             paintRoute(daylight: routeDaylight, glow: glow, quietTraffic: threeD, in: style)

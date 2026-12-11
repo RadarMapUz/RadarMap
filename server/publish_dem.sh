@@ -66,17 +66,19 @@ payload=$(base64 < "$OUT/dem_index_payload.json" | tr -d '\n')
 printf '{"payload": "%s", "sig": "%s"}\n' "$payload" "$sig" > "$OUT/dem_index.json"
 
 echo "→ выкладка тайлов"
-ssh -o BatchMode=yes "$HOST" "rm -rf $WEBROOT/dem.new && mkdir -p $WEBROOT/dem.new"
+ssh -o BatchMode=yes "$HOST" "rm -rf '$WEBROOT/dem.new' && mkdir -p '$WEBROOT/dem.new'"
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$OUT" -cf - dem | \
-    ssh -o BatchMode=yes "$HOST" "tar -xf - -C $WEBROOT/dem.new"
+    ssh -o BatchMode=yes "$HOST" "tar -xf - -C '$WEBROOT/dem.new'"
 # Поверх — переименованием, а не перезаписью: выпуски держат прежние тайлы
 # жёсткими ссылками (publish_tileset.sh), их inode остаются нетронутыми.
 ssh -o BatchMode=yes "$HOST" "
   set -e
-  cd $WEBROOT
-  rm -rf dem.prev && [ -d dem ] && mv dem dem.prev || true
-  mv dem.new/dem dem && rm -rf dem.new dem.prev"
+  cd '$WEBROOT'
+  rm -rf dem.prev
+  if [ -d dem ]; then mv dem dem.prev; fi
+  mv -T dem.new/dem dem
+  rm -rf dem.new dem.prev"
 echo "→ индекс последним"
 scp -q -o BatchMode=yes "$OUT/dem_index.json" "$HOST:$WEBROOT/dem_index.json.new"
-ssh -o BatchMode=yes "$HOST" "mv $WEBROOT/dem_index.json.new $WEBROOT/dem_index.json"
+ssh -o BatchMode=yes "$HOST" "mv '$WEBROOT/dem_index.json.new' '$WEBROOT/dem_index.json'"
 echo "опубликовано; дальше: bash server/publish_tileset.sh"

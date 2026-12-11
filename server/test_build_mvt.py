@@ -1375,6 +1375,24 @@ class ExitSignTests(unittest.TestCase):
         self.assertEqual(layer["features"][0]["type"], mvt.POINT)
         self.assertIn("Keles", layer["values"])
 
+    def test_sign_text_dedups_destination_ref_and_filters_known_ref(self):
+        self.assertEqual(build_mvt.sign_text({"destination": "M39;Samarkand", "destination:ref": "M39"}),
+                         "M39 · Samarkand")
+        self.assertIsNone(build_mvt.sign_text({"destination:ref": "M39"}, street_names=["M39"]))
+        self.assertIsNone(build_mvt.sign_text({"destination:ref": "M39", "ref": "M39"}))
+
+    def test_area_groups_merges_transitively_and_stays_fast(self):
+        # Три касающиеся площади в цепочке (10 м каждая): средняя связывает крайние.
+        kx = 111_320 * math.cos(math.radians(41.3))
+        def sq(xm, ym, size=10.0):
+            return [(69.2 + (xm + dx) / kx, 41.3 + (ym + dy) / 111_320)
+                    for dx, dy in ((0, 0), (size, 0), (size, size), (0, size))]
+        groups = build_mvt._area_groups([sq(0, 0), sq(20, 0), sq(10, 0)])
+        self.assertEqual(len(groups), 1)
+        # Разрозненные площади далеко друг от друга — быстро через сетку.
+        many = [sq(i * 400, 0) for i in range(400)]
+        self.assertEqual(len(build_mvt._area_groups(many)), 400)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

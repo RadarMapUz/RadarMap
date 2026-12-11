@@ -87,11 +87,8 @@ def tiles_in(bbox, min_zoom, max_zoom):
 # --- Terrarium ----------------------------------------------------------------
 
 def terrarium_encode(metres):
-    value = metres + 32768.0
-    r = int(value // 256)
-    g = int(value - r * 256)
-    b = int(round((value - r * 256 - g) * 256)) & 0xFF
-    return r, g, b
+    ticks = max(0, min((1 << 24) - 1, int(round((metres + 32768.0) * 256.0))))
+    return (ticks >> 16) & 0xFF, (ticks >> 8) & 0xFF, ticks & 0xFF
 
 
 def terrarium_decode(r, g, b):
@@ -121,9 +118,12 @@ def _chunks(data):
     at = 8
     while at + 8 <= len(data):
         length, kind = struct.unpack_from(">I4s", data, at)
-        body = data[at + 8:at + 8 + length]
-        if len(body) != length:
+        if at + 12 + length > len(data):
             raise ValueError("PNG обрезан")
+        body = data[at + 8:at + 8 + length]
+        expected_crc, = struct.unpack_from(">I", data, at + 8 + length)
+        if (zlib.crc32(kind + body) & 0xFFFFFFFF) != expected_crc:
+            raise ValueError("PNG повреждён (CRC)")
         yield kind, body
         at += 12 + length
         if kind == b"IEND":
@@ -153,6 +153,9 @@ def png_rgb(data):
             palette = body
         elif kind == b"IDAT":
             idat += body
+    if colour == 3 and (not palette or len(palette) % 3 != 0):
+        raise ValueError("PNG без корректной палитры PLTE")
+    palette_len = len(palette) // 3
     raw = zlib.decompress(bytes(idat))
     bpp = {2: 3, 3: 1, 6: 4}[colour]
     stride = width * bpp
@@ -193,6 +196,8 @@ def png_rgb(data):
                 out += line[i:i + 3]
         else:
             for index in line:
+                if index >= palette_len:
+                    raise ValueError(f"индекс палитры PNG вне диапазона: {index}")
                 out += palette[index * 3:index * 3 + 3]
     return width, height, bytes(out)
 
@@ -358,10 +363,11 @@ def main(argv):
         sys.stdout.write(text)
         print(f"тайлов к скачиванию: {text.count('url = ')}", file=sys.stderr)
         return 0
-    os.makedirs(args.out, exist_ok=True)
     if args.webp and shutil.which("cwebp") is None:
         raise SystemExit("--webp: нет cwebp (brew install webp)")
-    payload, total, missing = build(os.path.expanduser(args.src), os.path.expanduser(args.out), args.version,
+    out_dir = os.path.expanduser(args.out)
+    os.makedirs(out_dir, exist_ok=True)
+    payload, total, missing = build(os.path.expanduser(args.src), out_dir, args.version,
                                     args.bbox, min_zoom, max_zoom, args.webp, args.allow_missing)
     low, high = payload["elevation"]
     print(f"рельеф v{payload['version']}: тайлов {len(payload['tiles'])} (нет {missing}), "

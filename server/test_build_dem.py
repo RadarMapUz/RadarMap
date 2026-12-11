@@ -245,6 +245,22 @@ class BuildTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 bd.build(src, out, 7, TINY, 5, 7)
 
+    def test_terrarium_encode_carries_across_byte_boundary(self):
+        # 0.999 округляется к 1.000 м (перенос из B в G), а не сбрасывается в 0.000.
+        r, g, b = bd.terrarium_encode(0.999)
+        self.assertAlmostEqual(bd.terrarium_decode(r, g, b), 1.0, places=2)
+
+    def test_truncated_crc_and_missing_palette_are_rejected(self):
+        png = bd.png_encode(2, 2, bytes([128, 0, 0] * 4))
+        with self.assertRaises(ValueError):
+            bd.png_rgb(png[:-2])
+        # Индексный PNG без чанка PLTE обязан падать ValueError, а не молча пропускать пиксели.
+        ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 3, 0, 0, 0)
+        idat = zlib.compress(b"\x00\x00\x00\x00\x00\x00")
+        bad_indexed = bd.PNG_SIGNATURE + bd._chunk(b"IHDR", ihdr) + bd._chunk(b"IDAT", idat) + bd._chunk(b"IEND", b"")
+        with self.assertRaises(ValueError):
+            bd.png_rgb(bad_indexed)
+
 
 if __name__ == "__main__":
     unittest.main()

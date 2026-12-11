@@ -4355,9 +4355,10 @@ def _is_slip_merge(legs):
                 continue
             narrow = min(legs[i][2], legs[j][2])
             rest = [k for k in range(len(legs)) if k not in (i, j)]
-            # Съезды — по одну сторону улицы: косая поперечная улица уходит
-            # от узла в обе стороны, и это перекрёсток, а не вливание.
-            sides = {math.sin(math.radians(headings[k] - headings[i])) > 0 for k in rest}
+            # Съезды — по одну сторону кривой сквозной улицы (i, j): косая
+            # поперечная улица уходит от узла в оба сектора, и это перекрёсток.
+            span = (headings[j] - headings[i]) % 360.0
+            sides = {((headings[k] - headings[i]) % 360.0) < span for k in rest}
             if len(sides) == 1 and all(
                     legs[k][2] < narrow and min(_angle_between(headings[k], headings[i]),
                                                 _angle_between(headings[k], headings[j])) < SLIP_MERGE_MAX_DEGREES
@@ -6637,8 +6638,9 @@ def _median_nose(hole, arms):
 
     limit = math.cos(math.radians(NOSE_TRANSVERSE_DEGREES))
     filled = False
-    for p, label in hole:
-        if not at_far(p):
+    for index, (p, label) in enumerate(hole):
+        q = hole[(index + 1) % len(hole)][0]
+        if not at_far(((p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0)):
             continue
         if label[0] in ("bridge", "mouth-bridge"):
             filled = True

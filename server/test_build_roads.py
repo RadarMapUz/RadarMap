@@ -4644,6 +4644,18 @@ class JunctionMergeTests(unittest.TestCase):
                 x = (p[0] - node[0]) * kx
                 self.assertFalse(abs(y) < 5.0 - 0.8 and abs(x) > 0.5, "бордюр поперёк устья подхода")
 
+    def test_oblique_crossing_on_curved_street_is_not_slip_merge(self):
+        # Сквозная улица с плавным изгибом 25° (0° и 155°) и косая поперечная (20° и 175°):
+        # лучи поперечной лежат в разных секторах сквозной — это перекрёсток, не вливание съезда.
+        node = (69.25, 41.30)
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.30))
+        def leg(deg, width):
+            rad = math.radians(deg)
+            return build_roads.Leg(node, (node[0] + math.sin(rad) * 30 / kx,
+                                          node[1] + math.cos(rad) * 30 / build_roads.LAT_METERS), width, 3)
+        legs = [leg(0, 12.0), leg(155, 12.0), leg(20, 7.0), leg(175, 7.0)]
+        self.assertFalse(build_roads._is_slip_merge(legs))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3448,23 +3448,59 @@ def _area_groups(rings):
                 or min(to_edge(p, b) for p in a) <= LIGHT_GROUP_TOUCH_METERS
                 or min(to_edge(p, a) for p in b) <= LIGHT_GROUP_TOUCH_METERS)
 
-    groups = []
-    for ring in sorted(rings, key=_ring_area, reverse=True):
-        merged = False
-        for group in groups:
-            points = [p for member in group for p in member] + list(ring)
-            xs = [p[0] for p in points]
-            ys = [p[1] for p in points]
-            if metres((min(xs), min(ys)), (max(xs), max(ys))) > LIGHT_GROUP_SPAN_METERS:
-                continue
-            if any(touch(ring, member) for member in group):
-                group.append(ring)
-                merged = True
-                break
-        if not merged:
-            groups.append([ring])
+    ordered = sorted(rings, key=lambda r: (-_ring_area(r), tuple(r)))
+    bboxes = []
+    for ring in ordered:
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        bboxes.append((min(xs), min(ys), max(xs), max(ys)))
+
+    parent = list(range(len(ordered)))
+    group_box = list(bboxes)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    grid = defaultdict(list)
+    for i, (ring, (x0, y0, x1, y1)) in enumerate(zip(ordered, bboxes)):
+        pad_y = LIGHT_GROUP_TOUCH_METERS / 111_320.0
+        pad_x = pad_y / max(0.1, math.cos(math.radians((y0 + y1) / 2.0)))
+        seen = set()
+        gx0, gx1 = int((x0 - pad_x) / _SIGNAL_CELL), int((x1 + pad_x) / _SIGNAL_CELL)
+        gy0, gy1 = int((y0 - pad_y) / _SIGNAL_CELL), int((y1 + pad_y) / _SIGNAL_CELL)
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                for j in grid.get((gx, gy), ()):
+                    if j in seen:
+                        continue
+                    seen.add(j)
+                    ox0, oy0, ox1, oy1 = bboxes[j]
+                    if ox1 < x0 - pad_x or ox0 > x1 + pad_x or oy1 < y0 - pad_y or oy0 > y1 + pad_y:
+                        continue
+                    ra, rb = find(i), find(j)
+                    if ra == rb:
+                        continue
+                    ax0, ay0, ax1, ay1 = group_box[ra]
+                    bx0, by0, bx1, by1 = group_box[rb]
+                    ux0, uy0, ux1, uy1 = min(ax0, bx0), min(ay0, by0), max(ax1, bx1), max(ay1, by1)
+                    if metres((ux0, uy0), (ux1, uy1)) > LIGHT_GROUP_SPAN_METERS:
+                        continue
+                    if touch(ring, ordered[j]):
+                        root, child = (rb, ra) if rb < ra else (ra, rb)
+                        parent[child] = root
+                        group_box[root] = (ux0, uy0, ux1, uy1)
+        for gx in range(int(x0 / _SIGNAL_CELL), int(x1 / _SIGNAL_CELL) + 1):
+            for gy in range(int(y0 / _SIGNAL_CELL), int(y1 / _SIGNAL_CELL) + 1):
+                grid[(gx, gy)].append(i)
+
+    grouped = defaultdict(list)
+    for i, ring in enumerate(ordered):
+        grouped[find(i)].append(ring)
     return [group[0] if len(group) == 1 else _convex_hull([p for member in group for p in member])
-            for group in groups]
+            for _, group in sorted(grouped.items())]
 
 
 def regulated_junctions(candidates, areas, grid, confirmed=frozenset()):
@@ -3485,12 +3521,21 @@ def regulated_junctions(candidates, areas, grid, confirmed=frozenset()):
         found = junction_light_zone(box, grid, centres, confirmed)
         if found and waffles.add(found[0]):
             junctions.append(found)
-    lit = [waffle_centre(zone) for zone, _lights in junctions]
+    lit_grid = defaultdict(list)
+    for zone, _lights in junctions:
+        x, y = waffle_centre(zone)
+        lit_grid[(int(x / _SIGNAL_CELL), int(y / _SIGNAL_CELL))].append((x, y))
 
     def near_lit(ring):
         cx, cy = _box_centre(ring)
         kx = 111_320 * math.cos(math.radians(cy))
-        return any(math.hypot((x - cx) * kx, (y - cy) * 111_320) <= WAFFLE_SIGNAL_REACH_METERS for x, y in lit)
+        gx, gy = int(cx / _SIGNAL_CELL), int(cy / _SIGNAL_CELL)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if any(math.hypot((x - cx) * kx, (y - cy) * 111_320) <= WAFFLE_SIGNAL_REACH_METERS
+                       for x, y in lit_grid.get((gx + dx, gy + dy), ())):
+                    return True
+        return False
 
     spare = []
     for ring in areas:
@@ -4294,12 +4339,12 @@ _SIGN_ROUTE = re.compile(r"[a-zа-я]{1,2} ?-?\d+[a-zа-я]?", re.IGNORECASE)
 
 
 def _sign_norm(text):
-    return " ".join(_SIGN_APOSTROPHES.sub("'", text).casefold().split())
+    return " ".join(_SIGN_APOSTROPHES.sub("'", str(text)).casefold().split())
 
 
 def _sign_parts(value):
     out, seen = [], set()
-    for part in (value or "").split(";"):
+    for part in str(value or "").split(";"):
         part = " ".join(part.split())
         if _SIGN_ROUTE.fullmatch(part):
             part = part.upper().replace(" ", "")
@@ -4313,10 +4358,13 @@ def sign_text(properties, street_names=()):
     """Текст указателя: строки направлений, номер трассы — в начале первой.
     None — показывать нечего."""
     names = {_sign_norm(properties[k]) for k in SIGN_NAME_KEYS if properties.get(k)}
-    names |= {_sign_norm(n) for n in street_names}
+    names |= {_sign_norm(r) for r in _sign_parts(properties.get("ref"))}
+    names |= {_sign_norm(n) for n in street_names if n}
+    refs = [r for r in _sign_parts(properties.get("destination:ref")) if _sign_norm(r) not in names][:2]
+    ref_norms = {_sign_norm(r) for r in refs}
     places = [p for p in _sign_parts(properties.get("destination"))
-              if _sign_norm(p) not in names and not SIGN_STREET_WORDS & set(_sign_norm(p).split())]
-    refs = _sign_parts(properties.get("destination:ref"))[:2]
+              if _sign_norm(p) not in names and _sign_norm(p) not in ref_norms
+              and not SIGN_STREET_WORDS & set(_sign_norm(p).split())]
     if not places and not refs:
         return None
     lines = places[:SIGN_MAX_LINES]
@@ -4392,17 +4440,37 @@ def collect_signs(source_path):
                 if spot in names_at:
                     names_at[spot].update(names)
     del links
+    # Детерминированный порядок не зависит от порядка строк в geojsonl.
+    ways.sort(key=lambda item: (item[1][0], item[1][-1],
+                                str(item[0].get("destination") or ""),
+                                str(item[0].get("destination:ref") or "")))
     out = []
-    for props, coords in ways:
+    for index, (props, coords) in enumerate(ways):
         streets = set().union(*(names_at[spot] for spot in reach[coords[-1]]))
         text = sign_text(props, streets)
         if text is None:
             continue
-        if any(other is not props and other_coords[-1] == coords[0]
-               and other.get("destination") == props.get("destination")
-               and other.get("destination:ref") == props.get("destination:ref")
-               for other, other_coords in ways):
-            continue      # продолжение того же съезда
+        # Продолжение того же съезда; при замкнутом цикле одинаковых кусков
+        # остаётся первый в детерминированном порядке, чтобы не потерять все.
+        has_prev = any(other is not props and other_coords[-1] == coords[0]
+                       and other.get("destination") == props.get("destination")
+                       and other.get("destination:ref") == props.get("destination:ref")
+                       for other, other_coords in ways)
+        if has_prev:
+            in_cycle = any(other_idx < index and other_coords[0] == coords[-1]
+                           and other_coords[-1] == coords[0]
+                           and other.get("destination") == props.get("destination")
+                           and other.get("destination:ref") == props.get("destination:ref")
+                           for other_idx, (other, other_coords) in enumerate(ways))
+            # Пропускаем продолжение, если оно не единственный «первый» элемент цикла.
+            first_of_cycle = (not in_cycle) and any(
+                other_idx > index and other_coords[0] == coords[-1]
+                and other_coords[-1] == coords[0]
+                and other.get("destination") == props.get("destination")
+                and other.get("destination:ref") == props.get("destination:ref")
+                for other_idx, (other, other_coords) in enumerate(ways))
+            if not first_of_cycle:
+                continue      # продолжение того же съезда
         spot = sign_point_along(coords, SIGN_ALONG_METERS)
         if any(t == text and _sign_metres(s, spot) < SIGN_SAME_METERS for s, t in
                ((s, p["text"]) for s, p in out)):

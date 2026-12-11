@@ -61,7 +61,7 @@ enum EnginePlaceIcons {
         }
     }
 
-    /// Все картинки набора для темы: значки мест, дорога.
+    /// Все картинки набора для темы: значки мест, дорога, лежачий и плашка указателя.
     static func images(daylight: Bool) -> [(name: String, image: UIImage)] {
         var out: [(name: String, image: UIImage)] = []
         for icon in PoiClassIcons.icons {
@@ -78,11 +78,13 @@ enum EnginePlaceIcons {
             }
             out.append((item.name, image))
         }
-        return out
+        return out + RoadSignArt.images(daylight: daylight)
     }
 
     /// Имена, что регистрирует `images` (EngineCameraMarkersTests и проверки стиля).
-    static var imageNames: [String] { PoiClassIcons.imageNames + roadIcons.map(\.name) }
+    static var imageNames: [String] {
+        PoiClassIcons.imageNames + roadIcons.map(\.name) + RoadSignArt.ownNames.values.sorted()
+    }
 
     /// Набор одной темы на процесс: на смене темы заменяется, а не копится.
     private static var cache: (daylight: Bool, images: [(name: String, image: UIImage)])?

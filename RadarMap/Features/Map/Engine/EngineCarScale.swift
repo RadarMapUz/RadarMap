@@ -26,9 +26,10 @@ enum EngineCarScale {
     static let smallLabelLayers = ["highway-shield", "place-other", "place-village", "place-town",
                                    "place-city", "place-city-capital", "radar-poi-fuel",
                                    MapDetailLayers.landmarkRow]
-    /// Значки, растущие с мелкими подписями: номер трассы стоит внутри щита,
-    /// значок ориентира — над своей подписью.
-    static let shieldLayers = ["highway-shield", MapDetailLayers.landmarkRow]
+    /// Значки, растущие с мелкими подписями: значок ориентира — над своей
+    /// подписью. Щит номера трассы растягивается под текст сам (icon-text-fit):
+    /// множитель значка увеличил бы его второй раз.
+    static let shieldLayers = [MapDetailLayers.landmarkRow]
     /// Слои линии маршрута — все вместе, пары окна и остатка одной ширины
     /// (иначе на стыке ступенька).
     static let routeLayers = ["route-traveled", "route-glow", "route-near-glow", "route-case", "route-near-case",

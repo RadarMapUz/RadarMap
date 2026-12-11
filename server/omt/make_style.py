@@ -386,6 +386,26 @@ def arrow_size():
             17, stop(17, 0.55), 20, stop(20, 2.2)]
 
 
+# Лежачий полицейский: с этого зума; ширина значка — по проезжей части
+# (свойство width, м) в пределах BUMP_ROAD_METERS, не мельче BUMP_MIN_SIZE.
+BUMP_FROM = 16
+BUMP_ICON_POINTS = 40
+BUMP_ROAD_METERS = (5, 12)
+BUMP_UNKNOWN_METERS = 7
+BUMP_MIN_SIZE, BUMP_MAX_SIZE = 0.4, 2.2
+
+
+def bump_size():
+    road = ["min", BUMP_ROAD_METERS[1], ["max", BUMP_ROAD_METERS[0],
+                                         ["case", [">", ["coalesce", ["get", "width"], 0], 0], ["get", "width"],
+                                          BUMP_UNKNOWN_METERS]]]
+
+    def stop(z):
+        return ["max", BUMP_MIN_SIZE, ["min", BUMP_MAX_SIZE, ["*", road, (2 ** z) * M / BUMP_ICON_POINTS]]]
+    return ["interpolate", ["exponential", 2], ["zoom"], 16, stop(16), 17, stop(17), 18, stop(18),
+            19, stop(19), 20, stop(20)]
+
+
 def street_halo(p):
     """Ореол подписи улицы — цветом асфальта под ней.
 
@@ -436,6 +456,28 @@ def class_width(metres, extra=0.0, low=0.6, near_share=1.0):
     return ["interpolate", ["exponential", 2], ["zoom"], 10, stop(10), 13, stop(13),
             edge - 0.1, stop(edge - 0.1), edge, stop(edge, near_share),
             16, stop(16, near_share), 20, stop(20, near_share)]
+
+
+# Дорожные указатели — номер трассы и направление съезда: белый текст на
+# синей плашке спрайта «sign-board» (растягивается под текст). Поля плашки
+# вокруг текста, px: сверху, справа, снизу, слева.
+SIGN_INK = "#FFFFFF"
+SHIELD_PADDING = [1.5, 4, 1.5, 4]
+EXIT_SIGN_PADDING = [3, 6, 3, 6]
+
+
+def exit_sign_layer():
+    """Указатель направления в начале съезда (слой signs, build_mvt): куда
+    ведёт съезд — по destination/destination:ref из OSM. Под подписями улиц:
+    где места нет, уступает имени улицы."""
+    return {"id": "radar-exit-sign", "type": "symbol", "source": "radar", "source-layer": "signs",
+            "minzoom": OUR_ROADS_FROM,
+            "layout": {"text-field": ["get", "text"], "text-font": ["Noto Sans Bold"],
+                       "text-size": ["interpolate", ["linear"], ["zoom"], 15, 10.5, 18, 12.5],
+                       "text-line-height": 1.15, "text-max-width": 14, "text-padding": 8,
+                       "icon-image": "sign-board", "icon-text-fit": "both",
+                       "icon-text-fit-padding": EXIT_SIGN_PADDING},
+            "paint": {"text-color": SIGN_INK}}
 
 
 # Наибольший излом подписи улицы между соседними буквами, градусы.
@@ -712,8 +754,14 @@ def _base_layer(layer, p, mode, theme):
         if street:
             paint.update({"text-color": p["street_label"], "text-halo-color": street_halo(p),
                           "text-halo-width": 1.8, "text-halo-blur": 0.2})
+        elif i == "highway-shield":
+            # Номер трассы — белым на синей плашке указателя (знак 6.14.1):
+            # светлый текст с тёмным ореолом на белом щите OSM Bright ночью
+            # читался грязным пятном (11.12.2026).
+            lay.update({"icon-image": "sign-board", "icon-text-fit": "both",
+                        "icon-text-fit-padding": SHIELD_PADDING, "text-letter-spacing": 0.04})
+            paint.update({"text-color": SIGN_INK, "text-halo-width": 0})
         else:
-            # Номер трассы лежит на своём щите — ореол фоновый, как был.
             paint.update({"text-color": p["label"], "text-halo-color": p["halo"],
                           "text-halo-width": 2.0, "text-halo-blur": 0.6})
     elif l["type"] == "symbol":
@@ -1735,6 +1783,15 @@ def _layers_in_draw_order(p):
                     "icon-rotate": ["get", "bearing"], "icon-rotation-alignment": "map",
                     "icon-pitch-alignment": "map", "icon-allow-overlap": True, "icon-ignore-placement": True,
                     "icon-size": arrow_size()}},
+        # Лежачий полицейский (вид 2 слоя points): капсула поперёк проезжей
+        # части по её азимуту и ширине из тайла; как краска — никого не
+        # выталкивает и под значками камер.
+        {"id": "radar-speed-bump", "type": "symbol", "source": "radar", "source-layer": "points",
+         "minzoom": BUMP_FROM, "filter": ["==", ["get", "kind"], 2],
+         "layout": {"icon-image": "speed-bump", "icon-rotate": ["get", "bearing"],
+                    "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+                    "icon-allow-overlap": True, "icon-ignore-placement": True, "icon-size": bump_size()},
+         "paint": {"icon-opacity": ["interpolate", ["linear"], ["zoom"], BUMP_FROM, 0, BUMP_FROM + 0.3, 1]}},
         # Светофоры как у Яндекса: по значку на каждый подход, ромбом вокруг
         # центра регулируемого перекрёстка (build_mvt.approach_lights, вид 14).
         # Жёлтой «вафли» больше нет — у Яндекса её нет (снимок 05.10.2026).
@@ -1786,6 +1843,8 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
     s["glyphs"] = base + "/glyphs/{fontstack}/{range}.pbf"
     s["sprite"] = base + "/sprite/sprite"
     out = [l for l in (_base_layer(layer, p, mode, theme) for layer in s["layers"]) if l is not None]
+    streets = next((k for k, l in enumerate(out) if l["id"].startswith("highway-name")), len(out))
+    out.insert(streets, exit_sign_layer())
     if mode == "full":
         first_symbol = next(k for k, l in enumerate(out) if l["type"] == "symbol")
         # Тень у подножия дома: мягкий тёмный контур, чуть сдвинутый от
@@ -1881,6 +1940,7 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
                                  "fill-extrusion-vertical-gradient": True, "fill-extrusion-opacity": 1.0}})
     if mode == "full":
         _driver_pois(out, p, theme)
+        _landmarks(out, p, theme)
         # Номера домов — как у Яндекса, вблизи и ниже всех подписей по
         # важности: место для имени заведения важнее номера. В тайлах основы
         # слой есть всегда, в стиле его не было.
@@ -1930,6 +1990,98 @@ def _driver_pois(out, p, theme):
                          "text-halo-color": "#2563D9" if theme == "light" else "#3B6FD6",
                          "text-halo-width": 4.5}}
     out[last_poi + 1:last_poi + 1] = [fuel, parking]
+
+
+# Ориентиры города (11.12): по ним узнают место — метро, вокзал, стадион,
+# торговый центр, телебашня, базар. До этого станция метро была рядовым POI
+# первого ряда: значок с z15, имя с z16, и подпись соседней улицы или вход в
+# метро вытесняли её; на z14 центр города был без единой точки опоры.
+#
+# Важность — по классу OpenMapTiles, а не по rank: rank считается внутри
+# клетки сетки тайла (остановка автобуса там выше торгового центра), и
+# «Самарканд Дарваза» получала 6, а безымянный ларёк — 1. Списка координат
+# нет: он устаревал бы с каждой выгрузкой OSM.
+METRO_SUBCLASSES = ("subway",)
+RAIL_SUBCLASSES = ("station",) + METRO_SUBCLASSES
+LANDMARK_CLASSES = ("stadium", "zoo", "theme_park", "attraction")
+LANDMARK_SUBCLASSES = ("mall", "marketplace")
+# Внутри слоя — кто первым занимает место: стадион и парк развлечений
+# видны издалека, торговый центр — ориентир района, базар — квартала.
+LANDMARK_ORDER = (("class", ("stadium", "zoo", "theme_park")), ("subclass", ("mall",)),
+                  ("class", ("attraction",)), ("subclass", ("marketplace",)))
+LANDMARK_FROM = 13
+# Входы в метро — маленькой «М» без подписи (имя у входа — имя станции) и
+# только вблизи: на z15–16 их по шесть у станции.
+METRO_ENTRANCE_FROM = 17
+# Слои ориентиров — приложение показывает и прячет их вместе
+# (MapDetailLayers.orientation, сверяет test_make_style).
+ORIENTATION_LAYERS = ("poi-landmark", "poi-railway", "poi-metro-entrance")
+# Ориентиры — над подписями улиц и под щитами трасс: точка одна, а имя улицы
+# повторяется вдоль всей линии и найдёт себе другое место. Под линией
+# маршрута их держит приложение (route-label-guard стоит над щитами). Входы
+# в метро — ниже улиц, на прежнем месте вокзалов.
+ORIENTATION_ABOVE = "highway-name-major"
+# Имена махаллей и кварталов (place-other) — сразу под ориентирами: их в
+# Ташкенте сотни, крупным капсом с z14, и «Гульбазар махалля» вытесняла
+# станцию «Чорсу» и Хазрати Имам. Город и посёлок — по-прежнему над всем.
+ORIENTATION_OVER = ("place-other",)
+
+
+def landmark_filter():
+    return ["all", ["==", "$type", "Point"], ["has", "name"],
+            ["any", ["in", "class", *LANDMARK_CLASSES], ["in", "subclass", *LANDMARK_SUBCLASSES]]]
+
+
+def landmark_sort_key():
+    expression = ["case"]
+    for k, (key, kinds) in enumerate(LANDMARK_ORDER):
+        expression += [["in", ["get", key], ["literal", list(kinds)]], k]
+    expression.append(len(LANDMARK_ORDER))
+    return expression
+
+
+def _orientation_text(p):
+    """Имя ориентира — полужирным и крупнее имени заведения."""
+    return {"text-field": NAME, "text-font": ["Noto Sans Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], LANDMARK_FROM, 11, 16, 12.5, 18, 13.5],
+            "text-anchor": "top", "text-offset": [0, 0.6], "text-max-width": 8, "text-padding": 6,
+            "text-optional": True, "icon-allow-overlap": False, "icon-ignore-placement": False}
+
+
+def _landmarks(out, p, theme):
+    for layer in out:
+        if layer.get("source-layer") == "poi" and layer["id"].startswith("poi-level"):
+            # Метро и его входы — только своим слоем; иначе станция стоит
+            # дважды: значком вокзала и рядовым значком первого ряда.
+            layer["filter"] = ["all", layer["filter"], ["!in", "subclass", *METRO_SUBCLASSES, "subway_entrance"]]
+    rail = next(l for l in out if l["id"] == "poi-railway")
+    rail["filter"] = ["all", ["==", "$type", "Point"], ["has", "name"], ["==", "class", "railway"],
+                      ["in", "subclass", *RAIL_SUBCLASSES]]
+    rail["minzoom"] = LANDMARK_FROM
+    rail["layout"].update(_orientation_text(p))
+    # Вокзал впереди станции метро: их мало, и это ворота города.
+    rail["layout"]["symbol-sort-key"] = ["match", ["get", "subclass"], "station", 0, 1]
+    rail["paint"].update({"text-halo-color": p["halo"], "text-halo-width": 1.6, "text-halo-blur": 0.2})
+    landmark = {"id": "poi-landmark", "type": "symbol", "source": "openmaptiles", "source-layer": "poi",
+                "minzoom": LANDMARK_FROM, "filter": landmark_filter(),
+                # «{class}_11» — тот же токен, что у рядов мест: приложение
+                # меняет его на значок набора (PoiClassIcons.withOwnIcons).
+                # Безымянная звезда ни о чём не говорит: ориентир — со своим
+                # именем или никак (у метро значок «М» понятен и без подписи).
+                "layout": {"icon-image": "{class}_11", "symbol-sort-key": landmark_sort_key(),
+                           **_orientation_text(p), "text-optional": False},
+                "paint": {"text-color": poi_colour(p, theme), "text-halo-color": p["halo"],
+                          "text-halo-width": 1.6, "text-halo-blur": 0.2}}
+    entrance = {"id": "poi-metro-entrance", "type": "symbol", "source": "openmaptiles", "source-layer": "poi",
+                "minzoom": METRO_ENTRANCE_FROM,
+                "filter": ["all", ["==", "$type", "Point"], ["==", "subclass", "subway_entrance"]],
+                "layout": {"icon-image": "{class}_11", "icon-allow-overlap": False, "icon-padding": 2}}
+    out.insert(out.index(rail) + 1, entrance)
+    under = [l for l in out if l["id"] in ORIENTATION_OVER]
+    for layer in [rail, *under]:
+        out.remove(layer)
+    at = next(k for k, l in enumerate(out) if l["id"] == ORIENTATION_ABOVE) + 1
+    out[at:at] = [*under, landmark, rail]
 
 
 def app_styles():

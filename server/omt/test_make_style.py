@@ -52,6 +52,51 @@ class StyleTests(unittest.TestCase):
         for name in names:
             self.assertIn(name, sprite)
 
+    def test_speed_bumps_lie_across_the_road_under_the_labels(self):
+        sprite = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
+        ids = [l["id"] for l in self.style["layers"]]
+        bump = next(l for l in self.style["layers"] if l["id"] == "radar-speed-bump")
+        self.assertEqual((bump["source"], bump["source-layer"]), ("radar", "points"))
+        self.assertEqual(bump["filter"], ["==", ["get", "kind"], 2])
+        self.assertEqual(bump["minzoom"], make_style.BUMP_FROM)
+        layout = bump["layout"]
+        self.assertIn(layout["icon-image"], sprite)
+        self.assertEqual(layout["icon-rotate"], ["get", "bearing"])
+        self.assertEqual(layout["icon-rotation-alignment"], "map")
+        self.assertTrue(layout["icon-ignore-placement"], "краска дороги никого не выталкивает")
+        self.assertGreater(ids.index("radar-speed-bump"), ids.index("radar-arrows"))
+        self.assertLess(ids.index("radar-speed-bump"), ids.index("radar-signal-icon"))
+
+    def test_bump_spans_the_carriageway_within_limits(self):
+        size = make_style.bump_size()
+        stops = dict(zip(size[3::2], size[4::2]))
+        self.assertEqual(stops[18][0:2], ["max", make_style.BUMP_MIN_SIZE])
+        scale = stops[18][2][2][2]
+        width_px = 7 * scale * make_style.BUMP_ICON_POINTS
+        self.assertAlmostEqual(width_px, 7 * 2 ** 18 * make_style.M, places=6)
+
+    def test_route_shield_and_exit_signs_are_blue_boards(self):
+        sprite = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
+        board = sprite["sign-board"]
+        self.assertIn("stretchX", board)
+        self.assertIn("stretchY", board)
+        layers = {l["id"]: l for l in self.style["layers"]}
+        ids = [l["id"] for l in self.style["layers"]]
+        sign = layers["radar-exit-sign"]
+        self.assertEqual((sign["source"], sign["source-layer"]), ("radar", "signs"))
+        self.assertEqual(sign["layout"]["icon-image"], "sign-board")
+        self.assertEqual(sign["layout"]["icon-text-fit"], "both")
+        self.assertEqual(sign["paint"]["text-color"], make_style.SIGN_INK)
+        streets = [i for i in ids if i.startswith("highway-name")]
+        if streets:
+            self.assertLess(ids.index("radar-exit-sign"), ids.index(streets[0]), "уступает имени улицы")
+        if "highway-shield" in layers:
+            shield = layers["highway-shield"]
+            self.assertEqual(shield["layout"]["icon-image"], "sign-board")
+            self.assertEqual(shield["layout"]["icon-text-fit"], "both")
+            self.assertEqual(shield["paint"]["text-color"], make_style.SIGN_INK)
+            self.assertEqual(shield["paint"]["text-halo-width"], 0)
+
     def test_trees_and_class_kerbs(self):
         import json as _json
         sprite = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
@@ -456,6 +501,88 @@ class DarkRoads(LightRoads):
     theme, mode = "dark", "roads"
 
 
+class LandmarkTests(unittest.TestCase):
+    """Ориентиры города (11.12): метро, вокзалы, стадионы, торговые центры."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.styles = {theme: make_style.build("https://radarmap.uz/radarmap", theme, "full")
+                      for theme in ("light", "dark")}
+
+    def layers(self, theme="light"):
+        return {l["id"]: l for l in self.styles[theme]["layers"]}
+
+    def ids(self, theme="light"):
+        return [l["id"] for l in self.styles[theme]["layers"]]
+
+    def test_metro_is_drawn_once_by_its_own_layer(self):
+        # Станция метро была рядовым POI первого ряда (значок с z15, имя с z16).
+        layers = self.layers()
+        rail = json.dumps(layers["poi-railway"]["filter"])
+        self.assertIn('"subway"', rail)
+        self.assertIn('"station"', rail)
+        self.assertEqual(layers["poi-railway"]["minzoom"], make_style.LANDMARK_FROM)
+        for layer_id in ("poi-level-1", "poi-level-2", "poi-level-3"):
+            text = json.dumps(layers[layer_id]["filter"])
+            self.assertIn('["!in", "subclass", "subway", "subway_entrance"]', text, layer_id)
+        entrance = layers["poi-metro-entrance"]
+        self.assertEqual(entrance["minzoom"], make_style.METRO_ENTRANCE_FROM)
+        self.assertNotIn("text-field", entrance["layout"], "у входа нет подписи — имя у станции")
+
+    def test_landmarks_by_class_not_rank(self):
+        # rank OMT — порядок внутри клетки сетки тайла, а не величина места.
+        landmark = self.layers()["poi-landmark"]
+        text = json.dumps(landmark["filter"])
+        self.assertNotIn("rank", text)
+        for kind in ("stadium", "attraction", "mall", "marketplace", "theme_park"):
+            self.assertIn(f'"{kind}"', text)
+        self.assertNotIn('"place_of_worship"', text, "мечетей сотни — ориентиром машины их берёт poi-level-1")
+        # Значок меняет приложение по тому же токену, что у рядов мест.
+        self.assertEqual(landmark["layout"]["icon-image"], "{class}_11")
+        self.assertFalse(landmark["layout"]["text-optional"], "ориентир без имени ничего не говорит")
+        key = landmark["layout"]["symbol-sort-key"]
+        self.assertEqual(key[0], "case")
+        self.assertEqual(key[-1], len(make_style.LANDMARK_ORDER))
+
+    def test_orientation_wins_over_street_and_district_names_but_not_the_route(self):
+        for theme in self.styles:
+            ids = self.ids(theme)
+            # Позже в списке — раньше в раскладке (движок идёт с конца).
+            for layer_id in ("poi-landmark", "poi-railway"):
+                self.assertGreater(ids.index(layer_id), ids.index("highway-name-major"), layer_id)
+                self.assertGreater(ids.index(layer_id), ids.index("place-other"), layer_id)
+                # Заслонки маршрута приложение ставит сразу над щитами трасс.
+                self.assertLess(ids.index(layer_id), ids.index("highway-shield"), layer_id)
+            self.assertGreater(ids.index("poi-railway"), ids.index("poi-landmark"), "метро раньше ТЦ")
+            self.assertLess(ids.index("poi-metro-entrance"), ids.index("highway-name-minor"), "вход — ниже улиц")
+            self.assertLess(ids.index("place-other"), ids.index("place-village"), "город и посёлок — над всем")
+
+    def test_orientation_never_pushes_a_camera(self):
+        # Камеры — слои приложения в конце стиля, раскладываются первыми;
+        # ориентир обязан уступать им место, а не ложиться поверх.
+        layers = self.layers()
+        for layer_id in make_style.ORIENTATION_LAYERS:
+            layout = layers[layer_id]["layout"]
+            for key in ("icon-allow-overlap", "text-allow-overlap", "icon-ignore-placement", "text-ignore-placement"):
+                self.assertIsNot(layout.get(key), True, f"{layer_id}: {key}")
+
+    def test_orientation_layers_match_the_app(self):
+        # Слои, которые приложение прячет на ходу и возвращает стоя вместе
+        # с заведениями (MapDetailLayers.orientation), и лестница значков.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "RadarMap", "Models", "MapDetailLayers.swift"), encoding="utf-8") as handle:
+            swift = handle.read()
+        found = re.search(r"static let orientation = \[([^\]]*)\]", swift)
+        self.assertIsNotNone(found)
+        self.assertEqual(tuple(re.findall(r'"([\w-]+)"', found.group(1))), make_style.ORIENTATION_LAYERS)
+        with open(os.path.join(root, "RadarMap", "Models", "PoiClassIcons.swift"), encoding="utf-8") as handle:
+            icons = handle.read()
+        ladder = icons[icons.index("static func ladderBase"):icons.index("static func ladderScale")]
+        for layer_id in make_style.ORIENTATION_LAYERS:
+            self.assertIn(f'"{layer_id}"', ladder, f"{layer_id}: без лестницы останется значок спрайта")
+            self.assertIn(layer_id, self.layers(), layer_id)
+
+
 class AppResourceTests(unittest.TestCase):
     """Стиль в бандле приложения обязан совпадать с генератором: забыть
     перегенерировать — красный тест, а не старая карта у водителя."""
@@ -808,8 +935,9 @@ class MergedLayersTests(unittest.TestCase):
     """Слитые слои основы (план 13.11, раздел 9): слоёв меньше, картинка та же."""
     # Потолок числа слоёв: было 165 днём и 166 ночью (ночью — свечение магистрали).
     # +3 — верхний ярус мостов (этап 7): тень, ограждение и настил поверх нижнего;
-    # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5.
-    BUDGET = {"light": 159, "dark": 160}
+    # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5;
+    # +2 — лежачие полицейские и указатели у съездов; +2 — ориентиры и входы в метро (11.12).
+    BUDGET = {"light": 163, "dark": 164}
 
     @classmethod
     def setUpClass(cls):

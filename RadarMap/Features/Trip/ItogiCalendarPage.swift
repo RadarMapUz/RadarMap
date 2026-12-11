@@ -32,7 +32,7 @@ struct ItogiCalendarPage: View {
         .defaultScrollAnchor(.bottom)
         .safeAreaInset(edge: .top, spacing: 0) { weekdays }
         .safeAreaInset(edge: .bottom, spacing: 0) { legend }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Календарь")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: days) {

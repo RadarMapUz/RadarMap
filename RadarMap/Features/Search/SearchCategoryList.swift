@@ -58,7 +58,7 @@ struct SearchCategoryList: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle(Text(String(format: String(localized: "%@ рядом"), kind.title)))
         .navigationBarTitleDisplayMode(.inline)
     }

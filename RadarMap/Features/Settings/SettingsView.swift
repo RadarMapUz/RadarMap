@@ -41,9 +41,7 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             VStack(alignment: .leading, spacing: 0) {
                 SheetHeader(title: Text("Настройки"), onClose: { dismiss() })
-                    .padding(.leading, Theme.Space.edge)
-                    .padding(.trailing, Theme.Space.gap)
-                    .padding(.top, Theme.Space.edge)
+                    .sheetHeaderPadding(bottom: 0)
                 SheetSearchField(text: $query, prompt: Text("Поиск в настройках"), focus: $searchFocused)
                     .padding(.horizontal, Theme.Space.edge)
                     .padding(.top, Theme.Space.gap)
@@ -77,7 +75,7 @@ struct SettingsView: View {
                 FeedbackFormView()
             }
         }
-        .presentationBackground(Theme.background)
+        .sheetChrome()
     }
 
     // MARK: - Группы
@@ -404,8 +402,7 @@ extension View {
             .listSectionSpacing(Theme.Space.section)
             .contentMargins(.horizontal, Theme.Space.edge, for: .scrollContent)
             .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .backport.scrollEdgeEffectStyle(.hard, for: .top)
+            .navigationPageChrome()
             .modifier(SettingsTitle(title: title))
     }
 }

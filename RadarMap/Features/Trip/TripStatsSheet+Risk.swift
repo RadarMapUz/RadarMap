@@ -38,7 +38,7 @@ extension TripStatsSheet {
             title: String(localized: "Расходы"),
             caption: compact.caption,
             value: compact.value,
-            action: { path.append(.expenses) })
+            action: { push(.expenses) })
     }
 
     /// Страница «Расходы»: расчёт и купленное — разными строками с подписью
@@ -61,16 +61,16 @@ extension TripStatsSheet {
                     ItogiRowItem(id: "journal", symbol: Icon.journal,
                                  title: String(localized: "Журнал заправок"),
                                  caption: String(localized: "Заправки и зарядки с ценой и пробегом"),
-                                 action: { path.append(.expensesJournal) }),
+                                 action: { push(.expensesJournal) }),
                     ItogiRowItem(id: "settings", symbol: Icon.car,
                                  title: String(localized: "Машина и расходы"),
                                  caption: String(localized: "Расход, цены, запас на электричестве"),
-                                 action: { path.append(.expensesSettings) }),
+                                 action: { push(.expensesSettings) }),
                 ])
             }
             .padding(Theme.Space.edge)
         }
-        .background(Theme.background)
+        .navigationPageChrome()
         .navigationTitle("Расходы")
         .navigationBarTitleDisplayMode(.inline)
     }

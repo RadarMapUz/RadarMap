@@ -88,8 +88,7 @@ struct ArchiveTripsPage: View {
             }
             .padding(Theme.Space.edge)
         }
-        .backport.scrollEdgeEffectStyle(.hard, for: .top)
-        .background(Theme.background)
+        .navigationPageChrome()
         .onAppear { env.usage.noteScreen("allTrips") }
         .navigationTitle("Поездки")
         .navigationBarTitleDisplayMode(.inline)

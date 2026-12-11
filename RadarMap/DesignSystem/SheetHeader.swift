@@ -26,7 +26,7 @@ struct SheetHeader<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Space.gap) {
+        HStack(alignment: caption == nil ? .center : .top, spacing: Theme.Space.gap) {
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 title
                     .font(.ui(TypeRole.sheetTitle, .bold))
@@ -40,20 +40,26 @@ struct SheetHeader<Accessory: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.top, Theme.Space.tight)
+            .padding(.top, caption == nil ? 0 : Theme.Space.tight)
             Spacer(minLength: Theme.Space.gap)
-            accessory
-            switch close {
-            case .done:
-                Button(action: onClose) {
-                    Text("Готово")
-                        .font(.ui(15, .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .tapTarget()
+            HStack(spacing: Theme.Space.gap) {
+                accessory
+                switch close {
+                case .done:
+                    Button(action: onClose) {
+                        Text("Готово")
+                            .font(.ui(15, .semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle(.cancel))
+                case .cross:
+                    CloseButton(action: onClose)
+                        // Кружок крестика 30 pt сидит по центру мишени 44 pt:
+                        // компенсация на gap (8 pt) выравнивает его по краю edge (16 pt).
+                        .padding(.trailing, -Theme.Space.gap)
                 }
-                .buttonStyle(PressableStyle(.cancel))
-            case .cross:
-                CloseButton(action: onClose)
             }
         }
     }
@@ -62,6 +68,35 @@ struct SheetHeader<Accessory: View>: View {
 extension SheetHeader where Accessory == EmptyView {
     init(title: Text, caption: Text? = nil, close: SheetClose = .done, onClose: @escaping () -> Void) {
         self.init(title: title, caption: caption, close: close, onClose: onClose) { EmptyView() }
+    }
+}
+
+extension View {
+    /// Поля шапки `SheetHeader` наверху листа: 24 pt под ручкой листа,
+    /// 16 pt по краям, 8 pt снизу до содержимого.
+    func sheetHeaderPadding(bottom: CGFloat = Theme.Space.gap) -> some View {
+        self
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.top, Theme.Space.section)
+            .padding(.bottom, bottom)
+    }
+
+    /// Единый облик любого модального листа: сплошной фон `Theme.background`
+    /// (без серой подложки листа iOS 26) и ручка перетягивания сверху.
+    func sheetChrome() -> some View {
+        self
+            .presentationBackground(Theme.background)
+            .presentationDragIndicator(.visible)
+    }
+
+    /// Единый верх вложенной страницы и формы с панелью навигации:
+    /// `Theme.background` без серой плашки `scrollEdgeEffectStyle(.hard)` на iOS 26.
+    func navigationPageChrome() -> some View {
+        self
+            .background(Theme.background)
+            .backport.scrollEdgeEffectHidden(true, for: .top)
+            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
     }
 }
 
@@ -83,10 +118,7 @@ struct SheetPage<Content: View, Accessory: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             SheetHeader(title: title, caption: caption, close: close,
                         onClose: { (onClose ?? { dismiss() })() }) { accessory }
-                .padding(.leading, Theme.Space.edge)
-                .padding(.trailing, Theme.Space.gap)
-                .padding(.top, Theme.Space.edge)
-                .padding(.bottom, Theme.Space.gap)
+                .sheetHeaderPadding()
             if scrolls {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.edge) { content }
@@ -105,7 +137,7 @@ struct SheetPage<Content: View, Accessory: View>: View {
         // Тот же сплошной фон и у самого листа: содержимое и так закрывает
         // его целиком, а системное стекло iOS 26 на `.medium` пересчитывало
         // бы размытие едущей под листом карты на каждом её кадре.
-        .presentationBackground(Theme.background)
+        .sheetChrome()
     }
 }
 

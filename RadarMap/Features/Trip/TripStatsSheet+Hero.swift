@@ -18,7 +18,7 @@ extension TripStatsSheet {
     var periodNavigator: some View {
         HStack(spacing: Theme.Space.gap) {
             navArrow("chevron.left", enabled: true) { step(-1) }
-            Button { path.append(.calendar) } label: {
+            Button { push(.calendar) } label: {
                 HStack(spacing: Theme.Space.tight) {
                     Text(period.rangeTitle(containing: anchor))
                         .font(.ui(15, .semibold))

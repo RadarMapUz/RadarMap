@@ -90,23 +90,10 @@ struct EnergyEditSheet: View {
     let part: EnergyPart
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.edge) {
-                    content
-                }
-                .padding(Theme.Space.edge)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.background)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
+        SheetPage(title: Text(verbatim: title)) {
+            content
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var title: String {

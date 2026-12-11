@@ -146,7 +146,7 @@ extension TripStatsSheet {
         if !sectionItems().isEmpty {
             ItogiRowGroup(items: [ItogiRowItem(id: "sections", symbol: Icon.more,
                                                title: String(localized: "Все разделы"),
-                                               action: { path.append(.sections) })])
+                                               action: { push(.sections) })])
         }
     }
 
@@ -218,7 +218,7 @@ extension TripStatsSheet {
             return ItogiRowItem(
                 id: "rating", symbol: Icon.contribution, title: title + " · " + ItogiRating.Level(rating: rating).title,
                 value: "\(rating)", valueTint: Theme.score(rating),
-                action: { showRatingInfo = true },
+                action: { push(.rating) },
                 accessibilityHint: String(localized: "За что сняли баллы"))
         case .tooFew:
             return ItogiRowItem(
@@ -358,7 +358,7 @@ extension TripStatsSheet {
                 id: "jams", symbol: Icon.trafficLayer,
                 title: String(localized: "В пробках"),
                 value: Formatting.duration(jams),
-                action: { path.append(.road(.jams)) }))
+                action: { push(.road(.jams)) }))
         }
         if let share = summary.overLimitShare, env.settings.speedLimitsEnabled {
             items.append(ItogiRowItem(
@@ -366,7 +366,7 @@ extension TripStatsSheet {
                 title: String(localized: "Скорость вне камер"),
                 caption: summary.overLimitMeters < 1 ? nil : String(localized: "выше лимита на 10+ км/ч"),
                 value: Self.percentText(share) + " " + String(localized: "пути"),
-                action: { path.append(.road(.overLimit)) }))
+                action: { push(.road(.overLimit)) }))
         }
         if env.showsCarLog(.expenses), let expenses = expensesRow(summary) {
             items.append(expenses)
@@ -384,7 +384,7 @@ extension TripStatsSheet {
                 id: "shifts", symbol: Icon.shifts,
                 title: String(localized: "Смены"),
                 value: "\(shifts.count)",
-                action: { path.append(.shifts) }))
+                action: { push(.shifts) }))
         }
         // Подтверждения подтягивает refreshImpactIfDue при открытии «Итогов».
         let _ = env.mobile.impactRevision
@@ -416,7 +416,7 @@ extension TripStatsSheet {
                     : String(format: String(localized: "последняя · «обычно» — после %lld поездок"),
                              AppConfig.commuteMinTrips),
                 value: Formatting.duration(usual ?? commute.last.duration),
-                action: { commuteDetail = commute })
+                action: { push(.commute(CommuteRoute(summary: commute))) })
         }
     }
 
@@ -434,7 +434,7 @@ extension TripStatsSheet {
                             Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.horizontal)
                         }
                         Button {
-                            path.append(.trip(record.id))
+                            push(.trip(record.id))
                         } label: {
                             TripListRow(record: record,
                                         title: showsAll ? Formatting.tripTitle(record.startedAt)
@@ -447,7 +447,7 @@ extension TripStatsSheet {
                     if showsAll {
                         Divider().overlay(Theme.stroke)
                         Button {
-                            path.append(.trips)
+                            push(.trips)
                         } label: {
                             HStack(spacing: Theme.Space.gap) {
                                 Text(String(format: String(localized: "Все поездки · %@"),

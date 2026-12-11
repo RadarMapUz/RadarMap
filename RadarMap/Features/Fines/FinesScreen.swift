@@ -116,12 +116,9 @@ struct FinesScreen: View {
         } else {
             NavigationStack {
                 content
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-                    }
             }
             .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .sheetChrome()
         }
     }
 
@@ -131,7 +128,8 @@ struct FinesScreen: View {
         let items = Self.possibleItems(env.trip.history, window: request.window, now: Date())
         let counted = items.filter(\.pass.countsTowardFines)
         let possibleSum = counted.reduce(0.0) { $0 + $1.fine }
-        return ScrollView {
+        let showsAdd = tab == .received && !(ledger.received.isEmpty && ledger.marked.isEmpty)
+        let scroll = ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
                 summaryCard(ledger, possibleSum: possibleSum, possibleCount: counted.count)
                 Picker("", selection: $tab) {
@@ -149,22 +147,48 @@ struct FinesScreen: View {
             }
             .padding(Theme.Space.edge)
         }
-        .backport.scrollEdgeEffectStyle(.hard, for: .top)
-        .background(Theme.background)
-        .navigationTitle("Штрафы")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // Добавить — «+» в навбаре (каркас 29): жёлтая кнопка над списком
-            // толкала штрафы вниз. Пустой список зовёт внести сам.
-            if tab == .received, !(ledger.received.isEmpty && ledger.marked.isEmpty) {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        entry = FineEntryRequest()
-                    } label: {
-                        Image(systemName: "plus")
+        return Group {
+            if pushed {
+                scroll
+                    .navigationPageChrome()
+                    .navigationTitle("Штрафы")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        // Добавить — «+» в навбаре (каркас 29): жёлтая кнопка над списком
+                        // толкала штрафы вниз. Пустой список зовёт внести сам.
+                        if showsAdd {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button {
+                                    entry = FineEntryRequest()
+                                } label: {
+                                    Image(systemName: "plus")
+                                }
+                                .accessibilityLabel(Text("Внести штраф"))
+                            }
+                        }
                     }
-                    .accessibilityLabel(Text("Внести штраф"))
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    SheetHeader(title: Text("Штрафы"), onClose: { dismiss() }) {
+                        if showsAdd {
+                            Button {
+                                entry = FineEntryRequest()
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.ui(19, .semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .tapTarget()
+                            }
+                            .buttonStyle(PressableStyle())
+                            .accessibilityLabel(Text("Внести штраф"))
+                        }
+                    }
+                    .sheetHeaderPadding()
+                    scroll
                 }
+                .background(Theme.background)
+                .navigationTitle("Штрафы")
+                .toolbar(.hidden, for: .navigationBar)
             }
         }
         .navigationDestination(item: $selectedPass) { passPage($0) }

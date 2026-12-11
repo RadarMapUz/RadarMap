@@ -272,13 +272,9 @@ struct MapScreen: View {
         // «Новые камеры на ваших дорогах» с плашки над картой — тот же экран,
         // что строка в «Итогах» (CameraNewsPage).
         .sheet(isPresented: $map.showCameraNews) {
-            NavigationStack {
+            SheetPage(title: Text(String(localized: "Новые камеры: \(env.roadMemory.news.count)")),
+                      scrolls: false, onClose: { map.showCameraNews = false }) {
                 CameraNewsPage(items: env.roadMemory.news)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Готово") { map.showCameraNews = false }
-                        }
-                    }
             }
         }
         // Вопрос называет оба заезда (каркас 25): «Оставить» было двусмысленно.

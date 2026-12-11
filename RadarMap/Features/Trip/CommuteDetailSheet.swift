@@ -14,8 +14,8 @@ import SwiftUI
 
 struct CommuteDetailSheet: View {
     let summary: Commute.Summary
+    var pushed = false
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismiss) private var dismiss
     /// «Где ушло время» по поездкам окна: id поездки → места. Считается в
     /// `.task` (CommuteLoss + свой адресник), не в body.
     @State private var losses: [Double: [CommuteLossPlace]] = [:]
@@ -23,47 +23,53 @@ struct CommuteDetailSheet: View {
     @State private var edges: (leaving: Double, arriving: Double) = (0, 0)
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.edge) {
-                    CommuteCard(summary: summary, crowdUsual: env.crowdUsual(summary.direction))
-                    // Вопросы о распорядке (быть к 9:00? напоминать?) — здесь,
-                    // у самой дороги на работу, а не лентой в «Итогах» (34b).
-                    if summary.direction == .toWork, let minute = env.workTargetSuggestion,
-                       env.settings.workArrivalTarget == nil, !env.settings.workTargetAsked {
-                        ArrivalTargetQuestion(minute: minute) { yes in
-                            env.settings.workTargetAsked = true
-                            if yes { env.settings.workArrivalTarget = ArrivalTarget(minute: minute) }
-                        }
-                    } else if summary.direction == .toWork, env.departureReminderAvailable,
-                              !env.settings.departureReminders, !env.settings.departureRemindersAsked {
-                        DepartureReminderOffer { env.setDepartureReminders($0) }
-                    }
-                    if summary.trips.count >= 2 {
-                        CommuteChartCard(summary: summary)
-                    }
-                    let lossCard = CommuteLossCard(direction: summary.direction,
-                                                   lastDeparture: summary.last.departure,
-                                                   places: losses[summary.last.id] ?? [],
-                                                   leaving: edges.leaving, arriving: edges.arriving)
-                    if !lossCard.isEmpty { lossCard }
-                    tripsCard
-                    Text("Считается на телефоне по вашим поездкам между домом и работой. Наружу эти данные не уходят.")
-                        .font(.ui(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, Theme.Space.tight)
+        Group {
+            if pushed {
+                scrollBody
+                    .navigationPageChrome()
+                    .navigationTitle(summary.direction.title)
+                    .navigationBarTitleDisplayMode(.inline)
+            } else {
+                SheetPage(title: Text(summary.direction.title), scrolls: false) {
+                    scrollBody
                 }
-                .padding(Theme.Space.edge)
+                .presentationDetents([.large])
             }
-            .background(Theme.background)
-            .navigationTitle(summary.direction.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
+        }
+        .task(id: env.commuteProfiles.revision) { await loadLosses() }
+    }
+
+    private var scrollBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
+                CommuteCard(summary: summary, crowdUsual: env.crowdUsual(summary.direction))
+                // Вопросы о распорядке (быть к 9:00? напоминать?) — здесь,
+                // у самой дороги на работу, а не лентой в «Итогах» (34b).
+                if summary.direction == .toWork, let minute = env.workTargetSuggestion,
+                   env.settings.workArrivalTarget == nil, !env.settings.workTargetAsked {
+                    ArrivalTargetQuestion(minute: minute) { yes in
+                        env.settings.workTargetAsked = true
+                        if yes { env.settings.workArrivalTarget = ArrivalTarget(minute: minute) }
+                    }
+                } else if summary.direction == .toWork, env.departureReminderAvailable,
+                          !env.settings.departureReminders, !env.settings.departureRemindersAsked {
+                    DepartureReminderOffer { env.setDepartureReminders($0) }
                 }
+                if summary.trips.count >= 2 {
+                    CommuteChartCard(summary: summary)
+                }
+                let lossCard = CommuteLossCard(direction: summary.direction,
+                                               lastDeparture: summary.last.departure,
+                                               places: losses[summary.last.id] ?? [],
+                                               leaving: edges.leaving, arriving: edges.arriving)
+                if !lossCard.isEmpty { lossCard }
+                tripsCard
+                Text("Считается на телефоне по вашим поездкам между домом и работой. Наружу эти данные не уходят.")
+                    .font(.ui(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, Theme.Space.tight)
             }
-            .task(id: env.commuteProfiles.revision) { await loadLosses() }
+            .padding(Theme.Space.edge)
         }
     }
 

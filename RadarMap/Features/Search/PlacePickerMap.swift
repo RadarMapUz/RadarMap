@@ -153,6 +153,8 @@ struct PlacePickerMap: View {
                 panel
             }
             .background(Theme.surface.ignoresSafeArea())
+            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -162,6 +164,7 @@ struct PlacePickerMap: View {
                 }
             }
         }
+        .sheetChrome()
         .onAppear {
             env.usage.noteScreen("placePicker")
             if case .searching = caption { scheduleLookup(delay: 0) }

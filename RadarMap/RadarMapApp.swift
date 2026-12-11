@@ -6,18 +6,41 @@
 //
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @main
 struct RadarMapApp: App {
     @State private var env = AppEnvironment.shared
 
     init() {
+        #if canImport(UIKit)
+        Self.configureNavigationBar()
+        #endif
         #if DEBUG
         // Сторож подвисаний main (см. HitchWatch): каждый дебаг-прогон сам
         // ловит фризы дольше 250 мс и пишет их фолтом в лог.
         HitchWatch.start()
         #endif
     }
+
+    #if canImport(UIKit)
+    /// Навигационная панель всех вложенных страниц и форм повторяет фон
+    /// `Theme.background` без серой плашки и без полосы-разделителя снизу.
+    private static func configureNavigationBar() {
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = Theme.backgroundUIColor
+        appearance.shadowColor = .clear
+        appearance.shadowImage = UIImage()
+        let bar = UINavigationBar.appearance()
+        bar.standardAppearance = appearance
+        bar.compactAppearance = appearance
+        bar.scrollEdgeAppearance = appearance
+        bar.compactScrollEdgeAppearance = appearance
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {

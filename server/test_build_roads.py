@@ -3377,6 +3377,63 @@ class JunctionOutlineTests(unittest.TestCase):
         self.assertLess(build_roads.meters_between(low, high), build_roads.JUNCTION_CLUSTER_METERS)
         self.assertEqual([len(g) for g in build_roads.cluster_junctions(arms)], [6])
 
+    def oblique_node(self, at, extra):
+        """Узел на проспекте 14 м (запад–восток) и узкие ноги extra: [(курс°, ширина)]."""
+        legs = [build_roads.Leg(at, (at[0] + 1e-4, at[1]), 14.0, 3),
+                build_roads.Leg(at, (at[0] - 1e-4, at[1]), 14.0, 3)]
+        for heading, width in extra:
+            rad = math.radians(heading)
+            legs.append(build_roads.Leg(at, (at[0] + 1e-4 * math.cos(rad) / math.cos(math.radians(at[1])),
+                                             at[1] + 1e-4 * math.sin(rad)), width, 4))
+        return legs
+
+    def test_oblique_narrow_cross_street_is_a_crossing_not_a_slip(self):
+        # Улица 7 м под 40° к проспекту уходит от узла в обе стороны: обе её
+        # ноги острым углом к проспекту и уже его, но это перекрёсток — его
+        # узлы-близнецы должны сводиться (23.10.2026, четыре фигуры внахлёст).
+        crossing = self.oblique_node(self.p(0, 0), [(40, 7.0), (220, 7.0)])
+        self.assertFalse(build_roads._is_slip_merge(crossing))
+        self.assertTrue(build_roads._is_crossing_node(crossing))
+        slip = self.oblique_node(self.p(0, 0), [(30, 4.0)])
+        self.assertTrue(build_roads._is_slip_merge(slip))
+        self.assertFalse(build_roads._is_crossing_node(slip))
+
+    def test_oblique_crossing_twins_are_linked(self):
+        # Две ленты проспекта в 10 м друг от друга, косая улица соединяет их
+        # куском 15 м — узлы одного перекрёстка.
+        key = build_roads._node_key
+        rad = math.radians(40)
+        a, b = self.p(0, 0), self.p(15 * math.cos(rad), 15 * math.sin(rad))
+        one = self.oblique_node(a, [(40, 7.0), (220, 7.0)])
+        two = self.oblique_node(b, [(40, 7.0), (220, 7.0)])
+        for leg in one + two:
+            leg.far, leg.length = key((leg[1][0] * 2 - leg[0][0], leg[1][1] * 2 - leg[0][1])), 150
+        one[2].far, one[2].length = key(b), 15
+        two[3].far, two[3].length = key(a), 15
+        spots = [(key(a), one), (key(b), two)]
+        self.assertEqual(build_roads._twin_links(spots), [(0, 1)])
+
+    def nose_hole(self, far_label, near_label=("side", 2)):
+        """Пустота-полоса 5 × 30 м вдоль x от 10 до 40 м от центра узла: края —
+        стороны лент 0 и 1 вдоль неё, концы — метки far_label и near_label."""
+        arms = [{"d": (1.0, 0.0)}, {"d": (1.0, 0.0)}, {"d": (0.0, 1.0)}, {"d": (0.0, 1.0)}]
+        hole = [((10, 2.5), ("side", 0)), ((25, 2.5), ("side", 0)), ((40, 2.5), far_label),
+                ((40, -2.5), ("side", 1)), ((25, -2.5), ("side", 1)), ((10, -2.5), near_label)]
+        return hole, arms
+
+    def test_median_nose_is_closed_by_a_fill_at_its_far_end(self):
+        for fill in (("mouth-bridge",), ("bridge",)):
+            hole, arms = self.nose_hole(fill)
+            self.assertTrue(build_roads._median_nose(hole, arms))
+
+    def test_strip_locked_by_a_u_turn_is_not_a_nose(self):
+        # Каратош: на дальнем конце полосы — лента разворота поперёк. Заливка
+        # щели у ближнего конца не делает её носом.
+        hole, arms = self.nose_hole(("side", 3), near_label=("bridge",))
+        self.assertFalse(build_roads._median_nose(hole, arms))
+        hole, arms = self.nose_hole(("side", 3), near_label=("mouth-bridge",))
+        self.assertFalse(build_roads._median_nose(hole, arms))
+
     def test_mouth_of_staggered_carriageways_runs_across_the_street(self):
         # Узлы двух лент проспекта вразбег вдоль улицы (на 8 м): устье,
         # отложенное от каждого узла, шло косо через обе ленты и

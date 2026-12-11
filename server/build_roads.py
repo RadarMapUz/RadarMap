@@ -4355,9 +4355,13 @@ def _is_slip_merge(legs):
                 continue
             narrow = min(legs[i][2], legs[j][2])
             rest = [k for k in range(len(legs)) if k not in (i, j)]
-            if all(legs[k][2] < narrow and min(_angle_between(headings[k], headings[i]),
-                                               _angle_between(headings[k], headings[j])) < SLIP_MERGE_MAX_DEGREES
-                   for k in rest):
+            # Съезды — по одну сторону улицы: косая поперечная улица уходит
+            # от узла в обе стороны, и это перекрёсток, а не вливание.
+            sides = {math.sin(math.radians(headings[k] - headings[i])) > 0 for k in rest}
+            if len(sides) == 1 and all(
+                    legs[k][2] < narrow and min(_angle_between(headings[k], headings[i]),
+                                                _angle_between(headings[k], headings[j])) < SLIP_MERGE_MAX_DEGREES
+                    for k in rest):
                 return True
     return False
 
@@ -6533,7 +6537,9 @@ def union_outline(legs, kerbs=None, report=None):
                              (ib[0] + b["d"][0] * b["mouth"], ib[1] + b["d"][1] * b["mouth"]), ib])
             if len(ring) < 3 or abs(_ring_area(ring)) < 0.5:
                 continue
-            polygons.append((ring, [("bridge",)] * len(ring)))
+            # Своя метка: пустота за перемычкой устья — нос разделительной
+            # (ниже), а не полоса, запертая разворотом.
+            polygons.append((ring, [("mouth-bridge",)] * len(ring)))
     # Щель между параллельными лентами одной улицы (разделительная уже 8 м,
     # карман поворота у ленты) внутри прежней оболочки узла — асфальт узла:
     # иначе внутри площади видны светлые полосы и кромки лент (Навои ×
@@ -6550,9 +6556,12 @@ def union_outline(legs, kerbs=None, report=None):
                 gap = _parallel_gap(a, b)
                 if gap is None:
                     continue
+                # Щель между двумя подходами — у устья, как перемычка выше;
+                # с внутренней лентой — внутри узла, там нос не узнаётся.
+                label = ("bridge",) if a["internal"] or b["internal"] else ("mouth-bridge",)
                 for piece in polygon_intersection(gap, hull_env):
                     if abs(_ring_area(piece)) >= 0.5:
-                        polygons.append((piece, [("bridge",)] * len(piece)))
+                        polygons.append((piece, [label] * len(piece)))
     outer, holes = polygon_union_outline(polygons)
     outer = [r for r in outer if _ring_area([p for p, _l in r]) > 1.0]
     if not outer:
@@ -6561,11 +6570,7 @@ def union_outline(legs, kerbs=None, report=None):
         points = [p for p, _l in hole]
         span = max(math.hypot(a[0] - b[0], a[1] - b[1]) for a in points for b in points)
         area = -_ring_area(points)
-        # Нос разделительной, закрытый перемычкой общего устья, — не запертая
-        # разворотом полоса: узел из-за него рассыпался по узлам, и между
-        # кусками светились щели (Мирзо Улугбек × Паркент, 41.3169, 69.3164).
-        nose = any(label[0] == "bridge" for _p, label in hole)
-        thin = (not nose and span > UNION_HOLE_MAX_SPAN_METERS
+        thin = (not _median_nose(hole, arms) and span > UNION_HOLE_MAX_SPAN_METERS
                 and UNION_HOLE_SLIT_METERS <= area / span < UNION_HOLE_THIN_METERS)
         if area > UNION_HOLE_MAX_M2 or thin:
             if report is not None:
@@ -6597,6 +6602,51 @@ def union_outline(legs, kerbs=None, report=None):
     if kerbs is not None:
         kerbs.extend(parts[0][1])
     return parts[0][0]
+
+
+# Лента поперёк пустоты (к её оси под углом больше этого) — разворот,
+# запирающий разделительную.
+NOSE_TRANSVERSE_DEGREES = 45.0
+
+
+def _median_nose(hole, arms):
+    """Пустота объединения — нос разделительной у устья, а не полоса,
+    запертая разворотом.
+
+    Нос на дальнем от центра конце закрыт заливкой (перемычкой устья или щели
+    между лентами), у запертой полосы там лента разворота поперёк. Без этого различия носы считались запертыми
+    полосами, узел рассыпался по узлам, и между кусками светились щели
+    (Мирзо Улугбек × Паркент, 41.3169, 69.3164); а одна метка заливки на
+    обе роли пропустила бы и саму запертую полосу (Каратош).
+    """
+    if not any(label[0] in ("bridge", "mouth-bridge") for _p, label in hole):
+        return False
+    points = [p for p, _l in hole]
+    a, b = max(((p, q) for p in points for q in points),
+               key=lambda pq: math.hypot(pq[0][0] - pq[1][0], pq[0][1] - pq[1][1]))
+    axis = _unit(b[0] - a[0], b[1] - a[1])
+    if axis == (0.0, 0.0):
+        return False
+    # Дальний от центра узла конец полосы: у носа там заливка устья, у
+    # запертой полосы — разворот поперёк (ближний конец у обоих упирается в
+    # поперечную улицу самого перекрёстка).
+    far, near = (a, b) if math.hypot(*a) > math.hypot(*b) else (b, a)
+
+    def at_far(p):
+        return math.hypot(p[0] - far[0], p[1] - far[1]) < math.hypot(p[0] - near[0], p[1] - near[1])
+
+    limit = math.cos(math.radians(NOSE_TRANSVERSE_DEGREES))
+    filled = False
+    for p, label in hole:
+        if not at_far(p):
+            continue
+        if label[0] in ("bridge", "mouth-bridge"):
+            filled = True
+        elif label[0] in ("side", "back", "cap") and label[1] < len(arms):
+            d = arms[label[1]]["d"]
+            if abs(d[0] * axis[0] + d[1] * axis[1]) < limit:
+                return False
+    return filled
 
 
 def _arm_width(label, arms):

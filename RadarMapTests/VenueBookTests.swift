@@ -100,12 +100,14 @@ final class VenueBookTests: XCTestCase {
         let data = Data(#"""
         {"version":1,"venues":[[16,"Мега Планет",4136000,6924000,["Mega Planet"]],[17,"Чорсу базар",4132600,6923500],\#
         [18,"Поликлиника №36",4130000,6925000],[19,"ТУИТ",4134000,6928000],[20,"Хокимият",4130000,6925000],\#
-        [21,"Ташкент-Пассажирский",4128900,6928600],[22,"Ташкент",4125700,6928100],[23,"Будущий вид",4130000,6925000]]}
+        [21,"Ташкент-Пассажирский",4128900,6928600],[22,"Ташкент",4125700,6928100],[23,"Минор",4132600,6928300],\#
+        [24,"Будущий вид",4130000,6925000]]}
         """#.utf8)
         let book = try XCTUnwrap(VenueBook.decode(data))
-        XCTAssertEqual(book.venues.map(\.kind), [.mall, .market, .hospital, .university, .government, .station, .airport])
+        XCTAssertEqual(book.venues.map(\.kind), [.mall, .market, .hospital, .university, .government, .station, .airport, .mosque])
         XCTAssertEqual(Venue.Kind.mall.rawValue, 16, "коды — контракт с build_roads.VENUE_KINDS")
         XCTAssertEqual(Venue.Kind.airport.rawValue, 22)
+        XCTAssertEqual(Venue.Kind.mosque.rawValue, 23)
         for kind in Venue.Kind.allCases {
             XCTAssertFalse(kind.title.isEmpty)
             XCTAssertFalse(kind.symbol.isEmpty)

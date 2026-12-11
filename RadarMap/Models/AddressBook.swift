@@ -63,6 +63,34 @@ nonisolated struct AddressBook: Sendable {
         return "\(row)_\(column)_a"
     }
 
+    /// Точка и соседние клетки 0,5°, если точка ближе `margin` к краю клетки:
+    /// границы сетки режут пополам Наманган (41,0°), Самарканд (67,0°),
+    /// Нукус (42,5°), Чирчик (69,5°) и запад Ташкента (69,0°). Всегда 1–4
+    /// точки, первой идёт основная клетка.
+    static func borderCoordinates(around coordinate: CLLocationCoordinate2D,
+                                  margin: Double = AppConfig.searchCellBorderMarginDegrees) -> [CLLocationCoordinate2D] {
+        let step = cellDegrees
+        let row = floor((coordinate.latitude + 90) / step)
+        let col = floor((coordinate.longitude + 180) / step)
+        let latIn = (coordinate.latitude + 90) - row * step
+        let lonIn = (coordinate.longitude + 180) - col * step
+        var dRows = [0]
+        if latIn < margin { dRows.append(-1) } else if step - latIn < margin { dRows.append(1) }
+        var dCols = [0]
+        if lonIn < margin { dCols.append(-1) } else if step - lonIn < margin { dCols.append(1) }
+        var out: [CLLocationCoordinate2D] = [coordinate]
+        for dr in dRows {
+            for dc in dCols where !(dr == 0 && dc == 0) {
+                let lat = (row + Double(dr) + 0.5) * step - 90
+                let lon = (col + Double(dc) + 0.5) * step - 180
+                if abs(lat) <= 90, abs(lon) <= 180 {
+                    out.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+                }
+            }
+        }
+        return out
+    }
+
     /// Ключ файла улиц и перекрёстков клетки (набор «u», server/search_streets.py):
     /// улицы без домов с адресом и перекрёстки. Старые сборки его не просят.
     static func streetsKey(for coordinate: CLLocationCoordinate2D) -> String {
@@ -128,6 +156,28 @@ nonisolated struct AddressBook: Sendable {
     private init(addresses: [Address], streets: [Street]) {
         self.addresses = addresses
         self.streets = streets
+    }
+
+    /// Склеить книги соседних клеток (поиск у границы 0,5°): диапазоны
+    /// домов каждой улицы сдвигаются ровно на смещение её книги.
+    static func merged(_ books: [AddressBook]) -> AddressBook {
+        if books.isEmpty { return AddressBook(addresses: []) }
+        if books.count == 1 { return books[0] }
+        var addresses: [Address] = []
+        var streets: [Street] = []
+        addresses.reserveCapacity(books.reduce(0) { $0 + $1.addresses.count })
+        streets.reserveCapacity(books.reduce(0) { $0 + $1.streets.count })
+        for book in books {
+            let base = addresses.count
+            addresses.append(contentsOf: book.addresses)
+            for street in book.streets {
+                let shifted = (street.houses.lowerBound + base)..<(street.houses.upperBound + base)
+                streets.append(Street(name: street.name, tokens: street.tokens, houses: shifted,
+                                      houseKeys: street.houseKeys, aliases: street.aliases,
+                                      oldNames: street.oldNames, kind: street.kind, roadClass: street.roadClass))
+            }
+        }
+        return AddressBook(addresses: addresses, streets: streets)
     }
 
     /// Книга вместе с улицами без домов и перекрёстками: каждая — одна запись

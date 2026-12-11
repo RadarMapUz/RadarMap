@@ -409,6 +409,7 @@ def apply_aliases(addresses, venues, rows, degrees=0.5, scale=1e5):
         lat, lon = row.get("lat"), row.get("lon")
         cells = [_cell(lat, lon, degrees)] if lat is not None and lon is not None else None
         hit = False
+        is_current_alias = (row.get("renamed") or "").lower() == "alt"
         if kind in METRO_ALIAS_KINDS or kind in PLACE_ALIAS_KINDS or kind not in ("street", "avenue", ""):
             codes = ({VENUE_METRO} if kind in METRO_ALIAS_KINDS
                      else {VENUE_PLACE} if kind in PLACE_ALIAS_KINDS else None)
@@ -421,7 +422,7 @@ def apply_aliases(addresses, venues, rows, degrees=0.5, scale=1e5):
                         continue
                     if lat is not None and _meters(lat, lon, record[2] / scale, record[3] / scale) > ALIAS_VENUE_METERS:
                         continue
-                    hit |= _add_old_venue(record, row["name_old"])
+                    hit |= (_add_alt_venue if is_current_alias else _add_old_venue)(record, row["name_old"])
         else:
             for key in (cells or sorted(addresses)):
                 for street in (addresses.get(key) or {}).get("streets") or []:
@@ -432,7 +433,7 @@ def apply_aliases(addresses, venues, rows, degrees=0.5, scale=1e5):
                             (_meters(lat, lon, a, b) for a, b in _street_points(street, scale)),
                             default=math.inf) > ALIAS_STREET_METERS:
                         continue
-                    hit |= _add_old_street(street, row["name_old"])
+                    hit |= (_add_alt_street if is_current_alias else _add_old_street)(street, row["name_old"])
         if not hit and kind in PLACE_ALIAS_KINDS and lat is not None and lon is not None:
             # Района города (туман) среди мест нет: в OSM это граница, а не
             # place=*. Реестр знает его точку — заводим место сами, иначе
@@ -465,10 +466,28 @@ def _add_old_street(street, old):
     return True
 
 
+def _add_alt_street(street, alt):
+    alts, olds = dedup(list(street.get("a", [])) + [alt], list(street.get("o", [])), street["n"])
+    _set_names(street, alts, olds)
+    return True
+
+
 def _add_old_venue(record, old):
     alts = record[4] if len(record) > 4 else []
     olds = record[5] if len(record) > 5 else []
     alts, olds = dedup(*_as_old(alts, olds, old), record[1])
+    del record[4:]
+    if alts or olds:
+        record.append(alts)
+    if olds:
+        record.append(olds)
+    return True
+
+
+def _add_alt_venue(record, alt):
+    alts = list(record[4]) if len(record) > 4 else []
+    olds = list(record[5]) if len(record) > 5 else []
+    alts, olds = dedup(alts + [alt], olds, record[1])
     del record[4:]
     if alts or olds:
         record.append(alts)

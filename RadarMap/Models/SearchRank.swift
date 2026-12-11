@@ -45,7 +45,7 @@ nonisolated enum SearchRank {
         static func venue(_ kind: Venue.Kind) -> RowType {
             switch kind {
             case .metro: return .metro
-            case .place, .mall, .market, .hospital, .university, .government, .station, .airport: return .landmark
+            case .place, .mall, .market, .hospital, .university, .government, .station, .airport, .mosque: return .landmark
             default:     return .other
             }
         }

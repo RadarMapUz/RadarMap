@@ -45,6 +45,8 @@ nonisolated enum SearchQuery {
                 parsed.words.append(word); parsed.all.append(word)
             case .corpus:
                 parsed.words.append("к"); parsed.all.append("к")
+            case .ambiguousKv:
+                parsed.words.append("квартал"); parsed.all.append("квартал")
             case .number(let number):
                 parsed.all.append(number)
                 if offset == house { parsed.house = AddressBook.houseKey(number) } else { parsed.words.append(number) }
@@ -102,9 +104,18 @@ nonisolated enum SearchQuery {
         while index < pieces.count {
             let piece = pieces[index]
             let next = index + 1 < pieces.count ? pieces[index + 1] : nil
-            if case .word(let word) = piece {
+            if case .ambiguousKv = piece {
                 let afterHouse = out.contains { isNumber($0) }
-                let apartment = apartmentWords.contains(word) || (word == "квартал" && afterHouse)
+                if afterHouse, isNumber(next) {
+                    index += 2
+                    continue
+                }
+                out.append(.word("квартал"))
+                index += 1
+                continue
+            }
+            if case .word(let word) = piece {
+                let apartment = apartmentWords.contains(word)
                 if apartment, isNumber(next) {
                     index += 2
                     continue
@@ -145,6 +156,10 @@ nonisolated enum SearchQuery {
         case marker
         /// «к.», «корп» — корпус: «12 к 2» — «12/2».
         case corpus
+        /// «кв» / «kv» — квартира после номера дома («Навои 30 кв 5»), но
+        /// квартал без номера после или до номера («Юнусабад 4 кв»).
+        /// Полное «квартал» / «кв-л» / «мавзе» — всегда квартал, не квартира.
+        case ambiguousKv
     }
 
     /// Кусок между пробелами — в слова и числа. `open` — последний кусок, ещё
@@ -226,7 +241,7 @@ nonisolated enum SearchQuery {
         "ул": "улица", "ul": "улица",
         "мкр": "микрорайон", "мкр-н": "микрорайон", "м-н": "микрорайон", "мкрн": "микрорайон",
         "микр": "микрорайон", "mkr": "микрорайон", "mkr-n": "микрорайон",
-        "м-в": "массив", "кв-л": "квартал", "кв": "квартал", "kv": "квартал",
+        "м-в": "массив", "кв-л": "квартал", "мавзе": "квартал", "mavze": "квартал",
         "туп": "тупик", "пр-д": "проезд", "пр-зд": "проезд", "пер": "переулок",
         "ш": "шоссе", "б-р": "бульвар", "бул": "бульвар", "р-н": "район", "р-он": "район",
         "г": "город", "гор": "город",
@@ -244,6 +259,7 @@ nonisolated enum SearchQuery {
         guard explicit else { return nil }
         if houseMarkers.contains(word) { return .marker }
         if corpusMarkers.contains(word) { return .corpus }
+        if word == "кв" || word == "kv" { return .ambiguousKv }
         return abbreviations[word].map(Piece.word)
     }
 

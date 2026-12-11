@@ -128,7 +128,7 @@ extension Venue.Kind {
     var tone: IconTone {
         switch self {
         case .fuel, .parking, .metro, .station, .airport, .hotel: return .blue
-        case .cng: return .teal
+        case .cng, .mosque: return .teal
         case .lpg, .food, .market, .atm, .supermarket, .mall: return .amber
         case .charging, .pharmacy, .hospital: return .green
         case .carWash, .carRepair, .tyres, .place, .university, .government: return .neutral

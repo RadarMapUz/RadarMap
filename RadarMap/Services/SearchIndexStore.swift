@@ -58,21 +58,46 @@ final class SearchIndexStore {
     private var waitingForFix: Task<Void, Never>?
 
     private func key(_ coordinate: CLLocationCoordinate2D, _ roads: RoadNetworkService) -> String {
-        AddressBook.key(for: coordinate) + "|" + roads.searchFilesVersion(for: coordinate)
+        let cells = AddressBook.borderCoordinates(around: coordinate)
+            .map { AddressBook.key(for: $0) }
+            .joined(separator: ",")
+        return cells + "|" + roads.searchFilesVersion(for: coordinate)
     }
 
-    /// Файлы клетки точки — одна загрузка на клетку. nil — файлов нет (не
-    /// опубликована, нет сети): не запоминаем, следующий вызов спросит снова.
+    /// Файлы клетки точки (и соседних, если точка у границы 0,5° — Наманган,
+    /// Самарканд, Нукус, Чирчик, запад Ташкента) — одна загрузка на набор.
+    /// nil — файлов нет (не опубликована, нет сети): не запоминаем, следующий
+    /// вызов спросит снова.
     func files(for coordinate: CLLocationCoordinate2D, roads: RoadNetworkService) async -> Files? {
         let key = key(coordinate, roads)
         if let cached, cached.key == key { return cached.files }
         if let loading, loading.key == key { return await loading.task.value }
         let task = Task { () -> Files? in
-            let book = await roads.addressBook(for: coordinate)
-            // Клетка не опубликована — хотя бы справочник страны (7.4).
-            var venues = await roads.venueBook(for: coordinate)
-            if venues == nil { venues = await roads.countryBook() }
-            return book == nil && venues == nil ? nil : Files(book: book, venues: venues)
+            let points = AddressBook.borderCoordinates(around: coordinate)
+            var books: [AddressBook] = []
+            var venueBooks: [VenueBook] = []
+            var coveredVenueCells = Set<String>()
+            for point in points {
+                if let book = await roads.addressBook(for: point) { books.append(book) }
+                if let venues = await roads.venueBook(for: point, includeCountry: false) {
+                    venueBooks.append(venues)
+                    coveredVenueCells.insert(VenueBook.key(for: point))
+                }
+            }
+            let country = await roads.countryBook()
+            let mergedBook: AddressBook? = books.isEmpty ? nil : await Task.detached(priority: .utility) {
+                AddressBook.merged(books)
+            }.value
+            let mergedVenues: VenueBook?
+            if venueBooks.isEmpty {
+                mergedVenues = country
+            } else {
+                let raw = venueBooks, covered = coveredVenueCells
+                mergedVenues = await Task.detached(priority: .utility) {
+                    VenueBook.merged(raw).adding(country: country, cells: covered)
+                }.value
+            }
+            return mergedBook == nil && mergedVenues == nil ? nil : Files(book: mergedBook, venues: mergedVenues)
         }
         loading = (key, task)
         let files = await task.value

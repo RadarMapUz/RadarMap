@@ -41,9 +41,7 @@ struct SearchCategoryList: View {
                     ForEach(results.prefix(AppConfig.searchCategoryLimit)) { venue in
                         row(venue)
                     }
-                    // Только пока строк меньше лимита: иначе ответ Apple встал
-                    // бы за отрезанным хвостом.
-                    if model.canSearchFurther, model.categoryResults.count < AppConfig.searchCategoryLimit {
+                    if model.canSearchFurther {
                         PlaceActionRow(symbol: "magnifyingglass", title: String(localized: "Искать дальше")) {
                             model.searchFurther()
                         }

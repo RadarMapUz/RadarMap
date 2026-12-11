@@ -57,6 +57,7 @@ enum EnginePlaceIcons {
         case .government: return "government"
         case .station: return "railway"
         case .airport: return "airport"
+        case .mosque: return "worship"
         case .place: return "government"
         }
     }

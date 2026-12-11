@@ -15,7 +15,8 @@
 назначение по тегам самого здания; без него — по заведениям и территориям
 внутри тайла.
 
-    python3 server/omt/export_mbtiles.py uz.mbtiles out_dir [--houses houses.geojsonl]
+    python3 server/omt/export_mbtiles.py uz.mbtiles out_dir \
+        [--houses houses.geojsonl] [--extra-buildings gba.geojsonl.gz ...]
 """
 import gzip
 import hashlib
@@ -25,9 +26,22 @@ import sqlite3
 import sys
 
 import building_use
+import extra_buildings as eb
 
 
-def export(mbtiles, out_dir, footprints=None):
+def z14_tiles(mbtiles):
+    """Множество координат XYZ (x, y) тайлов z14 в mbtiles."""
+    conn = sqlite3.connect(mbtiles)
+    try:
+        zoom = building_use.ZOOM
+        flip = (1 << zoom) - 1
+        return {(col, flip - row) for col, row in conn.execute(
+            "SELECT tile_column, tile_row FROM tiles WHERE zoom_level = ?", (zoom,))}
+    finally:
+        conn.close()
+
+
+def export(mbtiles, out_dir, footprints=None, extra=None):
     conn = sqlite3.connect(mbtiles)
     index = {}
     tagged = 0
@@ -38,6 +52,8 @@ def export(mbtiles, out_dir, footprints=None):
             y = (1 << zoom) - 1 - row           # mbtiles хранит TMS, наружу — XYZ
             body = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
             if zoom == building_use.ZOOM:
+                if extra is not None:
+                    body = extra.merge_tile(body, column, y)
                 new = building_use.tag_tile(body, column, y, footprints)
                 tagged += new != body
                 body = new
@@ -62,7 +78,16 @@ def export(mbtiles, out_dir, footprints=None):
 
 if __name__ == "__main__":
     houses = sys.argv[sys.argv.index("--houses") + 1] if "--houses" in sys.argv else None
+    extra_paths = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == "--extra-buildings"]
     footprints = building_use.load_footprints(houses)
-    made = export(sys.argv[1], sys.argv[2], footprints)
+    extra = None
+    if extra_paths:
+        extra = eb.load_extra_buildings(extra_paths, tile_filter=z14_tiles(sys.argv[1]))
+    made = export(sys.argv[1], sys.argv[2], footprints, extra=extra)
+    extra_note = ""
+    if extra is not None:
+        extra_note = (f"; доп. дома: загружено {extra.loaded}, добавлено {extra.buildings_added} "
+                      f"(тайлов {extra.tiles_modified}, пропущено OSM {extra.skipped_osm}, "
+                      f"вода {extra.skipped_water}, мелкие {extra.skipped_small})")
     print(f"тайлов {len(made)}, {sum(m['bytes'] for m in made.values()) / 1e6:.1f} МБ; "
-          f"дома по назначению: контуров OSM {footprints.count}, тайлов z{building_use.ZOOM} {export.tagged}")
+          f"дома по назначению: контуров OSM {footprints.count}, тайлов z{building_use.ZOOM} {export.tagged}{extra_note}")

@@ -48,6 +48,27 @@ class ExportTests(unittest.TestCase):
         index = json.load(open(os.path.join(self.dir, "omt_index_payload.json")))
         self.assertEqual(index["tiles"]["14/11344/6123"]["sha256"], hashlib.sha256(written).hexdigest())
 
+    def test_extra_buildings_are_merged_before_use_and_hashed_in_index(self):
+        import building_use as bu
+        import extra_buildings as eb
+        import test_building_use as t
+        import test_extra_buildings as te
+        body = t.tile(t.layer("landuse", [(3, {"class": "hospital"},
+                                           bu.encode_polygons([[t.square(0, 0, 4096)]]))]))
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE tiles SET tile_data = ?", (gzip.compress(body),))
+        conn.commit(); conn.close()
+        extra = eb.ExtraBuildings()
+        extra.add_polygon(te.lonlat_ring(t.square(500, 500, 120), 11344, 6123), height=9)
+        export_mbtiles.export(self.db, self.dir, extra=extra)
+        with open(os.path.join(self.dir, "omt", "14", "11344", "6123.pbf"), "rb") as handle:
+            written = handle.read()
+        uses, _ = t.buildings_of(written)
+        self.assertEqual(len(uses["health"]), 1)
+        with open(os.path.join(self.dir, "omt_index_payload.json"), encoding="utf-8") as handle:
+            index = json.load(handle)
+        self.assertEqual(index["tiles"]["14/11344/6123"]["sha256"], hashlib.sha256(written).hexdigest())
+
 
 if __name__ == "__main__":
     unittest.main()

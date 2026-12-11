@@ -39,12 +39,17 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 # Теги самих зданий — из экстракта домов сборки дорог; без него назначение
 # берётся только из заведений и территорий в тайле.
 HOUSES="${RADARMAP_HOUSES:-$HOME/RadarMapBuild/houses.geojsonl}"
+EXTRA_ARGS=()
 if [ -f "$HOUSES" ]; then
-    python3 "$HERE/export_mbtiles.py" uz.mbtiles "$OUT" --houses "$HOUSES"
+    EXTRA_ARGS+=(--houses "$HOUSES")
 else
     echo "  (нет $HOUSES — назначение по заведениям и территориям)"
-    python3 "$HERE/export_mbtiles.py" uz.mbtiles "$OUT"
 fi
+EXTRA_BUILDINGS="${RADARMAP_EXTRA_BUILDINGS:-$HOME/RadarMapBuild/gba/uz_extra_buildings.geojsonl.gz}"
+if [ -f "$EXTRA_BUILDINGS" ]; then
+    EXTRA_ARGS+=(--extra-buildings "$EXTRA_BUILDINGS")
+fi
+python3 "$HERE/export_mbtiles.py" uz.mbtiles "$OUT" "${EXTRA_ARGS[@]}"
 
 echo "→ шрифты (три начертания Noto Sans — ровно те, что в стиле) и иконки"
 if [ ! -d fonts/"Noto Sans Regular" ]; then

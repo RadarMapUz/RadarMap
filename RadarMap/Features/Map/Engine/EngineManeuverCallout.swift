@@ -287,7 +287,10 @@ final class EngineManeuverCallout {
                 var x = origin.x + padH
                 let midY = body.midY
                 let config = UIImage.SymbolConfiguration(pointSize: 18, weight: .heavy)
-                if let icon = UIImage(systemName: content.icon, withConfiguration: config)?
+                if let side = content.forkSide, let cg = UIGraphicsGetCurrentContext() {
+                    ForkGlyphShape.draw(in: CGRect(x: x, y: midY - widths.icon / 2, width: widths.icon, height: widths.icon),
+                                        side: side, color: .white, context: cg)
+                } else if let icon = UIImage(systemName: content.icon, withConfiguration: config)?
                     .withTintColor(.white, renderingMode: .alwaysOriginal) {
                     icon.draw(in: CGRect(x: x + (widths.icon - icon.size.width) / 2, y: midY - icon.size.height / 2,
                                          width: icon.size.width, height: icon.size.height))

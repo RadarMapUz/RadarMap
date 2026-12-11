@@ -2328,6 +2328,26 @@ nonisolated enum AppConfig {
     nonisolated static let junctionInsetArrowBackMeters: CLLocationDistance = 30
     nonisolated static let junctionInsetArrowAheadMeters: CLLocationDistance = 30
     nonisolated static let junctionInsetArrowAheadRampMeters: CLLocationDistance = 45
+    /// Узкая развилка — ветки расходятся меньше чем на столько градусов:
+    /// стрелку тянем, пока ветки видимо не разойдутся (JunctionInset.forkAhead).
+    nonisolated static let junctionInsetNarrowForkDegrees = 30.0
+    /// На столько метров вбок ветки должны разойтись к концу стрелки.
+    nonisolated static let junctionInsetForkSeparationMeters: CLLocationDistance = 28
+    nonisolated static let junctionInsetForkAheadMaxMeters: CLLocationDistance = 220
+    /// Центр снимка узкой развилки — на этой доле стрелки за узлом.
+    nonisolated static let junctionInsetForkCenterShare = 0.4
+    /// Стрелка узкой развилки начинается за столько метров до узла: подъезд.
+    nonisolated static let junctionInsetForkArrowBackMeters: CLLocationDistance = 70
+    /// Запас над острием стрелки до верхнего края снимка, м.
+    nonisolated static let junctionInsetForkHeadroomMeters: CLLocationDistance = 25
+    /// z14.5: острие самой длинной стрелки (220 м) с запасом входит в полосу 140 pt.
+    nonisolated static let junctionInsetForkMinZoom = 14.5
+    /// Соседняя ветка развилки (ForkBranch): точку дороги с именем той, по
+    /// которой едем, ищем в этом кольце от узла и не дальше стольких метров
+    /// вбок от луча соседнего выхода.
+    nonisolated static let forkBranchProbeMinMeters: CLLocationDistance = 30
+    nonisolated static let forkBranchProbeMaxMeters: CLLocationDistance = 220
+    nonisolated static let forkBranchLateralMeters: CLLocationDistance = 12
     /// Ключ снимка: курс с шагом 5° — дрожание курса подъезда снимок не переснимает.
     nonisolated static let junctionInsetCourseStepDegrees = 5.0
     /// Снимков в памяти: узел, следующий за ним и запас на перестроение.
@@ -4659,6 +4679,11 @@ nonisolated enum AppConfig {
     /// …и показываем его на подъезде к первому — ближе стольких метров: за
     /// 3 км «затем направо» — лишняя строка, до неё ещё два объявления.
     static let maneuverThenShowMeters = 500.0
+    /// Плавный манёвр (развилка, съезд, «плавно правее») показывается в
+    /// карточке крупно с этого расстояния; дальше — «Прямо» и «затем»
+    /// (ManeuverPresentation). На скорости — за столько секунд.
+    nonisolated static let gentleManeuverShowMeters: CLLocationDistance = 500
+    nonisolated static let gentleManeuverShowSeconds = 25.0
 
     // MARK: - Записанный голос (этап 16)
 

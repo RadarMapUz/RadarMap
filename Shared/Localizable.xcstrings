@@ -55165,6 +55165,102 @@
           }
         }
       }
+    },
+    "Прямо": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прямо"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toʻgʻriga"
+          }
+        }
+      }
+    },
+    "%@ — левее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — левее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — chaproqda"
+          }
+        }
+      }
+    },
+    "%@ — правее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — правее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — oʻngroqda"
+          }
+        }
+      }
+    },
+    "Перекрёсток прямо: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перекрёсток прямо: %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chorrahadan toʻgʻriga: %@"
+          }
+        }
+      }
+    },
+    "Перестройтесь правее до развилки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перестройтесь правее до развилки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrilishdan oldin oʻngroqqa oʻting"
+          }
+        }
+      }
+    },
+    "Перестройтесь левее до развилки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перестройтесь левее до развилки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrilishdan oldin chaproqqa oʻting"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

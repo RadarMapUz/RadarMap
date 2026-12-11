@@ -308,8 +308,7 @@ struct ApproachAlertView: View {
                     Text(verbatim: [title, detail].compactMap { $0 }.joined(separator: " · "))
                         .font(.dense(15, .regular))
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: Theme.Space.tight)
                 if showsLimit, let limit {
@@ -319,8 +318,13 @@ struct ApproachAlertView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
             segments(count: 8)
-            hideButton(height: Theme.controlSize)
-            muteButton(fill: true)
+            // Две кнопки одним рядом (11.12): в навигации карточка стоит над
+            // панелью поездки, и каждый её ряд поднимал машину и съедал дорогу
+            // впереди — между карточками оставалась полоска (снимок владельца).
+            HStack(spacing: Theme.Space.gap) {
+                hideButton(height: Theme.controlSize)
+                muteButton(fill: false, iconOnly: true)
+            }
         }
         .padding(Theme.Space.inset)
         .background(Theme.alertSurface,
@@ -404,7 +408,7 @@ struct ApproachAlertView: View {
     /// карте (TripMute): голос и сигнал обрываются сразу, вибрация и окно
     /// остаются. Звук выключен — кнопка возвращает его, обведена янтарём.
     /// `fill` — во всю ширину (карточки); на весь экран — по своему тексту.
-    private func muteButton(fill: Bool) -> some View {
+    private func muteButton(fill: Bool, iconOnly: Bool = false) -> some View {
         let muted = env.settings.isMuted
         let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button {
@@ -418,6 +422,7 @@ struct ApproachAlertView: View {
             } icon: {
                 Image(systemName: muted ? "speaker.wave.2.fill" : "speaker.slash.fill")
             }
+            .labelStyle(MuteLabelStyle(iconOnly: iconOnly))
             .font(.dense(15, .semibold))
             .foregroundStyle(muted ? Theme.warning : Theme.textSecondary)
             .lineLimit(1)
@@ -428,6 +433,22 @@ struct ApproachAlertView: View {
             .contentShape(shape)
         }
         .buttonStyle(PressableStyle(.ownFeedback))
+        .accessibilityLabel(Text(verbatim: muted ? String(localized: "Включить звук")
+                                                 : TripMute.title(isTripActive: env.location.isTripActive)))
+    }
+
+    /// Звук в ряду с «Скрыть»: значок без слов, квадрат 44 — подпись читает VoiceOver.
+    private struct MuteLabelStyle: LabelStyle {
+        let iconOnly: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            if iconOnly {
+                configuration.icon
+                    .frame(width: Theme.controlSize - 2 * Theme.Space.edge)
+            } else {
+                Label(configuration)
+            }
+        }
     }
 
     // MARK: - Пример

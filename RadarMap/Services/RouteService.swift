@@ -543,6 +543,9 @@ final class RouteService {
     /// и когда сеть не знала — спросим снова, как с полосами.
     @ObservationIgnored private var junctionLevelsByStep: [Int: Bool] = [:]
     @ObservationIgnored private var junctionLevelsMissedAt: [Int: Date] = [:]
+    /// Соседняя ветка развилки по шагу: `.some(nil)` — сеть есть, не доказали.
+    @ObservationIgnored private var forkOtherByStep: [Int: ForkBranch.Other?] = [:]
+    @ObservationIgnored private var forkOtherMissedAt: [Int: Date] = [:]
     @ObservationIgnored private var segmentHint = 0                    // ускоряет проекцию точки на маршрут
     /// Кумулятивная длина выбранного варианта (см. Self.cumulative).
     @ObservationIgnored private var selectedCumulative: [CLLocationDistance] = []
@@ -1657,6 +1660,8 @@ final class RouteService {
         approachMissedAt = [:]
         junctionLevelsByStep = [:]
         junctionLevelsMissedAt = [:]
+        forkOtherByStep = [:]
+        forkOtherMissedAt = [:]
         segmentHint = 0
         adoptionTracker.reset()
         // Задержка пробками — с варианта (посчитана при построении); дальше
@@ -1988,6 +1993,10 @@ final class RouteService {
         var step = variant.steps[index]
         step.approachLanes = approachLanes(step: index, of: variant)
         if step.junction != nil { step.junction?.multiLevel = junctionLevels(step: index, of: variant) }
+        if step.junction?.type == "fork", let other = forkOther(step: index, of: variant) {
+            step.forkOther = other
+            step.forkCaption = ForkBranch.caption(other, language: streetNameLanguage?() ?? "ru")
+        }
         let distance = step.distanceAlong - along
         // Присваиваем только смену: свойство наблюдаемое, а тик — раз в секунду.
         if nextStep != step { nextStep = step }
@@ -2083,6 +2092,36 @@ final class RouteService {
         return levels
     }
 
+    /// Соседняя ветка развилки по своей сети — один раз на шаг (ForkBranch).
+    private func forkOther(step index: Int, of variant: Variant) -> ForkBranch.Other? {
+        let step = variant.steps[index]
+        guard let node = step.junction?.node, let approach = step.approachStreet, let approachRoads else { return nil }
+        if let known = forkOtherByStep[index] { return known }
+        if let missed = forkOtherMissedAt[index],
+           Date().timeIntervalSince(missed) < AppConfig.laneApproachRetrySeconds { return nil }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        guard let point = Self.pointAndCourse(along: step.distanceAlong, pts: variant.points, cum: selectedCumulative),
+              let back = Self.pointAndCourse(along: max(0, step.distanceAlong - AppConfig.junctionInsetCourseProbeMeters),
+                                             pts: variant.points, cum: selectedCumulative)
+        else { return nil }
+        let course = GeoMath.bearing(from: back.coordinate, to: point.coordinate)
+        let roads = approachRoads(point.coordinate, AppConfig.forkBranchProbeMaxMeters)
+        let other = ForkBranch.other(node: point.coordinate, course: course, deviation: node.deviation,
+                                     rivals: node.rivals, approachName: approach, takenName: step.street ?? "",
+                                     roads: roads)
+        // Сеть ещё не знает улицу подъезда (тайлов нет, только индекс лимитов)
+        // — повторим позже; знает, а ветка не доказана — запомнили «нет».
+        if other == nil, !roads.contains(where: { Self.sameStreet($0.name, approach) }) {
+            forkOtherMissedAt[index] = Date()
+            return nil
+        }
+        forkOtherByStep[index] = .some(other)
+        forkOtherMissedAt[index] = nil
+        return other
+    }
+
     /// Линия маршрута у манёвра в `along` — для врезки развязки (JunctionInset).
     /// nil — маршрута нет или узла на линии нет.
     func junctionGeometry(along: CLLocationDistance, reason: JunctionInset.Reason?) -> JunctionInset.Geometry? {
@@ -2090,8 +2129,26 @@ final class RouteService {
         if selectedCumulative.count != variant.points.count {
             selectedCumulative = Self.cumulative(of: variant.points)
         }
-        return JunctionInset.geometry(along: along, reason: reason, points: variant.points,
-                                      cumulative: selectedCumulative)
+        // Узкая развилка тянет стрелку дальше — по углу между ветками узла.
+        // Ближайший манёвр — с соседней веткой, доказанной сетью (forkOther).
+        let step = nextStep.flatMap { abs($0.distanceAlong - along) < 1 ? $0 : nil }
+            ?? variant.steps.first { abs($0.distanceAlong - along) < 1 }
+        guard var geometry = JunctionInset.geometry(along: along, reason: reason, points: variant.points,
+                                                    cumulative: selectedCumulative,
+                                                    divergence: JunctionInset.divergence(step?.junction?.node))
+        else { return nil }
+        if let step, step.isFork {
+            let language = streetNameLanguage?() ?? "ru"
+            if let street = step.street, let tip = geometry.arrow.last {
+                geometry.labels.append(.init(coordinate: tip, text: StreetName.display(street, language: language),
+                                             ours: true))
+            }
+            if let other = step.forkOther {
+                geometry.labels.append(.init(coordinate: other.point,
+                                             text: StreetName.display(other.name, language: language), ours: false))
+            }
+        }
+        return geometry
     }
 
     /// Голос манёвров старой линии во время перестроения — только если мы
@@ -3015,7 +3072,8 @@ final class RouteService {
                          voiceAction: voiceAction,
                          edge: LaneAdvice.edge(osrmType: type, modifier: modifier),
                          street: RouteStep.street(osrmName: step.name, type: osrmType),
-                         junction: junctionFacts(step, type: type))
+                         junction: junctionFacts(step, type: type),
+                         approachStreet: currentName.flatMap { RouteStep.street(osrmName: $0, type: osrmType) })
     }
 
     /// Узел шага для врезки развязки: тип (после правила узла), геометрия,

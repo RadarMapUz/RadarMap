@@ -10565,6 +10565,113 @@
       "get",
       "cls"
      ],
+     2
+    ]
+   ],
+   "id": "radar-trunk-glow",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 15,
+   "paint": {
+    "line-blur": 16,
+    "line-color": "#c9a35a",
+    "line-opacity": 0,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     15,
+     [
+      "max",
+      [
+       "+",
+       [
+        "*",
+        [
+         "coalesce",
+         [
+          "get",
+          "width"
+         ],
+         8
+        ],
+        0.557056
+       ],
+       16
+      ],
+      17.0
+     ],
+     18,
+     [
+      "max",
+      [
+       "+",
+       [
+        "*",
+        [
+         "coalesce",
+         [
+          "get",
+          "width"
+         ],
+         8
+        ],
+        4.456448
+       ],
+       16
+      ],
+      17.0
+     ],
+     20,
+     [
+      "max",
+      [
+       "+",
+       [
+        "*",
+        [
+         "coalesce",
+         [
+          "get",
+          "width"
+         ],
+         8
+        ],
+        17.825792
+       ],
+       16
+      ],
+      17.0
+     ]
+    ]
+   },
+   "source": "radar",
+   "source-layer": "roads",
+   "type": "line"
+  },
+  {
+   "filter": [
+    "all",
+    [
+     "!",
+     [
+      "has",
+      "tunnel"
+     ]
+    ],
+    [
+     "<=",
+     [
+      "get",
+      "cls"
+     ],
      7
     ],
     [

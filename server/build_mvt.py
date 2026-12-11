@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 from collections import Counter, OrderedDict, defaultdict
 
@@ -63,6 +64,9 @@ LAYER_PARKING = "parking"
 LAYER_SIDEWALKS = "sidewalks"
 # Ограждения мостов и эстакад (Polygon, объём задаёт стиль) — barrier_strips.
 LAYER_BARRIERS = "barriers"
+# Указатели направлений у съездов (road_signs): точка, свойство text — строки
+# через перевод строки, номер трассы в начале первой.
+LAYER_SIGNS = "signs"
 # Стрелки полос: одна точка на ПОЛОСУ, свойства turn (код build_roads.TURN_*)
 # и bearing (куда смотрит стрелка, градусы по часовой от севера).
 LAYER_ARROWS = "arrows"
@@ -3683,7 +3687,7 @@ def written_areas(target_dir, set_name):
 def build_mvt(roads, target_dir, areas=(), points=(), far=(),
               zoom=ZOOM_DETAIL, far_zoom=ZOOM_FAR, handles=64,
               written_sets=("h", "d"), far_areas=(), places=(), widths=None,
-              crossings=(), trees=(), parking=(), planted=()):
+              crossings=(), trees=(), parking=(), planted=(), signs=()):
     """Написать .mvt под target_dir/mvt/<z>/<x>/<y>.mvt. Возвращает {путь: байты}."""
     work = os.path.join(target_dir, "_mvt")
     buckets = _Buckets(work, handles)
@@ -3729,6 +3733,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             _put(buckets, zoom, LAYER_PLACES, mvt.POINT, spot, props)
             if props["rank"] in FAR_PLACE_RANKS:
                 _put(buckets, far_zoom, LAYER_PLACES, mvt.POINT, spot, props)
+        for spot, props in signs:
+            _put(buckets, zoom, LAYER_SIGNS, mvt.POINT, [spot], props)
         def lay(kind, flags, shape, concrete=None):
             props = _area_props(kind, flags)
             if kind == AREA_MEDIAN and flags & 1 and (is_concrete(flags, shape) if concrete is None else concrete):
@@ -4153,3 +4159,148 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
     with open(os.path.join(target_dir, "mvt_index_payload.json"), "wb") as handle:
         handle.write(payload)
     return written
+
+
+# --- Указатели направлений у съездов: destination / destination:ref из OSM.
+#
+# Точка с текстом встаёт на съезд в SIGN_ALONG_METERS от его начала — там, где
+# выбирают ряд. Съезд в OSM разрезан на куски с одним destination: указатель
+# ставит только первый. Направление, совпадающее с именем самой дороги или
+# улицы, в которую съезд упирается, не повторяется — имя и так подписано.
+# Номеров съездов (motorway_junction + ref) в Узбекистане нет: 15 узлов на
+# страну, ни одного с ref (выгрузка 29.11.2026).
+#
+# Классы — магистрали и их съезды: на улицах destination стоит ошибкой
+# разметки (Нукус, жилые улицы).
+SIGN_CLASSES = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+                "secondary", "secondary_link"}
+SIGN_ALONG_METERS = 40.0
+SIGN_MAX_LINES = 3
+# Тот же текст ближе этого — тот же указатель (две ленты одного съезда).
+SIGN_SAME_METERS = 60.0
+SIGN_LINK_HOPS = 3
+SIGN_NAME_KEYS = ("name", "name:ru", "name:uz", "name:en", "official_name")
+_SIGN_APOSTROPHES = re.compile("[ʻʼ‘’`´]")
+# Направление-улица («Karvonsaroy ko'chasi») — это имя улицы, его подписывает
+# сама улица; дорога («halqa yo'li», «M39») — направление, остаётся.
+SIGN_STREET_WORDS = {"улица", "ул.", "проспект", "кўчаси", "ko'chasi", "kochasi", "prospekti",
+                     "street", "avenue", "kóshesi"}
+_SIGN_ROUTE = re.compile(r"[a-zа-я]{1,2} ?-?\d+[a-zа-я]?", re.IGNORECASE)
+
+
+def _sign_norm(text):
+    return " ".join(_SIGN_APOSTROPHES.sub("'", text).casefold().split())
+
+
+def _sign_parts(value):
+    out, seen = [], set()
+    for part in (value or "").split(";"):
+        part = " ".join(part.split())
+        if _SIGN_ROUTE.fullmatch(part):
+            part = part.upper().replace(" ", "")
+        if part and _sign_norm(part) not in seen:
+            seen.add(_sign_norm(part))
+            out.append(part)
+    return out
+
+
+def sign_text(properties, street_names=()):
+    """Текст указателя: строки направлений, номер трассы — в начале первой.
+    None — показывать нечего."""
+    names = {_sign_norm(properties[k]) for k in SIGN_NAME_KEYS if properties.get(k)}
+    names |= {_sign_norm(n) for n in street_names}
+    places = [p for p in _sign_parts(properties.get("destination"))
+              if _sign_norm(p) not in names and not SIGN_STREET_WORDS & set(_sign_norm(p).split())]
+    refs = _sign_parts(properties.get("destination:ref"))[:2]
+    if not places and not refs:
+        return None
+    lines = places[:SIGN_MAX_LINES]
+    if refs:
+        ref = " · ".join(refs)
+        lines = [f"{ref} · {lines[0]}"] + lines[1:] if lines else [ref]
+    return "\n".join(lines)
+
+
+def _sign_metres(a, b):
+    kx = 111_320 * math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320)
+
+
+def sign_point_along(coords, metres):
+    """Точка на линии в `metres` от начала (не дальше середины короткой линии)."""
+    total = sum(_sign_metres(a, b) for a, b in zip(coords, coords[1:]))
+    left = min(metres, total / 2)
+    for a, b in zip(coords, coords[1:]):
+        step = _sign_metres(a, b)
+        if step >= left and step > 0:
+            t = left / step
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        left -= step
+    return tuple(coords[-1])
+
+
+def _sign_ways(path, needle=None):
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.lstrip("\x1e").strip()
+            if not line or (needle and needle not in line):
+                continue
+            try:
+                feature = json.loads(line)
+            except ValueError:
+                continue
+            geometry = feature.get("geometry") or {}
+            if geometry.get("type") == "LineString" and len(geometry.get("coordinates") or ()) >= 2:
+                yield feature.get("properties") or {}, [tuple(c[:2]) for c in geometry["coordinates"]]
+
+
+def collect_signs(source_path):
+    """Дороги OSM (geojsonl) → [((lon, lat), {"text": …})]."""
+    if not source_path or not os.path.exists(source_path):
+        return []
+    # oneway=-1: линия нарисована против хода, начало съезда — её конец.
+    ways, links = [], defaultdict(list)
+    for props, coords in _sign_ways(source_path, '"highway'):
+        if props.get("oneway") == "-1":
+            coords = coords[::-1]
+        if str(props.get("highway", "")).endswith("_link"):
+            links[coords[0]].append(coords[-1])
+        if props.get("highway") in SIGN_CLASSES and (props.get("destination") or props.get("destination:ref")):
+            ways.append((props, coords))
+    if not ways:
+        return []
+    # Куда съезд выводит: конец и до SIGN_LINK_HOPS съездов дальше по ходу —
+    # там дорога, чьё имя и номер и так подписаны на карте.
+    reach = {}
+    for _props, coords in ways:
+        seen, frontier = {coords[-1]}, [coords[-1]]
+        for _hop in range(SIGN_LINK_HOPS):
+            frontier = [end for spot in frontier for end in links.get(spot, ()) if end not in seen]
+            seen.update(frontier)
+        reach[coords[-1]] = seen
+    names_at = {spot: set() for spots in reach.values() for spot in spots}
+    for props, coords in _sign_ways(source_path, '"highway'):
+        names = [props[k] for k in SIGN_NAME_KEYS if props.get(k)]
+        names += _sign_parts(props.get("ref"))
+        if names:
+            for spot in coords:
+                if spot in names_at:
+                    names_at[spot].update(names)
+    del links
+    out = []
+    for props, coords in ways:
+        streets = set().union(*(names_at[spot] for spot in reach[coords[-1]]))
+        text = sign_text(props, streets)
+        if text is None:
+            continue
+        if any(other is not props and other_coords[-1] == coords[0]
+               and other.get("destination") == props.get("destination")
+               and other.get("destination:ref") == props.get("destination:ref")
+               for other, other_coords in ways):
+            continue      # продолжение того же съезда
+        spot = sign_point_along(coords, SIGN_ALONG_METERS)
+        if any(t == text and _sign_metres(s, spot) < SIGN_SAME_METERS for s, t in
+               ((s, p["text"]) for s, p in out)):
+            continue
+        out.append((spot, {"text": text}))
+    return out

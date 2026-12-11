@@ -1261,5 +1261,69 @@ class ZebraStepTests(unittest.TestCase):
         self.assertAlmostEqual((out[1][1][1] - out[0][1][1]) * 111_320, 18.0, delta=0.05)
 
 
+class ExitSignTests(unittest.TestCase):
+    """Указатель у съезда: куда ведёт, одной точкой на съезд, без повтора имени улицы."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def source(self, *ways):
+        path = os.path.join(self.dir, "roads.geojsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            for props, coords in ways:
+                handle.write("\x1e" + json.dumps({"type": "Feature", "properties": props,
+                                                  "geometry": {"type": "LineString", "coordinates": coords}},
+                                                 ensure_ascii=False) + "\n")
+        return path
+
+    def test_text_puts_the_route_number_first_and_caps_the_lines(self):
+        self.assertEqual(build_mvt.sign_text({"destination": "Termiz;Samarqand", "destination:ref": "M39"}),
+                         "M39 · Termiz\nSamarqand")
+        self.assertEqual(build_mvt.sign_text({"destination": "A;B;C;D"}), "A\nB\nC")
+        self.assertEqual(build_mvt.sign_text({"destination:ref": "4Р12"}), "4Р12")
+        self.assertIsNone(build_mvt.sign_text({}))
+
+    def test_street_names_are_not_repeated(self):
+        props = {"destination": "Bunyodkor shoh ko‘chasi;Chilanzar"}
+        self.assertEqual(build_mvt.sign_text(props, ["bunyodkor shoh ko'chasi"]), "Chilanzar")
+        self.assertIsNone(build_mvt.sign_text({"destination": "Keles", "name": "Keles"}))
+        self.assertEqual(build_mvt.sign_text({"destination": "карвонсарой улица;Karvonsaroy ko‘chasi;Sergeli"}),
+                         "Sergeli")
+        self.assertEqual(build_mvt.sign_text({"destination": "m39;M 34"}), "M39\nM34")
+
+    def test_one_sign_at_the_start_of_a_split_link(self):
+        a, b, c = [69.20, 41.30], [69.2012, 41.3], [69.2018, 41.30]
+        path = self.source(
+            ({"highway": "trunk_link", "oneway": "yes", "destination": "Keles"}, [a, b]),
+            ({"highway": "trunk_link", "oneway": "yes", "destination": "Keles"}, [b, c]),
+            ({"highway": "residential", "destination": "Keles"}, [[69.3, 41.3], [69.301, 41.3]]),
+            ({"highway": "tertiary", "name": "Keles yo'li"}, [c, [69.202, 41.301]]))
+        signs = build_mvt.collect_signs(path)
+        self.assertEqual(len(signs), 1, "продолжение и жилая улица — без указателя")
+        (lon, lat), props = signs[0]
+        self.assertEqual(props, {"text": "Keles"})
+        along = (lon - a[0]) * 111_320 * math.cos(math.radians(lat))
+        self.assertAlmostEqual(along, build_mvt.SIGN_ALONG_METERS, delta=0.5)
+
+    def test_reversed_oneway_starts_at_its_end(self):
+        path = self.source(({"highway": "primary_link", "oneway": "-1", "destination": "Center"},
+                            [[69.2, 41.3], [69.21, 41.3]]))
+        (lon, _lat), _props = build_mvt.collect_signs(path)[0]
+        self.assertGreater(lon, 69.209)
+
+    def test_sign_lands_in_its_own_layer(self):
+        build_mvt.build_mvt([(2, build_mvt.FLAG_ONEWAY, [(69.20, 41.30), (69.201, 41.30)], "")], self.dir,
+                            signs=[((69.2005, 41.30), {"text": "Keles"})])
+        layers = {}
+        for folder, _dirs, names in os.walk(os.path.join(self.dir, "mvt")):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    layers.update(parse(handle.read()))
+        layer = layers[build_mvt.LAYER_SIGNS]
+        self.assertEqual(layer["features"][0]["type"], mvt.POINT)
+        self.assertIn("Keles", layer["values"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

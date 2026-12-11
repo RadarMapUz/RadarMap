@@ -110,6 +110,24 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(json.dumps(self.build(a), sort_keys=True),
                              json.dumps(self.build(b), sort_keys=True))
 
+    def test_own_bucket_zoom_only_where_set(self):
+        # Рельеф режется по клетке z7; mvt/omt — по общей, и корень у них без нового ключа.
+        dem = {"5/21/11": sha("d5"), "7/87/47": sha("d7"), "10/702/383": sha("d10"), "10/703/383": sha("d10b")}
+        with tempfile.TemporaryDirectory() as out:
+            root = tb.build(4, {"mvt": {"path": "mvt", "ext": "mvt", "tiles": self.tiles},
+                                "dem": {"path": "dem", "ext": "png", "tiles": dem, "bucketZoom": 7}}, out)
+            self.assertNotIn("bucketZoom", root["sets"]["mvt"])
+            self.assertEqual(root["sets"]["dem"]["bucketZoom"], 7)
+            self.assertEqual(sorted(root["sets"]["dem"]["buckets"]), ["87_47", tb.LOW])
+            with open(os.path.join(out, "idx", "dem", "87_47.bin"), "rb") as handle:
+                self.assertEqual(len(tb.parse(handle.read())[1]), 3)
+
+    def test_bucket_of_with_own_zoom_matches_swift(self):
+        # Те же значения, что в TileReleaseTests.testOwnBucketZoomOfASet.
+        self.assertEqual(tb.bucket_of(10, 702, 383, 7), "87_47")
+        self.assertEqual(tb.bucket_of(7, 87, 47, 7), "87_47")
+        self.assertEqual(tb.bucket_of(6, 43, 23, 7), tb.LOW)
+
     def test_payload_with_meta_objects_and_plain_hex(self):
         self.assertEqual(tb.tiles_from_payload({"tiles": {"15/1/1": {"sha256": "ab", "bytes": 3}}}),
                          {"15/1/1": "ab"})

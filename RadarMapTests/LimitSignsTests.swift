@@ -243,20 +243,33 @@ final class LimitSignsTests: XCTestCase {
         XCTAssertNil(LimitSigns.currentLimit([]))
     }
 
-    func testAheadEntryAfterLongGapOnly() throws {
-        let long = LimitSigns.ahead(samples([60, 60, 60] + Array(repeating: nil, count: 12) + [60, 60, 60]))
-        XCTAssertEqual(try XCTUnwrap(marks(long).first).kind, .entry, "после 240 м без данных — снова знак")
-        let short = LimitSigns.ahead(samples([60, 60, 60, nil, nil, nil, 60, 60, 60]))
-        XCTAssertTrue(marks(short).isEmpty, "короткий пробел (перекрёсток) — тот же участок")
+    func testAheadNoRepeatAcrossSameLimitGapAndCalmCityEntry() throws {
+        // Едем 60 → неразмеченный квартал 240 м → снова 60: лимит не менялся, знак не нужен.
+        let sameAfterGap = LimitSigns.ahead(samples([60, 60, 60] + Array(repeating: nil, count: 12) + [60, 60, 60]))
+        XCTAssertTrue(sameAfterGap.isEmpty, "тот же лимит после пробела не плодит знаки «60»")
+
+        // Но смена после пробела (60 → пробел → 40) обязана показаться.
+        let dropAfterGap = LimitSigns.ahead(samples([60, 60, 60] + Array(repeating: nil, count: 12) + [40, 40, 40]))
+        XCTAssertEqual(try XCTUnwrap(dropAfterGap.first).limit, 40)
+        XCTAssertEqual(try XCTUnwrap(dropAfterGap.first).kind, .change)
+
+        // Выезд с неразмеченного переулка на обычную городскую «60» — без знака на карте.
+        let cityEntry60 = LimitSigns.ahead(samples([nil, nil, nil, 60, 60, 60], cls: .primary))
+        XCTAssertTrue(cityEntry60.isEmpty, "обычный городской 60 на въезде показывает спидометр")
+
+        // Выезд на строгую зону «40» или на трассу («70») — показываем въезд.
+        let cityEntry40 = LimitSigns.ahead(samples([nil, nil, nil, 40, 40, 40], cls: .primary))
+        XCTAssertEqual(try XCTUnwrap(cityEntry40.first).limit, 40)
+        XCTAssertEqual(try XCTUnwrap(cityEntry40.first).kind, .entry)
+
+        let highwayEntry = LimitSigns.ahead(samples([nil, nil, nil, 70, 70, 70], cls: .trunk))
+        XCTAssertEqual(try XCTUnwrap(highwayEntry.first).limit, 70)
+        XCTAssertEqual(try XCTUnwrap(highwayEntry.first).kind, .entry)
     }
 
-    func testAheadRemindersSpacedAlongPath() {
+    func testAheadHasNoRemindersOnSteadyLimit() {
         let signs = LimitSigns.ahead(samples(Array(repeating: 60, count: 125)), maxCount: 20)
-        let reminders = signs.filter { $0.kind == .reminder }.map(\.axisLatitude)
-        XCTAssertGreaterThanOrEqual(reminders.count, 3)
-        for (a, b) in zip(reminders, reminders.dropFirst()) {
-            XCTAssertGreaterThanOrEqual((b - a) * 111_320, AppConfig.limitSignRepeatMeters / 2)
-        }
+        XCTAssertTrue(signs.isEmpty, "повторов «60» каждые 600 м на полотне быть не должно")
     }
 
     func testRoadAheadFollowsContinuationNotTurn() throws {

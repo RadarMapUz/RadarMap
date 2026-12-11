@@ -122,9 +122,10 @@ nonisolated enum PoiClassIcons {
         IconPaths.icons[icon].flatMap { Group(rawValue: $0.role) } ?? .other
     }
 
-    /// Все значки мест, что может назвать стиль (словарь классов + АЗС и парковка).
+    /// Все значки мест, что может назвать стиль (словарь классов + АЗС/Метан/Пропан/Электро и парковка).
     static var icons: [String] {
-        Array(Set(classIcons.values).union(subclassIcons.values.flatMap(\.values)).union(["fuel", "parking"])).sorted()
+        Array(Set(classIcons.values).union(subclassIcons.values.flatMap(\.values))
+            .union(["fuel", "cng", "lpg", "charging", "parking"])).sorted()
     }
 
     /// Все имена картинок мест в стиле.
@@ -182,6 +183,49 @@ nonisolated enum PoiClassIcons {
     /// Значок по классу (метро — по подклассу), неизвестный класс — без картинки.
     static var iconMatch: [Any] { placeMatch(iconName, fallback: noImage) }
 
+    /// Выражение иконки для слоя `radar-poi-fuel`: отличает бензин (АЗС),
+    /// Метан (АГНКС), Пропан (АГЗС) и Электрозарядки по подклассу и названию.
+    static var fuelIconExpression: [Any] {
+        let lower: [Any] = ["downcase", ["coalesce", ["get", "name:ru"], ["get", "name"], ""]]
+        return [
+            "case",
+            ["any",
+             ["==", ["get", "subclass"], "charging_station"],
+             ["in", "электро", lower], ["in", "electro", lower],
+             ["in", "tokbor", lower], ["in", "megawatt", lower]],
+            iconName("charging"),
+            ["any",
+             ["in", "метан", lower], ["in", "metan", lower],
+             ["in", "cng", lower], ["in", "агнкс", lower], ["in", "agnks", lower]],
+            iconName("cng"),
+            ["any",
+             ["in", "пропан", lower], ["in", "propan", lower],
+             ["in", "lpg", lower], ["in", "агзс", lower], ["in", "agzs", lower]],
+            iconName("lpg"),
+            iconName("fuel"),
+        ]
+    }
+
+    /// То же, но для слоя `poi-railway`: станции метро Ташкента получают значок
+    /// с цветной полосой своей ветки (MetroLines.iconMatch).
+    static var railwayIconMatch: [Any] {
+        var match = iconMatch
+        let metroName = iconName("metro")
+        for i in stride(from: 2, to: match.count - 1, by: 2) {
+            if let str = match[i + 1] as? String, str == metroName {
+                match[i + 1] = MetroLines.iconMatch
+            } else if var inner = match[i + 1] as? [Any], inner.first as? String == "match" {
+                for j in stride(from: 2, to: inner.count - 1, by: 2) {
+                    if inner[j + 1] as? String == metroName {
+                        inner[j + 1] = MetroLines.iconMatch
+                    }
+                }
+                match[i + 1] = inner
+            }
+        }
+        return match
+    }
+
     /// `classMatch` с подклассами `subclassIcons`: ветка класса, где значение
     /// подкласса отличается от значения класса, становится вложенным
     /// `["match", ["get", "subclass"], …]`. Одно правило для значка и цвета
@@ -236,12 +280,13 @@ nonisolated enum PoiClassIcons {
               var layout = layer["layout"] as? [String: Any],
               layout["icon-image"] as? String == spriteToken else { return layer }
         var out = layer
+        let match = id == "poi-railway" ? railwayIconMatch : iconMatch
         if ladder {
             let b = Double(base)
             let scale = ladderScale(id)
             // Поле тени входит в картинку — отступа сверх неё не нужно.
             layout["icon-padding"] = 0
-            layout["icon-image"] = ["step", ["zoom"], noImage, b + 1, iconMatch] as [Any]
+            layout["icon-image"] = ["step", ["zoom"], noImage, b + 1, match] as [Any]
             layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], b + 1, smallShare * scale, b + 2, scale] as [Any]
             if let name = layout["text-field"], !labelsFromMinZoom.contains(id) {
                 layout["text-field"] = ["step", ["zoom"], "", b + 2, name] as [Any]
@@ -251,7 +296,7 @@ nonisolated enum PoiClassIcons {
             if layout["text-optional"] as? Bool != false { layout["text-optional"] = true }
             layout["text-offset"] = [0, 1.15 * scale]
         } else {
-            layout["icon-image"] = iconMatch
+            layout["icon-image"] = match
             layout["icon-size"] = landmarkScale
             layout["text-offset"] = [0, 1.05]
         }

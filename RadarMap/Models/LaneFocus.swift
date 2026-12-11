@@ -46,6 +46,7 @@ nonisolated enum LaneFocus {
         1: [.straight], 2: [.left], 3: [.right],
         4: [.slightLeft], 5: [.slightRight], 6: [.uturn],
         7: [.straight, .left], 8: [.straight, .right], 9: [.left, .right],
+        10: [.left, .uturn],
     ]
 
     /// Имена значков тех же кодов в спрайте (make_arrows.NAMES).
@@ -53,7 +54,13 @@ nonisolated enum LaneFocus {
         1: "lane-through", 2: "lane-left", 3: "lane-right",
         4: "lane-slight_left", 5: "lane-slight_right", 6: "lane-uturn",
         7: "lane-through_left", 8: "lane-through_right", 9: "lane-left_right",
+        10: "lane-left_uturn",
     ]
+
+    /// Код и имя значка выделенной полосы «А» (разметка 1.23.1 ПДД):
+    /// не является стрелкой поворота и никогда не приглушается фокусом полос.
+    static let busLaneCode = 11
+    static let busLaneIcon = "lane-bus_a"
 
     /// Стрелка OSRM в языке тайла: острый поворот нарисован той же стрелкой,
     /// что обычный, «перестройтесь левее» — той же, что «плавно левее»

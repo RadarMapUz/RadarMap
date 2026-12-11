@@ -4720,5 +4720,123 @@ class JunctionMergeTests(unittest.TestCase):
         self.assertFalse(build_roads._mouth_fits(legs, horned))
 
 
+class Stage2GeometryAndTagTests(unittest.TestCase):
+    def test_merge_ways_preserves_tagged_lanes_and_turn_pockets(self):
+        # 1) tagged 4 + untagged 6 (дефолт primary) → 4 TAGGED в ЛЮБОМ порядке.
+        a = (3, build_roads.flags_of({"lanes": "4"}, None, 3), [(69.25, 41.300), (69.25, 41.301)], "Навои")
+        b = (3, build_roads.flags_of({}, None, 3), [(69.25, 41.301), (69.25, 41.302)], "Навои")
+        for order in ([a, b], [b, a]):
+            merged = build_roads.merge_ways(order)
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(build_roads.lanes_of(merged[0][1]), 4)
+            self.assertTrue(merged[0][1] & build_roads.FLAG_LANES_TAGGED)
+        # 2) Два разных явных тега (карман 3 → 4) НЕ склеиваются.
+        p3 = (3, build_roads.flags_of({"lanes": "3", "oneway": "yes"}, None, 3),
+              [(69.25, 41.300), (69.25, 41.301)], "Навои")
+        p4 = (3, build_roads.flags_of({"lanes": "4", "oneway": "yes"}, None, 3),
+              [(69.25, 41.301), (69.25, 41.302)], "Навои")
+        self.assertEqual(len(build_roads.merge_ways([p3, p4])), 2)
+        # 3) Съезд (FLAG_LINK) и грунтовка (FLAG_UNPAVED) отделены от обычной дороги.
+        main = (3, build_roads.flags_of({"oneway": "yes"}, None, 3), [(69.25, 41.300), (69.25, 41.301)], "")
+        link = (3, build_roads.flags_of({"highway": "primary_link", "oneway": "yes"}, None, 3),
+                [(69.25, 41.301), (69.25, 41.302)], "")
+        self.assertEqual(len(build_roads.merge_ways([main, link])), 2)
+        paved = (6, build_roads.flags_of({"surface": "asphalt"}, None, 6), [(69.25, 41.300), (69.25, 41.301)], "")
+        dirt = (6, build_roads.flags_of({"surface": "gravel"}, None, 6), [(69.25, 41.301), (69.25, 41.302)], "")
+        self.assertEqual(len(build_roads.merge_ways([paved, dirt])), 2)
+
+    def test_implied_oneway_on_roundabout_and_motorway(self):
+        rb = build_roads.flags_of({"highway": "primary", "junction": "roundabout"}, None, 3)
+        self.assertTrue(rb & build_roads.FLAG_ONEWAY)
+        self.assertTrue(rb & build_roads.FLAG_RING)
+        mw = build_roads.flags_of({"highway": "motorway"}, None, 1)
+        self.assertTrue(mw & build_roads.FLAG_ONEWAY)
+        mw_two = build_roads.flags_of({"highway": "motorway", "oneway": "no"}, None, 1)
+        self.assertFalse(mw_two & build_roads.FLAG_ONEWAY)
+        # lanes_from_turns работает на кольце без явного oneway=yes.
+        props = build_roads.lanes_from_turns({"highway": "primary", "junction": "roundabout",
+                                              "turn:lanes": "left|through|right"})
+        self.assertEqual(props.get("lanes"), "3")
+
+    def test_lanes_forward_backward_unpaved_and_left_uturn(self):
+        props = {"highway": "primary", "lanes:forward": "3", "lanes:backward": "2"}
+        self.assertTrue(build_roads.tagged_lanes(props))
+        fl = build_roads.flags_of(props, None, 3)
+        self.assertEqual(build_roads.lanes_of(fl), 5)
+        self.assertTrue(fl & build_roads.FLAG_LANES_TAGGED)
+        dirt_fl = build_roads.flags_of({"highway": "residential", "surface": "unpaved"}, None, 6)
+        self.assertTrue(dirt_fl & build_roads.FLAG_UNPAVED)
+        self.assertEqual(build_roads.parse_turn_lanes("left;reverse|through|right"),
+                         [build_roads.TURN_LEFT_UTURN, build_roads.TURN_THROUGH, build_roads.TURN_RIGHT])
+
+    def test_two_way_turn_lanes_forward_and_backward_keep_opposite_bearings(self):
+        with tempfile.TemporaryDirectory() as work:
+            src = os.path.join(work, "roads.geojsonl")
+            feat = {
+                "type": "Feature",
+                "properties": {
+                    "highway": "primary", "name": "Тестовая",
+                    "lanes:forward": "2", "lanes:backward": "2",
+                    "turn:lanes:forward": "left|through",
+                    "turn:lanes:backward": "left|through;right",
+                },
+                "geometry": {"type": "LineString", "coordinates": [[69.250, 41.300], [69.250, 41.302]]},
+            }
+            with open(src, "w", encoding="utf-8") as handle:
+                handle.write("\x1e" + json.dumps(feat) + "\n")
+            roads, *_rest, raw_arrows, _ids = build_roads.collect(src)
+            self.assertEqual(len(raw_arrows), 2)
+            pts = [
+                (build_roads.POINT_LANE_ARROWS,
+                 build_roads.pack_turns(build_roads.point_flags(h, 0) | build_roads.PFLAG_BEARING_HINT, t),
+                 [spot])
+                for spot, t, h in raw_arrows
+            ]
+            snapped, dropped = build_roads.snap_points(pts, roads)
+            self.assertEqual(dropped, 0)
+            bearings = sorted(build_roads.point_azimuth(p[1]) for p in snapped)
+            self.assertEqual(bearings, [0, 180])
+            self.assertTrue(all(not (p[1] & build_roads.PFLAG_BEARING_HINT) for p in snapped))
+
+    def test_node_level_distinguishes_tunnel_ground_bridge_and_upper_deck(self):
+        pt = (69.25, 41.31)
+        nb = (69.251, 41.31)
+        self.assertEqual(build_roads._node_level([build_roads.Leg(pt, nb, 10, tunnel=True)]), "тоннель")
+        self.assertEqual(build_roads._node_level([build_roads.Leg(pt, nb, 10)]), "земля")
+        self.assertEqual(build_roads._node_level([build_roads.Leg(pt, nb, 10, bridge=True)]), "мост")
+        self.assertEqual(build_roads._node_level([build_roads.Leg(pt, nb, 10, bridge=True, level_up=True)]), "ярус2")
+        self.assertTrue(build_roads._other_levels(
+            [build_roads.Leg(pt, nb, 10, bridge=True)],
+            [build_roads.Leg(pt, nb, 10, bridge=True, level_up=True)]))
+
+    def test_extract_road_meta_parses_width_bus_change_and_placement(self):
+        meta = build_roads.extract_road_meta({
+            "highway": "primary", "oneway": "yes", "width": "14,5 m",
+            "bus:lanes": "yes|yes|designated",
+            "change:lanes": "yes|not_right|no",
+            "placement": "right_of:1",
+        })
+        self.assertEqual(meta["width"], 14.5)
+        self.assertEqual(meta["bus_fwd"], (2,))
+        self.assertEqual(meta["solid_fwd"], (2,))
+        self.assertEqual(meta["placement_slot"], 1.0)
+        tr = build_roads.extract_road_meta({"highway": "primary", "placement": "transition"})
+        self.assertTrue(tr["transition"])
+
+    def test_hires_surface_stream_keeps_submeter_precision(self):
+        with tempfile.TemporaryDirectory() as work:
+            road = (3, build_roads.flags_of({"lanes": "3", "oneway": "yes"}, None, 3),
+                    [(69.250004, 41.300004), (69.251004, 41.300004)], "Проспект")
+            hires = os.path.join(work, "hires.jsonl.gz")
+            build_roads.stream_surface([road], work, 0.05, hires_path=hires)
+            self.assertTrue(os.path.exists(hires))
+            import gzip as gz
+            with gz.open(hires, "rt", encoding="utf-8") as h:
+                rows = [json.loads(line) for line in h if line.strip()]
+            self.assertTrue(rows)
+            # Первая координата закодирована в 1e6 (~41_300_000), а не 1e5 (~4_130_000).
+            self.assertGreater(rows[0][2][0], 40_000_000)
+
+
 if __name__ == "__main__":
     unittest.main()

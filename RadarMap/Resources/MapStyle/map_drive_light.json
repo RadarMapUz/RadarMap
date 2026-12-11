@@ -879,10 +879,46 @@
      3,
      "#ffffff",
      4,
-     "#ffffff",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
      5,
-     "#ffffff",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ],
     16,
     [
@@ -899,10 +935,46 @@
      3,
      "#3f4859",
      4,
-     "#3f4859",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#3f4859"
+     ],
      5,
-     "#434c5e",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#434c5e"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ]
    ]
   },
@@ -930,10 +1002,46 @@
      3,
      "#ffffff",
      4,
-     "#ffffff",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
      5,
-     "#ffffff",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ],
     16,
     [
@@ -950,10 +1058,46 @@
      3,
      "#3f4859",
      4,
-     "#3f4859",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#3f4859"
+     ],
      5,
-     "#434c5e",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#434c5e"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ]
    ]
   },
@@ -1139,10 +1283,46 @@
      3,
      "#ffffff",
      4,
-     "#ffffff",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
      5,
-     "#ffffff",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ],
     16,
     [
@@ -1159,10 +1339,46 @@
      3,
      "#3f4859",
      4,
-     "#3f4859",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#3f4859"
+     ],
      5,
-     "#434c5e",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#434c5e"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ]
    ]
   },
@@ -1280,10 +1496,46 @@
      3,
      "#ffffff",
      4,
-     "#ffffff",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
      5,
-     "#ffffff",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ],
     16,
     [
@@ -1300,10 +1552,46 @@
      3,
      "#3f4859",
      4,
-     "#3f4859",
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#3f4859"
+     ],
      5,
-     "#434c5e",
-     "#ffffff"
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#434c5e"
+     ],
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "unpaved"
+       ],
+       true
+      ],
+      "#e6dfd1",
+      "#ffffff"
+     ]
     ]
    ]
   },

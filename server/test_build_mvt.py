@@ -1407,5 +1407,135 @@ class ExitSignTests(unittest.TestCase):
         self.assertEqual(len(build_mvt._area_groups(many)), 400)
 
 
+class Stage2MvtFeaturesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _layers(self):
+        by_zoom = {}
+        for folder, _dirs, names in os.walk(os.path.join(self.dir, "mvt")):
+            for name in names:
+                if not name.endswith(".mvt"):
+                    continue
+                rel = os.path.relpath(os.path.join(folder, name), os.path.join(self.dir, "mvt"))
+                z = int(rel.split(os.sep)[0])
+                with open(os.path.join(folder, name), "rb") as handle:
+                    by_zoom.setdefault(z, []).append(parse(handle.read()))
+        return by_zoom
+
+    def test_double_solid_pdd_1_3_emits_twin_lines_in_mvt(self):
+        flags = build_mvt.FLAG_LANES_TAGGED | (4 << 4)
+        road = (3, flags, [(69.278, 41.311), (69.282, 41.311)], "Проспект")
+        build_mvt.build_mvt([road], self.dir)
+        tiles = self._layers()[build_mvt.ZOOM_DETAIL]
+        double_lines = []
+        for tile in tiles:
+            layer = tile.get(build_mvt.LAYER_MARKINGS)
+            if not layer:
+                continue
+            for ft in layer["features"]:
+                props = {layer["keys"][ft["tags"][i]]: layer["values"][ft["tags"][i + 1]]
+                         for i in range(0, len(ft["tags"]), 2)}
+                if props.get("centre") == build_mvt.CENTRE_SOLID and props.get("double"):
+                    double_lines.append(ft)
+        self.assertGreaterEqual(len(double_lines), 2, "4+ полосная двусторонняя должна иметь двойную сплошную")
+
+    def test_asymmetric_lanes_forward_backward_shifts_centre_and_arrows(self):
+        flags = build_mvt.FLAG_LANES_TAGGED | (3 << 4)
+        road = (4, flags, [(69.278, 41.311), (69.282, 41.311)], "Асимметричная")
+        road_meta = {id(road): {"fwd": 2, "bwd": 1}}
+        offsets, width = build_mvt.marking_offsets(road, {id(road): 10.5}, road_meta)
+        centres = [o for o, c in offsets if c]
+        lanes = [o for o, c in offsets if not c]
+        self.assertEqual(len(centres), 1)
+        self.assertAlmostEqual(centres[0], -1.75, places=2, msg="осевая сдвинута к 1 встречной полосе")
+        self.assertEqual(len(lanes), 1, "один разделитель между 2 попутными полосами")
+        self.assertAlmostEqual(lanes[0], 1.75, places=2)
+        # Стрелки на попутной половине (2 полосы) и на встречной (1 полоса) встают ровно по полосам.
+        idx = build_mvt.OverlapIndex([road], {id(road): 10.5}, road_meta)
+        fwd_flags = build_roads.pack_turns(build_roads.point_flags(90, 10),
+                                           build_roads.parse_turn_lanes("left|through"))
+        fwd_row = list(build_mvt.lane_arrows(build_roads.POINT_LANE_ARROWS, fwd_flags,
+                                             (69.280, 41.311), setback=0, carriageway=idx.carriageway))
+        self.assertEqual(len(fwd_row), 2)
+        bwd_flags = build_roads.pack_turns(build_roads.point_flags(270, 10),
+                                           build_roads.parse_turn_lanes("through"))
+        bwd_row = list(build_mvt.lane_arrows(build_roads.POINT_LANE_ARROWS, bwd_flags,
+                                             (69.280, 41.311), setback=0, carriageway=idx.carriageway))
+        self.assertEqual(len(bwd_row), 1)
+
+    def test_bus_lane_emits_solid_separator_and_bus_a_symbols(self):
+        flags = build_mvt.FLAG_LANES_TAGGED | build_mvt.FLAG_ONEWAY | (3 << 4)
+        road = (3, flags, [(69.278, 41.311), (69.280, 41.311)], "Амира Темура")
+        road_meta = {id(road): {"bus_fwd": (2,), "bus_fwd_n": 3}}
+        marks = list(build_mvt._markings([road], {id(road): 10.5}, None, None, road_meta, True))
+        solids = [m for m in marks if m[2] and not m[1]]
+        dashed = [m for m in marks if not m[2] and not m[1]]
+        self.assertEqual(len(solids), 1, "граница с полосой «А» — сплошная")
+        self.assertEqual(len(dashed), 1, "граница между обычными полосами — пунктир")
+        build_mvt.build_mvt([road], self.dir, widths={id(road): 10.5}, road_meta=road_meta)
+        tiles = self._layers()[build_mvt.ZOOM_DETAIL]
+        bus_a = []
+        for tile in tiles:
+            layer = tile.get(build_mvt.LAYER_ARROWS)
+            if not layer:
+                continue
+            for ft in layer["features"]:
+                props = {layer["keys"][ft["tags"][i]]: layer["values"][ft["tags"][i + 1]]
+                         for i in range(0, len(ft["tags"]), 2)}
+                if props.get("turn") == build_roads.TURN_BUS_A:
+                    bus_a.append(props)
+        self.assertGreaterEqual(len(bus_a), 2, "вдоль 160 м полосы «А» должны стоять значки А")
+        self.assertTrue(all(p.get("bus") is True for p in bus_a))
+
+    def test_change_lanes_and_unpaved_road_behaviour(self):
+        flags = build_mvt.FLAG_LANES_TAGGED | build_mvt.FLAG_ONEWAY | (3 << 4)
+        road = (3, flags, [(69.278, 41.311), (69.280, 41.311)], "Проспект")
+        road_meta = {id(road): {"solid_fwd": (1,), "solid_fwd_n": 3}}
+        marks = list(build_mvt._markings([road], {id(road): 10.5}, None, None, road_meta, False))
+        self.assertEqual(sum(1 for m in marks if m[2]), 1)
+        dirt = (6, build_roads.FLAG_UNPAVED | (2 << 4), [(69.278, 41.312), (69.280, 41.312)], "")
+        self.assertEqual(list(build_mvt._markings([dirt])), [])
+        self.assertTrue(build_mvt._road_props(dirt).get("unpaved"))
+
+    def test_slim_mvt_omits_legacy_layers_and_far_zoom(self):
+        road = (3, build_mvt.FLAG_ONEWAY | (2 << 4), [(69.278, 41.311), (69.280, 41.311)], "Тест")
+        park = (2, 1, [(69.278, 41.311), (69.279, 41.311), (69.279, 41.312), (69.278, 41.312)])
+        place = (1, 0, [(69.279, 41.311)], "Ташкент")
+        bump = (2, build_roads.point_flags(90, 7), [(69.279, 41.311)])
+        light = (1, build_roads.point_flags(90, 7), [(69.2795, 41.311)])
+        build_mvt.build_mvt([road], self.dir, areas=[park], points=[bump, light],
+                            far=[road], far_areas=[park], places=[place], slim=True)
+        by_zoom = self._layers()
+        self.assertNotIn(build_mvt.ZOOM_FAR, by_zoom)
+        all_layers = {}
+        for tile in by_zoom[build_mvt.ZOOM_DETAIL]:
+            for lname, lval in tile.items():
+                all_layers.setdefault(lname, []).extend(lval["features"])
+        self.assertIn(build_mvt.LAYER_ROADS, all_layers)
+        self.assertNotIn(build_mvt.LAYER_LAND, all_layers)
+        self.assertNotIn(build_mvt.LAYER_PLACES, all_layers)
+        # В points остаётся только лежачий (kind=2), без светофора (kind=1).
+        self.assertEqual(len(all_layers.get(build_mvt.LAYER_POINTS, ())), 1)
+
+    def test_taper_targets_handles_two_way_start_to_start_seam(self):
+        joint = (69.280, 41.311)
+        a = (3, 0, [joint, (69.278, 41.311)], "Улица")
+        b = (3, 0, [joint, (69.282, 41.311)], "Улица")
+        tapers = build_mvt.taper_targets([a, b], {id(a): 14.0, id(b): 18.0})
+        self.assertEqual(tapers[id(a)], [16.0, None])
+        self.assertEqual(tapers[id(b)], [16.0, None])
+
+    def test_mvt_encode_geometry_deduplicates_consecutive_points(self):
+        geom = mvt.encode_geometry(mvt.LINESTRING, [[(10, 10), (10, 10), (20, 10), (20, 10), (30, 15)]])
+        # MoveTo(1), LineTo(2) — 2 уникальных шага вместо 4.
+        self.assertEqual(geom[0], (1 << 3) | 1)
+        self.assertEqual(geom[3], (2 << 3) | 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

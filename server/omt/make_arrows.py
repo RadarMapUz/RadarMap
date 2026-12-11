@@ -16,7 +16,8 @@ from PIL import Image, ImageChops, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 18, 30          # размер иконки при pixelRatio 1
 NAMES = {1: "through", 2: "left", 3: "right", 4: "slight_left", 5: "slight_right",
-         6: "uturn", 7: "through_left", 8: "through_right", 9: "left_right"}
+         6: "uturn", 7: "through_left", 8: "through_right", 9: "left_right",
+         10: "left_uturn", 11: "bus_a"}
 
 
 def _bend(start, corner, end, steps=10):
@@ -47,9 +48,19 @@ def strokes(code):
     slight_r = ([base, (0.5, 0.62)] + _bend((0.5, 0.62), (0.5, 0.4), (0.76, 0.18))[1:], (0.6, -0.8))
     uturn = ([base, (0.62, 0.42)] + _bend((0.62, 0.42), (0.62, 0.14), (0.4, 0.2))[1:]
              + _bend((0.4, 0.2), (0.3, 0.24), (0.3, 0.46))[1:], (0, 1))
+    # Налево + разворот (1.18 ПДД): общий ствол, левая ветка и петля разворота.
+    lu_uturn = ([(0.60, 0.98), (0.60, 0.44)]
+                + _bend((0.60, 0.44), (0.60, 0.16), (0.42, 0.20))[1:]
+                + _bend((0.42, 0.20), (0.32, 0.24), (0.32, 0.50))[1:], (0, 1))
+    lu_left = ([(0.60, 0.66)] + _bend((0.60, 0.66), (0.58, 0.44), (0.16, 0.40))[1:], (-1, 0))
+    # Буква «А» (разметка 1.23.1 ПДД выделенной полосы маршрутного транспорта).
+    bus_a_left = ([(0.20, 0.92), (0.50, 0.08)], None)
+    bus_a_right = ([(0.80, 0.92), (0.50, 0.08)], None)
+    bus_a_bar = ([(0.31, 0.64), (0.69, 0.64)], None)
     stem = ([base, (0.5, 0.72)], None)
     return {1: [through], 2: [turn_l], 3: [turn_r], 4: [slight_l], 5: [slight_r], 6: [uturn],
-            7: [through, branch_l], 8: [through, branch_r], 9: [stem, branch_l, branch_r]}[code]
+            7: [through, branch_l], 8: [through, branch_r], 9: [stem, branch_l, branch_r],
+            10: [lu_uturn, lu_left], 11: [bus_a_left, bus_a_right, bus_a_bar]}[code]
 
 
 def draw(code, ratio):

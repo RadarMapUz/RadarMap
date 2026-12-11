@@ -116,9 +116,11 @@ echo "    дорог в экстракте: $(wc -l < roads.geojsonl)"
 # не-серый цвет, и именно она отличает местность от чертежа. Отдельной
 # закачки не нужно: файл уже здесь.
 osmium tags-filter uzbekistan.osm.pbf \
-    wa/natural=water,wood wa/landuse=reservoir,forest,grass,cemetery \
-    wa/leisure=park w/waterway=river,canal w/railway=rail \
-    wa/area:highway=traffic_island wa/amenity=parking \
+    wa/natural=water,wood wa/landuse=reservoir,forest,grass,cemetery,basin,construction \
+    wa/leisure=park,garden,pitch,playground,track,stadium,swimming_pool,sports_centre \
+    wa/amenity=parking,fountain wa/place=square \
+    w/waterway=river,canal wa/waterway=riverbank w/railway=rail \
+    wa/area:highway=traffic_island \
     -o areas.osm.pbf --overwrite
 osmium export areas.osm.pbf -f geojsonseq \
     --geometry-types=linestring,polygon -o areas.geojsonl --overwrite

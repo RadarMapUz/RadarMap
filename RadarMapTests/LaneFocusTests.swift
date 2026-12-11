@@ -38,6 +38,7 @@ final class LaneFocusTests: XCTestCase {
             names[try XCTUnwrap(match[i] as? Int)] = try XCTUnwrap(match[i + 1] as? String)
             i += 2
         }
+        XCTAssertEqual(names.removeValue(forKey: LaneFocus.busLaneCode), LaneFocus.busLaneIcon)
         XCTAssertEqual(names, LaneFocus.tileIcons)
         XCTAssertEqual(Set(LaneFocus.tileTurns.keys), Set(LaneFocus.tileIcons.keys))
     }
@@ -73,7 +74,13 @@ final class LaneFocusTests: XCTestCase {
     /// Редкое сочетание без своего кода — по общему направлению подходящих полос.
     func testUnusualLaneFallsBackToTheCommonDirection() {
         let row = [lane([.left, .slightLeft], true), lane([.straight], false)]
-        XCTAssertEqual(LaneFocus.ourCodes(kind: .left, lanes: row), [2, 7, 9])
+        XCTAssertEqual(LaneFocus.ourCodes(kind: .left, lanes: row), [2, 7, 9, 10])
+    }
+
+    func testLeftUturnMatchesCodeTen() {
+        let row = [lane([.left, .uturn], true), lane([.straight], false)]
+        XCTAssertEqual(LaneFocus.ourCodes(kind: .left, lanes: row), [10])
+        XCTAssertEqual(LaneFocus.ourCodes(kind: .uturn, lanes: row), [10])
     }
 
     /// Нет данных — нет подсветки: ни по модификатору, ни на кольце, ни на финише.

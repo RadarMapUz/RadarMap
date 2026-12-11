@@ -98,6 +98,7 @@ final class EngineLaneFocus {
         let row = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate(format: "SELF IN %@", Self.polygon(zone.ring)),
             NSPredicate(mglJSONObject: LaneFocus.bearingFilter(zone.bearing)),
+            NSPredicate(mglJSONObject: ["!=", ["get", "turn"], LaneFocus.busLaneCode]),
         ])
         let ours = NSPredicate(mglJSONObject: LaneFocus.oursFilter(key.step))
         layers.ours.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [row, ours])

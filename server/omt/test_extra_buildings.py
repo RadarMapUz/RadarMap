@@ -86,8 +86,8 @@ class ExtraBuildingsTests(unittest.TestCase):
     def test_normalizes_winding_and_filters_specks(self):
         body = t.tile(t.layer("place", []))
         extra = eb.ExtraBuildings()
-        # Перевёрнутый обход кольца — должен стать по часовой в экранных координатах (signed_area > 0).
-        ccw = lonlat_ring(t.square(1000, 1000, 120, clockwise=False))
+        # Перевёрнутый обход кольца частного дома (~180 м²) — должен стать по часовой в экранных координатах.
+        ccw = lonlat_ring(t.square(1000, 1000, 30, clockwise=False))
         extra.add_polygon(ccw, height=None)
         # Крошечный мусор 4×4 (площадь 16 < MIN_AREA_UNITS) — должен отсеяться.
         extra.add_polygon(lonlat_ring(t.square(2000, 2000, 4)), height=5)
@@ -141,6 +141,66 @@ class ExtraBuildingsTests(unittest.TestCase):
         xs = [p[0] for p in uses[None][0][0]]
         self.assertGreaterEqual(min(xs), -eb.CLIP_MARGIN)
         self.assertLessEqual(max(xs), 4096 + eb.CLIP_MARGIN)
+
+    def test_skips_building_on_major_road_runway_and_riverbank(self):
+        # Шоссе primary, тоннель метро под домом, ВПП аэропорта и река.
+        def line(pts):
+            out = [(1 << 3) | 1, bu._zigzag(pts[0][0]), bu._zigzag(pts[0][1]),
+                   ((len(pts) - 1) << 3) | 2]
+            cx, cy = pts[0]
+            for px, py in pts[1:]:
+                out += [bu._zigzag(px - cx), bu._zigzag(py - cy)]
+                cx, cy = px, py
+            return out
+
+        body = t.tile(
+            t.layer("transportation", [
+                (2, {"class": "primary"}, line([(0, 1000), (4096, 1000)])),
+                (2, {"class": "transit", "brunnel": "tunnel"}, line([(0, 2000), (4096, 2000)])),
+            ]),
+            t.layer("aeroway", [
+                (3, {"class": "runway"}, bu.encode_polygons([[t.square(200, 2500, 500)]])),
+            ]),
+            t.layer("water", [
+                (3, {"class": "river"}, bu.encode_polygons([[t.square(2500, 2500, 500)]])),
+            ]),
+        )
+        extra = eb.ExtraBuildings()
+        # 1) На проезжей части primary — должен отброситься.
+        extra.add_polygon(lonlat_ring(t.square(500, 980, 40)), height=4)
+        # 2) Над тоннелем метро — разрешён!
+        extra.add_polygon(lonlat_ring(t.square(500, 1980, 40)), height=9)
+        # 3) На ВПП — должен отброситься.
+        extra.add_polygon(lonlat_ring(t.square(300, 2600, 40)), height=4)
+        # 4) Свешивается углом в реку (центр на берегу) — должен отброситься.
+        extra.add_polygon(lonlat_ring(t.square(2470, 2600, 50)), height=4)
+
+        merged = extra.merge_tile(body, 10954, 6104)
+        self.assertEqual(extra.skipped_road, 1)
+        self.assertEqual(extra.skipped_aeroway, 1)
+        self.assertEqual(extra.skipped_water, 1)
+        self.assertEqual(extra.buildings_added, 1)
+        uses, lay = t.buildings_of(merged)
+        self.assertEqual(len(uses[None]), 1)
+        self.assertEqual(lay.props(lay.decoded()[0])["render_height"], 9)
+
+    def test_infers_height_from_footprint_when_missing(self):
+        body = t.tile(t.layer("place", []))
+        extra = eb.ExtraBuildings()
+        # Гараж (~20 м² = 10×10 ед.) → 3 м
+        extra.add_polygon(lonlat_ring(t.square(200, 200, 10)), height=None)
+        # Частный дом (~180 м² = 30×30 ед.) → 4 м
+        extra.add_polygon(lonlat_ring(t.square(600, 200, 30)), height=None)
+        # Вытянутая пятиэтажка (~1440 м² = 240×30 ед., аспект 8) → 15 м
+        extra.add_polygon(lonlat_ring([(1000, 200), (1240, 200), (1240, 230), (1000, 230)]), height=None)
+        # Крупный склад (~2880 м² = 120×120 ед., аспект 1) → 8 м
+        extra.add_polygon(lonlat_ring(t.square(2000, 200, 120)), height=None)
+
+        merged = extra.merge_tile(body, 10954, 6104)
+        self.assertEqual(extra.buildings_added, 4)
+        _, lay = t.buildings_of(merged)
+        heights = sorted(lay.props(f)["render_height"] for f in lay.decoded())
+        self.assertEqual(heights, [3, 4, 8, 15])
 
 
 if __name__ == "__main__":

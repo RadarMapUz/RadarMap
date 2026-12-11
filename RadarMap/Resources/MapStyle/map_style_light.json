@@ -10908,10 +10908,46 @@
       3,
       "#ffffff",
       4,
-      "#ffffff",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
       5,
-      "#ffffff",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ],
      16,
      [
@@ -10928,10 +10964,46 @@
       3,
       "#d2d6dd",
       4,
-      "#d2d6dd",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
       5,
-      "#d2d6dd",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ]
     ],
     "line-width": [
@@ -11065,10 +11137,46 @@
       3,
       "#ffffff",
       4,
-      "#ffffff",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
       5,
-      "#ffffff",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ],
      16,
      [
@@ -11085,10 +11193,46 @@
       3,
       "#d2d6dd",
       4,
-      "#d2d6dd",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
       5,
-      "#d2d6dd",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ]
     ],
     "line-width": [
@@ -12101,9 +12245,33 @@
       "zoom"
      ],
      15.5,
-     0.7,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "double"
+       ],
+       true
+      ],
+      0.45,
+      0.7
+     ],
      20,
-     3.5
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "double"
+       ],
+       true
+      ],
+      2.2,
+      3.5
+     ]
     ]
    },
    "source": "radar",
@@ -12254,6 +12422,10 @@
      "lane-through_right",
      9,
      "lane-left_right",
+     10,
+     "lane-left_uturn",
+     11,
+     "lane-bus_a",
      ""
     ],
     "icon-pitch-alignment": "map",
@@ -12895,10 +13067,46 @@
       3,
       "#ffffff",
       4,
-      "#ffffff",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
       5,
-      "#ffffff",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ],
      16,
      [
@@ -12915,10 +13123,46 @@
       3,
       "#d2d6dd",
       4,
-      "#d2d6dd",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
       5,
-      "#d2d6dd",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ]
     ],
     "line-width": [
@@ -13307,10 +13551,46 @@
       3,
       "#ffffff",
       4,
-      "#ffffff",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
       5,
-      "#ffffff",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ],
      16,
      [
@@ -13327,10 +13607,46 @@
       3,
       "#d2d6dd",
       4,
-      "#d2d6dd",
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
       5,
-      "#d2d6dd",
-      "#ffffff"
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#d2d6dd"
+      ],
+      [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "unpaved"
+        ],
+        true
+       ],
+       "#e6dfd1",
+       "#ffffff"
+      ]
      ]
     ],
     "line-width": [
@@ -13617,9 +13933,33 @@
       "zoom"
      ],
      15.5,
-     0.7,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "double"
+       ],
+       true
+      ],
+      0.45,
+      0.7
+     ],
      20,
-     3.5
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "double"
+       ],
+       true
+      ],
+      2.2,
+      3.5
+     ]
     ]
    },
    "source": "radar",

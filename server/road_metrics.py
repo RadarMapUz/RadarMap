@@ -1315,7 +1315,7 @@ def measure(tiles_dir, islands_path=None, bbox=None):
             for polygon in polygons:
                 islands.append([tuple(p[:2]) for p in polygon[0]])
 
-    median_examples = []
+    median_asphalt_examples = []
     # Пунктир эстакады над перекрёстком законен: он на другом уровне.
     bridges = SegmentIndex([part for g, parts, props in layers.get("roads", [])
                             if g == 2 and props.get("bridge") for part in parts])
@@ -1342,7 +1342,7 @@ def measure(tiles_dir, islands_path=None, bbox=None):
         "arrows_after_stop": round(1000 * arrows_after_stop(arrows, stops), 1),
         "dashes_in_junction": round(in_junction, 1),
         "dashes_on_zebra": round(on_zebra, 1),
-        "medians_on_asphalt": round(100 * medians_on_asphalt(medians, open_areas, median_examples), 2),
+        "medians_on_asphalt": round(100 * medians_on_asphalt(medians, open_areas, median_asphalt_examples), 2),
         "dashes_through_medians": round(through_medians, 1),
         "zebra_overhang": round(100 * zebra_overhang, 2),
         "junction_bloat": round(100 * bloated / len(junction_all), 2) if junction_all else 0.0,
@@ -1366,6 +1366,7 @@ def measure(tiles_dir, islands_path=None, bbox=None):
         "kerb_inside_junction": round(contour["kerb_inside"], 1),
         "medians_in_junction": round(median_inside, 1),
         "_median_inside_examples": median_examples[:30],
+        "_median_asphalt_examples": median_asphalt_examples[:30],
         "medians_through_zebras": zebra_medians,
         "_zebra_median_examples": zebra_median_examples[:30],
         "junction_notches": round(notches, 2),

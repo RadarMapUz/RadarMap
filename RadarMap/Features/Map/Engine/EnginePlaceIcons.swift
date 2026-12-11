@@ -20,6 +20,9 @@ import UIKit
 enum EnginePlaceIcons {
     // nonisolated: имена читает сборка стиля (EngineModernStyle) вне main.
     nonisolated static let fuel = PoiClassIcons.iconName("fuel")
+    nonisolated static let cng = PoiClassIcons.iconName("cng")
+    nonisolated static let lpg = PoiClassIcons.iconName("lpg")
+    nonisolated static let charging = PoiClassIcons.iconName("charging")
     nonisolated static let parking = PoiClassIcons.iconName("parking")
 
     /// Значки дороги и маршрута из набора — под прежними именами стиля
@@ -72,6 +75,14 @@ enum EnginePlaceIcons {
             }
             out.append((PoiClassIcons.iconName(icon), image))
         }
+        for line in MetroLines.Line.allCases {
+            guard let image = PlaceIconArt.metroIcon(barColor: line.barRGB(daylight: daylight),
+                                                     daylight: daylight) else {
+                Log.app.error("значок линии метро \(line.rawValue, privacy: .public) не нарисован")
+                continue
+            }
+            out.append((line.iconName, image))
+        }
         for item in roadIcons {
             guard let image = PlaceIconArt.icon(item.icon, daylight: daylight) else {
                 Log.app.error("значок дороги \(item.icon, privacy: .public) не нарисован: нет в наборе")
@@ -84,7 +95,8 @@ enum EnginePlaceIcons {
 
     /// Имена, что регистрирует `images` (EngineCameraMarkersTests и проверки стиля).
     static var imageNames: [String] {
-        PoiClassIcons.imageNames + roadIcons.map(\.name) + RoadSignArt.ownNames.values.sorted()
+        PoiClassIcons.imageNames + MetroLines.Line.allCases.map(\.iconName)
+            + roadIcons.map(\.name) + RoadSignArt.ownNames.values.sorted()
     }
 
     /// Набор одной темы на процесс: на смене темы заменяется, а не копится.

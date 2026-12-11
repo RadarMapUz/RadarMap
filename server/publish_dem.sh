@@ -44,7 +44,20 @@ for key, meta in payload["tiles"].items():
 print(f"    сборка цела: {len(listed)} тайлов {ext}")
 EOF
 
-free=$(ssh -o BatchMode=yes "$HOST" "df -i --output=iavail / | tail -1" | tr -d ' ')
+# Зумы, рамку и кодировку приложение берёт из вшитого стиля, а не из индекса.
+python3 - "$OUT" "$(cd "$(dirname "$0")" && pwd)" <<'EOF'
+import json, os, sys
+here = sys.argv[2]
+sys.path[:0] = [here, os.path.join(here, "omt")]
+import build_dem, make_style
+payload = json.load(open(os.path.join(sys.argv[1], "dem_index_payload.json")))
+diff = build_dem.style_mismatch(payload, make_style.relief_source(""))
+if diff:
+    sys.exit("сборка не совпадает со стилем приложения (make_style.RELIEF_*): " + "; ".join(diff))
+print("    зумы, рамка и кодировка совпадают со стилем")
+EOF
+
+free=$(ssh -o BatchMode=yes "$HOST" "df -i --output=iavail '$WEBROOT' | tail -1" | tr -d ' ')
 [ "$free" -ge "$MIN_FREE_INODES" ] || { echo "на сервере свободно $free inode (< $MIN_FREE_INODES) — публикация остановлена"; exit 1; }
 
 echo "→ подпись индекса"

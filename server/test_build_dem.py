@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import struct
+import sys
 import tempfile
 import unittest
 import zlib
@@ -213,6 +214,30 @@ class BuildTests(unittest.TestCase):
             write_source(src, encode=mapbox_encode)
             with self.assertRaises(SystemExit):
                 bd.build(src, out, 7, TINY, 5, 7)
+
+    def test_deep_bathymetry_and_void_spikes_pass(self):
+        # Дно Каспия в тайлах z5–z6 и провалы-пустоты SRTM до −2690 м — в реальных данных (замер 11.12).
+        def deep(lon, lat):
+            return -2600.0 if abs(lon - 70.0) < 0.05 and abs(lat - 41.45) < 0.05 else mountain(lon, lat)
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as out:
+            write_source(src, height=deep)
+            payload, _, _ = bd.build(src, out, 7, TINY, 5, 7)
+            self.assertLess(payload["elevation"][0], -500)
+
+    def test_index_must_match_the_app_style(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "omt"))
+        import make_style
+        source = make_style.relief_source("")
+        full = {"minzoom": bd.MIN_ZOOM, "maxzoom": bd.MAX_ZOOM, "bounds": list(bd.BBOX),
+                "encoding": bd.ENCODING, "tileSize": bd.TILE_SIZE}
+        self.assertEqual(bd.style_mismatch(full, source), [])
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as out:
+            write_source(src)
+            payload, _, _ = bd.build(src, out, 7, TINY, 5, 7)
+        diff = bd.style_mismatch(payload, source)
+        self.assertTrue(any(d.startswith("maxzoom") for d in diff), diff)
+        self.assertTrue(any(d.startswith("bounds") for d in diff), diff)
+        self.assertTrue(bd.style_mismatch(dict(full, encoding="mapbox"), source))
 
     def test_flat_source_is_refused(self):
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as out:

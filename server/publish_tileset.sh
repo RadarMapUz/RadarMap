@@ -63,7 +63,14 @@ open_signed omt_index.json "$WORK/omt_payload.json"
 # набора «dem», и приложение рисует карту без рельефа, как раньше.
 DEM=0
 DEM_SET=()
-if ssh "$HOST" "test -f '$WEBROOT/dem_index.json'"; then
+# Ответ сервера — ровно yes/no: сбой ssh (код 255) не должен читаться как
+# «рельефа нет» и молча выкидывать набор из выпуска.
+HAS_DEM=$(ssh "$HOST" "if [ -f '$WEBROOT/dem_index.json' ]; then echo yes; else echo no; fi") || HAS_DEM=""
+case "$HAS_DEM" in
+    yes|no) ;;
+    *) echo "не удалось узнать, есть ли рельеф на сервере («$HAS_DEM») — выпуск остановлен"; exit 1 ;;
+esac
+if [ "$HAS_DEM" = yes ]; then
     open_signed dem_index.json "$WORK/dem_payload.json"
     DEM_SPEC=$(python3 -c "import json,sys;p=json.load(open(sys.argv[1]));print(f\"{p['ext']}:{p['bucketZoom']}\")" "$WORK/dem_payload.json")
     DEM_SET=("dem=$WORK/dem_payload.json:dem:$DEM_SPEC")

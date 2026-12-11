@@ -115,7 +115,10 @@ def encode_geometry(kind, shapes):
                 out.extend([zigzag(x - cx), zigzag(y - cy)])
                 cx, cy = x, y
             continue
-        ring = list(points)
+        ring = []
+        for pt in points:
+            if not ring or ring[-1] != pt:
+                ring.append(pt)
         if kind == POLYGON:
             # Замыкание — командой ClosePath, а не повтором первой точки:
             # лишняя вершина в кольце для читателя ошибка формата.

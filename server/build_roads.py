@@ -41,10 +41,12 @@
                           --tiles /opt/radarmap/work/roads_tiles
 """
 import argparse
+import gzip
 import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from collections import Counter, OrderedDict, defaultdict
@@ -117,6 +119,13 @@ FLAG_LINK = 1 << 11
 # поверх нижнего вместе с разметкой. Только у мостов — уровень +1 и так любой
 # мост. Телефон по формату дорог бит не читает (маски & 1…& 8 и полосы).
 FLAG_LEVEL_UP = 1 << 12
+# Грунтовая / гравийная / неасфальтированная дорога (OSM surface=unpaved/ground/gravel…).
+# Телефон по формату v1/v2 бит не читает; стиль MVT рисует тёплый оттенок и без разметки.
+FLAG_UNPAVED = 1 << 13
+UNPAVED_SURFACES = frozenset({
+    "unpaved", "ground", "dirt", "gravel", "fine_gravel", "sand", "earth",
+    "compacted", "mud", "grass", "pebblestone", "rock", "clay", "woodchips",
+})
 
 # Своя дорога короче этого — не дорога, а дрожь мыши.
 MIN_DRAWN_METERS = 20.0
@@ -128,8 +137,9 @@ MAX_DRAWN_VERTICES = 200
 MAX_DRAWN_SEGMENT_METERS = 2000.0
 # Биты ХАРАКТЕРА линии. Только они участвуют в склейке и сведении проезжих:
 # две половины одной улицы, у которых в OSM разное число полос, — по-прежнему
-# одна улица, и разойтись они не должны из-за поля, которого раньше не было.
-FLAG_TOPO_MASK = FLAG_ONEWAY | FLAG_BRIDGE | FLAG_TUNNEL | FLAG_RING | FLAG_LEVEL_UP
+# одна улица, а съезд (*_link) и грунтовка от основного асфальта отделены.
+FLAG_TOPO_MASK = (FLAG_ONEWAY | FLAG_BRIDGE | FLAG_TUNNEL | FLAG_RING
+                  | FLAG_LEVEL_UP | FLAG_LINK | FLAG_UNPAVED)
 
 # Сколько полос считать, когда OSM молчит (а он молчит у 91 % дорог центра
 # Ташкента: 769 тегов lanes на 8 455 дорог). Числа ПОЛНЫЕ, как в самом теге:
@@ -172,6 +182,44 @@ def topo(flags):
     return flags & FLAG_TOPO_MASK
 
 
+def _parse_positive_int(raw):
+    if raw is None:
+        return None
+    try:
+        value = int(float(str(raw).split(";")[0].strip()))
+    except (TypeError, ValueError):
+        return None
+    return value if 1 <= value <= MAX_LANES else None
+
+
+def is_oneway(properties):
+    """Односторонняя ли дорога по OSM: явный тег или подразумевается классом.
+
+    По спецификации OSM junction=roundabout/circular и highway=motorway
+    односторонние по умолчанию, если явно не указано oneway=no.
+    """
+    oneway = properties.get("oneway")
+    if oneway in ("yes", "1", "true", "-1"):
+        return True
+    if oneway in ("no", "0", "false"):
+        return False
+    return (properties.get("junction") in ("roundabout", "circular")
+            or properties.get("highway") == "motorway")
+
+
+def _lanes_from_directions(properties, oneway):
+    """Число полос из lanes:forward / lanes:backward, если общего тега lanes нет."""
+    fwd = _parse_positive_int(properties.get("lanes:forward"))
+    bwd = _parse_positive_int(properties.get("lanes:backward"))
+    if oneway:
+        if properties.get("oneway") == "-1":
+            return bwd or fwd
+        return fwd or bwd
+    if fwd is not None and bwd is not None and 1 <= fwd + bwd <= MAX_LANES:
+        return fwd + bwd
+    return None
+
+
 def tagged_lanes(properties):
     """Сказал ли OSM про полосы что-то правдоподобное.
 
@@ -179,14 +227,9 @@ def tagged_lanes(properties):
     измеренной, он делает её ошибочно размеченной. Панель обязана предложить
     такую дорогу к правке наравне с молчащей.
     """
-    raw = properties.get("lanes")
-    if raw is None:
-        return False
-    try:
-        value = int(float(str(raw).split(";")[0].strip()))
-    except (TypeError, ValueError):
-        return False
-    return 1 <= value <= MAX_LANES
+    if _parse_positive_int(properties.get("lanes")) is not None:
+        return True
+    return _lanes_from_directions(properties, is_oneway(properties)) is not None
 
 
 def lanes_from_turns(properties):
@@ -196,18 +239,30 @@ def lanes_from_turns(properties):
     число полос. Без этого полосы ленты брались по классу или угадывались по
     соседям (lane_inference), а ряд стрелок — по turn:lanes: на снимке
     владельца (23.10.2026) три линии делили ленту на четыре полосы, а стрелок
-    было две-три, и они ложились на линии. У двусторонней ленты turn:lanes
-    описывает одно направление, а lanes — оба: не трогаем.
+    было две-три, и они ложились на линии. У двусторонней ленты берём сумму
+    turn:lanes:forward + turn:lanes:backward, только если заданы ОБА направления.
     """
-    raw = properties.get("turn:lanes")
-    if not raw or properties.get("lanes") is not None:
+    if properties.get("lanes") is not None:
         return properties
-    if properties.get("oneway") not in ("yes", "1", "true", "-1"):
-        return properties
-    count = len(str(raw).split("|"))
-    if not 1 <= count <= MAX_LANES:
-        return properties
-    return dict(properties, lanes=str(count))
+    if is_oneway(properties):
+        if properties.get("oneway") == "-1":
+            raw = properties.get("turn:lanes") or properties.get("turn:lanes:backward")
+        else:
+            raw = properties.get("turn:lanes") or properties.get("turn:lanes:forward")
+        if not raw:
+            return properties
+        count = len(str(raw).split("|"))
+        if not 1 <= count <= MAX_LANES:
+            return properties
+        return dict(properties, lanes=str(count))
+    raw_fwd = properties.get("turn:lanes:forward")
+    raw_bwd = properties.get("turn:lanes:backward")
+    if raw_fwd and raw_bwd and properties.get("lanes:forward") is None and properties.get("lanes:backward") is None:
+        cf = len(str(raw_fwd).split("|"))
+        cb = len(str(raw_bwd).split("|"))
+        if 1 <= cf <= MAX_LANES and 1 <= cb <= MAX_LANES and cf + cb <= MAX_LANES:
+            return dict(properties, **{"lanes": str(cf + cb), "lanes:forward": str(cf), "lanes:backward": str(cb)})
+    return properties
 
 
 def road_lanes(properties, code, oneway):
@@ -216,18 +271,11 @@ def road_lanes(properties, code, oneway):
     Тег бывает списком через точку с запятой («2;3» на участке с карманом) —
     берём первое число, а не падаем: дорога важнее точности на полполосы.
     """
-    raw = properties.get("lanes")
-    if raw is not None:
-        try:
-            value = int(float(str(raw).split(";")[0].strip()))
-        except (TypeError, ValueError):
-            value = 0
-        # Тег принимается, только если он вообще правдоподобен. 99 — это не
-        # «очень широкая дорога», это мусор, и подтягивать его к потолку
-        # класса значило бы выдумать данные из опечатки. Мусор — то же, что
-        # молчание: считаем по классу.
-        if 1 <= value <= MAX_LANES:
-            return clamp_lanes(code, value)
+    value = _parse_positive_int(properties.get("lanes"))
+    if value is None:
+        value = _lanes_from_directions(properties, oneway)
+    if value is not None:
+        return clamp_lanes(code, value)
     single, both = DEFAULT_LANES.get(code, (1, 2))
     return clamp_lanes(code, single if oneway else both)
 
@@ -277,7 +325,8 @@ NAMED_MAX_CLASS = 5
 # толщины разметки. Замерено и по весу: тайлы прибавляют 8 %, а не 40, как
 # я боялся — лишние вершины на прямой кодируются дельтами почти в ноль.
 SIMPLIFY_METERS = 1.0
-SCALE = 1e5   # 1e-5° ≈ 1,1 м
+SCALE = 1e5   # 1e-5° ≈ 1,1 м (контракт JSON v1/v2)
+MVT_SURFACE_SCALE = 1_000_000   # 1e-6° ≈ 0,11 м (высокая точность полотна для MVT z15)
 
 # Тайл 0.2° ≈ 22 км. Было 0.5° (55 км), и это оказалось главной статьёй
 # расхода на телефоне: схема показывает МАКСИМУМ 700 метров, а чтобы нарисовать
@@ -426,10 +475,14 @@ def merge_ways(roads):
             continue
         used[index] = True
         chain = list(points)
-        # Полос у склеенной улицы — максимум по участкам. Не среднее: ширина
-        # рисуется одна на всю линию, и занизить её значит провести асфальт
-        # уже перекрёстка, к которому улица расширялась.
-        chain_lanes = lanes_of(flags)
+        # Раздельно отслеживаем подтверждённые (FLAG_LANES_TAGGED) и дефолтные полосы:
+        # 1) Два куска с РАЗНЫМИ явными тегами lanes (напр. 3 → 4 карман поворота) НЕ
+        #    сливаются, чтобы не стирать поворотные карманы и не ломать turn:lanes.
+        # 2) Явный тег на одном куске побеждает дефолт класса на соседнем независимо от
+        #    порядка сегментов (не фабрикует «6 TAGGED» из «4 TAGGED + 6 default»).
+        tagged_lanes_val = lanes_of(flags) if (flags & FLAG_LANES_TAGGED) else 0
+        untagged_max = lanes_of(flags) if not (flags & FLAG_LANES_TAGGED) else 0
+        chain_flags = flags
         one_way = bool(flags & FLAG_ONEWAY)
 
         def step(node, forward):
@@ -438,15 +491,17 @@ def merge_ways(roads):
             # Имя — часть характера линии. Две улицы, сходящиеся в узле
             # степени два, склеивать нельзя: получилась бы «улица», у которой
             # два названия, и подпись под курсором врала бы на половине пути.
-            # Сравниваем ТОЛЬКО биты характера. Полосы в старших битах —
-            # свойство участка, а не линии: улица, у которой перед
-            # перекрёстком добавили карман, не перестаёт быть одной улицей, а
-            # сравнение всего поля разорвало бы её надвое ровно там, где в OSM
-            # проставлен тег lanes.
+            # Сравниваем биты характера, плюс не склеиваем два разных явных тега lanes.
             def suits(j):
-                return (not used[j] and roads[j][0] == code
-                        and topo(roads[j][1]) == topo(flags)
-                        and roads[j][3] == name)
+                if (used[j] or roads[j][0] != code
+                        or topo(roads[j][1]) != topo(flags)
+                        or roads[j][3] != name):
+                    return False
+                other_flags = roads[j][1]
+                if tagged_lanes_val and (other_flags & FLAG_LANES_TAGGED):
+                    if lanes_of(other_flags) != tagged_lanes_val:
+                        return False
+                return True
             same = [j for j in (starts if forward else ends)[node] if suits(j)]
             back = [] if one_way else [
                 j for j in (ends if forward else starts)[node] if suits(j)]
@@ -467,13 +522,23 @@ def merge_ways(roads):
                 return None
             return found
 
+        def absorb(other_flags):
+            nonlocal tagged_lanes_val, untagged_max, chain_flags
+            if other_flags & FLAG_LANES_TAGGED:
+                tagged_lanes_val = max(tagged_lanes_val, lanes_of(other_flags))
+                chain_flags |= FLAG_LANES_TAGGED
+            else:
+                untagged_max = max(untagged_max, lanes_of(other_flags))
+            if other_flags & FLAG_HAND_DRAWN:
+                chain_flags |= FLAG_HAND_DRAWN
+
         while True:
             found = step(_node(chain[-1]), True)
             if not found:
                 break
             j, reverse = found
             used[j] = True
-            chain_lanes = max(chain_lanes, lanes_of(roads[j][1]))
+            absorb(roads[j][1])
             tail = list(reversed(roads[j][2])) if reverse else roads[j][2]
             chain.extend(tail[1:])
         while not one_way:
@@ -482,10 +547,11 @@ def merge_ways(roads):
                 break
             j, reverse = found
             used[j] = True
-            chain_lanes = max(chain_lanes, lanes_of(roads[j][1]))
+            absorb(roads[j][1])
             head = roads[j][2] if reverse else list(reversed(roads[j][2]))
             chain = head[:-1] + chain
-        out.append((code, with_lanes(flags, chain_lanes), chain, name))
+        final_lanes = tagged_lanes_val if tagged_lanes_val else untagged_max
+        out.append((code, with_lanes(chain_flags, final_lanes), chain, name))
     return out
 
 
@@ -953,12 +1019,12 @@ def simplify(points, tolerance_deg):
     return [p for p, k in zip(points, keep) if k]
 
 
-def encode(points):
-    """Первая точка абсолютная, дальше дельты — всё в целых 1e-5°."""
+def encode(points, scale=SCALE):
+    """Первая точка абсолютная, дальше дельты — в целых единицах `scale` (по умолчанию 1e-5°)."""
     out = []
     previous_lat = previous_lon = None
     for lon, lat in points:   # GeoJSON: [lon, lat]
-        ilat, ilon = round(lat * SCALE), round(lon * SCALE)
+        ilat, ilon = round(lat * scale), round(lon * scale)
         if previous_lat is None:
             out.extend((ilat, ilon))
         else:
@@ -989,8 +1055,7 @@ def flags_of(properties, points=None, code=None):
         flags |= FLAG_RING
     elif points and len(points) > 3 and points[0] == points[-1]:
         flags |= FLAG_RING
-    oneway = properties.get("oneway")
-    if oneway in ("yes", "1", "true", "-1"):
+    if is_oneway(properties):
         flags |= FLAG_ONEWAY
     if properties.get("bridge") not in (None, "no"):
         flags |= FLAG_BRIDGE
@@ -1000,6 +1065,9 @@ def flags_of(properties, points=None, code=None):
         flags |= FLAG_TUNNEL
     if str(properties.get("highway", "")).endswith("_link"):
         flags |= FLAG_LINK
+    surface = str(properties.get("surface", "")).strip().lower()
+    if surface in UNPAVED_SURFACES:
+        flags |= FLAG_UNPAVED
     if code is not None:
         lanes = road_lanes(properties, code, bool(flags & FLAG_ONEWAY))
         if flags & FLAG_LINK and not tagged_lanes(properties):
@@ -1939,17 +2007,34 @@ def collect(source_path):
             # либо оно не нужно ни для подписи под курсором, ни для склейки, а
             # весит столько же, сколько у проспекта.
             name = properties.get("name", "") if code <= NAMED_MAX_CLASS else ""
-            if properties.get("lanes") is not None:
+            if tagged_lanes(properties):
                 lanes_tagged += 1
-            turns = parse_turn_lanes(properties.get("turn:lanes"))
             properties = lanes_from_turns(properties)
-            if turns:
-                # Стрелки стоят ПЕРЕД перекрёстком, а не в нём: решение о
-                # полосе принимают на подъезде. Отступаем от конца пути на
-                # длину стоп-линии с запасом.
-                spot = _step_back(points, ARROW_SETBACK_METERS)
-                if spot is not None:
-                    arrows.append((spot, turns))
+            oneway = is_oneway(properties)
+            if oneway:
+                if properties.get("oneway") == "-1":
+                    raw_turns = properties.get("turn:lanes") or properties.get("turn:lanes:backward")
+                else:
+                    raw_turns = properties.get("turn:lanes") or properties.get("turn:lanes:forward")
+                turns = parse_turn_lanes(raw_turns)
+                if turns:
+                    spot = _step_back(points, ARROW_SETBACK_METERS)
+                    if spot is not None:
+                        arrows.append((spot, turns, _approach_heading(points)))
+            else:
+                fwd_turns = parse_turn_lanes(properties.get("turn:lanes:forward"))
+                bwd_turns = parse_turn_lanes(properties.get("turn:lanes:backward"))
+                if not fwd_turns and not bwd_turns:
+                    fwd_turns = parse_turn_lanes(properties.get("turn:lanes"))
+                if fwd_turns:
+                    spot = _step_back(points, ARROW_SETBACK_METERS)
+                    if spot is not None:
+                        arrows.append((spot, fwd_turns, _approach_heading(points)))
+                if bwd_turns:
+                    rev = list(reversed(points))
+                    spot = _step_back(rev, ARROW_SETBACK_METERS)
+                    if spot is not None:
+                        arrows.append((spot, bwd_turns, _approach_heading(rev)))
             roads.append((code, flags_of(properties, points, code), points, name))
             osm_id = feature.get("id")
             if isinstance(osm_id, str) and osm_id:
@@ -2004,33 +2089,51 @@ def write_identities(identities, target_dir):
 # canvas, и в WebGL. Здесь она считается один раз.
 
 
+def _approach_heading(points):
+    """Азимут подхода в конце ломаной (градусы по часовой от севера)."""
+    if len(points) < 2:
+        return 0.0
+    end = points[-1]
+    for prev in reversed(points[:-1]):
+        if meters_between(prev, end) >= 1.0:
+            scale = math.cos(math.radians(end[1])) or 1.0
+            return math.degrees(math.atan2((end[0] - prev[0]) * scale, end[1] - prev[1])) % 360.0
+    prev = points[-2]
+    scale = math.cos(math.radians(end[1])) or 1.0
+    return math.degrees(math.atan2((end[0] - prev[0]) * scale, end[1] - prev[1])) % 360.0
+
+
 def street_key(road):
     """Что делает два куска одной улицей.
 
     Имя и класс — мало: «Мустакиллик» есть в каждом районе. Ключ только
     группирует кандидатов; решает совпадение концов (см. merge_streets).
 
-    Характер тоже в ключе: односторонняя и встречная ей — РАЗНЫЕ улицы, и
-    склеивать их в одну ленту значило бы нарисовать одну проезжую часть там,
-    где их две.
+    Характер тоже в ключе: односторонняя и встречная ей — РАЗНЫЕ улицы,
+    верхний ярус моста и нижний — разные, а съезд (*_link) не сливается с
+    основным ходом.
     """
     code, flags = road[0], road[1]
     name = road[3] if len(road) > 3 else ""
     return (code, name,
             bool(flags & FLAG_ONEWAY),
             bool(flags & FLAG_BRIDGE),
-            bool(flags & FLAG_TUNNEL))
+            bool(flags & FLAG_TUNNEL),
+            bool(flags & FLAG_LEVEL_UP),
+            bool(flags & FLAG_LINK))
 
 
-def street_width(pieces):
+def street_width(pieces, explicit_widths=None):
     """Одна ширина на улицу.
 
-    Явный тег побеждает вывод по соседям, а тот — классовую оценку.
-    Внутри выбранного источника берётся НАИБОЛЬШАЯ ширина:
-    проспект не сужается на треть посреди квартала. Замерено на живом кадре —
-    у всех восьми улиц центра в одном кадре по две-три разные ширины, и
-    рисовались они пятнадцатью кусками встык.
+    Явный тег ширины (`width`) побеждает тег полос, тег полос — вывод по
+    соседям, а тот — классовую оценку. Внутри выбранного источника берётся
+    НАИБОЛЬШАЯ ширина: проспект не сужается на треть посреди квартала.
     """
+    if explicit_widths:
+        measured = [explicit_widths[id(p)] for p in pieces if id(p) in explicit_widths]
+        if measured:
+            return min(MAX_WIDTH_METERS, max(measured))
     tagged = [p for p in pieces if p[1] & FLAG_LANES_TAGGED and lanes_of(p[1])]
     inferred = [p for p in pieces if p[1] & FLAG_LANES_INFERRED and lanes_of(p[1])]
     source = tagged or inferred or pieces
@@ -2084,16 +2187,19 @@ def heal_gap_names(roads):
     return out, healed
 
 
-def apply_lane_inference(roads):
+def apply_lane_inference(roads, explicit_widths=None):
     """Дороги с угаданными полосами там, где тега нет. (дороги, сколько угадано).
 
     Нарисованное руками не трогаем: у своей геометрии полосы ставит человек.
+    Явно измеренные в OSM ширины (`width`) передаются в lane_inference, чтобы
+    не угадывать полосы, которые физически не помещаются в дорогу.
     """
     import lane_inference
     guessed = lane_inference.infer_lanes(
         [road for road in roads if not road[1] & FLAG_LINK], lanes_of,
         lambda flags: flags & FLAG_LANES_TAGGED,
-        lambda flags: flags & FLAG_ONEWAY)
+        lambda flags: flags & FLAG_ONEWAY,
+        widths=explicit_widths)
     # Короткая безымянная двусторонняя связка без тега (перемычка у
     # перекрёстка) по классу получала полосы проспекта — 6 полос, 22,5 м —
     # и площадь узла расползалась кляксой (Каратош × Бешёгоч, 05.10.2026).
@@ -2170,7 +2276,7 @@ def _angle_between(a, b):
     return abs((a - b + 180) % 360 - 180)
 
 
-def street_chains(roads):
+def street_chains(roads, explicit_widths=None):
     """То же самое, но вместе с кусками, из которых улица собрана.
 
     Куски нужны перекрёсткам: узел сети живёт на СТЫКЕ кусков, а не на концах
@@ -2186,7 +2292,7 @@ def street_chains(roads):
         groups.setdefault(street_key(road), []).append(road)
 
     streets = []
-    for key in sorted(groups, key=lambda k: (k[0], k[1], k[2], k[3], k[4])):
+    for key in sorted(groups):
         pieces = sorted(groups[key], key=sort_key)
         used = [False] * len(pieces)
         # Кто где кончается — СЛОВАРЁМ, а не перебором.
@@ -2259,7 +2365,7 @@ def street_chains(roads):
                     used[best] = True
                     chain.append(pieces[best])
                     grew = True
-            width = street_width(chain)
+            width = street_width(chain, explicit_widths=explicit_widths)
             streets.append(((key[0], first[1], points, key[1],
                              round(width, 1),
                              any(p[1] & FLAG_LANES_TAGGED for p in chain)),
@@ -3400,14 +3506,18 @@ def point_width(flags):
 # очереди, а не первый — сначала берём то, что уже лежит в OSM.
 POINT_LANE_ARROWS = 6
 
-# Куда можно с полосы. Коды — контракт с клиентом (SketchPoint.LaneTurn).
+# Куда можно с полосы. Коды — контракт с клиентом (SketchPoint.LaneTurn / LaneFocus).
 TURN_NONE, TURN_THROUGH, TURN_LEFT, TURN_RIGHT = 0, 1, 2, 3
 TURN_SLIGHT_LEFT, TURN_SLIGHT_RIGHT, TURN_UTURN = 4, 5, 6
 TURN_THROUGH_LEFT, TURN_THROUGH_RIGHT, TURN_LEFT_RIGHT = 7, 8, 9
+TURN_LEFT_UTURN = 10
+# Разметка 1.23.1 ПДД «А» (выделенная полоса маршрутного транспорта).
+TURN_BUS_A = 11
 
 # Разбор одной полосы из turn:lanes. Значение бывает составным («through;left»),
 # и порядок в нём не гарантирован — сравниваем множествами.
 TURN_SETS = (
+    (frozenset({"left", "reverse"}), TURN_LEFT_UTURN),
     (frozenset({"through", "left"}), TURN_THROUGH_LEFT),
     (frozenset({"through", "right"}), TURN_THROUGH_RIGHT),
     (frozenset({"left", "right"}), TURN_LEFT_RIGHT),
@@ -3474,6 +3584,9 @@ def parse_turn_lanes(value):
 # 48–51, всё ещё в 53 битах double.
 PFLAG_TURN_COUNT_SHIFT = 48
 PFLAG_TURN_COUNT_MASK = 0xF
+# Временный внутренний бит: точка стрелок несёт известный азимут подхода
+# (turn:lanes:forward/backward или lanes.csv). Сбрасывается после snap_points.
+PFLAG_BEARING_HINT = 1 << 52
 
 
 def pack_turns(flags, lanes):
@@ -3893,6 +4006,8 @@ def snap_points(points, roads, meters=POINT_SNAP_METERS):
     snapped, dropped = [], 0
     for kind, flags, geometry in points:
         origin = geometry[0]
+        has_hint = bool(kind == POINT_LANE_ARROWS and (flags & PFLAG_BEARING_HINT))
+        hint_bearing = point_azimuth(flags) if has_hint else None
         best, best_distance, seen = None, meters, set()
         best_bearing, best_width, best_oneway = 0.0, 0.0, False
         for key in _neighbourhood(origin, POINT_GRID_DEGREES):
@@ -3902,11 +4017,23 @@ def snap_points(points, roads, meters=POINT_SNAP_METERS):
                 seen.add(id(road))
                 candidate, bearing = _nearest_segment_on(origin, road[2])
                 distance = meters_between(origin, candidate)
-                if distance < best_distance:
-                    best, best_distance = candidate, distance
-                    best_bearing = bearing
-                    best_width = road_width_meters(road[0], lanes_of(road[1]))
-                    best_oneway = bool(road[1] & FLAG_ONEWAY)
+                if distance >= best_distance:
+                    continue
+                oneway = bool(road[1] & FLAG_ONEWAY)
+                if has_hint:
+                    diff = _angle_between(bearing, hint_bearing)
+                    if oneway:
+                        if diff > 45.0:
+                            continue
+                    else:
+                        if min(diff, 180.0 - diff) > 45.0:
+                            continue
+                        if diff > 90.0:
+                            bearing = (bearing + 180.0) % 360.0
+                best, best_distance = candidate, distance
+                best_bearing = bearing
+                best_width = road_width_meters(road[0], lanes_of(road[1]))
+                best_oneway = oneway
         if best is None:
             dropped += 1
             continue
@@ -3915,8 +4042,8 @@ def snap_points(points, roads, meters=POINT_SNAP_METERS):
         # искать не будет.
         # Азимут и ширину ставим здесь, а всё, что лежит ВЫШЕ них, оставляем
         # как приехало: у стрелок полос там направления, и пересчёт посадки не
-        # имеет права их стереть.
-        above = flags & ~((1 << PFLAG_TURNS_SHIFT) - 1)
+        # имеет права их стереть. Временный бит PFLAG_BEARING_HINT сбрасываем.
+        above = (flags & ~((1 << PFLAG_TURNS_SHIFT) - 1)) & ~PFLAG_BEARING_HINT
         above = (above & ~PFLAG_ONEWAY) | (PFLAG_ONEWAY if best_oneway else 0)
         snapped.append((kind, point_flags(best_bearing, best_width) | above, [best]))
     return snapped, dropped
@@ -4236,11 +4363,13 @@ class Leg(tuple):
     """
 
     def __new__(cls, node, neighbour, width, code=None, link=False, bridge=False, far=None, length=None,
-                piece=None, forward=True, name="", ring=False):
+                piece=None, forward=True, name="", ring=False, tunnel=False, level_up=False):
         leg = super().__new__(cls, (node, neighbour, width))
         leg.code = code
         leg.link = link
         leg.bridge = bridge
+        leg.tunnel = tunnel
+        leg.level_up = level_up
         leg.ring = ring
         # Другой конец куска (ключ узла) и длина куска, м: перемычку между
         # узлами одного перекрёстка видно по ним (cluster_junctions).
@@ -4310,7 +4439,9 @@ def junction_arms(chains):
                                                  bool(street[1] & FLAG_LINK),
                                                  bool(street[1] & FLAG_BRIDGE),
                                                  _node_key(far), length, points, forward, street[3] or "",
-                                                 ring=is_ring))
+                                                 ring=is_ring,
+                                                 tunnel=bool(street[1] & FLAG_TUNNEL),
+                                                 level_up=bool(street[1] & FLAG_LEVEL_UP)))
     # Сколько ног у дальнего конца: подход к соседнему узлу не заходит за
     # середину куска, иначе площади двух узлов ложатся внахлёст (union_outline).
     for legs in arms.values():
@@ -4467,9 +4598,15 @@ def _joins_cluster(legs):
 
 
 def _node_level(legs):
-    """«мост» — все ноги узла на мосту, «земля» — ни одной, None — торец моста."""
-    flags = {bool(getattr(leg, "bridge", False)) for leg in legs}
-    return None if len(flags) > 1 else ("мост" if flags == {True} else "земля")
+    """Уровень узла: «тоннель» / «земля» / «мост» / «ярус2», None — стык уровней."""
+    def _lvl(leg):
+        if getattr(leg, "tunnel", False):
+            return "тоннель"
+        if getattr(leg, "bridge", False):
+            return "ярус2" if getattr(leg, "level_up", False) else "мост"
+        return "земля"
+    levels = {_lvl(leg) for leg in legs}
+    return next(iter(levels)) if len(levels) == 1 else None
 
 
 def _other_levels(one, other):
@@ -6500,9 +6637,7 @@ def _curved_arm_polygon(path_xy, half, end, index, cap_label):
               + [("back", index)])
     if abs(_ring_area(ring)) < 0.5 or _ring_has_self_cross(ring):
         return None
-    if _ring_area(ring) < 0:
-        ring = ring[::-1]
-        labels = labels[::-1]
+    ring, labels = _ccw(ring, labels)
     return ring, labels, clean[-1], tangs[-1]
 
 
@@ -7349,19 +7484,24 @@ def surface_gate(figure):
     return True
 
 
-def stream_surface(roads, target_dir, degrees, handles=64, islands=()):
+def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
+                   hires_path=None, explicit_widths=None):
     """Поверхность — на диск потоком, по тому же закону, что дома.
 
     Контур улицы примерно втрое тяжелее её осевой по вершинам, и держать слой
     списком нельзя: замерено 433 байта на дорогу, а дорог в стране 604 522.
     Склейка при этом всё равно идёт по всей сети — иначе улица разорвётся на
     границе тайла, — но наружу отдаётся только индекс.
+
+    Если задан `hires_path`, параллельно пишется поток полотна с точностью
+    MVT_SURFACE_SCALE (1e-6° ≈ 0,11 м) для MVT z15 — без огрубления до 1,1 м.
     """
     work = os.path.join(target_dir, "_surface")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work, exist_ok=True)
     open_files = OrderedDict()
     keys = set()
+    hires_handle = gzip.open(hires_path, "wt", encoding="utf-8") if hires_path else None
 
     def sink(key):
         handle = open_files.get(key)
@@ -7376,7 +7516,7 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=()):
         return handle
 
     try:
-        chains = street_chains(roads)
+        chains = street_chains(roads, explicit_widths=explicit_widths)
         arms = junction_arms(chains)
 
         def put(figure):
@@ -7386,6 +7526,10 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=()):
             row = json.dumps([kind, flags, encode(ring)], separators=(",", ":"))
             for key in tile_keys_of(ring, degrees):
                 sink(key).write(row + "\n")
+            if hires_handle is not None:
+                hires_flat = encode(ring, MVT_SURFACE_SCALE)
+                if len(hires_flat) >= 4:
+                    hires_handle.write(json.dumps([kind, flags, hires_flat], separators=(",", ":")) + "\n")
 
         for figure in iter_surface(street for street, _chain in chains):
             put(figure)
@@ -7426,6 +7570,8 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=()):
     finally:
         for handle in open_files.values():
             handle.close()
+        if hires_handle is not None:
+            hires_handle.close()
 
     written = flush_streamed(work, keys, target_dir, SET_SURFACE)
     shutil.rmtree(work, ignore_errors=True)
@@ -8267,7 +8413,8 @@ def build_road_surface(roads):
 def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
                 far_points=(), far=None, addresses=None, houses=None,
                 surface=True, places=(), islands=(), venues=None,
-                streets=None, country=None):
+                streets=None, country=None, hires_surface_path=None,
+                explicit_widths=None):
     """Разложить дороги по тайлам и собрать индексы v1 и v2.
 
     Дорога, задевшая несколько тайлов, попадает в каждый целиком: дубль на
@@ -8395,7 +8542,9 @@ def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
     if houses:
         index_v2.update(houses)
     if surface:
-        index_v2.update(stream_surface(roads, target_dir, degrees, islands=islands))
+        index_v2.update(stream_surface(roads, target_dir, degrees, islands=islands,
+                                       hires_path=hires_surface_path,
+                                       explicit_widths=explicit_widths))
     for name, by_key in sorted(tiled.items()):
         for key, items in sorted(by_key.items()):
             if not items:
@@ -8463,6 +8612,356 @@ def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
     return index_v1, index_v2
 
 
+_OSM_WIDTH_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(?:m|м)?\s*$", re.IGNORECASE)
+_OSM_PLACEMENT_RE = re.compile(r"^(left_of|right_of|middle_of):(\d+)$", re.IGNORECASE)
+OSM_WIDTH_MIN_METERS = 2.5
+OSM_WIDTH_MAX_METERS = 45.0
+BUS_LANE_DESIGNATED = frozenset({"designated", "only", "official"})
+
+
+def parse_osm_width(properties):
+    """Ширина проезжей части из явных тегов width:carriageway / width (м) или None."""
+    for key in ("width:carriageway", "width"):
+        raw = properties.get(key)
+        if raw is None:
+            continue
+        match = _OSM_WIDTH_RE.match(str(raw).split(";")[0])
+        if not match:
+            continue
+        value = float(match.group(1).replace(",", "."))
+        if OSM_WIDTH_MIN_METERS <= value <= OSM_WIDTH_MAX_METERS:
+            return round(value, 2)
+    return None
+
+
+def _bus_indices_from_lanes(bus_raw, access_raw=None):
+    """(кортеж 0-индексов полос «А», всего полос в теге) из bus:lanes / psv:lanes."""
+    if not bus_raw:
+        return (), 0
+    parts = [p.strip().lower() for p in str(bus_raw).split("|")]
+    access_parts = ([p.strip().lower() for p in str(access_raw).split("|")]
+                    if access_raw else [])
+    out = []
+    for idx, part in enumerate(parts):
+        tokens = {t.strip() for t in part.split(";") if t.strip()}
+        if tokens & BUS_LANE_DESIGNATED:
+            out.append(idx)
+        elif (idx < len(access_parts) and access_parts[idx] == "no"
+              and ("yes" in tokens or "designated" in tokens)):
+            out.append(idx)
+    return tuple(out), len(parts)
+
+
+def parse_bus_lanes(properties, oneway):
+    """Явные полосы «А» из OSM (никогда не угадываются!).
+
+    Возвращает словарь с ключами из:
+      bus_fwd / bus_bwd     — кортежи 0-индексов слева направо (или -1 для крайней правой)
+      bus_fwd_n / bus_bwd_n — число полос в исходном теге (если задано по полосам)
+    """
+    out = {}
+    rev = oneway and properties.get("oneway") == "-1"
+
+    def extract_dir(suffix):
+        if suffix:
+            bus_raw = (properties.get(f"bus:lanes:{suffix}")
+                       or properties.get(f"psv:lanes:{suffix}"))
+            acc_raw = (properties.get(f"access:lanes:{suffix}")
+                       or properties.get(f"motor_vehicle:lanes:{suffix}"))
+        else:
+            bus_raw = properties.get("bus:lanes") or properties.get("psv:lanes")
+            acc_raw = properties.get("access:lanes") or properties.get("motor_vehicle:lanes")
+        idxs, count = _bus_indices_from_lanes(bus_raw, acc_raw)
+        if idxs:
+            return idxs, count
+        count_key = f"lanes:bus:{suffix}" if suffix else "lanes:bus"
+        cnt = _parse_positive_int(properties.get(count_key))
+        if cnt:
+            return tuple(-k for k in range(1, cnt + 1)), 0
+        return (), 0
+
+    if oneway:
+        suffix = "backward" if rev else "forward"
+        idxs, n = extract_dir("")
+        if not idxs:
+            idxs, n = extract_dir(suffix)
+        if not idxs:
+            bw = str(properties.get("busway") or "").strip().lower()
+            bwr = str(properties.get("busway:right") or "").strip().lower()
+            bwl = str(properties.get("busway:left") or "").strip().lower()
+            if bw == "lane" or bwr == "lane":
+                idxs = (-1,)
+            elif bwl == "lane":
+                idxs = (0,)
+        if idxs:
+            out["bus_fwd"] = idxs
+            if n:
+                out["bus_fwd_n"] = n
+    else:
+        f_idxs, f_n = extract_dir("forward")
+        b_idxs, b_n = extract_dir("backward")
+        bwb = str(properties.get("busway:both") or properties.get("busway") or "").strip().lower()
+        bwr = str(properties.get("busway:right") or "").strip().lower()
+        bwl = str(properties.get("busway:left") or "").strip().lower()
+        if not f_idxs and (bwb == "lane" or bwr == "lane"):
+            f_idxs = (-1,)
+        if not b_idxs and (bwb == "lane" or bwl == "lane"):
+            b_idxs = (-1,)
+        if f_idxs:
+            out["bus_fwd"] = f_idxs
+            if f_n:
+                out["bus_fwd_n"] = f_n
+        if b_idxs:
+            out["bus_bwd"] = b_idxs
+            if b_n:
+                out["bus_bwd_n"] = b_n
+    return out
+
+
+def _solid_dividers_from_change(raw):
+    """Индексы запрещённых для пересечения границ 1..n-1 из change:lanes*."""
+    if not raw:
+        return (), 0
+    parts = [p.strip().lower() for p in str(raw).split("|")]
+    if len(parts) < 2:
+        return (), len(parts)
+    solids = []
+    for d in range(1, len(parts)):
+        left_val, right_val = parts[d - 1], parts[d]
+        if left_val in ("no", "not_right") or right_val in ("no", "not_left"):
+            solids.append(d)
+    return tuple(solids), len(parts)
+
+
+def parse_change_lanes(properties, oneway):
+    """Сплошные разделители полос из явного тега change:lanes*."""
+    out = {}
+    if oneway:
+        rev = properties.get("oneway") == "-1"
+        raw = properties.get("change:lanes") or properties.get(
+            "change:lanes:backward" if rev else "change:lanes:forward")
+        solids, n = _solid_dividers_from_change(raw)
+        if solids:
+            out["solid_fwd"] = solids
+            out["solid_fwd_n"] = n
+    else:
+        sf, fn = _solid_dividers_from_change(properties.get("change:lanes:forward"))
+        sb, bn = _solid_dividers_from_change(properties.get("change:lanes:backward"))
+        if sf:
+            out["solid_fwd"] = sf
+            out["solid_fwd_n"] = fn
+        if sb:
+            out["solid_bwd"] = sb
+            out["solid_bwd_n"] = bn
+    return out
+
+
+def parse_placement(properties, oneway):
+    """Сдвиг оси проезжей части из placement=transition / left_of:N / right_of:N / middle_of:N."""
+    raw = properties.get("placement")
+    if not raw and oneway:
+        raw = properties.get("placement:backward" if properties.get("oneway") == "-1" else "placement:forward")
+    if not raw:
+        return {}
+    text = str(raw).strip().lower()
+    if text == "transition":
+        return {"transition": True}
+    match = _OSM_PLACEMENT_RE.match(text)
+    if not match:
+        return {}
+    kind, num = match.group(1), int(match.group(2))
+    if not 1 <= num <= MAX_LANES:
+        return {}
+    if kind == "left_of":
+        slot = float(num - 1)
+    elif kind == "right_of":
+        slot = float(num)
+    else:
+        slot = num - 0.5
+    return {"placement_slot": slot}
+
+
+def extract_road_meta(properties):
+    """Собрать все доп. свойства разметки/геометрии OSM-дороги или None, если их нет."""
+    oneway = is_oneway(properties)
+    meta = {}
+    width = parse_osm_width(properties)
+    if width is not None:
+        meta["width"] = width
+    if not oneway:
+        fwd = _parse_positive_int(properties.get("lanes:forward"))
+        bwd = _parse_positive_int(properties.get("lanes:backward"))
+        if fwd is not None and bwd is not None and 1 <= fwd + bwd <= MAX_LANES:
+            meta["fwd"] = fwd
+            meta["bwd"] = bwd
+    meta.update(parse_bus_lanes(properties, oneway))
+    meta.update(parse_change_lanes(properties, oneway))
+    meta.update(parse_placement(properties, oneway))
+    return meta or None
+
+
+def collect_road_meta(source_path):
+    """Прочитать доп. теги дорог из geojsonl → [(code, flags, points, meta)]."""
+    if not source_path or not os.path.exists(source_path):
+        return []
+    out = []
+    with open(source_path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.lstrip("\x1e").strip()
+            if not line:
+                continue
+            try:
+                feature = json.loads(line)
+            except ValueError:
+                continue
+            properties = feature.get("properties") or {}
+            code = CLASS_CODES.get(properties.get("highway"))
+            if code is None:
+                continue
+            meta = extract_road_meta(properties)
+            if not meta:
+                continue
+            geometry = feature.get("geometry") or {}
+            if geometry.get("type") != "LineString":
+                continue
+            points = geometry.get("coordinates") or []
+            if len(points) < 2:
+                continue
+            points = oriented([(float(p[0]), float(p[1])) for p in points], properties)
+            out.append((code, flags_of(properties, points, code), points, meta))
+    return out
+
+
+def match_road_meta(roads, raw_meta):
+    """Привязать доп. теги сырых ways к кускам после generalise → {id(road): meta}."""
+    if not raw_meta or not roads:
+        return {}
+    cell = 0.001  # ~100 м
+    grid = defaultdict(list)
+    for idx, (code, flags, points, meta) in enumerate(raw_meta):
+        level = flags & (FLAG_BRIDGE | FLAG_TUNNEL | FLAG_LEVEL_UP)
+        oneway = bool(flags & FLAG_ONEWAY)
+        for a, b in zip(points, points[1:]):
+            bearing = _heading(a, b)
+            entry = (idx, code, level, oneway, a, b, bearing, meta)
+            x0, x1 = sorted((a[0], b[0]))
+            y0, y1 = sorted((a[1], b[1]))
+            for gx in range(int(x0 / cell), int(x1 / cell) + 1):
+                for gy in range(int(y0 / cell), int(y1 / cell) + 1):
+                    grid[(gx, gy)].append(entry)
+    matched = {}
+    for road in roads:
+        code, flags, points = road[0], road[1], road[2]
+        if len(points) < 2:
+            continue
+        mid = _midpoint(points)
+        level = flags & (FLAG_BRIDGE | FLAG_TUNNEL | FLAG_LEVEL_UP)
+        oneway = bool(flags & FLAG_ONEWAY)
+        # Локальное направление куска в середине
+        _, r_bearing = _nearest_segment_on(mid, points)
+        cx, cy = int(mid[0] / cell), int(mid[1] / cell)
+        best = None
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for _idx, mcode, mlevel, mow, a, b, mbearing, meta in grid.get((gx, gy), ()):
+                    if mcode != code or mlevel != level or mow != oneway:
+                        continue
+                    diff = _angle_between(r_bearing, mbearing)
+                    if oneway:
+                        if diff > 25.0:
+                            continue
+                        flipped = False
+                    else:
+                        if min(diff, 180.0 - diff) > 25.0:
+                            continue
+                        flipped = diff > 90.0
+                    cand, _ = _nearest_segment_on(mid, [a, b])
+                    dist = meters_between(mid, cand)
+                    if dist <= 6.0 and (best is None or dist < best[0]):
+                        best = (dist, meta, flipped)
+        if best is not None:
+            meta = dict(best[1])
+            if best[2] and not oneway:
+                # Если merge_ways развернул двустороннюю дорогу, меняем forward/backward местами!
+                swapped = dict(meta)
+                if "fwd" in meta or "bwd" in meta:
+                    swapped["fwd"], swapped["bwd"] = meta.get("bwd"), meta.get("fwd")
+                for base in ("bus", "solid"):
+                    f_key, b_key = f"{base}_fwd", f"{base}_bwd"
+                    fn_key, bn_key = f"{base}_fwd_n", f"{base}_bwd_n"
+                    swapped.pop(f_key, None); swapped.pop(b_key, None)
+                    swapped.pop(fn_key, None); swapped.pop(bn_key, None)
+                    if b_key in meta:
+                        swapped[f_key] = meta[b_key]
+                    if bn_key in meta:
+                        swapped[fn_key] = meta[bn_key]
+                    if f_key in meta:
+                        swapped[b_key] = meta[f_key]
+                    if fn_key in meta:
+                        swapped[bn_key] = meta[fn_key]
+                meta = swapped
+            matched[id(road)] = meta
+    return matched
+
+
+_OVERLAY_TO_OSM = {
+    "straight": "through",
+    "uturn": "reverse",
+    "slight left": "slight_left",
+    "slight right": "slight_right",
+    "sharp left": "left",
+    "sharp right": "right",
+    "merge to left": "merge_to_left",
+    "merge to right": "merge_to_right",
+}
+
+
+def collect_lane_overlay(paths):
+    """Проверенные ряды полос из lanes.csv / lanes.json (build_lane_overlay) → [(spot, turns, bearing)]."""
+    if not paths:
+        return []
+    import datetime
+    import build_lane_overlay as blo
+    today = datetime.date.today()
+    out = []
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        raw_rows = blo.read_input(path)
+        for _lineno, raw in raw_rows:
+            try:
+                rec = blo.validate_row(raw, today)
+            except blo.Rejected:
+                continue
+            osm_lanes = []
+            for lane in rec["lanes"]:
+                parts = [_OVERLAY_TO_OSM.get(tok, tok) for tok in lane.split(";")]
+                osm_lanes.append(";".join(parts))
+            turns = parse_turn_lanes("|".join(osm_lanes))
+            if turns and any(turns):
+                out.append(((rec["lon"], rec["lat"]), turns, float(rec["bearing"])))
+    return out
+
+
+def merge_overlay_arrows(osm_arrows, overlay_arrows):
+    """Объединить стрелки OSM и ручного слоя lanes.csv: ручной побеждает в 15 м и 20°."""
+    if not overlay_arrows:
+        return list(osm_arrows)
+    kept = []
+    for item in osm_arrows:
+        spot = item[0]
+        heading = item[2] if len(item) > 2 else None
+        dup = False
+        for ospot, _oturns, obearing in overlay_arrows:
+            if meters_between(spot, ospot) <= 15.0:
+                if heading is None or _angle_between(heading, obearing) <= 20.0:
+                    dup = True
+                    break
+        if not dup:
+            kept.append(item)
+    return kept + list(overlay_arrows)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--in", dest="source", required=True)
@@ -8509,6 +9008,12 @@ def main():
     # — это второй вывод одной сборки, а не вторая копия карты.
     parser.add_argument("--mvt", dest="mvt", action="store_true", default=False,
                         help="написать ещё и тайлы MVT (mvt/<z>/<x>/<y>.mvt)")
+    parser.add_argument("--slim-mvt", dest="slim_mvt", action="store_true", default=False,
+                        help="не писать в MVT слои, которые современный клиент берёт из OMT "
+                             "(houses, land, places, зум 11)")
+    parser.add_argument("--lane-overlay", dest="lane_overlay", action="append", default=[],
+                        help="доп. ряды полос из проверенных lanes.csv / lanes.json "
+                             "(формат build_lane_overlay.py)")
     parser.add_argument("--edits", dest="edits", default=None,
                         help="снимок правок панели (необязателен)")
     args = parser.parse_args()
@@ -8542,7 +9047,17 @@ def main():
     # Полосы там, где OSM молчит, — по соседям той же улицы. До ширины полотна
     # и разметки: и то и другое должно видеть одно и то же число полос.
     roads, healed_names = heal_gap_names(roads)
-    roads, inferred_count = apply_lane_inference(roads)
+    raw_road_meta = collect_road_meta(args.source)
+    road_meta = match_road_meta(roads, raw_road_meta)
+    del raw_road_meta
+    explicit_widths = {rid: m["width"] for rid, m in road_meta.items() if "width" in m}
+    old_ids = [id(r) for r in roads]
+    roads, inferred_count = apply_lane_inference(roads, explicit_widths=explicit_widths)
+    if road_meta:
+        road_meta = {id(new_r): road_meta[old_id]
+                     for old_id, new_r in zip(old_ids, roads) if old_id in road_meta}
+        explicit_widths = {rid: m["width"] for rid, m in road_meta.items() if "width" in m}
+    del old_ids
     print(f"имена улиц восстановлены у кусков: {healed_names}")
     print(f"полосы угаданы по соседям: {inferred_count} кусков")
     # Сырьё дальше не нужно, и держать его — не мелочь.
@@ -8578,10 +9093,18 @@ def main():
     # Стрелки полос — такой же точечный объект, и идут они тем же путём: снап
     # посадит их на нарисованную ось и посчитает азимут с шириной. Направления
     # приезжают в старших битах и посадкой не стираются.
+    overlay_arrows = collect_lane_overlay(args.lane_overlay)
+    if overlay_arrows:
+        print(f"ряды полос из --lane-overlay: {len(overlay_arrows)}")
+    all_arrows = merge_overlay_arrows(raw_arrows, overlay_arrows)
     raw_points = raw_points + [
-        (POINT_LANE_ARROWS, pack_turns(0, turns), [spot])
-        for spot, turns in raw_arrows] + drawn_points(edits)
-    del raw_arrows
+        (POINT_LANE_ARROWS,
+         pack_turns((point_flags(item[2], 0) | PFLAG_BEARING_HINT)
+                    if len(item) > 2 and item[2] is not None else 0,
+                    item[1]),
+         [item[0]])
+        for item in all_arrows] + drawn_points(edits)
+    del raw_arrows, all_arrows, overlay_arrows
     at_junctions = attach_to_junctions(raw_points, junction_nodes(roads))
     clustered = cluster_points(at_junctions)
     points, dropped = snap_points(clustered, roads)
@@ -8653,10 +9176,14 @@ def main():
               f"не нашли записи {len(missed)}")
         for row in missed[:20]:
             print(f"        не легло: {row.get('kind')} «{row['name_now']}» ← «{row['name_old']}»")
+    hires_surface_path = (os.path.join(args.tiles_dir, "_surface_hires.jsonl.gz")
+                          if (args.mvt and args.surface) else None)
     index, index_v2 = write_tiles(roads, args.tiles_dir, args.grid, areas, points,
                                   far_points, far, addresses, houses,
                                   args.surface, places, islands, venues,
-                                  search_streets_cells, country)
+                                  search_streets_cells, country,
+                                  hires_surface_path=hires_surface_path,
+                                  explicit_widths=explicit_widths)
     if venue_rows:
         kinds = Counter(row[0] for row in venue_rows)
         print(f"заведения: {len(venue_rows)} (по видам {dict(sorted(kinds.items()))}), "
@@ -8687,30 +9214,39 @@ def main():
         print(f"дома: {len(houses)} тайлов, {weight / 1e6:.1f} МБ (потоком)")
 
     if args.mvt:
-        far_areas = build_far_areas(areas)
-        crossings = collect_crossings(args.source)
-        # Ширина линии — по ленте, как у полотна: без этого край улицы
-        # ступенчатый на стыках кусков с полосами из тега и без.
-        widths = {id(piece): street[4]
-                  for street, chain in street_chains(roads) for piece in chain}
-        # Деревья OSM и досаженные в парках и скверах (tree_planting, 30.A).
-        osm_trees = collect_trees(args.trees)
-        planted = tree_planting.plant_from_files(args.areas, args.source, args.houses, osm_trees)
-        print(f"деревья: OSM {len(osm_trees)}, досажено в парках {len(planted)}")
-        signs = build_mvt.collect_signs(args.source)
-        print(f"указатели у съездов: {len(signs)}")
-        made = build_mvt.build_mvt(roads, args.tiles_dir, areas=areas,
-                                   points=mvt_points, far=far,
-                                   far_areas=far_areas, places=places,
-                                   trees=osm_trees, planted=planted,
-                                   parking=collect_parking_areas(args.areas),
-                                   widths=widths, crossings=crossings, signs=signs)
-        del widths
-        print(f"MVT обзор: местности {len(far_areas)} площадей, мест {len(places)}; "
-              f"переходов линиями {len(crossings)}")
-        weight = sum(meta["bytes"] for meta in made.values())
-        print(f"MVT: {len(made)} тайлов, {weight / 1e6:.1f} МБ "
-              f"(зумы {build_mvt.ZOOM_DETAIL} и {build_mvt.ZOOM_FAR})")
+        try:
+            far_areas = build_far_areas(areas)
+            crossings = collect_crossings(args.source)
+            # Ширина линии — по ленте, как у полотна: без этого край улицы
+            # ступенчатый на стыках кусков с полосами из тега и без.
+            widths = {id(piece): street[4]
+                      for street, chain in street_chains(roads, explicit_widths=explicit_widths)
+                      for piece in chain}
+            # Деревья OSM и досаженные в парках и скверах (tree_planting, 30.A).
+            osm_trees = collect_trees(args.trees)
+            planted = tree_planting.plant_from_files(args.areas, args.source, args.houses, osm_trees)
+            print(f"деревья: OSM {len(osm_trees)}, досажено в парках {len(planted)}")
+            signs = build_mvt.collect_signs(args.source)
+            print(f"указатели у съездов: {len(signs)}")
+            made = build_mvt.build_mvt(roads, args.tiles_dir, areas=areas,
+                                       points=mvt_points, far=far,
+                                       far_areas=far_areas, places=places,
+                                       trees=osm_trees, planted=planted,
+                                       parking=collect_parking_areas(args.areas),
+                                       widths=widths, crossings=crossings, signs=signs,
+                                       surface_path=hires_surface_path,
+                                       slim=args.slim_mvt,
+                                       road_meta=road_meta)
+            del widths
+            print(f"MVT обзор: местности {len(far_areas)} площадей, мест {len(places)}; "
+                  f"переходов линиями {len(crossings)}")
+            weight = sum(meta["bytes"] for meta in made.values())
+            print(f"MVT: {len(made)} тайлов, {weight / 1e6:.1f} МБ "
+                  f"(зумы {build_mvt.ZOOM_DETAIL}"
+                  + (")" if args.slim_mvt else f" и {build_mvt.ZOOM_FAR})"))
+        finally:
+            if hires_surface_path and os.path.exists(hires_surface_path):
+                os.remove(hires_surface_path)
 
     if identity_count:
         print(f"опора правок: {identity_count} дорог с id из OSM, "

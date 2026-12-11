@@ -84,6 +84,7 @@ PALETTES = {
         # Двор — белый с серой кромкой (как у Яндекса и Apple); дорожка —
         # серее земли, а не белая: с двором её не спутать (аудит 28.09.2026).
         "minor": "#ffffff", "minor_far": "#ffffff", "minor_edge": "#d9dce1", "minor_edge_far": "#e1e3e7",
+        "unpaved": "#e6dfd1",
         "path": "#e8eaee", "path_edge": "#d6d9de",
         # Обзор (до 15-го): та же иерархия, спокойнее — тёплая только
         # магистраль, проспекты белые с кромкой темнее улиц.
@@ -185,6 +186,7 @@ PALETTES = {
         "road_trunk": "#626874", "road": "#40454f", "road_secondary": "#383c45", "road_tertiary": "#33373f",
         # Ночью улица СВЕТЛЕЕ домов: двор темнее домов пропадал (07.10.2026).
         "minor": "#30343c", "minor_far": "#30343c", "minor_edge": "#1f2227", "minor_edge_far": "#1c1e22",
+        "unpaved": "#3b362e",
         "path": "#24272c", "path_edge": "#1e2025",
         "far_motorway": "#6b717d", "far_motorway_edge": "#8b97a8",
         "far_trunk": "#636975", "far_trunk_edge": "#7c8797",
@@ -997,8 +999,18 @@ def building_colour(p):
 
 def road_color(p):
     """Асфальт нашего полотна — по классу на всех зумах (27.C): иерархия
-    читается цветом, а не только шириной."""
-    return class_asphalt(p)
+    читается цветом, а не только шириной; грунтовки — тёплый земляной оттенок."""
+    if "unpaved" not in p:
+        return class_asphalt(p)
+    unpaved = p["unpaved"]
+    def paved_or(colour):
+        return ["case", ["==", ["get", "unpaved"], True], unpaved, colour]
+    return ["match", ["get", "cls"],
+            [1, 2], p["road_trunk"],
+            3, p["road"],
+            4, paved_or(p["road_secondary"]),
+            5, paved_or(p["road_tertiary"]),
+            paved_or(p["minor"])]
 
 
 def class_asphalt(p, key="cls"):
@@ -1742,7 +1754,9 @@ def _layers_in_draw_order(p):
          "minzoom": 15.5, "filter": ["==", ["get", "centre"], 2],
          "layout": {"line-cap": "butt"},
          "paint": {"line-color": p["paint"],
-                   "line-width": ["interpolate", ["exponential", 2], ["zoom"], 15.5, 0.7, 20, 3.5]}},
+                   "line-width": ["interpolate", ["exponential", 2], ["zoom"],
+                                  15.5, ["case", ["==", ["get", "double"], True], 0.45, 0.7],
+                                  20, ["case", ["==", ["get", "double"], True], 2.2, 3.5]]}},
         # Зебра линией перехода (вид 12): ширина линии — длина штриха зебры
         # (3 м), пунктир — сами штрихи поперёк; одним куском от кромки до кромки.
         # Жёлто-белая зебра, как на улицах Ташкента и у Яндекса: жёлтая
@@ -1781,7 +1795,8 @@ def _layers_in_draw_order(p):
         {"id": "radar-arrows", "type": "symbol", "source": "radar", "source-layer": "arrows", "minzoom": 17,
          "layout": {"icon-image": ["match", ["get", "turn"], 1, "lane-through", 2, "lane-left", 3, "lane-right",
                                    4, "lane-slight_left", 5, "lane-slight_right", 6, "lane-uturn",
-                                   7, "lane-through_left", 8, "lane-through_right", 9, "lane-left_right", ""],
+                                   7, "lane-through_left", 8, "lane-through_right", 9, "lane-left_right",
+                                   10, "lane-left_uturn", 11, "lane-bus_a", ""],
                     "icon-rotate": ["get", "bearing"], "icon-rotation-alignment": "map",
                     "icon-pitch-alignment": "map", "icon-allow-overlap": True, "icon-ignore-placement": True,
                     "icon-size": arrow_size()}},

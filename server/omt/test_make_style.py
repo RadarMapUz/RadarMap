@@ -48,7 +48,9 @@ class StyleTests(unittest.TestCase):
         sprite = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
         layer = next(l for l in self.style["layers"] if l["id"] == "radar-arrows")
         names = [v for v in layer["layout"]["icon-image"][2:-1] if isinstance(v, str)]
-        self.assertEqual(len(names), 9)
+        self.assertEqual(len(names), 11)
+        self.assertIn("lane-left_uturn", names)
+        self.assertIn("lane-bus_a", names)
         for name in names:
             self.assertIn(name, sprite)
 

@@ -19,7 +19,13 @@ final class EnginePlaceIconsTests: XCTestCase {
                                       "paint": ["text-halo-color": "#2563D9"]]
         let other: [String: Any] = ["id": "poi-level-1", "layout": ["icon-image": "cafe_11"]]
         let ownFuel = try XCTUnwrap(EngineModernStyle.ownPlaceIcons(fuel)["layout"] as? [String: Any])
-        XCTAssertEqual(ownFuel["icon-image"] as? String, EnginePlaceIcons.fuel)
+        let fuelExpr = try XCTUnwrap(ownFuel["icon-image"] as? [Any])
+        XCTAssertEqual(fuelExpr.first as? String, "case")
+        XCTAssertEqual(fuelExpr.last as? String, EnginePlaceIcons.fuel)
+        let fuelJson = try String(data: JSONSerialization.data(withJSONObject: fuelExpr), encoding: .utf8) ?? ""
+        for icon in [EnginePlaceIcons.cng, EnginePlaceIcons.lpg, EnginePlaceIcons.charging] {
+            XCTAssertTrue(fuelJson.contains(icon), "слой заправок должен различать \(icon)")
+        }
         XCTAssertEqual(ownFuel["text-field"] as? String, "x", "подпись АЗС остаётся")
         let ownParking = EngineModernStyle.ownPlaceIcons(parking)
         let layout = try XCTUnwrap(ownParking["layout"] as? [String: Any])

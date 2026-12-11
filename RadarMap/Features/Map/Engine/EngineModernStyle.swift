@@ -363,8 +363,8 @@ nonisolated enum EngineModernStyle {
         var own = layer
         switch layer["id"] as? String {
         case "radar-poi-fuel":
-            // Плашка 22 pt набора: 16 pt на z13 → 22 pt на z17.
-            layout["icon-image"] = EnginePlaceIcons.fuel
+            // Плашка 22 pt набора: 16 pt на z13 → 22 pt на z17; разные иконки для АЗС/Метан/Пропан/Электро.
+            layout["icon-image"] = PoiClassIcons.fuelIconExpression
             layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], 13, 0.73, 17, 1.0]
             layout["icon-padding"] = 0
             layout["text-offset"] = [0, 1.25]

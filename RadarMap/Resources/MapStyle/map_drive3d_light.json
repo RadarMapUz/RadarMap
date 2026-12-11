@@ -1249,10 +1249,46 @@
     3,
     "#848e9b",
     4,
-    "#848e9b",
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
     5,
-    "#848e9b",
-    "#b3bac4"
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#b3bac4"
+    ]
    ]
   },
   "radar-bridge-shadow": {
@@ -1276,10 +1312,46 @@
     3,
     "#848e9b",
     4,
-    "#848e9b",
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
     5,
-    "#848e9b",
-    "#b3bac4"
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#b3bac4"
+    ]
    ]
   },
   "radar-divider": {
@@ -1367,10 +1439,46 @@
     3,
     "#848e9b",
     4,
-    "#848e9b",
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
     5,
-    "#848e9b",
-    "#b3bac4"
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#b3bac4"
+    ]
    ]
   },
   "radar-roads-case": {
@@ -1421,10 +1529,46 @@
     3,
     "#848e9b",
     4,
-    "#848e9b",
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
     5,
-    "#848e9b",
-    "#b3bac4"
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#848e9b"
+    ],
+    [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "unpaved"
+      ],
+      true
+     ],
+     "#e6dfd1",
+     "#b3bac4"
+    ]
    ]
   },
   "radar-tunnel-case": {

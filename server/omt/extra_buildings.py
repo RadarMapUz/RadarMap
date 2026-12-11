@@ -41,6 +41,22 @@ DEFAULT_HEIGHT = 4      # средняя высота частного дома 
 MIN_HEIGHT = 3
 MAX_HEIGHT = 150
 GRID_SHIFT = 8          # сетка 16×16 ячеек по 256 единиц на тайл 4096×4096
+# 1 единица тайла z14 на широте Узбекистана (~41°) ≈ 0,45 м → площадь ≈ 0,20 м².
+UNIT_AREA_M2 = 0.20
+# Магистрали и рельсы OpenMapTiles (не тоннели), на которые не ставим внешние контуры:
+# нейросети иногда принимают фуры и тени на трассе за здания.
+ROAD_CLEARANCE_BY_CLASS = {
+    "motorway": 12.0,
+    "trunk": 10.0,
+    "primary": 8.0,
+    "secondary": 6.0,
+    "tertiary": 4.0,
+    "busway": 6.0,
+    "rail": 5.0,
+    "transit": 5.0,
+}
+AEROWAY_BLOCK_CLASSES = {"runway", "taxiway", "apron", "helipad"}
+AEROWAY_LINE_CLEARANCE = 12.0
 
 
 def _sint_value(n):
@@ -48,16 +64,86 @@ def _sint_value(n):
     return bu._put_varint((6 << 3) | 0) + bu._put_varint(bu._zigzag(int(n)))
 
 
-def _clamp_height(raw):
+def _clamp_height(raw, allow_none=False):
     if raw is None or isinstance(raw, bool):
-        return DEFAULT_HEIGHT
+        return None if allow_none else DEFAULT_HEIGHT
     try:
         value = float(raw)
     except (TypeError, ValueError):
-        return DEFAULT_HEIGHT
+        return None if allow_none else DEFAULT_HEIGHT
     if not math.isfinite(value) or value <= 0:
-        return DEFAULT_HEIGHT
+        return None if allow_none else DEFAULT_HEIGHT
     return max(MIN_HEIGHT, min(MAX_HEIGHT, int(round(value))))
+
+
+def _oriented_aspect(outer):
+    """Отношение длины к ширине ориентированного прямоугольника контура."""
+    n = len(outer)
+    if n < 3:
+        return 1.0
+    best_d2 = 0.0
+    ux, uy = 1.0, 0.0
+    for i in range(n):
+        a, b = outer[i - 1], outer[i]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d2 = dx * dx + dy * dy
+        if d2 > best_d2:
+            best_d2 = d2
+            ux, uy = dx, dy
+    if best_d2 <= 0.0:
+        return 1.0
+    inv = 1.0 / math.sqrt(best_d2)
+    ux *= inv
+    uy *= inv
+    along = [p[0] * ux + p[1] * uy for p in outer]
+    across = [-p[0] * uy + p[1] * ux for p in outer]
+    span_a = max(along) - min(along)
+    span_b = max(across) - min(across)
+    short = min(span_a, span_b)
+    if short <= 1e-6:
+        return 1.0
+    return max(span_a, span_b) / short
+
+
+def _infer_height(outer, area_units):
+    """Оценка высоты здания без тега height по площади и вытянутости контура."""
+    area_m2 = area_units * UNIT_AREA_M2
+    if area_m2 < 45.0:
+        return 3
+    if area_m2 <= 350.0:
+        return DEFAULT_HEIGHT
+    aspect = _oriented_aspect(outer)
+    if aspect >= 2.2:
+        return 15 if area_m2 > 1100.0 else 12
+    return 8 if area_m2 > 1100.0 else 6
+
+
+def _point_segment_dist2(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    if l2 <= 0.0:
+        return (px - ax) ** 2 + (py - ay) ** 2
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+    qx, qy = ax + t * dx, ay + t * dy
+    return (px - qx) ** 2 + (py - qy) ** 2
+
+
+def _polygon_hits_segment(poly, pbox, ip, a, b, clearance):
+    """True, если отрезок дороги/ВПП проходит сквозь здание или вплотную к нему."""
+    sxmin, sxmax = (a[0], b[0]) if a[0] <= b[0] else (b[0], a[0])
+    symin, symax = (a[1], b[1]) if a[1] <= b[1] else (b[1], a[1])
+    if (pbox[2] + clearance < sxmin or sxmax + clearance < pbox[0]
+            or pbox[3] + clearance < symin or symax + clearance < pbox[1]):
+        return False
+    if bu.contains(poly, a[0], a[1]) or bu.contains(poly, b[0], b[1]):
+        return True
+    if _point_segment_dist2(ip[0], ip[1], a[0], a[1], b[0], b[1]) <= clearance * clearance:
+        return True
+    outer = poly[0]
+    for i in range(len(outer)):
+        if _segments_intersect(outer[i - 1], outer[i], a, b):
+            return True
+    return False
 
 
 def _clip_edge(pts, inside, intersect):
@@ -260,6 +346,8 @@ class ExtraBuildings:
         self.buildings_added = 0
         self.skipped_osm = 0
         self.skipped_water = 0
+        self.skipped_road = 0
+        self.skipped_aeroway = 0
         self.skipped_small = 0
 
     def add_polygon(self, outer, holes=(), height=DEFAULT_HEIGHT, tile_filter=None):
@@ -288,7 +376,7 @@ class ExtraBuildings:
             clean_h = h[:-1] if len(h) > 1 and h[0] == h[-1] else h
             if len(clean_h) >= 3:
                 packed_holes.append(_pack_ring(clean_h))
-        item = (_clamp_height(height), packed_outer, tuple(packed_holes))
+        item = (_clamp_height(height, allow_none=True), packed_outer, tuple(packed_holes))
         for key in tiles:
             self.by_tile.setdefault(key, []).append(item)
         self.loaded += 1
@@ -399,10 +487,46 @@ class ExtraBuildings:
             for ft in water.decoded():
                 if ft.type != 3:
                     continue
-                rs = [r for r in bu.rings(ft.geometry) if len(r) >= 3]
-                if rs:
-                    wbox = bu.bbox(rs)
-                    water_grid.add((rs, wbox), wbox)
+                for wpoly in bu.polygons_of(bu.rings(ft.geometry)):
+                    wbox = bu.bbox(wpoly)
+                    water_grid.add((wpoly, wbox, bu.inner_point(wpoly)), wbox)
+
+        road_grid = _Grid()
+        transport = layers.get("transportation")
+        if transport is not None:
+            for ft in transport.decoded():
+                if ft.type != 2:
+                    continue
+                props = transport.props(ft)
+                if props.get("brunnel") == "tunnel":
+                    continue
+                clearance = ROAD_CLEARANCE_BY_CLASS.get(props.get("class"))
+                if clearance is None:
+                    continue
+                pad = int(math.ceil(clearance))
+                for line in bu.rings(ft.geometry):
+                    for a, b in zip(line, line[1:]):
+                        sbox = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+                        road_grid.add((a, b, clearance), sbox, pad=pad)
+
+        aeroway_poly_grid = _Grid()
+        aeroway_line_grid = _Grid()
+        aeroway = layers.get("aeroway")
+        if aeroway is not None:
+            for ft in aeroway.decoded():
+                cls = aeroway.props(ft).get("class")
+                if cls not in AEROWAY_BLOCK_CLASSES:
+                    continue
+                if ft.type == 3:
+                    for apoly in bu.polygons_of(bu.rings(ft.geometry)):
+                        abox = bu.bbox(apoly)
+                        aeroway_poly_grid.add((apoly, abox, bu.inner_point(apoly)), abox)
+                elif ft.type == 2:
+                    pad = int(math.ceil(AEROWAY_LINE_CLEARANCE))
+                    for line in bu.rings(ft.geometry):
+                        for a, b in zip(line, line[1:]):
+                            sbox = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+                            aeroway_line_grid.add((a, b, AEROWAY_LINE_CLEARANCE), sbox, pad=pad)
 
         added_grid = _Grid()
         groups = {}
@@ -418,9 +542,11 @@ class ExtraBuildings:
             if min(xs) < safe_min or max(xs) > safe_max or min(ys) < safe_min or max(ys) > safe_max:
                 pts = _clip_ring(pts, clip_min, clip_min, clip_max, clip_max)
             outer = _clean_ring(pts, want_positive=True)
-            if outer is None or bu.signed_area(outer) < MIN_AREA_UNITS:
+            outer_area = bu.signed_area(outer) if outer is not None else 0.0
+            if outer is None or outer_area < MIN_AREA_UNITS:
                 self.skipped_small += 1
                 continue
+            resolved_height = height if height is not None else _infer_height(outer, outer_area)
             poly = [outer]
             for packed_hole in packed_holes:
                 hpts = _project_packed(packed_hole, x, y, extent)
@@ -436,12 +562,35 @@ class ExtraBuildings:
             ip = bu.inner_point(poly)
 
             in_water = False
-            for wrs, wbox in water_grid.query(pbox):
-                if wbox[0] <= ip[0] <= wbox[2] and wbox[1] <= ip[1] <= wbox[3] and bu.contains(wrs, ip[0], ip[1]):
+            for wpoly, wbox, wip in water_grid.query(pbox):
+                if _polygons_overlap(poly, pbox, ip, wpoly, wbox, wip):
                     in_water = True
                     break
             if in_water:
                 self.skipped_water += 1
+                continue
+
+            hits_aeroway = False
+            for apoly, abox, aip in aeroway_poly_grid.query(pbox):
+                if _polygons_overlap(poly, pbox, ip, apoly, abox, aip):
+                    hits_aeroway = True
+                    break
+            if not hits_aeroway:
+                for sa, sb, sc in aeroway_line_grid.query(pbox, pad=int(AEROWAY_LINE_CLEARANCE)):
+                    if _polygon_hits_segment(poly, pbox, ip, sa, sb, sc):
+                        hits_aeroway = True
+                        break
+            if hits_aeroway:
+                self.skipped_aeroway += 1
+                continue
+
+            hits_road = False
+            for sa, sb, sc in road_grid.query(pbox, pad=12):
+                if _polygon_hits_segment(poly, pbox, ip, sa, sb, sc):
+                    hits_road = True
+                    break
+            if hits_road:
+                self.skipped_road += 1
                 continue
 
             hits_osm = False
@@ -462,7 +611,7 @@ class ExtraBuildings:
                 continue
 
             added_grid.add((poly, pbox, ip), pbox)
-            groups.setdefault(height, []).append(poly)
+            groups.setdefault(resolved_height, []).append(poly)
             self.buildings_added += 1
 
         if not groups:

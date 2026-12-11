@@ -2,16 +2,17 @@
 //  EngineLimitSigns.swift
 //  RadarMap
 //
-//  Знаки лимита «60» у дороги на карте движка. Где и какие — LimitSigns
-//  (чистая логика); здесь — слой, картинки знаков и когда пересчитывать.
+//  Знаки лимита «60» у дороги на карте движка. Где и какие — LimitSigns,
+//  когда считать — LimitSignPlan (чистая логика); здесь — слой, картинки
+//  знаков и расчёт вне main.
 //
-//  Пересчёт — вне main и не на фиксе: в обзоре, когда видимая область
-//  вышла из посчитанной с запасом; в поездке — через каждые
-//  limitSignRecomputeMeters пути. Источник пишется только на смене набора.
-//  Слой — над заслонками линии маршрута и под светофорами, заведениями и
-//  значками приложения: камеры, светофоры и места его вытесняют, подписи
-//  улиц уступают ему (под заслонками знак у линии маршрута пропадал бы
-//  весь). Горячий телефон гасит слой видимостью и не считает.
+//  Порядок слоёв (символы раскладываются сверху вниз): знак лежит над
+//  заслонками линии маршрута — под ними знак у линии маршрута пропадал бы
+//  весь, — значит, подписи улиц уступают знаку. Заправки и парковки
+//  основы лежат в шаблоне ниже подписей улиц и проиграли бы знаку, поэтому
+//  их слои переносятся над знаком: заправка у маршрута важнее повтора
+//  «60». Светофоры, места, камеры и значки приложения — выше и так.
+//  Горячий телефон гасит слой видимостью и не считает.
 //
 
 #if canImport(MapLibre)
@@ -25,6 +26,8 @@ final class EngineLimitSigns {
 
     static let sourceID = "radar-limit-signs"
     static let layerID = "radar-limit-signs"
+    /// Слои основы, которые важнее знака и переносятся над ним.
+    static let yieldTo = MapDetailLayers.fuel + MapDetailLayers.parkingIcons
 
     /// Что знает карта на этом применении модели.
     struct Input {
@@ -33,7 +36,6 @@ final class EngineLimitSigns {
         var revision: Int
         var region: MKCoordinateRegion
         var zoom: Double
-        /// Карта следит за машиной (не осмотр пальцем).
         var following: Bool
         var driving: Bool
         var route: [CLLocationCoordinate2D]
@@ -42,25 +44,18 @@ final class EngineLimitSigns {
         var course: Double
         var daylight: Bool
         var hot: Bool
-    }
 
-    enum Mode: Equatable {
-        case none, view, route, road
-    }
-
-    /// С чего посчитан набор.
-    private struct Basis {
-        var mode: Mode
-        var revision: Int
-        var box: LimitSigns.Box?
-        var anchor: CLLocationCoordinate2D
-        var progress: Double
-        var routeKey: [Double]
-        var course: Double
+        var situation: LimitSignPlan.Situation {
+            LimitSignPlan.Situation(hasIndex: index != nil, revision: revision,
+                                    view: LimitSigns.Box(region: region), zoom: zoom,
+                                    following: following, driving: driving,
+                                    routeKey: LimitSignPlan.routeKey(route), routeProgress: routeProgress,
+                                    coordinate: coordinate, course: course)
+        }
     }
 
     private enum Job: Sendable {
-        case view(LimitIndex, LimitSigns.Box, focus: CLLocationCoordinate2D)
+        case view(LimitIndex, LimitSigns.Box)
         case route(LimitIndex, [CLLocationCoordinate2D])
         case road(LimitIndex, from: CLLocationCoordinate2D, course: Double)
     }
@@ -73,12 +68,14 @@ final class EngineLimitSigns {
     private var installed = false
     private var images: Set<String> = []
     private var written: Written?
+    /// Посчитанный набор: в обзоре — вся область с запасом, без потолка экрана.
     private var signs: [LimitSigns.Sign] = []
-    private var basis: Basis?
+    private var basis: LimitSignPlan.Basis?
     private var running = false
-    private var queued: Input?
     private var generation = 0
-    private var daylight = true
+    /// Последний вход: тема, нагрев и область всегда отсюда, а не из входа,
+    /// с которым начинался расчёт.
+    private var latest: Input?
     private var shownHot: Bool?
     private weak var view: MLNMapView?
     private static var imageCache: [String: UIImage] = [:]
@@ -94,79 +91,40 @@ final class EngineLimitSigns {
     func update(_ input: Input, in view: MLNMapView) {
         guard let style = view.style else { return }
         self.view = view
-        daylight = input.daylight
+        latest = input
         install(in: style)
         if shownHot != input.hot {
             shownHot = input.hot
             style.layer(withIdentifier: Self.layerID)?.isVisible = !input.hot
         }
         guard !input.hot else { return }
-        let mode = Self.mode(input)
+        let situation = input.situation
+        let mode = LimitSignPlan.mode(situation)
         if mode == .none {
             basis = nil
             signs = []
-            queued = nil
             generation += 1
-        } else if needsRecompute(input, mode: mode) {
-            if running {
-                queued = input
-            } else if let index = input.index {
-                start(input, mode: mode, index: index)
-            }
+        } else if !running, LimitSignPlan.needsRecompute(basis, situation, mode: mode), let index = input.index {
+            start(situation, mode: mode, index: index, route: input.route)
         }
         write(in: view)
     }
 
-    /// Обзор — все знаки области; поездка при слежении — путь впереди:
-    /// маршрут, без него — текущая дорога по курсу; без курса — ничего.
-    static func mode(_ input: Input) -> Mode {
-        guard input.index != nil, input.zoom >= AppConfig.limitSignMinZoom - 0.5 else { return .none }
-        if input.driving, input.following {
-            if input.route.count >= 2 { return .route }
-            return input.course >= 0 ? .road : .none
-        }
-        return LimitSigns.Box(region: input.region).sizeMeters <= AppConfig.limitSignMaxViewMeters ? .view : .none
-    }
-
-    private func needsRecompute(_ input: Input, mode: Mode) -> Bool {
-        guard let basis, basis.mode == mode, basis.revision == input.revision else { return true }
-        switch mode {
-        case .none:
-            return false
-        case .view:
-            return !(basis.box?.contains(LimitSigns.Box(region: input.region)) ?? false)
-        case .route:
-            return basis.routeKey != Self.routeKey(input.route)
-                || abs(input.routeProgress - basis.progress) >= AppConfig.limitSignRecomputeMeters
-        case .road:
-            return GeoMath.fastDistance(basis.anchor.latitude, basis.anchor.longitude,
-                                        input.coordinate.latitude, input.coordinate.longitude)
-                >= AppConfig.limitSignRecomputeMeters
-                || GeoMath.angleDifference(basis.course, input.course) > AppConfig.limitSignContinueDegrees
-        }
-    }
-
-    private static func routeKey(_ route: [CLLocationCoordinate2D]) -> [Double] {
-        guard let first = route.first, let last = route.last else { return [] }
-        return [Double(route.count), first.latitude, first.longitude, last.latitude, last.longitude]
-    }
-
-    private func start(_ input: Input, mode: Mode, index: LimitIndex) {
-        let view = LimitSigns.Box(region: input.region)
-        let box = mode == .view ? view.padded(by: AppConfig.limitSignViewPadShare) : nil
+    private func start(_ situation: LimitSignPlan.Situation, mode: LimitSignPlan.Mode, index: LimitIndex,
+                       route: [CLLocationCoordinate2D]) {
+        let next = LimitSignPlan.basis(for: situation, mode: mode)
         let job: Job
         switch mode {
         case .view:
-            job = .view(index, box ?? view, focus: view.center)
+            job = .view(index, next.frame ?? situation.view)
         case .route:
-            job = .route(index, LimitSigns.slice(input.route, from: input.routeProgress))
+            job = .route(index, LimitSigns.slice(route, from: situation.routeProgress))
         case .road:
-            job = .road(index, from: input.coordinate, course: input.course)
+            job = .road(index, from: situation.coordinate, course: situation.course)
         case .none:
             return
         }
-        basis = Basis(mode: mode, revision: input.revision, box: box, anchor: input.coordinate,
-                      progress: input.routeProgress, routeKey: Self.routeKey(input.route), course: input.course)
+        basis = next
         running = true
         generation += 1
         let token = generation
@@ -178,22 +136,18 @@ final class EngineLimitSigns {
 
     private func finish(_ result: [LimitSigns.Sign], token: Int) {
         running = false
-        if token == generation {
-            signs = result
-            if let view { write(in: view) }
-        }
-        if let next = queued, let view {
-            queued = nil
-            update(next, in: view)
-        }
+        if token == generation { signs = result }
+        // Пока считали, могли сдвинуться, остыть или сменить тему: решает последний вход.
+        if let latest, let view { update(latest, in: view) }
     }
 
     @concurrent
     private nonisolated static func compute(_ job: Job) async -> [LimitSigns.Sign] {
         switch job {
-        case .view(let index, let box, let focus):
+        case .view(let index, let frame):
             // Дороги — чуть шире выдачи: у узла на краю области должны быть все соседи.
-            return LimitSigns.inView(index.roads(in: box.padded(by: 0.1)), box: box, focus: focus)
+            return LimitSigns.inView(index.roads(in: frame.padded(by: AppConfig.limitSignRoadsPadShare)),
+                                     box: frame, focus: frame.center)
         case .route(let index, let path):
             let samples = LimitSigns.samples(along: path) { point, bearing in
                 index.matchHit(point, courseDegrees: bearing).map { (limit: $0.limit, cls: $0.cls) }
@@ -211,16 +165,24 @@ final class EngineLimitSigns {
 
     // MARK: - Источник и слой
 
+    /// В обзоре — потолок по видимой области (с полями), а не по посчитанной:
+    /// сдвиг в пределах запаса не оставляет пол-экрана без знаков.
     private func write(in view: MLNMapView) {
-        let wanted = Written(signs: signs, daylight: daylight)
+        guard let latest else { return }
+        let shown = basis?.mode == .view
+            ? LimitSigns.visible(signs, in: LimitSigns.Box(region: latest.region)
+                .padded(by: AppConfig.limitSignVisiblePadShare))
+            : signs
+        let wanted = Written(signs: shown, daylight: latest.daylight)
         guard wanted != written, let style = view.style,
               let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
         written = wanted
-        guard !signs.isEmpty else {
+        guard !shown.isEmpty else {
             source.shape = nil
             return
         }
-        let features = signs.map { sign -> MLNPointFeature in
+        let daylight = latest.daylight
+        let features = shown.map { sign -> MLNPointFeature in
             let name = Self.imageName(limit: sign.limit, daylight: daylight)
             if !images.contains(name) {
                 style.setImage(Self.image(limit: sign.limit, daylight: daylight), forName: name)
@@ -252,7 +214,7 @@ final class EngineLimitSigns {
         layer.iconScale = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], zoom, 0.8, zoom + 2.5, 1.0])
         // Появляется мягко, без щелчка на пороге масштаба.
         layer.iconOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], zoom, 0, zoom + 0.4, 1])
-        // Знак уступает: камера, светофор, место — важнее.
+        // Знак уступает всему, что разложено раньше (выше по стилю).
         layer.iconAllowsOverlap = NSExpression(forConstantValue: false)
         layer.iconIgnoresPlacement = NSExpression(forConstantValue: false)
         layer.iconPadding = NSExpression(forConstantValue: 2)
@@ -266,6 +228,12 @@ final class EngineLimitSigns {
             style.insertLayer(layer, below: markers)
         } else {
             style.addLayer(layer)
+        }
+        // Заправки и парковки — над знаком (в обратном порядке, чтобы их взаимный порядок сохранился).
+        for id in Self.yieldTo.reversed() {
+            guard let poi = style.layer(withIdentifier: id) else { continue }
+            style.removeLayer(poi)
+            style.insertLayer(poi, above: layer)
         }
     }
 

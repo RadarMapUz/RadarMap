@@ -110,6 +110,31 @@ final class LimitSignsTests: XCTestCase {
         XCTAssertLessThan(south.axisLongitude, origin.longitude)
     }
 
+    func testDividedRoadWithOffsetChangeNodesNeverSignsTheMedian() {
+        // Узлы смены на проезжих частях в 60 м друг от друга: слияние не сработает,
+        // а знак встречной части стоял бы между ними.
+        let roads = [road(60, [(10, -1_000), (10, 560)]), road(40, [(10, 560), (10, 2_000)]),
+                     road(60, [(-10, -1_000), (-10, 500)]), road(40, [(-10, 500), (-10, 2_000)])]
+        let signs = LimitSigns.inView(roads, box: box(), focus: origin, maxCount: 100)
+        XCTAssertEqual(changes(signs).filter(northward).count, 1)
+        XCTAssertEqual(changes(signs).filter(southward).count, 1)
+        for sign in signs where northward(sign) {
+            XCTAssertGreaterThan(sign.axisLongitude, origin.longitude, "на север — только восточная часть")
+        }
+        for sign in signs where southward(sign) {
+            XCTAssertLessThan(sign.axisLongitude, origin.longitude, "на юг — только западная часть")
+        }
+    }
+
+    func testServiceRoadOnTheRightDoesNotSilenceTheAvenue() {
+        // Дублёр в 20 м справа от проспекта — не встречная проезжая часть.
+        let roads = [road(60, [(0, 0), (0, 500)]), road(40, [(0, 500), (0, 1_000)]),
+                     road(40, [(20, -200), (20, 1_200)], cls: .service)]
+        XCTAssertTrue(changes(LimitSigns.inView(roads, box: box(), focus: origin)).contains {
+            $0.limit == 40 && northward($0) && abs($0.axisLongitude - origin.longitude) < 1e-9
+        })
+    }
+
     func testRemindersAreSpacedAndDoNotMoveWithTheView() {
         let long = [road(90, [(0, -4_000), (0, 4_000)], cls: .trunk)]
         let first = LimitSigns.inView(long, box: box(around: at(0, -500)), focus: origin, maxCount: 100)
@@ -209,6 +234,15 @@ final class LimitSignsTests: XCTestCase {
                       "последняя проба без подтверждения")
     }
 
+    func testAheadFirstProbeOnSlipIsNotTheCurrentLimit() {
+        // Первая проба легла на карман с сороковой — едем по шестидесятой.
+        XCTAssertTrue(marks(LimitSigns.ahead(samples([40] + Array(repeating: 60, count: 20)))).isEmpty,
+                      "лимит, под которым уже едем, — не смена")
+        XCTAssertEqual(LimitSigns.currentLimit([40, 60, 60]), 60)
+        XCTAssertEqual(LimitSigns.currentLimit([60, 40]), 40, "поровну — более поздняя проба")
+        XCTAssertNil(LimitSigns.currentLimit([]))
+    }
+
     func testAheadEntryAfterLongGapOnly() throws {
         let long = LimitSigns.ahead(samples([60, 60, 60] + Array(repeating: nil, count: 12) + [60, 60, 60]))
         XCTAssertEqual(try XCTUnwrap(marks(long).first).kind, .entry, "после 240 м без данных — снова знак")
@@ -239,6 +273,32 @@ final class LimitSignsTests: XCTestCase {
         XCTAssertTrue(marks(south).isEmpty, "на юг дорога кончается — знаков не придумываем")
         XCTAssertTrue(LimitSigns.roadAhead(roads, from: at(2, 100), course: 90).isEmpty, "поперёк дороги — не она")
         XCTAssertTrue(LimitSigns.roadAhead(roads, from: at(80, 100), course: 0).isEmpty, "дорога далеко")
+    }
+
+    func testRoadAheadPrefersOwnCarriagewayOverTheCloserOncoming() throws {
+        // Шум оси: машина ближе к западной (встречной) проезжей части.
+        let roads = [road(60, [(10, 0), (10, 500)]), road(40, [(10, 500), (10, 1_500)]),
+                     road(60, [(-10, 1_500), (-10, 300)]), road(40, [(-10, 300), (-10, 0)])]
+        let change = try XCTUnwrap(marks(LimitSigns.ahead(LimitSigns.roadAhead(roads, from: at(-3, 100),
+                                                                               course: 0))).first)
+        XCTAssertEqual(change.limit, 40)
+        XCTAssertGreaterThan(change.axisLongitude, origin.longitude, "своя проезжая часть — восточная")
+        XCTAssertEqual(distance(change, at(10, 500)), 0, accuracy: AppConfig.limitSignProbeStepMeters)
+    }
+
+    func testVisibleCapsByScreenNotByFrame() {
+        let frame = box(meters: 3_000)
+        let screen = box(meters: 600)
+        var signs: [LimitSigns.Sign] = []
+        for i in 0 ..< 30 {
+            signs.append(LimitSigns.sign(limit: 40, kind: .change, at: at(2_000, Double(i) * 50), facing: 0, cls: .primary))
+        }
+        signs.append(LimitSigns.sign(limit: 60, kind: .reminder, at: at(0, 100), facing: 0, cls: .primary))
+        signs.append(LimitSigns.sign(limit: 60, kind: .reminder, at: at(0, -300), facing: 0, cls: .primary))
+        XCTAssertEqual(LimitSigns.visible(signs, in: frame, maxCount: 5).count, 5)
+        let shown = LimitSigns.visible(signs, in: screen, maxCount: 5)
+        XCTAssertEqual(shown.count, 2, "смены за краем экрана не вытесняют повторы на нём")
+        XCTAssertEqual(shown.first?.axisLatitude, at(0, 100).latitude, "ближе к центру — первым")
     }
 
     func testRoadAheadAgainstSegmentDirection() throws {

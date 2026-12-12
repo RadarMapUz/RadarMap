@@ -68,22 +68,55 @@ enum EngineMapSnapshot {
         options.showsLogo = false
         // Подпись «© OpenStreetMap» карточка ставит сама (ShareCardShell).
         options.showsAttribution = false
+        // Снимальщик изредка не отвечает вовсе (врезка развязки тогда не
+        // появлялась до конца поездки): не дождались — отменяем и пробуем снова.
+        var snapshot: MLNMapSnapshot?
+        for _ in 0..<AppConfig.engineSnapshotAttempts where snapshot == nil {
+            snapshot = await attempt(options, daylight: daylight, driving: driving, schematic: schematic)
+        }
+        guard let snapshot else { return nil }
+        return Result(image: snapshot.image, project: { snapshot.point(for: $0) })
+    }
+
+    @MainActor
+    private static func attempt(_ options: MLNMapSnapshotOptions, daylight: Bool,
+                                driving: Bool, schematic: Bool) async -> MLNMapSnapshot? {
         let snapshotter = MLNMapSnapshotter(options: options)
         // Значки набора (АЗС, вокзалы, точки мест) рисует приложение — снимку
         // их тоже нужно положить в стиль, иначе на месте значка пусто.
         let images = StyleImages(daylight: daylight, driving: driving, schematic: schematic)
         snapshotter.delegate = images
+        let once = Once()
         let snapshot: MLNMapSnapshot? = await withCheckedContinuation { continuation in
+            once.continuation = continuation
             snapshotter.start { snapshot, error in
                 if let error {
                     Log.app.notice("снимок карты движка не получен: \(error.localizedDescription, privacy: .public)")
                 }
-                continuation.resume(returning: snapshot)
+                once.resume(snapshot)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(AppConfig.engineSnapshotTimeout))
+                guard once.pending else { return }
+                Log.app.notice("снимок карты движка не ответил — отменён")
+                snapshotter.cancel()
+                once.resume(nil)
             }
         }
+        // Снимальщик держим до ответа: отпущенный раньше, он отменяет снимок.
+        withExtendedLifetime(snapshotter) {}
         withExtendedLifetime(images) {}
-        guard let snapshot else { return nil }
-        return Result(image: snapshot.image, project: { snapshot.point(for: $0) })
+        return snapshot
+    }
+
+    /// Ответ снимка — ровно один раз: от снимальщика или от таймаута.
+    @MainActor private final class Once {
+        var continuation: CheckedContinuation<MLNMapSnapshot?, Never>?
+        var pending: Bool { continuation != nil }
+        func resume(_ snapshot: MLNMapSnapshot?) {
+            continuation?.resume(returning: snapshot)
+            continuation = nil
+        }
     }
 
     /// Кладёт картинки приложения в стиль снимка, как только он загрузился.

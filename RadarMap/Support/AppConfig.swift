@@ -2296,6 +2296,10 @@ nonisolated enum AppConfig {
     nonisolated static let junctionInsetRivalDegrees: Double = 35
     /// Ближе этого врезка не появляется: на самом узле водитель смотрит на дорогу.
     nonisolated static let junctionInsetMinShowMeters: CLLocationDistance = 40
+    /// Снимок карты движка: сколько ждать ответа и сколько раз пробовать —
+    /// снимальщик изредка молчит, и врезка развязки не появлялась вовсе.
+    nonisolated static let engineSnapshotTimeout: Double = 8
+    nonisolated static let engineSnapshotAttempts = 2
     /// Показанная врезка гаснет, только если узел ушёл дальше самого широкого
     /// окна подъезда с этим запасом (перестроение отодвинуло манёвр).
     nonisolated static let junctionInsetExitMarginMeters: CLLocationDistance = 100

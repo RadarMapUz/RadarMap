@@ -26,9 +26,12 @@ struct JunctionInsetSlot: View {
     @State private var reason: JunctionInset.Reason?
     @State private var key: JunctionInset.Key?
     @State private var width: CGFloat = 0
+    /// Ряд полос показан на схеме — манёвр (`distanceAlong`) или nil: карточка
+    /// над схемой тогда свой ряд не повторяет.
+    var onLanesShown: (Double?) -> Void = { _ in }
 
     var body: some View {
-        let height = CGFloat(JunctionInset.stripHeight(width: Double(width)))
+        let height = CGFloat(key?.totalHeight ?? Int(JunctionInset.stripHeight(width: Double(width))))
         let shown = shownImage
         ZStack {
             if let shown {
@@ -49,6 +52,12 @@ struct JunctionInsetSlot: View {
         .onChange(of: width) { _, _ in refreshKey() }
         .onChange(of: env.interfaceIsDaylight) { _, _ in refreshKey() }
         .motionAnimation(Motion.standard, value: shown != nil)
+        .onChange(of: lanesShownFor, initial: true) { _, along in onLanesShown(along) }
+    }
+
+    private var lanesShownFor: Double? {
+        guard shownImage != nil, let key, !key.lanes.isEmpty else { return nil }
+        return phase.along
     }
 
     /// Снимок на экран — только в фазе показа и когда он уже готов.

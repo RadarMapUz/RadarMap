@@ -78,6 +78,8 @@ struct ApproachOverlayGate: View {
 /// Баннер ближайшего манёвра: дистанция до него меняется каждый тик.
 struct ManeuverBannerGate: View {
     @Environment(AppEnvironment.self) private var env
+    /// Манёвр, ряд полос которого нарисован на схеме развязки под карточкой.
+    var insetLanesFor: Double? = nil
 
     var body: some View {
         let mode = MapMode.current(isTripActive: env.location.isTripActive,
@@ -88,7 +90,8 @@ struct ManeuverBannerGate: View {
                     // Ряд прямого проезда — внутри карточки манёвра (каркас 3).
                     ManeuverBanner(step: step, distance: env.route.nextStepDistance,
                                    speedKmh: env.location.speedKmh, then: env.route.thenStep,
-                                   notice: env.route.laneNotice.map { ($0.lanes, env.route.laneNoticeDistance) })
+                                   notice: env.route.laneNotice.map { ($0.lanes, env.route.laneNoticeDistance) },
+                                   lanesInInset: insetLanesFor == step.distanceAlong)
                 } else if let notice = env.route.laneNotice, !notice.lanes.isEmpty, notice.lanes.count <= 8 {
                     // Манёвра впереди нет, а ряд на прямом проезде есть.
                     LaneNoticeCard(lanes: notice.lanes, distance: env.route.laneNoticeDistance)

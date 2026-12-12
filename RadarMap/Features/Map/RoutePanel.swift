@@ -503,6 +503,8 @@ struct ManeuverBanner: View {
     var then: RouteStep? = nil
     /// Ограничение полос на перекрёстке, который проезжаем прямо, и до него.
     var notice: (lanes: [LaneHint], distance: CLLocationDistance)? = nil
+    /// Ряд полос этого манёвра уже нарисован на схеме развязки — второй не нужен.
+    var lanesInInset = false
     /// Манёвр, для которого ряд полос уже показан: дальше он не прячется.
     /// Порог зависит от скорости, и на 68–72 км/ч между 600 и 1000 м ряд
     /// мигал бы — появился, исчез, появился.
@@ -655,6 +657,8 @@ struct ManeuverBanner: View {
             // Развилка без полос OSRM: куда перестроиться до раздвоения — сразу,
             // вместе с фразой: схема под карточкой показывает, где оно.
             forkLaneRow(side)
+        } else if lanesInInset {
+            EmptyView()
         } else if showsLaneRow, !step.lanes.isEmpty, step.lanes.count <= 8, step.lanes.contains(where: \.isValid) {
             LaneRowView(lanes: step.lanes, kind: step.kind,
                         phrase: Self.showsLanePhrase(laneCount: step.lanes.count) ? LaneAdvice.phrase(step.lanes) : nil)

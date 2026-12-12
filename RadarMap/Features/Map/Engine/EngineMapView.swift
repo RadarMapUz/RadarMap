@@ -414,6 +414,7 @@ struct EngineMapView: UIViewRepresentable {
         private let tripodZone = EngineTripodZone()
         /// Стрелка манёвра на линии и выноска у точки манёвра (29.G).
         private let maneuverArrow = EngineManeuverArrow()
+        private let signalAhead = EngineSignalAhead()
         private let maneuverCallout = EngineManeuverCallout()
         /// Асфальт поездки и тема линии маршрута (29.B).
         private let driveAsphalt = EngineDriveAsphalt()
@@ -1050,6 +1051,7 @@ struct EngineMapView: UIViewRepresentable {
             EngineLaneArrowsOrder.raise(in: style)
             stopDetail.styleLoaded(style)
             maneuverArrow.styleLoaded()
+            signalAhead.styleLoaded()
             hiddenLayers = nil
             hotShown = nil
             flatHousesShown = nil
@@ -1719,6 +1721,10 @@ struct EngineMapView: UIViewRepresentable {
         /// Стрелка манёвра на линии и выноска у точки манёвра (29.G): данные —
         /// раз на применение модели, место выноски — на кадре (layoutPositionView).
         private func updateManeuverMarks(_ model: EngineMapView, routeDaylight: Bool, in view: MLNMapView) {
+            // Светофор впереди — в поездке с маршрутом (tripCameraScope знает и то и другое).
+            signalAhead.update(route: model.route, routeObject: model.routeObject, progress: model.routeProgress,
+                               active: model.tripCameraScope?.routeActive == true,
+                               daylight: routeDaylight, in: view)
             maneuverArrow.update(route: model.route, routeObject: model.routeObject, progress: model.routeProgress,
                                  along: model.maneuverAlong, kind: model.maneuverKind,
                                  routeDaylight: routeDaylight,

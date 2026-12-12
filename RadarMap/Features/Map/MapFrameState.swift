@@ -44,7 +44,22 @@ final class MapFrameState {
     func setPanelEdges(top: CGFloat, bottom: CGFloat) {
         panelTop = top
         panelBottom = bottom
+        let fresh = Self.rail(top: top, bottom: bottom)
+        if fresh?.lowerBound.rounded() != rail?.lowerBound.rounded()
+            || fresh?.upperBound.rounded() != rail?.upperBound.rounded() {
+            rail = fresh
+        }
         apply()
+    }
+
+    /// Просвет для полосы пути справа (RouteProgressRail), в пунктах окна;
+    /// nil — меньше `routeRailMinHeight`. Наблюдается: читает только полоса.
+    private(set) var rail: ClosedRange<CGFloat>?
+
+    nonisolated static func rail(top: CGFloat, bottom: CGFloat) -> ClosedRange<CGFloat>? {
+        let lower = top + AppConfig.routeRailGap
+        let upper = bottom - AppConfig.routeRailGap
+        return upper - lower >= AppConfig.routeRailMinHeight ? lower...upper : nil
     }
 
     private func apply() {

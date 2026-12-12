@@ -22,15 +22,17 @@ struct TripTopCard: View {
     @Environment(AppEnvironment.self) private var env
     /// Карточка камеры внизу на экране — дистанцию сверху не повторяем.
     var alertCardShown = false
+    /// Манёвр, ряд полос которого уже нарисован на схеме развязки.
+    @State private var insetLanesFor: Double?
 
     var body: some View {
         let mode = MapMode.current(isTripActive: env.location.isTripActive, hasRoute: env.route.isActive)
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         VStack(spacing: 0) {
             // Синяя часть — только в навигации и только когда есть что сказать.
-            ManeuverBannerGate()
+            ManeuverBannerGate(insetLanesFor: insetLanesFor)
             // Врезка сложной развязки на подъезде — полосой под манёвром.
-            JunctionInsetSlot()
+            JunctionInsetSlot(onLanesShown: { insetLanesFor = $0 })
             // Скорость и камера одной строкой, а не влезают (SE, узбекский,
             // трёхзначная скорость, крупный шрифт) — камера второй строкой под
             // скоростью: цифра до камеры не режется никогда. Раскладка сама

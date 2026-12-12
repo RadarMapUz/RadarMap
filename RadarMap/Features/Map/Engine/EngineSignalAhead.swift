@@ -1,0 +1,144 @@
+//
+//  EngineSignalAhead.swift
+//  RadarMap
+//
+//  Плашка «🚦 250 м» у ближайшего светофора впереди по маршруту (SignalAhead).
+//  Светофоры — те, что карта нарисовала в кадре; спрашиваем раз в секунду,
+//  пишем источник только на смене округлённого расстояния или светофора.
+//
+
+#if canImport(MapLibre)
+import CoreLocation
+import MapLibre
+import UIKit
+
+@MainActor
+final class EngineSignalAhead {
+    static let sourceID = "signal-ahead"
+    static let layerID = "signal-ahead"
+
+    private var cumulative: [Double] = []
+    private var routeID: ObjectIdentifier?
+    private var queriedAt: TimeInterval = 0
+    private var written: Written?
+
+    private struct Written: Equatable {
+        var meters: Int?
+        var latitude: Double
+        var longitude: Double
+        var daylight: Bool
+    }
+
+    func styleLoaded() { written = nil }
+
+    /// `active` — поездка с маршрутом; иначе подпись снимается.
+    func update(route: [CLLocationCoordinate2D], routeObject: AnyObject?, progress: Double, active: Bool,
+                daylight: Bool, in view: MLNMapView) {
+        guard let style = view.style else { return }
+        install(in: style)
+        guard active, route.count >= 2 else {
+            clear(style)
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - queriedAt >= AppConfig.signalAheadQuerySeconds else { return }
+        queriedAt = now
+        let id = routeObject.map(ObjectIdentifier.init)
+        if id != routeID || cumulative.count != route.count {
+            routeID = id
+            cumulative = Self.cumulative(route)
+        }
+        let layers = Set(EngineModernStyle.signalLayers.filter { style.layer(withIdentifier: $0) != nil })
+        guard !layers.isEmpty else {
+            clear(style)
+            return
+        }
+        let signals = view.visibleFeatures(in: view.bounds, styleLayerIdentifiers: layers)
+            .compactMap { ($0 as? MLNPointFeature)?.coordinate }
+        guard let hit = SignalAhead.next(signals: signals, route: route, cumulative: cumulative, progress: progress)
+        else {
+            clear(style)
+            return
+        }
+        let meters = SignalAhead.rounded(hit.along - progress)
+        let wanted = Written(meters: meters, latitude: hit.coordinate.latitude,
+                             longitude: hit.coordinate.longitude, daylight: daylight)
+        guard wanted != written,
+              let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
+        written = wanted
+        let text = Formatting.distance(Double(meters))
+        let image = "radar-signal-ahead-\(meters)-\(daylight ? "d" : "n")"
+        if style.image(forName: image) == nil {
+            style.setImage(Self.pill(text, daylight: daylight), forName: image)
+        }
+        let mark = MLNPointFeature()
+        mark.coordinate = hit.coordinate
+        mark.attributes = ["icon": image]
+        source.shape = mark
+    }
+
+    private func clear(_ style: MLNStyle) {
+        guard written?.meters != nil || written == nil else { return }
+        written = Written(meters: nil, latitude: 0, longitude: 0, daylight: false)
+        (style.source(withIdentifier: Self.sourceID) as? MLNShapeSource)?.shape = nil
+    }
+
+    private func install(in style: MLNStyle) {
+        guard style.source(withIdentifier: Self.sourceID) == nil else { return }
+        let source = MLNShapeSource(identifier: Self.sourceID, shape: nil)
+        style.addSource(source)
+        let layer = MLNSymbolStyleLayer(identifier: Self.layerID, source: source)
+        layer.iconImageName = NSExpression(mglJSONObject: ["get", "icon"])
+        layer.iconAnchor = NSExpression(forConstantValue: "left")
+        layer.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 12, dy: 0)))
+        layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        layer.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
+        layer.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
+        layer.minimumZoomLevel = 14
+        style.addLayer(layer)
+    }
+
+    private static func cumulative(_ route: [CLLocationCoordinate2D]) -> [Double] {
+        var out = [0.0]
+        out.reserveCapacity(route.count)
+        for index in 1..<route.count {
+            let a = route[index - 1], b = route[index]
+            out.append(out[index - 1] + GeoMath.fastDistance(a.latitude, a.longitude, b.latitude, b.longitude))
+        }
+        return out
+    }
+
+    /// Плашка: графитовая капсула, слева светофор тремя огнями, справа расстояние.
+    static func pill(_ text: String, daylight: Bool) -> UIImage {
+        let font = UIFont.systemFont(ofSize: 15, weight: .bold)
+        let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.white])
+        let textSize = label.size()
+        let light = CGSize(width: 9, height: 22)
+        let height: CGFloat = 30
+        let size = CGSize(width: 10 + light.width + 6 + textSize.width + 12, height: height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            let look = MapIconColors.signal(daylight: daylight)
+            cg.setFillColor(Theme.rgb(WidgetPalette.quiet.dark).cgColor)
+            cg.addPath(UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: height / 2).cgPath)
+            cg.fillPath()
+            let box = CGRect(x: 10, y: (height - light.height) / 2, width: light.width, height: light.height)
+            cg.setFillColor(Theme.rgb(look.body).cgColor)
+            cg.addPath(UIBezierPath(roundedRect: box, cornerRadius: light.width / 2).cgPath)
+            cg.fillPath()
+            let colors = [look.stop, look.caution, look.go].map { Theme.rgb($0) }
+            for (index, color) in colors.enumerated() {
+                let dot: CGFloat = 5
+                let y = box.minY + 2 + CGFloat(index) * (light.height - 4) / 3 + ((light.height - 4) / 3 - dot) / 2
+                cg.setFillColor(color.cgColor)
+                cg.fillEllipse(in: CGRect(x: box.midX - dot / 2, y: y, width: dot, height: dot))
+            }
+            label.draw(at: CGPoint(x: box.maxX + 6, y: (height - textSize.height) / 2))
+        }
+    }
+}
+
+#endif

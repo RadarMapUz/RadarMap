@@ -221,6 +221,18 @@ nonisolated enum JunctionInset {
         /// Подписи веток развилки: наша — синим у острия стрелки, соседняя —
         /// серым на её дороге. Откуда и куда — словами прямо на схеме.
         var labels: [Label] = []
+        /// Ряд полос манёвра (OSRM) — синей полосой под схемой, как у Baidu:
+        /// откуда, куда и с какого ряда — одной картинкой. Пусто — без ряда.
+        var lanes: [LaneHint] = []
+        var kind: ManeuverKind? = nil
+    }
+
+    /// Высота полосы ряда под схемой, точки.
+    static let laneBandHeight: Double = 40
+
+    /// Ряд полос, который попадает во врезку: хоть одна верная и не больше восьми.
+    static func insetLanes(_ lanes: [LaneHint]) -> [LaneHint] {
+        lanes.count <= 8 && lanes.contains(where: \.isValid) ? lanes : []
     }
 
     struct Label: Sendable {
@@ -307,6 +319,11 @@ nonisolated enum JunctionInset {
         /// Узкая развилка снимается иначе (центр вперёд, свой масштаб, подписи).
         let reachMeters: Int
         let labels: String
+        /// Ряд полос: стрелки и верность по полосам.
+        let lanes: String
+
+        /// Высота картинки: схема и, если есть ряд, полоса под ней.
+        var totalHeight: Int { height + (lanes.isEmpty ? 0 : Int(JunctionInset.laneBandHeight)) }
 
         init(geometry: Geometry, reason: Reason?, daylight: Bool, width: Double, height: Double) {
             latitudeE5 = Int((geometry.node.latitude * 1e5).rounded())
@@ -318,6 +335,9 @@ nonisolated enum JunctionInset {
             self.height = Int(height.rounded())
             reachMeters = Int((geometry.reach ?? 0).rounded())
             labels = geometry.labels.map(\.text).joined(separator: "|")
+            lanes = geometry.lanes.map { lane in
+                lane.arrows.map(\.rawValue).joined(separator: "+") + (lane.isValid ? "!" : "")
+            }.joined(separator: "|") + (geometry.lanes.isEmpty ? "" : "@\(geometry.kind?.rawValue ?? "-")")
         }
     }
 }

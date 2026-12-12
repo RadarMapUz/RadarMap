@@ -29,14 +29,14 @@ final class RollbackTests: XCTestCase {
 
     func testUnsignedVersionOnlyDuringTransitionAndWithoutAJump() {
         XCTAssertEqual(Sync.versionDecision(manifestVersion: 12, manifestSHA: "s", releasePresent: false,
-                                            release: nil, signedSeen: false, current: 11),
+                                            release: nil, signedSeen: false, current: 11, acceptUnsigned: true),
                        .download(version: 12, sha256: "s"))
         if case .refuse = Sync.versionDecision(manifestVersion: 999_999, manifestSHA: nil, releasePresent: false,
-                                                release: nil, signedSeen: false, current: 11) {} else {
+                                                release: nil, signedSeen: false, current: 11, acceptUnsigned: true) {} else {
             XCTFail("скачок без подписи запер бы обновления навсегда")
         }
         if case .refuse = Sync.versionDecision(manifestVersion: 12, manifestSHA: nil, releasePresent: false,
-                                                release: nil, signedSeen: true, current: 11) {} else {
+                                                release: nil, signedSeen: true, current: 11, acceptUnsigned: true) {} else {
             XCTFail("после подписанной версии неподписанная не берётся")
         }
         if case .refuse = Sync.versionDecision(manifestVersion: 12, manifestSHA: nil, releasePresent: false,

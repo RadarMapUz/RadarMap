@@ -55261,6 +55261,38 @@
           }
         }
       }
+    },
+    "Без превышений": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без превышений"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oshirishsiz"
+          }
+        }
+      }
+    },
+    "Превышений: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Превышений: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oshirishlar: %lld"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

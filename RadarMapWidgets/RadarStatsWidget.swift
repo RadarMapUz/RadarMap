@@ -14,6 +14,8 @@
 //     сразу после неё итог показывает сама карточка «Поездка сохранена».
 //  2. Виджет не имеет права выдавать прошлую неделю за текущую. Если снимок
 //     не про эту неделю, он называет свои даты (см. WidgetWeek).
+//  3. Большой виджет действует: «Начать поездку» и дорога домой и на работу,
+//     в поездке — «Радар!» и «Завершить». Средний и малый — взгляд, без кнопок.
 //
 
 import WidgetKit
@@ -67,21 +69,32 @@ enum SW {
 struct RadarStatsEntry: TimelineEntry {
     let date: Date
     let snapshot: SharedDefaults.Snapshot
+    /// Идёт ли поездка — кнопки большого виджета: «Радар!» и «Завершить»
+    /// вместо «Начать поездку». Зеркало пишет приложение (ControlBridge).
+    var tripActive = false
+    /// Заданы ли дом и работа — только флагами, без координат.
+    var prefs = WidgetPrefs()
 }
 
 struct RadarStatsProvider: TimelineProvider {
     func placeholder(in context: Context) -> RadarStatsEntry {
-        RadarStatsEntry(date: .now, snapshot: .demo)
+        RadarStatsEntry(date: .now, snapshot: .demo, prefs: .demo)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (RadarStatsEntry) -> Void) {
         // Витрина галереи — живая неделя, а не нули: там виджет выбирают.
-        completion(RadarStatsEntry(date: .now,
-                                   snapshot: context.isPreview ? .demo : SharedDefaults.read()))
+        completion(context.isPreview
+                   ? RadarStatsEntry(date: .now, snapshot: .demo, prefs: .demo)
+                   : Self.entry())
+    }
+
+    private static func entry() -> RadarStatsEntry {
+        RadarStatsEntry(date: .now, snapshot: SharedDefaults.read(),
+                        tripActive: ControlBridge.tripActive, prefs: WidgetPrefs.read() ?? WidgetPrefs())
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<RadarStatsEntry>) -> Void) {
-        let entry = RadarStatsEntry(date: .now, snapshot: SharedDefaults.read())
+        let entry = Self.entry()
         // Не ради новых цифр (их приносит приложение), а чтобы виджет сам
         // заметил смену дня и недели — раз в сутки, не раз в час.
         // И к концу явления погоды: «Гололёд до 10:00» после десяти не висит.
@@ -111,7 +124,7 @@ struct RadarStatsWidget: Widget {
                 }
         }
         .configurationDisplayName("RadarMap")
-        .description("Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки")
+        .description("Неделя за рулём: километры, превышения у камер и дни. В большом — старт поездки и дорога домой")
         // accessory* остаются здесь ради тех, у кого виджет уже стоит на
         // локскрине: смена набора семейств у существующего kind сносит его с
         // экрана. Неделя на локскрине живёт отдельным виджетом (RadarWeekWidget).
@@ -149,20 +162,20 @@ private struct RadarStatsView: View {
         case .accessoryCircular: lockCircular
         case .accessoryRectangular: lockRectangular
         default:
-            switch state {
-            case .noAccess: noAccess
-            case .empty:    firstTrip
-            case .newWeek:  newWeek.widgetURL(URL(string: "radarmap://stats"))
-            case .few, .full:
-                Group {
+            Group {
+                switch state {
+                case .noAccess: noAccess
+                case .empty:    firstTrip
+                case .newWeek:  newWeek
+                case .few, .full:
                     switch family {
                     case .systemMedium: medium
                     case .systemLarge: large
                     default: small
                     }
                 }
-                .widgetURL(URL(string: "radarmap://stats"))
             }
+            .widgetURL(state == .noAccess ? nil : URL(string: "radarmap://stats"))
         }
     }
 
@@ -218,18 +231,21 @@ private struct RadarStatsView: View {
             .lineLimit(1)
     }
 
-    /// Километры героем, единица — 15 semibold тише (как в «Итогах»).
+    /// Километры героем, единица — 15 semibold тише (как в «Итогах»). Число
+    /// перетекает цифрами при смене записи таймлайна.
     private func hero(size: CGFloat) -> some View {
         let parts = kmParts(snapshot.weekDistance)
         return HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
             Text(verbatim: parts.value)
                 .font(.widgetNumeral(size, .bold))
-                .ink(SW.primary)
+                .ink(SW.primary, accent: true)
+                .contentTransition(.numericText(value: snapshot.weekDistance))
             Text(verbatim: parts.unit)
                 .font(.widget(15, .semibold))
                 .ink(SW.secondary, mono: 0.72)
         }
         .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     private func caption(_ text: String?, lines: Int = 1) -> some View {
@@ -237,60 +253,127 @@ private struct RadarStatsView: View {
             .font(.widget(12))
             .ink(SW.secondary, mono: 0.72)
             .lineLimit(lines)
+            .minimumScaleFactor(0.85)
     }
 
+    /// «8 ч 30 мин · 12 поездок» — строка героя без «за рулём», для узкой колонки.
+    private var shortFacts: String? {
+        if !isCurrentWeek { return weekDates }
+        var parts: [String] = []
+        if snapshot.weekMovingDuration >= 60 { parts.append(duration(snapshot.weekMovingDuration)) }
+        if snapshot.weekTrips > 0 { parts.append(String(localized: "\(snapshot.weekTrips) поездок")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func verdictTint(_ verdict: CameraVerdict) -> Color { verdict.isClean ? SW.success : SW.camera }
+
     /// «✓ Без превышений у камер» / «▲ Штрафуемых превышений: 2» — слово
-    /// первое, цвет и глиф — второй носитель.
-    @ViewBuilder private var verdictRow: some View {
+    /// первое, цвет и глиф — второй носитель. `short` — для узкой колонки.
+    @ViewBuilder private func verdictRow(short: Bool = false) -> some View {
         if let verdict {
-            HStack(spacing: Theme.Space.tight) {
-                Image(systemName: verdict.symbol)
-                    .font(.widget(12, .bold))
-                    .ink(verdict.isClean ? SW.success : SW.camera, accent: !verdict.isClean)
-                Text(verbatim: verdict.title)
-                    .font(.widget(12, .semibold))
-                    .ink(SW.primary)
-                    .lineLimit(2)
-            }
-            .accessibilityElement(children: .combine)
+            WidgetStatus(symbol: verdict.symbol, tint: verdictTint(verdict),
+                         text: short ? verdict.shortTitle : verdict.title)
         }
     }
 
     /// Значок явления тоном чипа приложения и строка «Гололёд до 10:00».
-    private func weatherRow(_ weather: SharedDefaults.Snapshot.Weather) -> some View {
-        HStack(spacing: Theme.Space.tight) {
-            Image(systemName: weather.symbol)
-                .font(.widget(12, .bold))
-                .ink(weather.cold ? SW.weatherCold : SW.warning, accent: true)
-            Text(verbatim: weather.line)
-                .font(.widget(12, .semibold))
-                .ink(SW.primary)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
+    /// Строку пишет приложение; переносится, а не режется: «Снегопад с 2:00
+    /// до 6:…» прятала ровно то, ради чего строка есть, — время.
+    private func weatherRow(_ weather: SharedDefaults.Snapshot.Weather, lines: Int = 2) -> some View {
+        WidgetStatus(symbol: weather.symbol, tint: weather.cold ? SW.weatherCold : SW.warning,
+                     text: weather.line, lines: lines)
     }
 
-    private func bars(height: CGFloat) -> some View {
+    private func bars(labels: Bool = true, values: Bool = false, width: CGFloat = 16) -> some View {
         WidgetDayBars(distances: snapshot.dayDistances, overspeed: snapshot.dayOverspeed,
-                      today: today, height: height)
+                      today: today, labels: labels, values: values, barWidth: width)
+    }
+
+    // MARK: - Действия
+
+    /// Ряд кнопок большого виджета. Старт — ссылкой с ключом: GPS поездки
+    /// запускается только в приложении. «Радар!» — намерением прямо с экрана
+    /// (выполняет приложение, вне поездки отвечает отказом голосом).
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: Theme.Space.gap) {
+            if entry.tripActive {
+                Button(intent: ControlRadarIntent()) {
+                    WidgetAction(title: String(localized: "Радар!"), symbol: "exclamationmark.triangle.fill",
+                                 primary: true)
+                }
+                .buttonStyle(.plain)
+                .invalidatableContent()
+                Link(destination: TripLink.ownEndURL) {
+                    WidgetAction(title: String(localized: "Завершить"), symbol: "stop.fill")
+                }
+            } else {
+                Link(destination: TripLink.ownStartURL) {
+                    WidgetAction(title: String(localized: "Начать поездку"), symbol: "car.fill", primary: true)
+                }
+                if entry.prefs.hasHome {
+                    Link(destination: TripLink.ownGoURL(.home)) {
+                        WidgetAction(title: nil, symbol: "house.fill", label: String(localized: "Домой"))
+                    }
+                }
+                if entry.prefs.hasWork {
+                    Link(destination: TripLink.ownGoURL(.work)) {
+                        WidgetAction(title: nil, symbol: "briefcase.fill", label: String(localized: "На работу"))
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Состояния без данных
 
     /// Каждое состояние — что случилось и что делать (каркас D4), одной фразой.
+    /// Средний и большой не растягивают малую карточку: справа или снизу —
+    /// дело, которое можно сделать прямо отсюда.
     private func stateCard(symbol: String, tint: Color, title: LocalizedStringKey,
-                           detail: String?) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.tight) {
-            Image(systemName: symbol)
-                .font(.widget(19, .bold))
-                .ink(tint, accent: true)
-            Spacer(minLength: 0)
+                           detail: String?, actionable: Bool = true) -> some View {
+        let small = family == .systemSmall
+        let words = VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(title)
-                .font(.widget(19, .bold))
+                .font(.widget(small ? 19 : 24, .bold))
                 .ink(SW.primary)
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail { caption(detail, lines: 3) }
             if let weather { weatherRow(weather) }
+        }
+        let badge = Image(systemName: symbol)
+            .font(.widget(19, .bold))
+            .ink(tint, accent: true)
+            .frame(width: 44, height: 44)
+            .wash(SW.quiet, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+        return Group {
+            switch family {
+            case .systemLarge:
+                // Большой: знак и слова вместе посередине, а не по углам.
+                VStack(alignment: .leading, spacing: Theme.Space.edge) {
+                    Spacer(minLength: 0)
+                    badge
+                    words
+                    Spacer(minLength: 0)
+                    if actionable { actions }
+                }
+            case .systemMedium:
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    HStack(alignment: .top, spacing: Theme.Space.inset) {
+                        badge
+                        words
+                    }
+                    Spacer(minLength: 0)
+                    if actionable { actions }
+                }
+            default:
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                    badge
+                    Spacer(minLength: 0)
+                    words
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -299,71 +382,87 @@ private struct RadarStatsView: View {
     /// совет — обновить приложение (сборка с правильной подписью).
     private var noAccess: some View {
         stateCard(symbol: "exclamationmark.lock.fill", tint: SW.warning, title: "Нет данных для виджета",
-                  detail: String(localized: "Обновите приложение"))
+                  detail: String(localized: "Обновите приложение"), actionable: false)
     }
 
     private var firstTrip: some View {
-        stateCard(symbol: "car.fill", tint: SW.secondary, title: "Первая поездка",
+        stateCard(symbol: "car.fill", tint: SW.accent, title: "Первая поездка",
                   detail: String(localized: "Начните поездку — здесь появятся километры недели"))
     }
 
     /// Понедельник у водителя с историей: прошлая неделя вместо нулей.
     private var newWeek: some View {
-        stateCard(symbol: "calendar", tint: SW.secondary, title: "Новая неделя", detail: previousLine)
+        stateCard(symbol: "calendar", tint: SW.accent, title: "Новая неделя", detail: previousLine)
     }
 
     // MARK: - Размеры
 
-    /// Малый: «Неделя» → километры → строка героя → вердикт (или погода).
+    /// Малый: «Неделя» → километры → форма недели → строка героя → вердикт.
+    /// Явление погоды в малом вместо формы недели: оно про сегодня.
     private var small: some View {
         VStack(alignment: .leading, spacing: Theme.Space.tight) {
             header(dates: false)
             Spacer(minLength: 0)
-            hero(size: 30)
-            caption(facts, lines: 2)
-            // Явление дня важнее вердикта недели: на малом — вместо него.
-            if let weather { weatherRow(weather) } else { verdictRow }
+            hero(size: 38)
+            if let weather {
+                weatherRow(weather)
+            } else {
+                if showsBars {
+                    bars(labels: false, width: 10)
+                        .frame(height: 22)
+                        .padding(.bottom, Theme.Space.tight)
+                }
+                caption(shortFacts)
+            }
+            verdictRow(short: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    /// Средний: шапка с датами, герой с вердиктом, столбики дней.
+    /// Средний: слева неделя (даты, километры, факты, вердикт), справа её
+    /// форма по дням; погода — строкой во всю ширину снизу, целиком.
     private var medium: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.tight) {
-            header(dates: true)
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.inset) {
-                hero(size: 38)
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            HStack(alignment: .top, spacing: Theme.Space.edge) {
                 VStack(alignment: .leading, spacing: Theme.Space.tight) {
-                    caption(facts, lines: 2)
-                    if let weather { weatherRow(weather) } else { verdictRow }
+                    header(dates: true)
+                    Spacer(minLength: 0)
+                    hero(size: 38)
+                    caption(shortFacts)
+                    verdictRow(short: true)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: showsBars ? 150 : .infinity, maxHeight: .infinity, alignment: .leading)
+                if showsBars {
+                    bars(width: 14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
-            if showsBars {
-                Spacer(minLength: 0)
-                bars(height: 26)
-            }
+            if let weather { weatherRow(weather, lines: 1) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// Большой — четыре блока, не больше: шапка, герой, вердикт и погода,
-    /// столбики. Месяц, «всего», «работа и дом» и место риска — в «Итогах».
+    /// Большой — четыре блока: герой, итог у камер и погода, неделя по дням
+    /// с километрами, кнопки. Месяц, «всего» и место риска — в «Итогах».
     private var large: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.inset) {
-            header(dates: true)
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                header(dates: true)
                 hero(size: 38)
-                caption(facts, lines: 2)
+                caption(facts)
             }
-            VStack(alignment: .leading, spacing: Theme.Space.tight) {
-                verdictRow
-                if let weather { weatherRow(weather) }
+            if verdict != nil || weather != nil {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    verdictRow()
+                    if let weather { weatherRow(weather) }
+                }
+                .padding(Theme.Space.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .wash(SW.quiet, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous), mono: 0.1)
             }
-            if showsBars {
-                Spacer(minLength: 0)
-                bars(height: 56)
-            }
+            bars(values: true, width: 22)
+                .frame(maxHeight: .infinity)
+            actions
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

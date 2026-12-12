@@ -295,7 +295,7 @@ The camera database and our map tiles cover Uzbekistan only, so outside the coun
 1. Tap "Поиск" (Search) and type "Ташкент" or "Amir Temur" — the map moves to Tashkent with camera markers. Tap any camera marker to open its card (type, address, limit).
 2. Tap "Итоги" (Reports) to see the trip reports screen (it is empty until a first trip).
 3. Settings ("•••" on the map → "Настройки") → "Камеры и звук" (Cameras and sound) → "Прослушать и показать пример" plays the exact voice alert and shows the screen a driver sees before a camera.
-4. A screen recording of a real drive in Tashkent (camera alert, route guidance, CarPlay) is attached to this submission.
+4. A screen recording of a drive in Tashkent is attached: the iPhone part (search, route, camera alert) and the CarPlay part (route, turn-by-turn guidance, camera alerts). The GPS route was simulated along real streets; everything on screen is the shipping app.
 If you can simulate a location (Xcode → Debug → Simulate Location, or a GPX file) at 41.311, 69.280 (Tashkent), the full experience works: the nearest camera distance appears at the top, routes can be built, and a trip can be started with "Начать поездку".
 
 BACKGROUND LOCATION ("ALWAYS")

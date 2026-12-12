@@ -18,23 +18,25 @@ FONT = "/System/Library/Fonts/SFNS.ttf"
 
 # Файл → (строки подписи, тема фона). Тексты — короткие, по-русски.
 CAPTIONS = {
-    "01_alert":  (["Предупредит", "о камере заранее"], "day"),
-    "02_drive":  (["Камера — прямо", "на линии маршрута"], "day"),
-    "03_myroad": (["Своя дорога домой", "и выбор маршрута"], "day"),
-    "04_rating": (["Рейтинг, который", "можно проверить"], "day"),
-    "05_family": (["Близкие видят,", "когда вы будете дома"], "day"),
-    "06_night":  (["Ночью — спокойная", "тёмная карта"], "night"),
+    "01_junction": (["Развязка понятна", "с одного взгляда"], "day"),
+    "02_alert":    (["Голосом о камере —", "по-русски и по-узбекски"], "day"),
+    "03_drive":    (["Пробки, камеры", "и светофоры на пути"], "day"),
+    "04_itogi":    (["Итоги недели", "в одном экране"], "day"),
+    "05_rating":   (["Рейтинг, который", "можно проверить"], "day"),
+    "06_night":    (["Ночью — спокойная", "тёмная карта"], "night"),
 }
+
 # Узбекский набор (латиница; ʻ — U+02BB после o/g, ʼ — U+02BC): для сайта и
 # Telegram, в App Store Connect узбекской локализации нет.
 CAPTIONS_UZ = {
-    "01_alert":  (["Kamera haqida", "oldindan ogohlantiradi"], "day"),
-    "02_drive":  (["Kamera — marshrut", "chizig\u02bbining o\u02bbzida"], "day"),
-    "03_myroad": (["Uyga o\u02bbz yo\u02bblingiz", "va marshrut tanlash"], "day"),
-    "04_rating": (["Tekshirsa bo\u02bbladigan", "reyting"], "day"),
-    "05_family": (["Yaqinlaringiz uyga qachon", "yetishingizni ko\u02bbradi"], "day"),
-    "06_night":  (["Tunda — xotirjam", "qorong\u02bbi xarita"], "night"),
+    "01_junction": (["Chorraha bir qarashda", "tushunarli"], "day"),
+    "02_alert":    (["Kamera haqida", "oʻzbekcha ovozda aytadi"], "day"),
+    "03_drive":    (["Yo\u02bbldagi tirbandlik,", "kamera va svetofor"], "day"),
+    "04_itogi":    (["Haftalik natijalar", "bitta ekranda"], "day"),
+    "05_rating":   (["Tekshirsa bo\u02bbladigan", "reyting"], "day"),
+    "06_night":    (["Tunda — xotirjam", "qorong\u02bbi xarita"], "night"),
 }
+
 THEMES = {
     # Theme.accentFill 0x2563D9 → чуть темнее книзу; ночь — Theme.background/surface тёмные.
     "day":   ((0x2F, 0x6E, 0xE6), (0x1D, 0x4F, 0xB5), (255, 255, 255)),

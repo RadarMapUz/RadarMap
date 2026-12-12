@@ -1620,9 +1620,12 @@ struct EngineMapView: UIViewRepresentable {
             // крутит сам (stepMarker). Сравнение с прошлым курсом МОДЕЛИ, а не
             // с нарисованным: иначе каждое обновление SwiftUI между фиксами
             // возвращало бы поворот к курсу фикса, и стрелка дрожала бы.
-            if fixChanged || model.courseDegrees != lastMarkerCourse {
-                lastMarkerCourse = model.courseDegrees
-                positionHeading = EngineMapPresentation.heading(model.courseDegrees, near: positionHeading)
+            // Без живого курса — курс маршрута: он приходит позже первого фикса.
+            let markerCourse = EngineMapPresentation.markerCourse(live: model.courseDegrees,
+                                                                  route: model.cameraCourseDegrees)
+            if fixChanged || markerCourse != lastMarkerCourse {
+                lastMarkerCourse = markerCourse
+                positionHeading = EngineMapPresentation.heading(markerCourse, near: positionHeading)
                 stepMarker(at: wall, in: view)
                 if !reduceMotion, predictor.isMoving(at: wall) {
                     startMarkerLink(in: view)

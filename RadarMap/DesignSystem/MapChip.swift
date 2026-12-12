@@ -53,6 +53,7 @@ struct MapChip: View {
             if let glyph {
                 Image(systemName: glyph.systemName)
                     .font(.dense(12, .bold))
+                    .tapMotion(glyph.systemName)
                     .foregroundStyle(glyph.ink)
                     .frame(width: 28, height: 28)
                     .background(glyph.fill, in: Circle())

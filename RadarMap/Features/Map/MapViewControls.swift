@@ -105,9 +105,11 @@ struct MapMuteButton: View {
                 // камера и штраф; выключенный звук — «внимание», не «опасность».
                 // Без кольца (docs/design_language.md, 4.1): янтарный глиф и есть сигнал.
                 .foregroundStyle(muted ? Theme.warning : Theme.textPrimary)
+                .contentTransition(.symbolEffect(.replace.downUp))
                 .controlCircle()
         }
         .buttonStyle(PressableStyle())
+        .motionAnimation(Motion.quick, value: muted)
         .tapTarget()
         .accessibilityLabel(muted ? Text("Звук выключен") : Text("Звук включён"))
         .accessibilityHint(muted ? Text("Включить звук")

@@ -164,6 +164,8 @@ struct OnboardingChoiceList<Option: Hashable>: View {
                             .font(.ui(15, .bold))
                             .foregroundStyle(Theme.accent)
                             .opacity(isOn ? 1 : 0)
+                            .scaleEffect(isOn ? 1 : 0.4)
+                            .motionAnimation(Motion.release, value: isOn)
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, RowMetrics.horizontal)

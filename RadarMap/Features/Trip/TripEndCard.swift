@@ -169,7 +169,9 @@ struct TripEndCard: View {
             HStack(alignment: .lastTextBaseline, spacing: Theme.Space.inset) {
                 VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
-                        Text(verbatim: parts.number)
+                        CountUpText(target: record.distanceMeters,
+                                    format: { Self.countedDistance($0, final: record.distanceMeters) },
+                                    final: parts.number)
                             .font(.denseNumeral(38, .bold).monospacedDigit())
                             .foregroundStyle(Theme.textPrimary)
                         Text(verbatim: parts.unit)
@@ -201,6 +203,16 @@ struct TripEndCard: View {
         .buttonStyle(PressableStyle(.card))
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text("Подробнее"))
+    }
+
+    /// Промежуточный кадр отсчёта — в единицах итога: «0,0 … 12,4», а не «450 м» посреди километров.
+    static func countedDistance(_ meters: Double, final: Double) -> String {
+        if final < 1000 { return String(Int(meters.rounded())) }
+        let km = meters / 1000
+        if final >= 100_000 {
+            return km.formatted(.number.precision(.fractionLength(0)).locale(Formatting.numberLocale))
+        }
+        return Formatting.decimal(km)
     }
 
     private func share() {

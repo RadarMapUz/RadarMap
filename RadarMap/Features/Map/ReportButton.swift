@@ -39,6 +39,8 @@ struct ReportButton: View {
     var caption: LocalizedStringKey? = nil
 
     @State private var refusedFlash = false
+    /// Волна от кнопки, когда касание принято (выбор открыт или отметка ушла) — радарный круг; на отказ её нет.
+    @State private var waves = 0
 
     /// Кнопки панели поездки — «Стоп» и «Радар!» — одной высоты 52 и r12
     /// (docs/design_language.md, 4.2); ширина — под слово 15 рядом со значком.
@@ -50,7 +52,9 @@ struct ReportButton: View {
     var body: some View {
         // Средняя вибрация — сразу, на срабатывании, до точки и сети:
         // касание засчитано. Исход (ушла / отказ) — отдельным сигналом.
-        Button(action: tap) { label }
+        Button(action: tap) {
+            label.ripple(trigger: waves, color: quiet ? Theme.textSecondary : Theme.danger, rounded: true)
+        }
             .buttonStyle(PressableStyle(.primary))
             .disabled(draft.isInFlight)
             .motionAnimation(Motion.quick, value: draft.choosing != nil)
@@ -81,6 +85,7 @@ struct ReportButton: View {
             } else {
                 Image(systemName: refusedFlash ? "xmark" : Icon.reportRadar)
                     .font(.dense(15, .bold))
+                    .tapMotion(.wiggle)
             }
             Text(caption)
                 .font(.dense(15, .semibold))
@@ -133,6 +138,7 @@ struct ReportButton: View {
             // Второе касание — тренога сразу; это сказано строкой под плитками.
             Image(systemName: Icon.reportRadar)
                 .font(.dense(19, .semibold))
+                .tapMotion(.wiggle)
             Text("Радар!")
                 .font(.dense(15, .semibold))
                 .lineLimit(1)
@@ -154,8 +160,11 @@ struct ReportButton: View {
                     refusedFlash = false
                 }
             case .done:
+                waves &+= 1
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-            case .busy, .choosing, .cancelled:
+            case .choosing:
+                waves &+= 1
+            case .busy, .cancelled:
                 break
             }
         }

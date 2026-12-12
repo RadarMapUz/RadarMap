@@ -21,9 +21,9 @@ struct QuietButton: View {
     @Environment(\.typeDensity) private var density
 
     var body: some View {
-        Button(role: role, action: action) {
+        Button(role: role, action: { IconMotion.perform(systemImage, action) }) {
             HStack(spacing: Theme.Space.gap) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage { Image(systemName: systemImage).tapMotion(systemImage) }
                 Text(title)
             }
             .font(.ui(TypeRole.heading, .semibold, density: density))
@@ -55,10 +55,10 @@ struct PillButton: View {
     @Environment(\.typeDensity) private var density
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { IconMotion.perform(systemImage, action) }) {
             Group {
                 if let systemImage {
-                    Label(title, systemImage: systemImage)
+                    Label { Text(title) } icon: { Image(systemName: systemImage).tapMotion(systemImage) }
                 } else {
                     Text(title)
                 }
@@ -122,8 +122,9 @@ struct ChoiceChip: View {
                 HStack(spacing: tone == nil ? Theme.Space.tight : Theme.Space.gap) {
                     if let systemImage, let tone {
                         IconTile(symbol: systemImage, tone: tone, size: Self.chipTile, onAccent: isSelected)
+                            .tapMotion(.bounce)
                     } else if let systemImage {
-                        Image(systemName: systemImage)
+                        Image(systemName: systemImage).tapMotion(.bounce)
                     }
                     Text(title)
                 }
@@ -138,7 +139,7 @@ struct ChoiceChip: View {
             case .tile:
                 VStack(spacing: Theme.Space.tight) {
                     if let systemImage {
-                        Image(systemName: systemImage).font(.ui(19, .semibold, density: density))
+                        Image(systemName: systemImage).font(.ui(19, .semibold, density: density)).tapMotion(.bounce)
                     }
                     Text(title).font(.ui(12, .semibold, density: density))
                 }

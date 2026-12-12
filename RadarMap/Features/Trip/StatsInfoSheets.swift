@@ -141,6 +141,9 @@ struct AchievementInfoSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
     @State private var shareSubject: ShareSubjectBox?
+    /// Полученный значок встречает вспышкой искр, не полученный — кольцо дорастает до прогресса.
+    @State private var celebrate = 0
+    @State private var shown = false
 
     /// Лист поверх «Итогов» (каркас 08.12, окно 19): «Готово» справа,
     /// статус — серым тегом, «Поделиться» — главное действие; не полученное —
@@ -157,7 +160,7 @@ struct AchievementInfoSheet: View {
                         } else {
                             Circle().fill(Theme.surface)
                             Circle()
-                                .trim(from: 0, to: badge.fraction)
+                                .trim(from: 0, to: shown ? badge.fraction : 0)
                                 .stroke(Theme.accent.opacity(0.6),
                                         style: StrokeStyle(lineWidth: 4, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
@@ -166,8 +169,29 @@ struct AchievementInfoSheet: View {
                         Image(systemName: badge.icon)
                             .font(.ui(30, .semibold))
                             .foregroundStyle(badge.earned ? Theme.onAccentFill : Theme.textTertiary)
+                            .symbolEffect(.bounce, options: .nonRepeating, value: celebrate)
                     }
                     .frame(width: 84, height: 84)
+                    .scaleEffect(shown || !badge.earned ? 1 : 0.7)
+                    .overlay {
+                        if badge.earned, !Motion.isReduced {
+                            SparkBurst(trigger: celebrate, reach: 64)
+                        }
+                    }
+                    .sensoryFeedback(.success, trigger: celebrate)
+                    .task {
+                        guard !Motion.isReduced else {
+                            shown = true
+                            return
+                        }
+                        do {
+                            try await Task.sleep(for: .milliseconds(250))
+                        } catch {
+                            return
+                        }
+                        withMotion(Motion.release) { shown = true }
+                        if badge.earned { celebrate += 1 }
+                    }
                     .padding(.top, Theme.Space.gap)
                     .accessibilityHidden(true)
 

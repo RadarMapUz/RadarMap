@@ -286,13 +286,15 @@ struct EngineBaseLayer: View {
     /// масштаба по скорости (в городе видны полосы), один наклон, у развилки —
     /// только крупнее, стоя кадр заморожен; плавно во времени.
     /// Вне поездки — обзор города, как раньше. «+ / −» сдвигают масштаб на
-    /// ступень за нажатие. 3D — кнопкой «3D» (по умолчанию включено); на
-    /// горячем телефоне — плоско: наклон тянет к горизонту втрое больше тайлов.
+    /// ступень за нажатие. Наклон в поездке — как в машине, по скорости
+    /// (DriveCamera); «Карта стоя» в «Слоях» решает только обзор вне поездки:
+    /// с «Плоской» телефон ехал плоско, а CarPlay рядом — с наклоном (12.12).
+    /// На горячем телефоне — плоско: наклон тянет к горизонту втрое больше тайлов.
     private func camera(me: CLLocationCoordinate2D, size: CGSize, insets: MapViewport.Insets,
                         carY: Double, clearBottom: Double, maneuverDistance: Double?,
                         keepPoints: [CLLocationCoordinate2D] = []) -> (spanMeters: Double, pitchDegrees: Double,
                                                                          visibleAhead: Double) {
-        let pitchAllowed = map.prefers3D && env.thermal.mode == .full
+        let pitchAllowed = env.thermal.mode == .full && (env.location.isTripActive || map.prefers3D)
         let viewHeight = max(1, Double(size.height))
         guard env.location.isTripActive else {
             map.cameraDirector.reset()

@@ -38,24 +38,46 @@ enum JunctionInsetSnapshot {
         let zoom = JunctionInset.zoom(reach: geometry.reach ?? JunctionInset.reach(reason),
                                       halfHeight: Double(size.height) / 2, latitude: geometry.node.latitude,
                                       minZoom: geometry.minZoom ?? AppConfig.junctionInsetMinZoom)
+        // Схема (наклон, асфальт и разметка) — только при наших тайлах:
+        // без них от неё остались бы голые контуры. Тогда — прежний снимок.
+        let schematic = EngineMapSnapshot.hasRoadTiles
         // Схема: близко (полосы и разметка рисуются с z17) и с наклоном —
         // узел целиком помещается в перспективе, подъезд внизу, выезды вверху.
-        let schematicZoom = max(zoom, JunctionSchematic.zoom)
-        let centre = GeoMath.destination(from: geometry.center ?? geometry.node, bearing: geometry.course,
-                                         distanceMeters: JunctionSchematic.centreAheadMeters)
-        guard let base = await EngineMapSnapshot.render(center: centre, zoom: schematicZoom,
+        let renderZoom = schematic ? max(zoom, JunctionSchematic.minZoom(reason: reason)) : zoom
+        let center = geometry.center ?? (schematic
+            ? GeoMath.destination(from: geometry.node, bearing: geometry.course,
+                                  distanceMeters: JunctionSchematic.centreAheadMeters)
+            : geometry.node)
+        guard let base = await EngineMapSnapshot.render(center: center, zoom: renderZoom,
                                                         heading: geometry.course,
                                                         size: size, daylight: daylight, scale: scale,
-                                                        pitch: JunctionSchematic.pitch, schematic: true)
+                                                        pitch: schematic ? JunctionSchematic.pitch : 0,
+                                                        schematic: schematic)
         else { return nil }
-        // В наклоне дальние точки уходят за горизонт: линия и лента — только у узла.
-        let near = JunctionSchematic.visible(geometry.path, node: geometry.node, course: geometry.course)
+        let bounds = CGRect(origin: .zero, size: size)
+        guard schematic else {
+            let labels = geometry.labels.map { Chip(point: base.project($0.coordinate), text: $0.text, ours: $0.ours) }
+            let lanes = geometry.lanes.map { Lane(symbol: $0.primaryArrow(for: geometry.kind).symbolName,
+                                                  valid: $0.isValid) }
+            return await compose(base.image, path: geometry.path.map(base.project), ribbon: [],
+                                 arrow: geometry.arrow.map(base.project), labels: labels, lanes: lanes,
+                                 daylight: daylight, scale: scale)
+        }
+        // В наклоне точки за камерой проецируются «наоборот»: линия и лента —
+        // только в видимой части, обрезанные по её границе.
+        let near = JunctionSchematic.clipped(geometry.path, node: geometry.node, course: geometry.course)
         let path = near.map(base.project)
         // Лента пути в ширину полосы — в метрах на земле, поэтому вдали уже.
         let ribbon = Self.ribbon(near, halfWidth: JunctionSchematic.ribbonMeters / 2).map(base.project)
-        let arrow = JunctionSchematic.visible(geometry.arrow, node: geometry.node, course: geometry.course)
-            .map(base.project)
-        let labels = geometry.labels.map { Chip(point: base.project($0.coordinate), text: $0.text, ours: $0.ours) }
+        let arrowLine = JunctionSchematic.clipped(geometry.arrow, node: geometry.node, course: geometry.course)
+        let arrow = arrowLine.count >= 2 ? arrowLine.map(base.project) : []
+        // Подпись — только у видимой точки внутри кадра; наша ветка — только со стрелкой.
+        let labels = geometry.labels.compactMap { label -> Chip? in
+            guard JunctionSchematic.isVisible(label.coordinate, node: geometry.node, course: geometry.course),
+                  !label.ours || !arrow.isEmpty else { return nil }
+            let point = base.project(label.coordinate)
+            return bounds.contains(point) ? Chip(point: point, text: label.text, ours: label.ours) : nil
+        }
         let lanes = geometry.lanes.map { Lane(symbol: $0.primaryArrow(for: geometry.kind).symbolName, valid: $0.isValid) }
         return await compose(base.image, path: path, ribbon: ribbon, arrow: arrow, labels: labels, lanes: lanes,
                              daylight: daylight, scale: scale)

@@ -28,13 +28,34 @@ final class JunctionSchematicTests: XCTestCase {
 }
 
 final class JunctionSchematicVisibleTests: XCTestCase {
-    func testPointsBehindTheCameraAreCut() {
-        let node = CLLocationCoordinate2D(latitude: 41.32, longitude: 69.24)
+    private let node = CLLocationCoordinate2D(latitude: 41.32, longitude: 69.24)
+
+    func testPointsBehindTheCameraAreNotVisible() {
         let behindFar = GeoMath.destination(from: node, bearing: 180, distanceMeters: 60)
         let behindNear = GeoMath.destination(from: node, bearing: 180, distanceMeters: 20)
-        let ahead = GeoMath.destination(from: node, bearing: 30, distanceMeters: 70)
         let farAhead = GeoMath.destination(from: node, bearing: 0, distanceMeters: 300)
-        let kept = JunctionSchematic.visible([behindFar, behindNear, node, ahead, farAhead], node: node, course: 0)
-        XCTAssertEqual(kept.count, 3)
+        XCTAssertFalse(JunctionSchematic.isVisible(behindFar, node: node, course: 0))
+        XCTAssertTrue(JunctionSchematic.isVisible(behindNear, node: node, course: 0))
+        XCTAssertFalse(JunctionSchematic.isVisible(farAhead, node: node, course: 0))
+    }
+
+    /// Длинный подъезд из двух вершин: линия начинается у нижней кромки, а не с узла.
+    func testLongSegmentIsCutAtTheEdge() {
+        let start = GeoMath.destination(from: node, bearing: 180, distanceMeters: 200)
+        let end = GeoMath.destination(from: node, bearing: 0, distanceMeters: 100)
+        let line = JunctionSchematic.clipped([start, end], node: node, course: 0)
+        let first = try! XCTUnwrap(line.first)
+        let behind = GeoMath.fastDistance(first.latitude, first.longitude, node.latitude, node.longitude)
+        XCTAssertEqual(behind, JunctionSchematic.behindMeters, accuracy: JunctionSchematic.clipStepMeters + 0.5)
+        XCTAssertGreaterThan(line.count, 10)
+    }
+
+    func testSchematicIsAlwaysNight() {
+        XCTAssertFalse(JunctionSchematic.daylight(interface: true, schematic: true))
+        XCTAssertTrue(JunctionSchematic.daylight(interface: true, schematic: false))
+    }
+
+    func testLargeJunctionsZoomOutMore() {
+        XCTAssertLessThan(JunctionSchematic.minZoom(reason: .multiLevel), JunctionSchematic.minZoom(reason: .crossroads))
     }
 }

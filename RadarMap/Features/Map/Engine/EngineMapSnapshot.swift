@@ -136,6 +136,10 @@ enum EngineMapSnapshot {
 
     /// JSON стиля во временном файле — по одному на тему и выпуск тайлов.
     @MainActor
+    /// Выпуск наших тайлов на диске: без него снимок — из запасного стиля
+    /// без асфальта, разметки и стрелок полос (схема узла тогда не нужна).
+    static var hasRoadTiles: Bool { TileReleaseStore.restoredFromDisk() != nil }
+
     private static func styleFile(daylight: Bool) -> URL? {
         let base = AppConfig.syncBaseURL
         let release = TileReleaseStore.restoredFromDisk()

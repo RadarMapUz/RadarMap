@@ -206,28 +206,45 @@ struct SearchView: View {
             Section {
                 ForEach(recents, id: \.title) { place in
                     let title = PlaceName.shown(place.title)
-                    PlaceRow(title: title,
-                             caption: model.distance(to: place.coordinate).map { Formatting.distance($0) },
-                             hint: actions.hint,
-                             action: { actions.primary(place.coordinate, title) }) {
-                        actions.menu(place.coordinate, title)
-                        // Свайп влево не находят: долгое нажатие — первое, что
-                        // пробуют, а без пункта меню оно вело к маршруту (12.12).
-                        Button(role: .destructive) {
-                            env.settings.recentPlaces.removeAll { $0 == place }
-                        } label: {
-                            Label("Удалить", systemImage: "trash")
+                    // Удаление — крестик в строке и пункт меню, без свайпа: на
+                    // телефоне свайп нажимал строку и строил маршрут, а сама
+                    // карточка при свайпе обрезала текст (12.12).
+                    HStack(spacing: 0) {
+                        PlaceRow(title: title,
+                                 caption: model.distance(to: place.coordinate).map { Formatting.distance($0) },
+                                 hint: actions.hint,
+                                 action: { actions.primary(place.coordinate, title) }, swipes: true) {
+                            actions.menu(place.coordinate, title)
+                            Button(role: .destructive) {
+                                forgetRecent(place)
+                            } label: {
+                                Label("Удалить", systemImage: "trash")
+                            }
                         }
+                        Button {
+                            forgetRecent(place)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.textTertiary)
+                                .frame(width: Theme.controlSize, height: Theme.controlSize)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .padding(.trailing, -12)
+                        .accessibilityLabel(Text("Удалить из недавних"))
                     }
-                }
-                .onDelete { offsets in
-                    let removed = offsets.map { recents[$0] }
-                    env.settings.recentPlaces.removeAll { removed.contains($0) }
                 }
             } header: {
                 FormHeader("Недавние")
             }
             .listRowBackground(Theme.surface)
+        }
+    }
+
+    private func forgetRecent(_ place: SavedPlace) {
+        withMotion(Motion.standard) {
+            env.settings.recentPlaces.removeAll { $0 == place }
         }
     }
 

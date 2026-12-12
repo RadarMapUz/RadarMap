@@ -18736,6 +18736,22 @@
         }
       }
     },
+    "Удалить из недавних": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить из недавних"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soʻnggilardan oʻchirish"
+          }
+        }
+      }
+    },
     "Удалить всю историю": {
       "localizations": {
         "ru": {

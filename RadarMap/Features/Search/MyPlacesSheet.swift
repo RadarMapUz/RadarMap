@@ -243,7 +243,8 @@ struct MyPlacesList: View {
         }
         return PlaceRow(symbol: kind?.symbol ?? Icon.myPlaces, tone: kind?.tone ?? .neutral, title: title,
                         caption: distance, hint: actions.hint,
-                        action: actions.isEmpty ? nil : { actions.primary(place.coordinate, title) }) {
+                        action: actions.isEmpty ? nil : { actions.primary(place.coordinate, title) },
+                        swipes: true) {
             actions.menu(place.coordinate, title)
             Button(role: .destructive) {
                 env.settings.favoritePlaces.removeAll { $0 == place }

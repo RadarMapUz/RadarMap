@@ -164,6 +164,7 @@ struct EngineBaseLayer: View {
                         modernStyle: true,
                         performance: env.thermal.mode,
                         lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                        charging: env.thermal.isCharging,
                         northUp: map.orientation == .following,
                         zoomCommand: map.zoomCommand,
                         zoomDelta: map.lastZoomDelta,
@@ -218,7 +219,10 @@ struct EngineBaseLayer: View {
                             : nil,
                         onAim: { map.noteAim($0) },
                         onHeading: { map.noteMapDirection($0) },
-                        onBrowse: { map.releaseToFree() },
+                        onBrowse: {
+                            map.releaseToFree()
+                            returnToFollowLater()
+                        },
                         onSelectCamera: onSelectCamera,
                         onSelectTraffic: onSelectTraffic,
                         onSelectTripodPlace: { map.selectedTripodPlace = $0 },
@@ -253,6 +257,27 @@ struct EngineBaseLayer: View {
                 .onChange(of: map.orientation) { old, new in
                     if old == .free, new != .free { recenterToken += 1 }
                 }
+            }
+        }
+    }
+
+    /// Карту сдвинули или отдалили пальцем в поездке: через
+    /// `phoneGestureReturnSeconds` без касаний она сама возвращается к «я» с
+    /// автомасштабом, как у навигаторов. До 12.12 возвращала только кнопка, и
+    /// отдалённая карта так и ехала отдалённой. Вне поездки свободная карта
+    /// остаётся свободной.
+    private func returnToFollowLater() {
+        guard env.location.isTripActive else { return }
+        let token = map.armFollowReturn()
+        Task { @MainActor in
+            while let wait = map.followReturnWait(token: token, after: AppConfig.phoneGestureReturnSeconds) {
+                guard env.location.isTripActive else { return }
+                if wait <= 0 {
+                    map.cycleOrientation(coordinate: env.location.currentCoordinate,
+                                         course: env.location.currentCourse, inTrip: true)
+                    return
+                }
+                await Task.pause(seconds: wait)
             }
         }
     }

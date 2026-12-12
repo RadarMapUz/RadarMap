@@ -55,7 +55,9 @@ nonisolated enum ManeuverPresentation {
     static func cardText(_ step: RouteStep) -> String {
         guard step.isFork, step.lanes.isEmpty, step.kind?.side != nil, let short = step.shortText,
               step.text.hasPrefix(short) else { return step.text }
-        let rest = step.text.dropFirst(short.count).trimmingCharacters(in: .whitespaces)
+        // Узбекская связка « — %@ tomon» начинается с тире: его в начале строки не оставляем.
+        let rest = step.text.dropFirst(short.count)
+            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "—–-:,")))
         guard let first = rest.first else { return step.text }
         return first.uppercased() + rest.dropFirst()
     }

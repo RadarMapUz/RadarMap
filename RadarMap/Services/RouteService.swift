@@ -40,9 +40,11 @@ final class RouteService {
         /// Доказанно встречная для линии маршрута (RouteCameraDirection, 27.J):
         /// в коридоре, но не наша — её судят обычные гейты по живому фиксу.
         var provenOncoming = false
+        /// Доказанно поперечная (RouteCameraDirection.isProvenCrossing).
+        var provenCrossing = false
         var id: Int { camera.id }
         /// Маршрут вправе назвать её нашей (шаг 1 гейтов).
-        var countsAsOurs: Bool { !provenOncoming }
+        var countsAsOurs: Bool { !provenOncoming && !provenCrossing }
     }
 
     /// Один вариант маршрута — в виде, не зависящем от движка.
@@ -3308,7 +3310,7 @@ final class RouteService {
                                   travelTime: pool[index].travelTime + (delays[index] ?? 0),
                                   // Только свои (29.E): встречная камера проспекта
                                   // не делает путь «камерным».
-                                  cameraIDs: found[index].filter { !$0.provenOncoming }.map(\.camera.id),
+                                  cameraIDs: found[index].filter(\.countsAsOurs).map(\.camera.id),
                                   hardManeuvers: RouteChoice.hardManeuvers(pool[index].steps),
                                   closures: RoadEventRules.closures(on: pool[index].points.map(\.coordinate),
                                                                     events: events, now: eventsNow),
@@ -3773,8 +3775,10 @@ final class RouteService {
                 // не наша (27.J); недоказанное — наше, как было.
                 let oncoming = RouteCameraDirection.isProvenOncoming(camera, on: pts,
                                                                      segment: bestSegment, t: bestT)
+                let crossing = !oncoming && RouteCameraDirection.isProvenCrossing(camera, on: pts,
+                                                                                  segment: bestSegment, t: bestT)
                 result.append(RouteCamera(camera: camera, distanceAlong: bestAlong,
-                                          provenOncoming: oncoming))
+                                          provenOncoming: oncoming, provenCrossing: crossing))
             }
         }
         return result.sorted { $0.distanceAlong < $1.distanceAlong }

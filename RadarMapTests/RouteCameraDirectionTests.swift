@@ -72,7 +72,7 @@ final class RouteCameraDirectionTests: XCTestCase {
         for item in route {
             let remaining = LocationGates.routeRemaining(
                 cameraAlong: item.distanceAlong,
-                provenOncoming: ignoreOncoming ? false : item.provenOncoming,
+                provenOncoming: ignoreOncoming ? false : !item.countsAsOurs,
                 progressAlong: progress, isOffRoute: false, isProgressFrozen: false)
             let straight = MKMapPoint(coordinate).distance(to: MKMapPoint(item.camera.coordinate))
             if let found = LocationGates.candidateDistance(straight: straight, routeRemaining: remaining,
@@ -82,6 +82,51 @@ final class RouteCameraDirectionTests: XCTestCase {
         }
         candidates.sort { $0.distance < $1.distance }
         return LocationGates.nearestOursIndex(candidates, in: situation).map { candidates[$0].camera.id }
+    }
+
+    // MARK: - Поперечная камера 2403 (Беруни, 12.12)
+
+    private let c2403 = Camera(id: 2403, region: "Toshkent shahar", city: "Olmazor tumani",
+                               location: "Saqchimon ko‘chasi \"eski Juva\" bozori oldi (1-NUQTA)",
+                               lat: 41.325556, lon: 69.232239, type: "Стационар камера", violations: [],
+                               needsReview: nil, axis: 37, dir: 37, lanes: 3, cls: "secondary",
+                               road: [-172, -171, 725, 715], split: true)
+
+    /// Маршрут проезжает перекрёсток прямо (курс 315°) в 54 м от камеры
+    /// поперечной улицы (ось 37°): в коридоре, но не наша — и живые гейты по
+    /// оси её глушат. Раньше «маршрут сильнее геометрии» делал её нашей.
+    func testCrossingStreetCameraIsNotOurs() {
+        let start = offset(c2403.coordinate, along: -300, side: 54, bearing: 315)
+        let points = line(from: start, bearing: 315, meters: 600)
+        let found = along(points, [c2403])
+        XCTAssertEqual(found.count, 1, "камера в 90 м коридоре")
+        XCTAssertTrue(found[0].provenCrossing)
+        XCTAssertFalse(found[0].countsAsOurs)
+        let here = points[2].coordinate
+        XCTAssertNil(alertCamera(route: found, progress: 100, at: here, course: 315))
+    }
+
+    /// Маршрут сворачивает на её улицу у её точки — курс вдоль оси, камера наша.
+    func testTurningOntoCrossingStreetKeepsTheCamera() {
+        let junction = GeoMath.destination(from: c2403.coordinate, bearing: 37, distanceMeters: 54)
+        let approach = line(from: GeoMath.destination(from: junction, bearing: 135, distanceMeters: 300),
+                            bearing: 315, meters: 300)
+        let turn = line(from: junction, bearing: 217, meters: 300).dropFirst()
+        let found = along(approach + turn, [c2403])
+        XCTAssertEqual(found.count, 1)
+        XCTAssertFalse(found[0].provenCrossing)
+        XCTAssertTrue(found[0].countsAsOurs)
+    }
+
+    /// Профилю не верим (needsReview) — доказательства нет, камера наша.
+    func testUntrustedProfileNeverProvesCrossing() {
+        let doubtful = Camera(id: 2403, region: "", city: "", location: "", lat: c2403.lat, lon: c2403.lon,
+                              type: "Стационар камера", violations: [], needsReview: true, axis: 37, dir: 37,
+                              lanes: 3, cls: "secondary", road: [-172, -171, 725, 715], split: true)
+        XCTAssertFalse(RouteCameraDirection.isProvenCrossing(doubtful, axis: 37, headings: [315]))
+        XCTAssertTrue(RouteCameraDirection.isProvenCrossing(c2403, axis: 37, headings: [315]))
+        XCTAssertFalse(RouteCameraDirection.isProvenCrossing(c2403, axis: 37, headings: []))
+        XCTAssertFalse(RouteCameraDirection.isProvenCrossing(c2403, axis: 37, headings: [315, 37]))
     }
 
     // MARK: - Пара-близнец 2364/2369

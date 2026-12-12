@@ -137,11 +137,19 @@ struct PlaceRow<Menu: View>: View {
     var hint: String? = nil
     /// nil — строка только показывает (касанию нечего делать).
     let action: (() -> Void)?
+    /// Строка удаляется свайпом: нажатие — системное, его список отменяет,
+    /// как только палец пошёл вбок. Своё (сжатие и блёклость) на телефоне
+    /// срабатывало вместе со свайпом — вместо удаления строился маршрут, а
+    /// строка сжималась и выцветала посреди свайпа (12.12).
+    var swipes = false
     @ViewBuilder var menu: Menu
 
     var body: some View {
         Group {
-            if let action {
+            if let action, swipes {
+                Button(action: action) { content }
+                    .accessibilityHint(Text(hint ?? ""))
+            } else if let action {
                 Button(action: action) { content }
                     .buttonStyle(PressableStyle(.row))
                     .accessibilityHint(Text(hint ?? ""))
@@ -167,7 +175,7 @@ extension PlaceRow where Menu == EmptyView {
     init(symbol: String? = nil, tone: IconTone? = nil, title: String, caption: String? = nil,
          value: String? = nil, hint: String? = nil, action: (() -> Void)?) {
         self.init(symbol: symbol, tone: tone, title: title, caption: caption, value: value, hint: hint,
-                  action: action) { EmptyView() }
+                  action: action, swipes: false) { EmptyView() }
     }
 }
 

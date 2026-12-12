@@ -74,6 +74,29 @@ nonisolated enum SearchRank {
         return exp(-max(distance, 0) / scale)
     }
 
+    // MARK: - Чужой регион
+
+    /// Сильнейшее текстовое совпадение среди мест рядом: метро, район,
+    /// махалля, ориентир ближе `searchNearPlaceMeters`. Нет таких — nil.
+    static func nearPlaceText(_ candidates: [(text: Double, distance: Double?, type: RowType)]) -> Double? {
+        var best: Double?
+        for item in candidates where item.type != .other {
+            guard let distance = item.distance, distance <= AppConfig.searchNearPlaceMeters else { continue }
+            best = max(best ?? item.text, item.text)
+        }
+        return best
+    }
+
+    /// Сколько снять с места дальше `searchOtherRegionMeters`, когда рядом есть
+    /// место с совпадением не слабее: важность справочника не в счёт и ещё
+    /// `searchWeightOtherRegion`. Город за 700 км не обгоняет одноимённое метро
+    /// в городе; одноимённого места рядом нет («Самарканд») — город как был.
+    static func otherRegion(distance: Double?, text: Double, nearPlaceText: Double?, importance: Double) -> Double {
+        guard let distance, distance >= AppConfig.searchOtherRegionMeters,
+              let nearPlaceText, text <= nearPlaceText + 1e-9 else { return 0 }
+        return AppConfig.searchWeightImportance * importance + AppConfig.searchWeightOtherRegion
+    }
+
     // MARK: - Своё
 
     /// «Мои места» (вес 1) и недавние цели с затуханием по давности.

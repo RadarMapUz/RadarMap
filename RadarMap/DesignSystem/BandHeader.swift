@@ -74,6 +74,8 @@ extension Theme {
 /// Высота шапки до первого замера: круги героя стоят без шва с первого кадра.
 enum BandHeaderMetrics {
     static let estimatedHeight = Theme.Space.section + Theme.controlSize + Theme.Space.gap + Theme.Space.inset
+    /// На сколько цвет героя уходит вверх — под оттяжку прокрутки.
+    static let overscroll: CGFloat = 600
 }
 
 struct BandHeader<Accessory: View>: View {
@@ -282,23 +284,14 @@ private struct BandChrome<Accessory: View>: ViewModifier {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                     if cap { BandCap() }
                 }
+                // Круги — наложением: в ZStack их рамка 260×230 растягивала подложку на страницу.
                 .background {
-                    ZStack(alignment: .topTrailing) {
-                        fill
-                        BandRings()
-                    }
-                    .clipped()
+                    fill
+                        .overlay(alignment: .topTrailing) { BandRings() }
+                        .clipped()
                 }
             }
-            // Оттяжка вниз у страницы с героем показывает цвет шапки, а не
-            // серую полосу над ним.
-            .background {
-                VStack(spacing: 0) {
-                    (cap ? Theme.background : fill).frame(height: 360)
-                    Theme.background
-                }
-                .ignoresSafeArea()
-            }
+            .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle(title)
             .background(PopGestureEnabler())
@@ -336,13 +329,17 @@ struct BandHero<Content: View>: View {
             BandCap()
         }
         // Круги продолжаются из шапки: та же точка, сдвинутая на её высоту.
-        .background(alignment: .topTrailing) {
-            ZStack(alignment: .topTrailing) {
-                tint
-                BandRings(sweeps: false)
-                    .offset(y: -headerHeight)
-            }
-            .clipped()
+        .background {
+            Color.clear
+                .overlay(alignment: .topTrailing) {
+                    BandRings(sweeps: false)
+                        .offset(y: -headerHeight)
+                }
+                .clipped()
+        }
+        // Цвет уходит вверх за героя — под оттяжку прокрутки, и едет вместе с ним.
+        .background(alignment: .bottom) {
+            tint.padding(.top, -BandHeaderMetrics.overscroll)
         }
     }
 }

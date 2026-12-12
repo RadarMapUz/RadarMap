@@ -35,12 +35,10 @@ struct MapShortSheet<Content: View>: View {
                 BandHeader(title: Text(title), nav: .close({ dismiss() }))
                 BandCap()
             }
-            .background(alignment: .topTrailing) {
-                ZStack(alignment: .topTrailing) {
-                    Theme.Band.itogi
-                    BandRings()
-                }
-                .clipped()
+            .background {
+                Theme.Band.itogi
+                    .overlay(alignment: .topTrailing) { BandRings() }
+                    .clipped()
             }
             content
                 .frame(maxWidth: .infinity, alignment: .leading)

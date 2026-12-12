@@ -58,6 +58,15 @@ final class LimitsTrustTests: XCTestCase {
 
     // MARK: - Храповик: таблица решений
 
+    /// Плашка «не загрузились» — только про настоящую пропажу: пока кэш
+    /// читается с диска или база качается, её нет (мигала на каждом запуске).
+    func testMissingLimitsBannerWaitsForDiskAndDownload() {
+        XCTAssertFalse(SpeedLimitService.showsMissing(ready: false, diskChecked: false, downloading: false))
+        XCTAssertFalse(SpeedLimitService.showsMissing(ready: false, diskChecked: true, downloading: true))
+        XCTAssertTrue(SpeedLimitService.showsMissing(ready: false, diskChecked: true, downloading: false))
+        XCTAssertFalse(SpeedLimitService.showsMissing(ready: true, diskChecked: true, downloading: false))
+    }
+
     func testValidSignedIndexAlwaysWins() throws {
         let manifest = try manifest()
         for ratchet in [false, true] {

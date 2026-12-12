@@ -149,7 +149,8 @@ struct MapStatusBanner: View {
         if weatherAllowed, env.weatherToday.isEnabled, env.weatherToday.card != nil { wanted.insert(.iceToday) }
         if env.thermal.reason == .heat { wanted.insert(.overheated) }
         if env.thermal.reason == .battery { wanted.insert(.savingBattery) }
-        if !env.speedLimits.isReady { wanted.insert(.noLimits) }
+        if SpeedLimitService.showsMissing(ready: env.speedLimits.isReady, diskChecked: env.speedLimits.diskChecked,
+                                          downloading: env.speedLimits.isDownloading) { wanted.insert(.noLimits) }
         if hint != nil { wanted.insert(.hint) }
         if env.location.isPassengerSession { wanted.insert(.passenger) }
         if familyNotice != nil { wanted.insert(.family) }

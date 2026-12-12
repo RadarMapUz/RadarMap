@@ -50,7 +50,6 @@ struct SheetPage<Content: View, Accessory: View>: View {
                     VStack(alignment: .leading, spacing: Theme.Space.edge) { content }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Theme.Space.edge)
-                        .padding(.top, Theme.Space.tight)
                         .padding(.bottom, Theme.Space.section)
                 }
             } else {

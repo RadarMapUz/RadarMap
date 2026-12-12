@@ -277,6 +277,8 @@ private struct BandChrome<Accessory: View>: ViewModifier {
     func body(content: Content) -> some View {
         let fill = tint ?? inherited
         content
+            // Край листа уже отступ: без этого список добавлял под ним свои ~35 pt пустоты.
+            .contentMargins(.top, cap ? Theme.Space.tight : 0, for: .scrollContent)
             .backport.scrollEdgeEffectHidden(true, for: .top)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {

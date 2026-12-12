@@ -45,7 +45,7 @@ struct CarLinkDevicesSection: View {
             .filter { port in port.kind == .bluetooth && !CarLink.matches(port, chosen) }
         let empty = chosen.isEmpty && connected.isEmpty
         Section {
-            RowContent(symbol: "carplay", tone: .blue, title: "CarPlay", titleWeight: .regular,
+            RowContent(symbol: "car.fill", tone: .blue, title: "CarPlay", titleWeight: .regular,
                        value: String(localized: "всегда"), valueKind: .choice)
             ForEach(chosen) { device in
                 HStack(spacing: RowMetrics.gap) {

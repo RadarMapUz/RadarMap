@@ -211,6 +211,7 @@ struct RatingDetailSheet: View {
             }
             Spacer(minLength: 0)
         }
+        .padding(.top, Theme.Space.tight)
         .accessibilityElement(children: .combine)
     }
 

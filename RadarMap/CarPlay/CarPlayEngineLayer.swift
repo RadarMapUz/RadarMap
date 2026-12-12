@@ -203,6 +203,7 @@ struct CarPlayEngineLayer: View {
             // Камеры на нашем пути — булавкой; они же на линии маршрута, и
             // подпись «400 м» там же (27.B).
             pathCameraIDs: cameraLine.pathIDs,
+            tripCameraScope: env.tripCameraScope,
             cameraPoints: cameraLine.points,
             cameraZone: env.cameraZone(line: cameraLine),
             tripodZone: env.tripodZone(),

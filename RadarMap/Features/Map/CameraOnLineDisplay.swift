@@ -41,6 +41,13 @@ extension AppEnvironment {
             nearest: nearest?.id, nearestOnRoad: onRoad)
     }
 
+    /// Какие камеры рисовать в поездке кроме пути (TripCameraScope); вне поездки — nil, все.
+    var tripCameraScope: TripCameraScope? {
+        guard location.isTripActive, let origin = location.displayCoordinate else { return nil }
+        let course = location.displayRoadBearing ?? (location.displayCourse >= 0 ? location.displayCourse : nil)
+        return TripCameraScope(origin: origin, course: course, routeActive: route.isActive)
+    }
+
     #if DEBUG
     private static let cameraOnLineOff = ProcessInfo.processInfo.arguments.contains("-cameraOnLineOff")
     #endif

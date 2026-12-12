@@ -2556,6 +2556,21 @@ nonisolated enum AppConfig {
     /// Полтора километра — примерно то, что помещается на экране в городском
     /// масштабе: ближе к центру карта яркая, к краям уходит в контекст.
     static let mapNearCameraMeters: CLLocationDistance = 1500
+
+    // MARK: - Камеры на карте в поездке (TripCameraScope, 12.12)
+
+    /// С маршрутом: кроме камер маршрута впереди — всё в этом радиусе вокруг машины.
+    static let tripCamerasRouteRadiusMeters: CLLocationDistance = 300
+    /// Без маршрута: всё в этом радиусе вокруг машины.
+    static let tripCamerasRadiusMeters: CLLocationDistance = 1000
+    /// Без маршрута: и камеры по ходу дороги до этой дальности…
+    static let tripCamerasAheadMeters: CLLocationDistance = 3000
+    /// …в полосе такой ширины в каждую сторону от оси курса.
+    static let tripCamerasAheadLateralMeters: CLLocationDistance = 200
+    /// Шаг, на который округляется точка машины: набор камер не пересобирается на каждом фиксе.
+    static let tripCamerasOriginStepDegrees: Double = 0.001
+    /// Шаг округления курса, градусы.
+    static let tripCamerasCourseStepDegrees: Double = 15
     /// На сколько должна сдвинуться точка, чтобы пересчитать важность маркеров.
     /// Это не косметика: пересчёт на каждый GPS-тик перерисовывал бы всю карту
     /// раз в секунду (та же ошибка, что чинили в Итогах).

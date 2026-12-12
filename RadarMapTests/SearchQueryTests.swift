@@ -27,6 +27,15 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertTrue(SearchQuery.parse("Юнусабад 4 кв ").words.contains("квартал"))
     }
 
+    /// Случайный пробел в пустом поле прятал подсказки и недавние за
+    /// «Ничего не найдено».
+    func testWhitespaceOnlyQueryIsBlank() {
+        XCTAssertTrue(SearchModel.isBlank(""))
+        XCTAssertTrue(SearchModel.isBlank(" "))
+        XCTAssertTrue(SearchModel.isBlank(" \n\t"))
+        XCTAssertFalse(SearchModel.isBlank(" б"))
+    }
+
     func testAbbreviationsBecomeWholeWords() {
         XCTAssertEqual(SearchQuery.parse("пр-т Амира Темура").words, ["проспект", "амира", "темура"])
         XCTAssertEqual(SearchQuery.parse("просп Навои").words, ["проспект", "навои"])

@@ -87,7 +87,7 @@ struct SearchView: View {
                 List {
                     if isPicking {
                         pickSection
-                    } else if model.query.isEmpty {
+                    } else if model.isBlank {
                         chipsSection
                         recentsSection
                     }
@@ -272,7 +272,7 @@ struct SearchView: View {
     /// (свои появляются сразу, Apple досыпается снизу и не двигает верх).
     @ViewBuilder private var resultsSection: some View {
         let rows = model.rows
-        if let kind = model.own.category, !isPicking, !model.query.isEmpty {
+        if let kind = model.own.category, !isPicking, !model.isBlank {
             Section {
                 PlaceActionRow(symbol: kind.symbol, tint: Theme.textSecondary, tone: kind.tone,
                                title: String(format: String(localized: "%@ рядом"), kind.title),
@@ -317,7 +317,7 @@ struct SearchView: View {
                 }
             }
             .listRowBackground(Theme.surface)
-        } else if !model.query.isEmpty, model.answered, model.own.category == nil {
+        } else if !model.isBlank, model.answered, model.own.category == nil {
             // Пустой список без единого слова читается как зависшее
             // приложение: человек ждёт результата, которого уже не будет.
             Section {

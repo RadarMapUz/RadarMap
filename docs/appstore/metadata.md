@@ -1,15 +1,15 @@
 # App Store — метаданные RadarMap
 
-Переписано 22.10.2026 под сборку 2.2.30 (125). Старая версия (август–октябрь)
-устарела: в ней не было «Моей дороги», пробок, близких, расходов, CarPlay на
-своей карте. Длины ниже проверены скриптом (`python3` — `len()` по символам,
+Переписано 22.10.2026 под 2.2.30 (125), обновлено 12.12.2026 под 2.5.0 (189):
+схема развязки, полоса пути с пробками и камерами, светофор впереди, погода на
+дороге, виджеты с кнопками, узбекский голос, адреса на radarmap.uz. Длины ниже проверены скриптом (`python3` — `len()` по символам,
 ключевые слова — ещё и в байтах UTF-8). Поля, которые Apple показывает в
 App Store Connect, идут в том же порядке, что и там.
 
 **Чего в текстах нет нарочно** (функция есть в коде, но обещать её нельзя):
-хранение поездок в iCloud (выключено до capability в Developer Portal), записанный
-узбекский голос (сейчас заготовка — `voice-uz-placeholder`), «Проверить штрафы»
-(страницу портала владелец ещё не подтвердил), «№1/лучший/самый точный».
+хранение поездок в iCloud (выключено до capability в Developer Portal), «Проверить
+штрафы» (страницу портала владелец ещё не подтвердил), обратный отсчёт светофоров
+(циклов у нас нет — только расстояние), «№1/лучший/самый точный».
 
 ---
 
@@ -19,7 +19,7 @@ App Store Connect, идут в том же порядке, что и там.
 |---|---|
 | **Russian** | основная для покупателей в Узбекистане |
 | **English (U.S.)** | основная (Primary Language) — её читает App Review и видят все прочие витрины |
-| **Uzbek** | в списке локализаций App Store Connect узбекского **нет** (на 10.2026 Apple не даёт `uz` как язык метаданных). Узбекские тексты ниже — для сайта soulmed.uz/radarmap, Telegram-канала и пресс-материалов. Если Apple добавит Uzbek — вставить как есть |
+| **Uzbek** | в списке локализаций App Store Connect узбекского **нет** (на 10.2026 Apple не даёт `uz` как язык метаданных). Узбекские тексты ниже — для сайта radarmap.uz, Telegram-канала и пресс-материалов. Если Apple добавит Uzbek — вставить как есть |
 
 Совет: Primary Language = English (U.S.), плюс локализация Russian. Тогда русская
 витрина показывает русский текст, а ревьюер — английский.
@@ -57,7 +57,7 @@ Guideline 2.3.7.
 
 ## 4. Описание (4000)
 
-### ru (≈2 780 символов)
+### ru (≈3 330 символов)
 
 ```
 RadarMap — карта камер видеофиксации Узбекистана и голосовой помощник водителя. 3 700+ стационарных камер и радаров из открытых данных МВД (портал data.egov.uz) хранятся в телефоне, поэтому предупреждения работают и без интернета.
@@ -73,8 +73,12 @@ RadarMap — карта камер видеофиксации Узбекиста
 • Свой движок маршрутов по дорогам Узбекистана, голосовые подсказки, перестроение при съезде.
 • Варианты маршрута с числом камер на каждом: «Быстрый», «Меньше камер», «Знакомый».
 • «Моя дорога» — дорога домой или на работу, которой вы ездите сами, с вашим обычным временем.
-• Подсказки по полосам и ограничение скорости на текущей дороге.
+• Схема сложной развязки перед манёвром: асфальт, разметка и стрелки полос, ваш путь лентой и названия улиц — откуда, куда и из какого ряда.
+• Подсказки по полосам, светофор впереди с расстоянием и ограничение скорости на текущей дороге.
+• Полоса пути сбоку экрана: весь остаток дороги, пробки цветом и камеры точками.
+• В поездке на карте — только камеры по пути, без россыпи по всему городу.
 • Пробки — по обезличенным данным водителей RadarMap; предложение объехать, если впереди затор.
+• Погода на дороге: гололёд, снег, ливень — заранее, на экране и голосом.
 
 ВОДИТЕЛИ ПОМОГАЮТ ДРУГ ДРУГУ
 • Кнопка «Радар!» — отметить треногу или пост одним нажатием, не глядя.
@@ -94,8 +98,8 @@ RadarMap — карта камер видеофиксации Узбекиста
 ЕЩЁ
 • CarPlay: своя карта, манёвры, камеры и полосы на экране машины.
 • Apple Watch: скорость и вибрация на подходе к камере.
-• Виджеты, Live Activity, команды Siri, «Где машина».
-• Интерфейс на русском и узбекском, переключается внутри приложения.
+• Виджеты недели с кнопками «Начать поездку» и «Домой», Live Activity, команды Siri, «Где машина».
+• Интерфейс и голос на русском и узбекском, язык переключается внутри приложения.
 • Карта города для работы без сети.
 
 ПРИВАТНОСТЬ
@@ -106,7 +110,7 @@ RadarMap — карта камер видеофиксации Узбекиста
 RadarMap помогает соблюдать ограничения скорости; соблюдайте ПДД и знаки на дороге.
 ```
 
-### en (≈2 580 символов)
+### en (≈3 180 символов)
 
 ```
 RadarMap is a speed-camera map and voice assistant for drivers in Uzbekistan. 3,700+ fixed cameras and radars from the Ministry of Internal Affairs open dataset (data.egov.uz) are stored on your phone, so alerts keep working without internet.
@@ -122,8 +126,12 @@ NAVIGATION FOR UZBEKISTAN
 • Own routing engine for Uzbek roads, voice guidance, automatic rerouting.
 • Route options with the number of cameras on each: Fastest, Fewer cameras, Familiar.
 • My Road — your own usual way home or to work, with your usual travel time.
-• Lane guidance and the speed limit of the current road.
+• A schematic of complex junctions before the maneuver: asphalt, road markings and lane arrows, your path as a ribbon and street names — where from, where to and which lane.
+• Lane guidance, the next traffic light with its distance, and the speed limit of the current road.
+• A route strip on the side of the screen: the rest of the way with traffic colors and camera marks.
+• While driving the map shows only the cameras on your way, not the whole city.
 • Traffic from anonymous RadarMap driver data, with a detour offer when a jam is ahead.
+• Road weather: ice, snow, heavy rain — in advance, on screen and by voice.
 
 DRIVERS HELP EACH OTHER
 • One "Radar!" button to report a mobile radar or a police post without looking.
@@ -143,8 +151,8 @@ FAMILY SEES YOUR ARRIVAL
 ALSO
 • CarPlay: our own map, maneuvers, cameras and lanes on the car screen.
 • Apple Watch: speed and a wrist tap before a camera.
-• Widgets, Live Activity, Siri shortcuts, "Where is my car".
-• Russian and Uzbek interface, switchable inside the app.
+• Week widgets with "Start trip" and "Home" buttons, Live Activity, Siri shortcuts, "Where is my car".
+• Russian and Uzbek interface and voice, switchable inside the app.
 • City map for offline use.
 
 PRIVACY
@@ -155,7 +163,7 @@ Map © OpenMapTiles © OpenStreetMap contributors; routing and speed limits © O
 RadarMap helps you keep to speed limits; always follow traffic rules and road signs.
 ```
 
-### uz — латиница (сайт, Telegram; ≈3 115 символов)
+### uz — латиница (сайт, Telegram; ≈3 710 символов)
 
 ```
 RadarMap — Oʻzbekiston videokuzatuv kameralari xaritasi va haydovchining ovozli yordamchisi. IIV ochiq maʼlumotlaridagi (data.egov.uz portali) 3 700 dan ortiq statsionar kamera va radar telefonda saqlanadi, shuning uchun ogohlantirishlar internetsiz ham ishlaydi.
@@ -171,8 +179,12 @@ OʻZBEKISTON BOʻYLAB NAVIGATOR
 • Oʻzbekiston yoʻllari boʻyicha oʻz marshrut tizimi, ovozli koʻrsatmalar, yoʻldan chiqsangiz marshrut qayta quriladi.
 • Har birida kameralar soni koʻrsatilgan marshrut variantlari: «Tez», «Kamera kamroq», «Tanish».
 • «Mening yoʻlim» — uyga yoki ishga oʻzingiz qatnaydigan yoʻl, odatdagi vaqtingiz bilan.
-• Boʻlaklar boʻyicha maslahatlar va joriy yoʻldagi tezlik cheklovi.
+• Manevr oldidan murakkab chorrahaning sxemasi: asfalt, yoʻl chiziqlari va boʻlak strelkalari, yoʻlingiz lenta bilan va koʻcha nomlari — qayerdan, qayerga va qaysi boʻlakdan.
+• Boʻlaklar boʻyicha maslahatlar, oldindagi svetofor masofasi va joriy yoʻldagi tezlik cheklovi.
+• Ekran chetida yoʻl chizigʻi: qolgan butun yoʻl, tirbandlik rangda va kameralar nuqtada.
+• Safarda xaritada faqat yoʻlingizdagi kameralar — butun shahar boʻylab emas.
 • Tirbandliklar — RadarMap haydovchilarining anonim maʼlumotlari asosida; oldinda tiqilinch boʻlsa, aylanib oʻtish taklif qilinadi.
+• Yoʻldagi ob-havo: yaxmalak, qor, jala — oldindan, ekranda va ovozda.
 
 HAYDOVCHILAR BIR-BIRIGA YORDAM BERADI
 • «Radar!» tugmasi — uch oyoq kamera yoki postni qaramasdan bir bosishda belgilang.
@@ -192,8 +204,8 @@ YAQINLARINGIZ YETIB KELISHINGIZNI KOʻRADI
 YANA
 • CarPlay: mashina ekranida oʻz xaritasi, manevrlar, kameralar va boʻlaklar.
 • Apple Watch: kameraga yaqinlashganda tezlik va tebranish.
-• Vidjetlar, Live Activity, Siri buyruqlari, «Mashina qayerda».
-• Interfeys rus va oʻzbek tillarida, ilova ichida almashtiriladi.
+• «Safarni boshlash» va «Uyga» tugmali hafta vidjetlari, Live Activity, Siri buyruqlari, «Mashina qayerda».
+• Interfeys va ovoz rus va oʻzbek tillarida, til ilova ichida almashtiriladi.
 • Internetsiz ishlash uchun shahar xaritasi.
 
 MAXFIYLIK
@@ -204,12 +216,12 @@ Xarita — © OpenMapTiles © OpenStreetMap ishtirokchilari; marshrutlar va tezl
 RadarMap tezlik cheklovlariga rioya qilishga yordam beradi; yoʻl harakati qoidalari va yoʻl belgilariga amal qiling.
 ```
 
-## 5. «Что нового» (4000) — первый публичный выпуск 2.2.30
+## 5. «Что нового» (4000) — первый публичный выпуск 2.5.0
 
-- ru: `Первый выпуск RadarMap в App Store. Камеры теперь лежат прямо на линии маршрута, новая палитра карты для дня и ночи, плавный наклон карты в поездке, время прибытия с учётом обычных пробок в этот час.`
-- en: `First App Store release of RadarMap. Cameras now sit right on the route line, a new day and night map palette, a smooth map tilt while driving, and arrival times that account for usual traffic at that hour.`
+- ru: `Первый выпуск RadarMap в App Store. Схема сложной развязки с полосами перед манёвром, полоса пути с пробками и камерами, светофор впереди с расстоянием, в поездке на карте — только камеры по пути. Погода на дороге, новые виджеты с кнопками, узбекский голос.`
+- en: `First App Store release of RadarMap. A junction schematic with lanes before complex maneuvers, a route strip with traffic and cameras, the next traffic light with its distance, and only the cameras on your way while driving. Road weather, new widgets with buttons, Uzbek voice.`
 
-(Для первой версии Apple поле «What's New» не показывает; текст пригодится к 2.2.31.)
+(Для первой версии Apple поле «What's New» не показывает; текст пригодится к следующему выпуску.)
 
 ## 6. Категория, возраст, цена, страны
 
@@ -236,12 +248,12 @@ RadarMap tezlik cheklovlariga rioya qilishga yordam beradi; yoʻl harakati qoida
 
 ## 7. URL
 
-Проверено `curl -sI` 22.10.2026 — оба отвечают **200**:
+Проверено `curl` 12.12.2026 — отвечают **200** (с 12.2026 сервер на своём
+домене radarmap.uz; старый адрес soulmed.uz больше не отвечает — вписывать только новый):
 
-- Support URL: `https://soulmed.uz/radarmap/` (на странице есть «Написать разработчику» — mailto)
-- Marketing URL: `https://soulmed.uz/radarmap/`
-- Privacy Policy URL: `https://soulmed.uz/radarmap/privacy.html`
-  (`/radarmap/privacy` без `.html` — 404, вписывать только с `.html`)
+- Support URL: `https://radarmap.uz/` (на странице есть «Написать разработчику» — mailto)
+- Marketing URL: `https://radarmap.uz/`
+- Privacy Policy URL: `https://radarmap.uz/privacy.html` (то же, что `AppConfig.privacyPolicyURL`)
 
 Замечание: на сервере лежит версия privacy.html от 21.10 — без раздела «1а. Ваш
 iCloud», который уже есть в `server/privacy.html`. Пока iCloud выключен, это не
@@ -282,7 +294,7 @@ HOW TO REVIEW OUTSIDE UZBEKISTAN
 The camera database and our map tiles cover Uzbekistan only, so outside the country the map around you is empty. To see the app working:
 1. Tap "Поиск" (Search) and type "Ташкент" or "Amir Temur" — the map moves to Tashkent with camera markers. Tap any camera marker to open its card (type, address, limit).
 2. Tap "Итоги" (Reports) to see the trip reports screen (it is empty until a first trip).
-3. Settings ("Ещё" → "Настройки") → "Оповещения" (Alerts) → "Прослушать оповещение" plays the exact voice alert a driver hears before a camera.
+3. Settings ("•••" on the map → "Настройки") → "Камеры и звук" (Cameras and sound) → "Прослушать и показать пример" plays the exact voice alert and shows the screen a driver sees before a camera.
 4. A screen recording of a real drive in Tashkent (camera alert, route guidance, CarPlay) is attached to this submission.
 If you can simulate a location (Xcode → Debug → Simulate Location, or a GPX file) at 41.311, 69.280 (Tashkent), the full experience works: the nearest camera distance appears at the top, routes can be built, and a trip can be started with "Начать поездку".
 
@@ -290,7 +302,7 @@ BACKGROUND LOCATION ("ALWAYS")
 Camera alerts must reach the driver while another app (music, another navigator) is on screen or the phone is locked in a car mount. During a trip the app uses continuous location in the background (UIBackgroundModes: location, audio for spoken alerts). Outside a trip it relies on region monitoring and significant-location changes only, around the nearest cameras, to save battery. "While Using" also works; the app explains in onboarding and Settings what "Always" adds. The "fetch" mode refreshes the commute widget before the usual departure.
 
 CARPLAY
-The app uses the CarPlay Navigation entitlement (com.apple.developer.carplay-maps): our own map, turn-by-turn maneuvers, lane guidance and camera alerts on the car screen. It can be checked in the iOS Simulator via I/O → External Displays → CarPlay.
+The app uses the CarPlay Navigation entitlement (com.apple.developer.carplay-maps): our own map, turn-by-turn maneuvers, lane guidance and camera alerts on the car screen. A small current-speed readout with the road's speed limit sits in a corner of the car map: drivers asked for it because exceeding the limit near a camera is exactly what the app helps to avoid; it is not interactive and takes no input. It can be checked in the iOS Simulator via I/O → External Displays → CarPlay.
 
 DATA
 No tracking, no ads, no third-party analytics SDKs. What is sent to our server is listed in the privacy policy and in App Privacy. Trip history stays on the device.
@@ -362,11 +374,13 @@ Device ID — с целью Analytics тоже.
 
 ## 12. Что ещё не закрыто (владелец)
 
-- [ ] iPad: решить «только iPhone» или снять iPad-набор (см. §11).
-- [ ] CarPlay: убедиться, что грант Navigation есть на App ID (без него строки про CarPlay из описания убрать).
+Закрыто к 12.12.2026: iPad (`TARGETED_DEVICE_FAMILY = 1`, только iPhone), грант
+CarPlay Navigation (стоит в подписи, сборки TestFlight работают в машине), манифест
+приватности (Name и Other Data Types дописаны), адреса на radarmap.uz.
+
 - [ ] Видео поездки для App Review (§9).
-- [ ] Манифест приватности: дописать Name и Other Data Types (§10).
 - [ ] Copyright и контакт для ревью (§8).
+- [ ] Анкета App Privacy в ASC — по таблице §10.
 - [ ] Выложить новую privacy.html до включения iCloud (§7).
 - [ ] Узбекская локализация — проверить в ASC при создании версии; если её нет, тексты uz — на сайт.
 - [ ] Ссылка «Страница проекта» в «О приложении» ведёт на сайт с кнопкой «Поддержать проект»

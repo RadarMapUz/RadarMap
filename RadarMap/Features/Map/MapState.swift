@@ -563,7 +563,7 @@ final class MapState {
                 // (магнитное поле машины), да и смотрит водитель вперёд, а не
                 // туда, куда лежит телефон.
                 followsDeviceHeading = false
-                follow(coordinate: coordinate, course: course, pitched: prefers3D, force: true)
+                follow(coordinate: coordinate, course: course, pitched: true, force: true)
             } else {
                 followsDeviceHeading = true
                 setMapHeading(nil)   // карту крутит компас телефона — угла мы не знаем

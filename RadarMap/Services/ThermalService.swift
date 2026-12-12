@@ -95,6 +95,9 @@ final class ThermalService {
     private(set) var isWarm = ProcessInfo.processInfo.thermalState != .nominal
     /// Мало заряда без зарядки — карта урезана ради батареи.
     private(set) var savingBattery = false
+    /// На зарядке (замер раз в `autoEconomyCheckSeconds`): карте можно не
+    /// экономить кадры на ровном ходу.
+    private(set) var isCharging = false
     /// Почему урезаны (nil — не урезаны): плашка карты и чип CarPlay.
     /// Молчаливая деградация читается как поломка: человек, который понимает
     /// причину, открывает окно или ищет провод, а не пишет «тормозит».
@@ -174,6 +177,7 @@ final class ThermalService {
         if let at = batteryCheckedAt, now.timeIntervalSince(at) < AppConfig.autoEconomyCheckSeconds { return }
         batteryCheckedAt = now
         let battery = BatteryProbe.snapshot()
+        if battery.isCharging != isCharging { isCharging = battery.isCharging }
         let saving = AutoEconomy.savesBattery(percent: battery.percent, isCharging: battery.isCharging,
                                               wasSaving: savingBattery)
         guard saving != savingBattery else { return }

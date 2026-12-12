@@ -55293,6 +55293,86 @@
           }
         }
       }
+    },
+    "Утром снегопад": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Утром снегопад"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ertalab qor yogʻadi"
+          }
+        }
+      }
+    },
+    "Днём снегопад": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Днём снегопад"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunduzi qor yogʻadi"
+          }
+        }
+      }
+    },
+    "Вечером снегопад": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вечером снегопад"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kechqurun qor yogʻadi"
+          }
+        }
+      }
+    },
+    "Ночью снегопад": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ночью снегопад"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunda qor yogʻadi"
+          }
+        }
+      }
+    },
+    "Завершу после камеры": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершу после камеры"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameradan keyin tugataman"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

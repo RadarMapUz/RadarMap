@@ -409,7 +409,9 @@ extension CarPlaySceneDelegate {
                 self?.dismissTopTemplate { [weak self] in self?.applySound(choice) }
             }
         }
-        actions.append(CPAlertAction(title: String(localized: "Отмена"), style: .cancel) { [weak self] _ in
+        // Лист действий в машине кнопку стиля `.cancel` не рисует (CarPlay
+        // Simulator, 12.12): без неё лист закрывался только сменой звука.
+        actions.append(CPAlertAction(title: String(localized: "Отмена"), style: .default) { [weak self] _ in
             self?.dismissTopTemplate()
         })
         let sheet = CPActionSheetTemplate(

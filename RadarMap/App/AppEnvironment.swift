@@ -2014,6 +2014,8 @@ final class AppEnvironment {
             WidgetCenter.shared.reloadAllTimelines()
         } else {
             WidgetCenter.shared.reloadTimelines(ofKind: "RadarCommuteWidget")
+            // Кнопки «Домой» и «На работу» большого виджета недели.
+            WidgetCenter.shared.reloadTimelines(ofKind: "RadarStatsWidget")
         }
     }
 
@@ -2022,6 +2024,8 @@ final class AppEnvironment {
     func mirrorControls() {
         if ControlBridge.mirror(location.isTripActive, key: ControlBridge.tripActiveKey) {
             ControlCenter.shared.reloadControls(ofKind: ControlBridge.tripKind)
+            // Большой виджет недели: «Радар!» и «Завершить» вместо «Начать поездку».
+            WidgetCenter.shared.reloadTimelines(ofKind: "RadarStatsWidget")
         }
         if ControlBridge.mirror(settings.isMuted, key: ControlBridge.mutedKey) {
             ControlCenter.shared.reloadControls(ofKind: ControlBridge.soundKind)

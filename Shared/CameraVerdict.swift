@@ -33,6 +33,17 @@ nonisolated enum CameraVerdict: Equatable, Sendable {
         }
     }
 
+    /// Коротко — для узкой колонки виджета рядом с героем: «Без превышений»,
+    /// «Превышений: 2». Полная фраза — где строка во всю ширину.
+    var shortTitle: String {
+        switch self {
+        case .clean:
+            return String(localized: "Без превышений")
+        case .over(let count):
+            return String(format: String(localized: "Превышений: %lld"), count)
+        }
+    }
+
     /// Второй носитель смысла рядом с цветом: галочка — норма, треугольник —
     /// штраф (как `Theme.symbol(.alarm)` в приложении).
     var symbol: String {

@@ -104,33 +104,53 @@ private struct RadarWeekView: View {
         }
     }
 
+    /// Неделя словами слева и её форма справа: семь столбиков без подписей,
+    /// сегодня ярче — на экране блокировки иерархию несёт только альфа.
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.tight) {
-            Text("Неделя")
-                .font(.widget(12, .semibold))
-            if hasWeek {
-                Text(verbatim: km(snapshot.weekDistance))
-                    .font(.widgetNumeral(19, .bold))
-                    .lineLimit(1)
-                if let verdict {
-                    Text(verbatim: verdict.title)
+        HStack(alignment: .center, spacing: Theme.Space.gap) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Неделя")
+                    .font(.widget(12, .semibold))
+                    .opacity(0.8)
+                if hasWeek {
+                    Text(verbatim: km(snapshot.weekDistance))
+                        .font(.widgetNumeral(19, .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .contentTransition(.numericText(value: snapshot.weekDistance))
+                    if let verdict {
+                        Label {
+                            Text(verbatim: verdict.shortTitle)
+                        } icon: {
+                            Image(systemName: verdict.symbol)
+                        }
                         .font(.widget(12, .semibold))
+                        .labelStyle(WeekLockLabel())
                         .lineLimit(1)
-                }
-            } else {
-                Text(emptyTitle)
-                    .font(.widget(19, .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if let emptyNote {
-                    Text(verbatim: emptyNote)
-                        .font(.widget(12))
-                        .opacity(0.8)
+                        .minimumScaleFactor(0.7)
+                    }
+                } else {
+                    Text(emptyTitle)
+                        .font(.widget(15, .bold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if let emptyNote {
+                        Text(verbatim: emptyNote)
+                            .font(.widget(12))
+                            .opacity(0.8)
+                            .lineLimit(1)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if hasWeek, WidgetWeek.showsBars(snapshot.dayDistances) {
+                WidgetDayBars(distances: snapshot.dayDistances, overspeed: snapshot.dayOverspeed,
+                              today: WidgetWeek.todayIndex(snapshot.weekStart, now: entry.date),
+                              labels: false, barWidth: 4)
+                    .frame(width: 50)
+                    .padding(.vertical, Theme.Space.tight)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .widgetURL(URL(string: "radarmap://stats"))
     }
 
@@ -173,5 +193,15 @@ private struct RadarWeekView: View {
                       : String(format: String(localized: "%@ км"),
                                (meters / 1000).formatted(.number.precision(.fractionLength(0))
                                                             .locale(NumberFormat.locale)))
+    }
+}
+
+/// Значок вплотную к слову: системный Label на локскрине ставит широкий зазор.
+private struct WeekLockLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Theme.Space.tight) {
+            configuration.icon
+            configuration.title
+        }
     }
 }

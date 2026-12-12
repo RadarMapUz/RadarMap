@@ -38,16 +38,63 @@ enum JunctionInsetSnapshot {
         let zoom = JunctionInset.zoom(reach: geometry.reach ?? JunctionInset.reach(reason),
                                       halfHeight: Double(size.height) / 2, latitude: geometry.node.latitude,
                                       minZoom: geometry.minZoom ?? AppConfig.junctionInsetMinZoom)
-        guard let base = await EngineMapSnapshot.render(center: geometry.center ?? geometry.node, zoom: zoom,
+        // Схема (наклон, асфальт и разметка) — только при наших тайлах:
+        // без них от неё остались бы голые контуры. Тогда — прежний снимок.
+        let schematic = EngineMapSnapshot.hasRoadTiles
+        // Схема: близко (полосы и разметка рисуются с z17) и с наклоном —
+        // узел целиком помещается в перспективе, подъезд внизу, выезды вверху.
+        let renderZoom = schematic ? max(zoom, JunctionSchematic.minZoom(reason: reason)) : zoom
+        let center = geometry.center ?? (schematic
+            ? GeoMath.destination(from: geometry.node, bearing: geometry.course,
+                                  distanceMeters: JunctionSchematic.centreAheadMeters)
+            : geometry.node)
+        guard let base = await EngineMapSnapshot.render(center: center, zoom: renderZoom,
                                                         heading: geometry.course,
-                                                        size: size, daylight: daylight, scale: scale)
+                                                        size: size, daylight: daylight, scale: scale,
+                                                        pitch: schematic ? JunctionSchematic.pitch : 0,
+                                                        schematic: schematic)
         else { return nil }
-        let path = geometry.path.map(base.project)
-        let arrow = geometry.arrow.map(base.project)
-        let labels = geometry.labels.map { Chip(point: base.project($0.coordinate), text: $0.text, ours: $0.ours) }
+        let bounds = CGRect(origin: .zero, size: size)
+        guard schematic else {
+            let labels = geometry.labels.map { Chip(point: base.project($0.coordinate), text: $0.text, ours: $0.ours) }
+            let lanes = geometry.lanes.map { Lane(symbol: $0.primaryArrow(for: geometry.kind).symbolName,
+                                                  valid: $0.isValid) }
+            return await compose(base.image, path: geometry.path.map(base.project), ribbon: [],
+                                 arrow: geometry.arrow.map(base.project), labels: labels, lanes: lanes,
+                                 daylight: daylight, scale: scale)
+        }
+        // В наклоне точки за камерой проецируются «наоборот»: линия и лента —
+        // только в видимой части, обрезанные по её границе.
+        let near = JunctionSchematic.clipped(geometry.path, node: geometry.node, course: geometry.course)
+        let path = near.map(base.project)
+        // Лента пути в ширину полосы — в метрах на земле, поэтому вдали уже.
+        let ribbon = Self.ribbon(near, halfWidth: JunctionSchematic.ribbonMeters / 2).map(base.project)
+        let arrowLine = JunctionSchematic.clipped(geometry.arrow, node: geometry.node, course: geometry.course)
+        let arrow = arrowLine.count >= 2 ? arrowLine.map(base.project) : []
+        // Подпись — только у видимой точки внутри кадра; наша ветка — только со стрелкой.
+        let labels = geometry.labels.compactMap { label -> Chip? in
+            guard JunctionSchematic.isVisible(label.coordinate, node: geometry.node, course: geometry.course),
+                  !label.ours || !arrow.isEmpty else { return nil }
+            let point = base.project(label.coordinate)
+            return bounds.contains(point) ? Chip(point: point, text: label.text, ours: label.ours) : nil
+        }
         let lanes = geometry.lanes.map { Lane(symbol: $0.primaryArrow(for: geometry.kind).symbolName, valid: $0.isValid) }
-        return await compose(base.image, path: path, arrow: arrow, labels: labels, lanes: lanes,
+        return await compose(base.image, path: path, ribbon: ribbon, arrow: arrow, labels: labels, lanes: lanes,
                              daylight: daylight, scale: scale)
+    }
+
+    /// Контур ленты: левый край по ходу, затем правый в обратном порядке.
+    private static func ribbon(_ path: [CLLocationCoordinate2D], halfWidth: Double) -> [CLLocationCoordinate2D] {
+        guard path.count >= 2 else { return [] }
+        var left: [CLLocationCoordinate2D] = []
+        var right: [CLLocationCoordinate2D] = []
+        for index in path.indices {
+            let from = path[max(0, index - 1)], to = path[min(path.count - 1, index + 1)]
+            let bearing = GeoMath.bearing(from: from, to: to)
+            left.append(GeoMath.destination(from: path[index], bearing: bearing - 90, distanceMeters: halfWidth))
+            right.append(GeoMath.destination(from: path[index], bearing: bearing + 90, distanceMeters: halfWidth))
+        }
+        return left + right.reversed()
     }
 
     /// Полоса ряда под схемой: стрелка полосы и ведёт ли она по маршруту.
@@ -64,8 +111,8 @@ enum JunctionInsetSnapshot {
     }
 
     @concurrent
-    private static func compose(_ image: UIImage, path: [CGPoint], arrow: [CGPoint], labels: [Chip],
-                                lanes: [Lane], daylight: Bool, scale: CGFloat) async -> UIImage {
+    private static func compose(_ image: UIImage, path: [CGPoint], ribbon: [CGPoint], arrow: [CGPoint],
+                                labels: [Chip], lanes: [Lane], daylight: Bool, scale: CGFloat) async -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         let body = Theme.rgb(daylight ? RouteColors.body.day : RouteColors.body.night)
@@ -82,8 +129,17 @@ enum JunctionInsetSnapshot {
             let cg = context.cgContext
             cg.setLineCap(.round)
             cg.setLineJoin(.round)
-            stroke(path, width: Ink.routeCasing, color: casing, in: cg)
-            stroke(path, width: Ink.routeBody, color: body, in: cg)
+            if ribbon.count >= 4 {
+                // Схема: путь — полупрозрачная лента по полосе, разметка под ней видна.
+                cg.beginPath()
+                cg.addLines(between: ribbon)
+                cg.closePath()
+                cg.setFillColor(body.withAlphaComponent(0.85).cgColor)
+                cg.fillPath()
+            } else {
+                stroke(path, width: Ink.routeCasing, color: casing, in: cg)
+                stroke(path, width: Ink.routeBody, color: body, in: cg)
+            }
             drawArrow(arrow, fill: white, outline: casing, in: cg)
             for label in labels {
                 drawChip(label, daylight: daylight, bounds: CGRect(origin: .zero, size: image.size), in: cg)

@@ -2302,8 +2302,9 @@ nonisolated enum AppConfig {
     /// доходит до карты через склейку (MapInsetsGate), а с входа в окно
     /// камера поездки уже не отъезжает — узел ушёл бы под врезку.
     nonisolated static let junctionInsetShowLeadMeters: CLLocationDistance = 60
-    /// Снимок готовится заранее — за столько метров до окна подъезда.
-    nonisolated static let junctionInsetPrepareLeadMeters: CLLocationDistance = 300
+    /// Снимок готовится заранее — за столько метров до окна подъезда. 500, а
+    /// не 300: схема узла (наклон, z17) рисуется дольше плоского снимка.
+    nonisolated static let junctionInsetPrepareLeadMeters: CLLocationDistance = 500
     /// Полоса под карточкой манёвра: доля ширины карточки, в пределах 140–190 pt —
     /// узел читается, а впереди машины остаётся больше половины свободной карты.
     nonisolated static let junctionInsetHeightShare = 0.46

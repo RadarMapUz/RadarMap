@@ -80,7 +80,12 @@ struct JunctionInsetSlot: View {
             return
         }
         let height = JunctionInset.stripHeight(width: Double(width))
-        let daylight = env.interfaceIsDaylight
+        #if canImport(MapLibre)
+        let schematic = EngineMapSnapshot.hasRoadTiles
+        #else
+        let schematic = false
+        #endif
+        let daylight = JunctionSchematic.daylight(interface: env.interfaceIsDaylight, schematic: schematic)
         guard let geometry = env.route.junctionGeometry(along: along, reason: reason) else {
             key = nil
             return

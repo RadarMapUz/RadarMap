@@ -160,8 +160,11 @@ extension MapScreen {
         if args.contains("-demoWeatherToday") {
             Task {
                 await Task.pause(seconds: 3)
+                let hazard = args.firstIndex(of: "-demoWeatherHazard")
+                    .flatMap { args.indices.contains($0 + 1) ? WeatherToday.Hazard(rawValue: args[$0 + 1]) : nil }
                 env.weatherToday.seedDemo(at: env.location.currentCoordinate
-                                          ?? CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797))
+                                          ?? CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797),
+                                          hazard: hazard ?? .ice)
             }
         }
         // Дорога на работу и домой: четыре недели будней поверх истории.

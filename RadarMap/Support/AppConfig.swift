@@ -4443,6 +4443,8 @@ nonisolated enum AppConfig {
     static let weatherTodaySpeakLeadSeconds: TimeInterval = 3 * 3600
     /// Карточка в поездке и баннер в машине висят столько, если не закрыли.
     static let weatherTodayTripCardSeconds: TimeInterval = 15
+    /// Сколько живёт значок погоды на карточке (снег падает, дождь идёт), потом встаёт: не тратить кадры.
+    static let weatherGlyphLiveDuration: Duration = .seconds(6)
     /// Фраза при старте ждёт освободившегося от камеры голоса не дольше, с.
     static let weatherTodayTripWaitSeconds: TimeInterval = 10 * 60
     /// Ближайшая точка пересчитывается, когда отъехали на столько…

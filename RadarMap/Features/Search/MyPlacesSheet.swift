@@ -193,8 +193,10 @@ struct MyPlacesList: View {
     }
 
     private func delete(_ slot: PlaceSlot, place: SavedPlace) {
-        env.settings.setPlace(nil, for: slot)
-        undo = .deleted(slot, previous: place, settings: env.settings)
+        withMotion(Motion.standard) {
+            env.settings.setPlace(nil, for: slot)
+            undo = .deleted(slot, previous: place, settings: env.settings)
+        }
     }
 
     // MARK: - Избранное

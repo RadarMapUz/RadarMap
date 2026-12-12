@@ -171,13 +171,14 @@ struct BandIconButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { IconMotion.perform(systemName, action) }) {
             Group {
                 if busy {
                     ProgressView().tint(Theme.onAccentFill)
                 } else {
                     Image(systemName: systemName)
                         .font(.ui(15, .bold))
+                        .tapMotion(systemName)
                 }
             }
             .foregroundStyle(Theme.onAccentFill)

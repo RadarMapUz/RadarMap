@@ -16,16 +16,48 @@ struct WeatherGlyph: View {
     let symbol: String
     let tint: Color
     var size: CGFloat = 28
+    /// Живой значок (`WeatherMotion`): несколько секунд после появления снег
+    /// падает, дождь идёт, солнце поворачивается, потом значок встаёт.
+    var live = false
+
+    @State private var playing = false
 
     var body: some View {
-        Image(systemName: symbol)
-            .symbolRenderingMode(.monochrome)
-            .font(.uiFree(size * 0.5, .semibold))
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .background(Theme.weatherPlate(tint),
-                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .accessibilityHidden(true)
+        let motion = WeatherMotion(symbol: symbol)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        ZStack {
+            if playing, let falling = motion.falling {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    Canvas { canvas, area in
+                        falling.draw(in: &canvas, size: area,
+                                     time: context.date.timeIntervalSinceReferenceDate, color: tint)
+                    }
+                }
+                .transition(.opacity)
+            }
+            Image(systemName: playing ? motion.liveSymbol : symbol)
+                .symbolRenderingMode(.monochrome)
+                .font(.uiFree(size * 0.5, .semibold))
+                .foregroundStyle(tint)
+                .contentTransition(.symbolEffect(.replace))
+                .offset(y: playing && motion.falling != nil ? -size * 0.14 : 0)
+                .modifier(WeatherSymbolMotion(effect: motion.effect, active: playing))
+        }
+        .frame(width: size, height: size)
+        .background(Theme.weatherPlate(tint), in: shape)
+        .clipShape(shape)
+        .accessibilityHidden(true)
+        .task(id: live ? symbol : nil) { await play() }
+    }
+
+    private func play() async {
+        guard live, !Motion.isReduced, WeatherMotion(symbol: symbol).isLive else {
+            playing = false
+            return
+        }
+        withMotion(Motion.standard) { playing = true }
+        try? await Task.sleep(for: AppConfig.weatherGlyphLiveDuration)
+        withMotion(Motion.standard) { playing = false }
     }
 
     static func tint(_ hazard: WeatherToday.Hazard?) -> Color {
@@ -93,12 +125,56 @@ struct WeatherTodayCard: View {
             let now = Date()
             MapInfoCard(closeLabel: "Понятно",
                         onClose: { withMotion(.easeOut(duration: 0.2)) { weather.dismissCard() } }) {
-                MapInfoGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard))
+                WeatherGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard),
+                             size: MapInfoGlyph.side, live: !weather.isTripActive)
             } texts: {
                 MapInfoText(title: window.cardTitle(now: now, current: weather.reading?.temperature),
                             details: window.detailVariants(now: now, generated: weather.generated ?? now))
             }
             .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
+
+private struct WeatherSymbolMotion: ViewModifier {
+    let effect: WeatherMotion.Effect
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        switch effect {
+        case .none:    content
+        case .rotate:  content.symbolEffect(.rotate, options: .repeat(.continuous).speed(0.4), isActive: active)
+        case .breathe: content.symbolEffect(.breathe, options: .repeat(.continuous), isActive: active)
+        case .wiggle:  content.symbolEffect(.wiggle, options: .repeat(.continuous).speed(0.6), isActive: active)
+        }
+    }
+}
+
+extension WeatherMotion.Falling {
+    /// Снежинки, капли или дождь с вспышкой — в нижней части плитки, под облаком.
+    func draw(in canvas: inout GraphicsContext, size: CGSize, time: TimeInterval, color: Color) {
+        let top = size.height * 0.5
+        let span = size.height - top + 2
+        for drop in WeatherMotion.drops(for: self) {
+            let progress = (time * drop.speed + drop.phase).truncatingRemainder(dividingBy: 1)
+            let y = top + progress * span
+            let fade = 1 - progress * 0.7
+            switch self {
+            case .snow:
+                let x = size.width * drop.x + sin(time * 2 + drop.phase * 6) * 1.5
+                canvas.fill(Path(ellipseIn: CGRect(x: x - 1.3, y: y - 1.3, width: 2.6, height: 2.6)),
+                            with: .color(color.opacity(fade)))
+            case .rain, .storm:
+                let x = size.width * drop.x - progress * 2
+                var streak = Path()
+                streak.move(to: CGPoint(x: x, y: y))
+                streak.addLine(to: CGPoint(x: x - 1, y: y + 4))
+                canvas.stroke(streak, with: .color(color.opacity(fade)),
+                              style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            }
+        }
+        if self == .storm, WeatherMotion.isFlash(time: time) {
+            canvas.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color.opacity(0.35)))
         }
     }
 }

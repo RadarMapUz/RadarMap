@@ -58,6 +58,7 @@ struct RowContent: View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
                 IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone, cameraActive: cameraActive)
+                    .tapMotion(symbol)
             }
             if valueKind == .choice, let value {
                 // Выбор не сжимает заголовок в столбик по букве: не влез рядом

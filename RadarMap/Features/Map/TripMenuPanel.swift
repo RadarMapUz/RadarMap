@@ -101,7 +101,7 @@ struct TripMenuPanel: View {
     private func primaryButton(_ tile: TripMenuSlots.Tile) -> some View {
         Button { pick(tile) } label: {
             VStack(spacing: 0) {
-                Label { Self.title(tile.action) } icon: { Image(systemName: "play.fill") }
+                Label { Self.title(tile.action) } icon: { Image(systemName: "play.fill").tapMotion(.bounce) }
                     .font(.dense(19, .bold))
                 if let note = tile.note {
                     Self.noteText(note)
@@ -137,11 +137,12 @@ struct TripMenuPanel: View {
         let armed = tile.action == .passenger && passengerArmedAt != nil
         let title = armed ? Text("Точно? Нажмите ещё раз") : Self.title(tile.action)
         let look = Self.look(tile.action, armed: armed)
-        return Button { pick(tile) } label: {
+        return Button { IconMotion.perform(look.symbol) { pick(tile) } } label: {
             VStack(spacing: Theme.Space.gap) {
                 Image(systemName: look.symbol)
                     .font(.dense(19, .bold))
                     .foregroundStyle(look.glyph)
+                    .tapMotion(look.symbol)
                     .frame(width: Theme.controlSize + Theme.Space.inset,
                            height: Theme.controlSize + Theme.Space.inset)
                     .background(look.fill, in: Circle())

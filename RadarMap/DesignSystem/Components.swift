@@ -165,7 +165,7 @@ struct CircleControl: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { IconMotion.perform(systemName, action) }) {
             CircleControlFace(systemName: systemName, tint: tint, size: size)
                 .accessibilityLabel(Text(accessibilityLabel))
         }
@@ -187,6 +187,7 @@ struct CircleControlFace: View {
         Image(systemName: systemName)
             .font(.dense(19, .semibold))
             .foregroundStyle(tint)
+            .tapMotion(systemName)
             .controlCircle(size: size)
     }
 }
@@ -233,9 +234,9 @@ struct PrimaryButton: View {
     @Environment(\.typeDensity) private var density
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { IconMotion.perform(systemImage, action) }) {
             HStack(spacing: Theme.Space.gap) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage { Image(systemName: systemImage).tapMotion(systemImage) }
                 Text(title)
             }
             .font(.ui(TypeRole.heading, .semibold, density: density))
@@ -262,9 +263,9 @@ struct SecondaryButton: View {
     @Environment(\.typeDensity) private var density
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { IconMotion.perform(systemImage, action) }) {
             HStack(spacing: Theme.Space.gap) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage { Image(systemName: systemImage).tapMotion(systemImage) }
                 Text(title)
             }
             .font(.ui(TypeRole.heading, .semibold, density: density))

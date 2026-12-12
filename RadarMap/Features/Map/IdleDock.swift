@@ -143,6 +143,7 @@ struct IdleDockContent: View {
                 Image(systemName: "magnifyingglass")
                     .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.accent)
+                    .tapMotion(.bounce)
                 Text("Куда едем?")
                     .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
@@ -165,6 +166,7 @@ struct IdleDockContent: View {
                 Image(systemName: "chart.bar.fill")
                     .font(.dense(19, .semibold))
                     .foregroundStyle(IconTone.neutral.ink)
+                    .tapMotion(.bounce)
                     .accessibilityHidden(true)
                 Text("Итоги")
                     .font(.dense(15, .semibold))
@@ -196,6 +198,7 @@ struct IdleDockContent: View {
         return Button { onChip(chip) } label: {
             HStack(spacing: Theme.Space.gap) {
                 IconTile(symbol: chip.kind.symbol, tone: chip.kind.tone, size: Self.chipTile)
+                    .tapMotion(.bounce)
                     .accessibilityHidden(true)
                 Text(verbatim: title)
                     .font(.dense(15, .semibold))

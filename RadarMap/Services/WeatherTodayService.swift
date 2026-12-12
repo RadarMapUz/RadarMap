@@ -279,10 +279,10 @@ final class WeatherTodayService {
     }
 
     #if DEBUG
-    /// Скриншот-хук `-demoWeatherToday`: гололёд до 10:00 в точке телефона.
-    func seedDemo(at coordinate: CLLocationCoordinate2D) {
+    /// Скриншот-хук `-demoWeatherToday [-demoWeatherHazard snow]`: явление в точке телефона.
+    func seedDemo(at coordinate: CLLocationCoordinate2D, hazard: WeatherToday.Hazard = .ice) {
         let now = Date()
-        let ice = WeatherToday.Window(hazard: .ice, level: 1, from: now.addingTimeInterval(-3600),
+        let ice = WeatherToday.Window(hazard: hazard, level: 1, from: now.addingTimeInterval(-3600),
                                       to: now.addingTimeInterval(3 * 3600))
         snapshot = WeatherToday.Snapshot(generated: now, points: [
             .init(id: "demo", nameRu: "Ташкент", nameUz: "Toshkent", latitude: coordinate.latitude,

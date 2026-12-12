@@ -503,6 +503,8 @@ struct SettingsChoiceRow: View {
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .opacity(selected ? 1 : 0)
+                    .scaleEffect(selected ? 1 : 0.4)
+                    .motionAnimation(Motion.release, value: selected)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())

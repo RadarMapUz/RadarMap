@@ -36,6 +36,8 @@ private struct PressableButton: View {
     let role: TouchRole
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Счётчик срабатываний: значок внутри отвечает своим движением (`tapMotion`).
+    @State private var presses = 0
 
     var body: some View {
         let response = TouchResponse.of(role, reduceMotion: reduceMotion)
@@ -44,9 +46,11 @@ private struct PressableButton: View {
             // До действия: кнопка, которая им убирает себя с экрана, иначе
             // осталась бы без вибрации.
             TouchHaptics.play(generator)
+            presses &+= 1
             configuration.trigger()
         } label: {
             configuration.label
+                .environment(\.pressCount, presses)
         }
         .buttonStyle(PressFace(response: response) { TouchHaptics.prepare(generator) })
     }

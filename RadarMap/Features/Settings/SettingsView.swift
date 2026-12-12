@@ -49,6 +49,8 @@ struct SettingsView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .settingsListStyle()
+            // Первая секция без заголовка: иначе под поиском пустая полоса ~35 pt.
+            .contentMargins(.top, Theme.Space.tight, for: .scrollContent)
             // Поиск закреплён под шапкой, на её цвете: прокрутка и фокус поля не связаны.
             .safeAreaInset(edge: .top, spacing: 0) {
                 BandHero {

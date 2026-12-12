@@ -322,12 +322,15 @@ struct RatingRing: View {
     private var color: Color { onBand ? Theme.onAccentFill : Theme.scoreMark(rating) }
 
     var body: some View {
+        let line: CGFloat = compact ? 5 : 7
+        // Обводка внутрь рамки: по центру контура она вылезала на полтолщины и срезалась краем шапки.
         ZStack {
-            Circle().stroke(onBand ? Theme.Band.barMuted : Theme.stroke.opacity(0.7), lineWidth: compact ? 5 : 7)
+            Circle().inset(by: line / 2).stroke(onBand ? Theme.Band.barMuted : Theme.stroke.opacity(0.7), lineWidth: line)
             Circle()
+                .inset(by: line / 2)
                 .trim(from: 0, to: shown ? Double(rating) / 100 : 0)
                 .stroke(color,
-                        style: StrokeStyle(lineWidth: compact ? 5 : 7, lineCap: .round))
+                        style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 // Без неонового ореола: он остался от тёмной «радарной» темы
                 // и на белой карточке читался размытым краем кольца.

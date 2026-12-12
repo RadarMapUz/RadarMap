@@ -172,6 +172,13 @@ nonisolated enum EngineMapPresentation {
     /// Поворот СТРЕЛКИ «я» — её крутим сами, поэтому развёрнутый угол здесь
     /// годится. Короткий путь через север: 359° → 1° не должен делать полный
     /// оборот. Камере движка — только `cameraHeading`.
+    /// Курс стрелки «я»: живой, а без него — тот, по которому повёрнута
+    /// карта (маршрут впереди). Иначе на стоянке без курса карта стоит по
+    /// маршруту, а стрелка — на север, поперёк дороги.
+    static func markerCourse(live: Double, route: Double?) -> Double {
+        live.isFinite && live >= 0 ? live : (route ?? live)
+    }
+
     static func heading(_ target: Double, near previous: Double) -> Double {
         guard target.isFinite, target >= 0 else { return previous }
         let delta = (target - previous).truncatingRemainder(dividingBy: 360)

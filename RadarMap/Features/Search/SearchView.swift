@@ -211,6 +211,13 @@ struct SearchView: View {
                              hint: actions.hint,
                              action: { actions.primary(place.coordinate, title) }) {
                         actions.menu(place.coordinate, title)
+                        // Свайп влево не находят: долгое нажатие — первое, что
+                        // пробуют, а без пункта меню оно вело к маршруту (12.12).
+                        Button(role: .destructive) {
+                            env.settings.recentPlaces.removeAll { $0 == place }
+                        } label: {
+                            Label("Удалить", systemImage: "trash")
+                        }
                     }
                 }
                 .onDelete { offsets in

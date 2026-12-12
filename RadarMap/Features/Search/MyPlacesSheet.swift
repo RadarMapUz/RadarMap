@@ -245,6 +245,11 @@ struct MyPlacesList: View {
                         caption: distance, hint: actions.hint,
                         action: actions.isEmpty ? nil : { actions.primary(place.coordinate, title) }) {
             actions.menu(place.coordinate, title)
+            Button(role: .destructive) {
+                env.settings.favoritePlaces.removeAll { $0 == place }
+            } label: {
+                Label("Удалить", systemImage: "trash")
+            }
         }
     }
 

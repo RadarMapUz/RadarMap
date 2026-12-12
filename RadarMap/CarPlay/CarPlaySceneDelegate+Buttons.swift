@@ -209,6 +209,7 @@ extension CarPlaySceneDelegate {
     /// баннер сейчас не встанет: на экране баннер камеры, он важнее.
     func confirmEndTrip() {
         endConfirmAskedAt = nil
+        guidance.endPending = false
         let title = CarPlayTripToggle.endTitle(routeActive: env.route.isActive)
         if let banners {
             let banner = CPNavigationAlert(
@@ -232,6 +233,7 @@ extension CarPlaySceneDelegate {
                 // следующей фразой о камере (ревью 08.12) — камера важнее.
                 Log.carplay.notice("стоп на ходу: вопрос отложен до конца камеры")
                 endConfirmAskedAt = Date()
+                guidance.endPending = true
                 return
             }
         }

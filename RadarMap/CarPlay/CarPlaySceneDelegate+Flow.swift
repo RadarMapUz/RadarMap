@@ -263,8 +263,9 @@ extension CarPlaySceneDelegate {
         if CarPlayTripToggle.deferredEndStillWanted(askedAt: endConfirmAskedAt, now: Date(),
                                                     tripActive: env.location.isTripActive) {
             confirmEndTrip()
-        } else {
+        } else if endConfirmAskedAt != nil {
             endConfirmAskedAt = nil
+            guidance.endPending = false
         }
     }
 

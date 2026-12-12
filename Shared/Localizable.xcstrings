@@ -55373,6 +55373,70 @@
           }
         }
       }
+    },
+    "Узбекнефтегаз": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Узбекнефтегаз"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oʻzbekneftgaz"
+          }
+        }
+      }
+    },
+    "Лукойл": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лукойл"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lukoil"
+          }
+        }
+      }
+    },
+    "Татнефть": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Татнефть"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tatneft"
+          }
+        }
+      }
+    },
+    "Узгазоил": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Узгазоил"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzgazoil"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

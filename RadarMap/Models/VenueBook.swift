@@ -154,8 +154,13 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
     var aliases: [String] = []
     var oldNames: [String] = []
 
-    /// Безымянная парковка подписывается видом, а не пустой строкой.
-    var title: String { name.isEmpty ? kind.title : name }
+    /// Безымянная парковка подписывается видом, а не пустой строкой; сеть
+    /// заправок — одним именем, как бы её ни записали (FuelBrand).
+    var title: String {
+        guard !name.isEmpty else { return kind.title }
+        guard kind == .fuel || kind == .cng || kind == .lpg else { return name }
+        return FuelBrand.canonical(name) ?? name
+    }
 
     var id: String {
         String(format: "%d|%@|%.5f|%.5f", kind.rawValue, name, point.latitude, point.longitude)

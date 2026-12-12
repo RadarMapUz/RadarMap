@@ -1478,9 +1478,9 @@ nonisolated enum AppConfig {
     /// оставить людей без лимитов. Храповик и так закрывает старый путь
     /// навсегда, как только телефон увидит настоящий подписанный индекс; этот
     /// флаг закрывает его и для тех, кто индекса ещё не застал.
-    /// ВЫКЛЮЧИТЬ (false), когда владелец опубликует подписанный индекс
-    /// (bash server/publish_limits.sh) и /status покажет «подпись: подписаны».
-    nonisolated static let speedLimitsAcceptUnsigned = true
+    /// Выключен 12.12.2026: подписанный индекс на проде, подпись сверена
+    /// ключом приложения перед выпуском в App Store.
+    nonisolated static let speedLimitsAcceptUnsigned = false
 
     /// Версия базы камер в version.json до 20.10 не подписана (подписаны только
     /// байты базы): сервер мог отдать старую подписанную базу с версией 999999,
@@ -1490,7 +1490,8 @@ nonisolated enum AppConfig {
     /// ВЫКЛЮЧИТЬ приём без подписи (dbAcceptUnsignedVersion = false), когда
     /// sign_db.sh выложит release на прод.
     nonisolated static let dbVersionMaxUnsignedJump = 20
-    nonisolated static let dbAcceptUnsignedVersion = true
+    /// Выключен 12.12.2026: в version.json на проде подписанный release v15.
+    nonisolated static let dbAcceptUnsignedVersion = false
 
     /// Потолок размера файла лимитов по подписанному индексу. Боевой файл —
     /// 3,4 МБ (формат 2 чуть больше); индекс, обещающий больше чем вдесятеро,

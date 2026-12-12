@@ -97,6 +97,13 @@ final class LimitsTrustTests: XCTestCase {
         XCTAssertFalse(LimitsTrust.allowsLegacy(ratchetSet: false, acceptUnsigned: false))
     }
 
+    /// Выпуск в App Store: оба переходных пути закрыты — подписанные индекс
+    /// лимитов и версия базы на проде с 12.12.2026.
+    func testReleaseBuildAcceptsOnlySignedData() {
+        XCTAssertFalse(AppConfig.speedLimitsAcceptUnsigned)
+        XCTAssertFalse(AppConfig.dbAcceptUnsignedVersion)
+    }
+
     func testBrokenIndexBeforeRatchetEqualsMissing() {
         // Испортивший индекс мог бы его и удалить — строгость тут защиты не
         // даёт, а свежие установки при ошибке публикации остались бы без лимитов.

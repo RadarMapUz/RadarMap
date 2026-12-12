@@ -27,6 +27,7 @@ enum JunctionInsetSnapshot {
         static let chipFont: CGFloat = 13
         static let chipPadding: CGFloat = 8
         static let chipMargin: CGFloat = 6
+        static let laneCell: CGFloat = 44
     }
 
     /// Врезка узла размером `size` точек. nil — снимка нет (офлайн, нет
@@ -44,7 +45,15 @@ enum JunctionInsetSnapshot {
         let path = geometry.path.map(base.project)
         let arrow = geometry.arrow.map(base.project)
         let labels = geometry.labels.map { Chip(point: base.project($0.coordinate), text: $0.text, ours: $0.ours) }
-        return await compose(base.image, path: path, arrow: arrow, labels: labels, daylight: daylight, scale: scale)
+        let lanes = geometry.lanes.map { Lane(symbol: $0.primaryArrow(for: geometry.kind).symbolName, valid: $0.isValid) }
+        return await compose(base.image, path: path, arrow: arrow, labels: labels, lanes: lanes,
+                             daylight: daylight, scale: scale)
+    }
+
+    /// Полоса ряда под схемой: стрелка полосы и ведёт ли она по маршруту.
+    private struct Lane: Sendable {
+        let symbol: String
+        let valid: Bool
     }
 
     /// Подпись ветки на снимке: точка дороги и текст.
@@ -56,14 +65,20 @@ enum JunctionInsetSnapshot {
 
     @concurrent
     private static func compose(_ image: UIImage, path: [CGPoint], arrow: [CGPoint], labels: [Chip],
-                                daylight: Bool, scale: CGFloat) async -> UIImage {
+                                lanes: [Lane], daylight: Bool, scale: CGFloat) async -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         let body = Theme.rgb(daylight ? RouteColors.body.day : RouteColors.body.night)
         let casing = Theme.rgb(daylight ? RouteColors.casing.day : RouteColors.casing.night)
         let white = Theme.rgb(RouteColors.arrow)
-        return UIGraphicsImageRenderer(size: image.size, format: format).image { context in
+        let band = lanes.isEmpty ? 0 : CGFloat(JunctionInset.laneBandHeight)
+        let canvas = CGSize(width: image.size.width, height: image.size.height + band)
+        return UIGraphicsImageRenderer(size: canvas, format: format).image { context in
             image.draw(at: .zero)
+            if band > 0 {
+                drawLanes(lanes, in: CGRect(x: 0, y: image.size.height, width: canvas.width, height: band),
+                          daylight: daylight, cg: context.cgContext)
+            }
             let cg = context.cgContext
             cg.setLineCap(.round)
             cg.setLineJoin(.round)
@@ -97,6 +112,32 @@ enum JunctionInsetSnapshot {
         cg.fillPath()
         text.draw(with: rect.insetBy(dx: Ink.chipPadding, dy: Ink.chipPadding / 2),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+    }
+
+    /// Ряд полос под схемой (Baidu): синяя полоса цвета карточки манёвра,
+    /// полосы маршрута — белые стрелки, прочие — приглушённые, между ними —
+    /// разметка.
+    private static func drawLanes(_ lanes: [Lane], in rect: CGRect, daylight: Bool, cg: CGContext) {
+        let accent = daylight ? WidgetPalette.accentFill.light : WidgetPalette.accentFill.dark
+        cg.setFillColor(Theme.rgb(accent).cgColor)
+        cg.fill(rect)
+        let cell = min(Ink.laneCell, (rect.width - 2 * Ink.chipMargin) / CGFloat(lanes.count))
+        let left = rect.midX - cell * CGFloat(lanes.count) / 2
+        let configuration = UIImage.SymbolConfiguration(pointSize: rect.height * 0.5, weight: .bold)
+        for (index, lane) in lanes.enumerated() {
+            let x = left + cell * CGFloat(index)
+            if index > 0 {
+                cg.setFillColor(UIColor.white.withAlphaComponent(0.35).cgColor)
+                cg.fill(CGRect(x: x - 0.75, y: rect.minY + rect.height * 0.2, width: 1.5, height: rect.height * 0.6))
+            }
+            guard let symbol = UIImage(systemName: lane.symbol, withConfiguration: configuration) else { continue }
+            let color = lane.valid ? UIColor.white : UIColor.white.withAlphaComponent(0.4)
+            let fit = min(1, (cell - 6) / max(1, symbol.size.width), rect.height * 0.7 / max(1, symbol.size.height))
+            let drawn = CGSize(width: symbol.size.width * fit, height: symbol.size.height * fit)
+            symbol.withTintColor(color, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: x + (cell - drawn.width) / 2, y: rect.midY - drawn.height / 2,
+                                 width: drawn.width, height: drawn.height))
+        }
     }
 
     private static func stroke(_ points: [CGPoint], width: CGFloat, color: UIColor, in cg: CGContext) {

@@ -238,6 +238,9 @@ extension MapScreen {
                     Spacer()
                     controlColumn
                 }
+                // Полоса пути у края (RouteProgressRail) — колонка отходит от неё.
+                .padding(.trailing, RouteProgressRail.isShown(env: env, frame: frame) ? AppConfig.routeRailLane : 0)
+                .motionAnimation(Motion.standard, value: RouteProgressRail.isShown(env: env, frame: frame))
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             Spacer()

@@ -2557,6 +2557,37 @@ nonisolated enum AppConfig {
     /// масштабе: ближе к центру карта яркая, к краям уходит в контекст.
     static let mapNearCameraMeters: CLLocationDistance = 1500
 
+    // MARK: - Полоса пути справа (RouteProgressRail, 12.12, как у Amap)
+
+    /// Отступ полосы от панелей сверху и снизу, pt.
+    static let routeRailGap: CGFloat = 12
+    /// Короче — полосы нет: на SE с камерой внизу просвет бывает узким.
+    static let routeRailMinHeight: CGFloat = 140
+    /// Ширина дорожки, pt.
+    static let routeRailTrackWidth: CGFloat = 8
+    /// Отметка «я» и флажок финиша, pt.
+    static let routeRailMeSize: CGFloat = 18
+    /// Ось полосы от правого края экрана, pt: в поле 16 pt под кнопками колонки,
+    /// кнопки (их край — 16 pt от экрана) полоса не задевает.
+    static let routeRailCenterInset: CGFloat = 11
+    /// На сколько колонка кнопок отходит влево, пока полоса на экране, pt.
+    static let routeRailLane: CGFloat = 12
+    /// Значок камеры на полосе, pt.
+    static let routeRailCameraSize: CGFloat = 10
+    /// Шаг отметки «я»: полоса не перерисовывается чаще, pt.
+    static let routeRailStepPoints: Double = 2
+
+    // MARK: - Светофор впереди (SignalAhead, 12.12)
+
+    /// Светофор дальше от линии маршрута не наш (значки подходов стоят у бордюра).
+    static let signalAheadLateralMeters: CLLocationDistance = 25
+    /// Ближе этого — уже под нами: подпись снимается.
+    static let signalAheadSkipMeters: CLLocationDistance = 15
+    /// Дальше — не подписываем.
+    static let signalAheadMaxMeters: CLLocationDistance = 800
+    /// Как часто спрашивать карту о светофорах в кадре, с.
+    static let signalAheadQuerySeconds: TimeInterval = 1
+
     // MARK: - Камеры на карте в поездке (TripCameraScope, 12.12)
 
     /// С маршрутом: кроме камер маршрута впереди — всё в этом радиусе вокруг машины.

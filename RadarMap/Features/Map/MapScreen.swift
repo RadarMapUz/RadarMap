@@ -133,6 +133,8 @@ struct MapScreen: View {
             if scenePhase != .background {
                 // Панели знают, что под ними светлая карта: днём их фон плотнее,
                 // иначе белые цифры на солнце тонут в стекле.
+                // Полоса пути у правого края — под панелями, над картой.
+                RouteProgressRailGate(frame: frame)
                 topLayer
                     .environment(\.onLightMap, scheme == .light)
                 bottomLayer

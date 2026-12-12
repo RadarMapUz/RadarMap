@@ -2137,6 +2137,10 @@ final class RouteService {
                                                     cumulative: selectedCumulative,
                                                     divergence: JunctionInset.divergence(step?.junction?.node))
         else { return nil }
+        if let step {
+            geometry.lanes = JunctionInset.insetLanes(step.lanes)
+            geometry.kind = step.kind
+        }
         if let step, step.isFork {
             let language = streetNameLanguage?() ?? "ru"
             if let street = step.street, let tip = geometry.arrow.last {

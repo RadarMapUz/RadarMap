@@ -144,6 +144,7 @@ struct EngineBaseLayer: View {
                         // Вариант B: цвет типа — только у камер на нашем пути;
                         // они же — на линии маршрута (27.B, CameraOnLine).
                         pathCameraIDs: cameraLine.pathIDs,
+                        tripCameraScope: env.tripCameraScope,
                         cameraPoints: cameraLine.points,
                         cameraZone: env.cameraZone(line: cameraLine),
                         tripodZone: env.tripodZone(),

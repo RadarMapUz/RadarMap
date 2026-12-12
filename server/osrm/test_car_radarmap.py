@@ -121,8 +121,9 @@ class StaticTest(unittest.TestCase):
             self.text = f.read()
 
     def test_knobs_live_in_one_table(self):
-        for knob in ("class_speed_caps", "living_street_rate", "traffic_signal_seconds",
-                     "left_turn_major_seconds", "left_turn_min_degrees", "major_priority_max"):
+        for knob in ("class_speed_caps", "living_street_rate", "service_rate", "service_enter_weight",
+                     "traffic_signal_seconds", "left_turn_major_seconds", "left_turn_min_degrees",
+                     "major_priority_max"):
             self.assertIn(knob, self.text)
         self.assertRegex(self.text, r"living_street\s*=\s*15")
         self.assertIn('["uz:urban"] = 70', self.text)
@@ -171,7 +172,34 @@ class EngineTest(unittest.TestCase):
         nodes = {1: (0, 0, {}), 2: (500, 0, {"highway": "traffic_signals"}), 3: (1000, 0, {})}
         ways = [(10, [1, 2, 3], {"highway": "primary", "maxspeed": "60", "name": "Road"})]
         stock, ours = self.both(osm_xml(nodes, ways), (50, 0), (950, 0))
-        self.assertAlmostEqual(ours["duration"] - stock["duration"], 8 - 2, delta=0.6)
+        self.assertAlmostEqual(ours["duration"] - stock["duration"], 15 - 2, delta=0.6)
+
+    def test_service_courtyard_loop_does_not_bypass_left_turn(self):
+        # Репродукция скриншота Osiyo: машина едет на север по Side к проспекту (запад—восток)
+        # и хочет налево (на запад). Сразу за перекрёстком справа есть 90 м дворовая петля
+        # highway=service (направо → вокруг газона → направо обратно на проспект).
+        nodes = {
+            1: (0, -200, {}),
+            2: (0, 0, {}),       # перекрёсток с проспектом
+            3: (0, 30, {}),      # заезд во двор справа
+            4: (0, 200, {}),
+            5: (-400, 0, {}),
+            6: (60, 0, {}),      # выезд из двора обратно на проспект
+            7: (400, 0, {}),
+            8: (60, 30, {}),     # угол двора
+        }
+        ways = [
+            (10, [5, 2, 6, 7], {"highway": "primary", "maxspeed": "60", "name": "Prospekt"}),
+            (11, [1, 2, 3, 4], {"highway": "secondary", "maxspeed": "60", "name": "Osiyo"}),
+            (12, [3, 8, 6], {"highway": "service", "name": "Courtyard"}),
+        ]
+        engine = Engine(osm_xml(nodes, ways), "radarmap")
+        try:
+            rt = engine.route((0, -150), (-350, 0))
+        finally:
+            engine.close()
+        self.assertNotIn("Courtyard", names(rt), "маршрут не должен объезжать левый поворот через двор")
+        self.assertIn("Prospekt", names(rt))
 
     def test_left_across_a_major_road_waits_for_a_gap_unless_signalled(self):
         # Второстепенная с юга на перекрёсток проспекта (запад—восток), налево

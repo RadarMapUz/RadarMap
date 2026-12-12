@@ -2009,7 +2009,9 @@ final class RouteService {
         let advice = step.laneAdvice
         let calls = LaneAdvice.calls(earlyCall: step.kind?.deservesEarlyCall ?? true,
                                      hasAdvice: advice != nil, speedKmh: speedKmh,
-                                     cameraHolds: cameraHolds)
+                                     cameraHolds: cameraHolds,
+                                     advice: advice,
+                                     clearApproachMeters: step.clearApproachMeters)
         guard let next = Self.voiceStage(distance: distance, spoken: stage, calls: calls) else { return }
         announcedStage[index] = next
         // Ряд — один раз на манёвр, в первой фразе, которая его несёт.
@@ -2808,6 +2810,7 @@ final class RouteService {
             for (legIndex, leg) in route.legs.enumerated() {
                 let isLast = legIndex == route.legs.count - 1
                 var currentName: String?
+                var leftJunctionAlongs: [CLLocationDistance] = []
                 // Начало плеча после первого — заезд.
                 if legIndex == 1, anchors.indices.contains(position) { stopAlong = anchors[position].along }
                 for step in leg.steps {
@@ -2819,14 +2822,23 @@ final class RouteService {
                        let index = anchor.vertex {
                         bend = TurnBend.measure(path: path, cumulative: cumulative, at: cumulative[index])
                     }
-                    let built = maneuverStep(step, at: along, language: language,
+                    var built = maneuverStep(step, at: along, language: language,
                                              stopName: isLast ? nil : stopName,
                                              currentName: currentName, bend: bend)
+                    if built != nil,
+                       let lastBlocking = leftJunctionAlongs.last(where: {
+                           along - $0 > AppConfig.laneAdviceSameJunctionMeters
+                       }) {
+                        built?.clearApproachMeters = along - lastBlocking
+                    }
                     currentName = step.name
                     journal.append(stepLogLine(position, step, built: built))
                     probes.add(step, at: along, built: built, index: steps.count)
                     if let built { steps.append(built) }
                     notices += laneNotices(step, at: along, isManeuver: built != nil)
+                    leftJunctionAlongs += leftBlockingJunctions(
+                        step, at: along, skipFirst: built != nil || step.maneuver.type == "depart"
+                    )
                 }
             }
             Log.route.notice("шаги OSRM, вариант \(variantIndex, privacy: .public): \(journal.count, privacy: .public), \(Int(route.distance), privacy: .public) м")
@@ -3182,6 +3194,53 @@ final class RouteService {
             out.append(LaneNotice(distanceAlong: along + offset, lanes: row))
         }
         return out
+    }
+
+    /// Позиции (`distanceAlong`) промежуточных перекрёстков шага, на которых
+    /// крайний левый ряд может стоять в очереди на левый поворот или разворот:
+    /// есть въездной левый/разворотный рукав (`185°…345°` от курса выхода) либо
+    /// на крайней левой полосе указана стрелка налево/разворот.
+    nonisolated static func leftBlockingJunctions(_ step: OSRMResponse.Step,
+                                                  at along: CLLocationDistance,
+                                                  skipFirst: Bool) -> [CLLocationDistance] {
+        guard let intersections = step.intersections, !intersections.isEmpty,
+              let start = step.maneuver.location, start.count == 2 else { return [] }
+        var out: [CLLocationDistance] = []
+        var prevLat = start[1]
+        var prevLon = start[0]
+        var offset: CLLocationDistance = 0
+        for (index, intersection) in intersections.enumerated() {
+            if let point = intersection.location, point.count == 2 {
+                offset = min(step.distance, offset + GeoMath.fastDistance(prevLat, prevLon, point[1], point[0]))
+                prevLat = point[1]
+                prevLon = point[0]
+            }
+            if index == 0, skipFirst { continue }
+            if hasLeftBlockingBranch(intersection) {
+                out.append(along + offset)
+            }
+        }
+        return out
+    }
+
+    nonisolated static func hasLeftBlockingBranch(_ intersection: OSRMResponse.Intersection) -> Bool {
+        if let firstLane = intersection.lanes?.first,
+           let indications = firstLane.indications,
+           indications.contains(where: { $0 == "left" || $0 == "sharp left" || $0 == "uturn" }) {
+            return true
+        }
+        guard let bearings = intersection.bearings, bearings.count >= 3 else { return false }
+        guard let outIdx = intersection.outIndex, bearings.indices.contains(outIdx) else {
+            return true
+        }
+        let forward = bearings[outIdx]
+        for (k, bearing) in bearings.enumerated() {
+            if k == outIdx || k == intersection.inIndex { continue }
+            if let entry = intersection.entry, entry.indices.contains(k), !entry[k] { continue }
+            let delta = (bearing - forward + 360) % 360
+            if delta >= 185 && delta <= 345 { return true }
+        }
+        return false
     }
 
     nonisolated private static func hints(_ lanes: [OSRMResponse.Lane]) -> [LaneHint] {

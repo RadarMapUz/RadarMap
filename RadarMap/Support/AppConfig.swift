@@ -3510,7 +3510,8 @@ nonisolated enum AppConfig {
     static let engineManeuverApproachMeters = 600.0
     /// Ряд полос на трассе — раньше (LaneAdvice.showDistance): быстрее этой
     /// скорости ряд появляется за laneRowHighwayMeters, а не за 600 м.
-    static let laneHighwaySpeedKmh = 70.0
+    /// В Ташкенте проспекты едут 60–75 км/ч — это город, а не трасса.
+    static let laneHighwaySpeedKmh = 85.0
     static let laneRowHighwayMeters = 1000.0
     /// Ограничение полос на проезде прямо («правый — только направо»)
     /// показывается за столько метров и не ближе этого к манёвру — там ряд
@@ -3528,6 +3529,19 @@ nonisolated enum AppConfig {
     /// фразу и дождаться окна в соседнем ряду.
     static let laneAdviceTownMinMeters = 300.0
     static let laneAdviceTownSeconds = 20.0
+    /// В городе для крайнего левого ряда (левый поворот / разворот) не зовём
+    /// в него слишком рано: на предыдущих перекрёстках левый ряд стоит на
+    /// левый поворот, и ранняя подсказка загоняет водителя в их очередь.
+    static let laneAdviceLeftTownMinMeters = 150.0
+    static let laneAdviceLeftTownMaxMeters = 220.0
+    static let laneAdviceLeftTownSeconds = 11.0
+    /// Перекрёсток ближе этого к точке нашего поворота — часть того же узла
+    /// (ближняя проезжая часть разделённого проспекта), а не предыдущий.
+    static let laneAdviceSameJunctionMeters = 45.0
+    /// Запас после последнего попутного перекрёстка с левым съездом и пол
+    /// расстояния (не ближе команды «сейчас», с запасом на перестроение).
+    static let laneAdviceJunctionClearBufferMeters = 15.0
+    static let laneAdviceJunctionFloorMeters = 95.0
     static let laneAdviceHighwayMinMeters = 600.0
     static let laneAdviceHighwaySeconds = 30.0
     /// Окно ряда не дальше ближней фразы на столько — ближняя переезжает к

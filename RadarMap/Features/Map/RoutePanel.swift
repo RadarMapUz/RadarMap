@@ -600,7 +600,10 @@ struct ManeuverBanner: View {
         // скругление даёт карточка — своих здесь нет.
         .background(fill)
         .motionAnimation(Motion.standard, value: ahead)
-        .onChange(of: distance <= LaneAdvice.showDistance(speedKmh: speedKmh), initial: true) { _, near in
+        .onChange(of: distance <= LaneAdvice.showDistance(speedKmh: speedKmh,
+                                                          advice: step.laneAdvice,
+                                                          clearApproachMeters: step.clearApproachMeters),
+                  initial: true) { _, near in
             if near { lanesShownFor = step.distanceAlong }
         }
         .onChange(of: ahead, initial: true) { _, isAhead in
@@ -709,7 +712,10 @@ struct ManeuverBanner: View {
 
     /// Ряд (стрелки или край) — на подходе, и раз показанный уже не прячется.
     private var showsLaneRow: Bool {
-        lanesShownFor == step.distanceAlong || distance <= LaneAdvice.showDistance(speedKmh: speedKmh)
+        lanesShownFor == step.distanceAlong
+            || distance <= LaneAdvice.showDistance(speedKmh: speedKmh,
+                                                   advice: step.laneAdvice,
+                                                   clearApproachMeters: step.clearApproachMeters)
     }
 }
 

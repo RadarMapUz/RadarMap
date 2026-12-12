@@ -51,6 +51,18 @@ nonisolated enum LaneAdvice {
             case .edge(let edge): return "edge." + edge.rawValue
             }
         }
+
+        /// Крайний левый ряд (левый поворот или разворот): в городе туда
+        /// перестраиваются позже, после проезда попутных перекрёстков, чтобы
+        /// не упереться в очередь машин, поворачивающих налево раньше.
+        var isLeftLane: Bool {
+            switch self {
+            case .edge(.left), .edge(.farLeft), .lanes(.leftOne):
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     // MARK: - Полосы OSRM
@@ -111,10 +123,21 @@ nonisolated enum LaneAdvice {
 
     /// С какого расстояния показывать ряд полос. На трассе — раньше: на
     /// 90 км/ч шестьсот метров — это 24 секунды, а перестроиться через три
-    /// полосы в потоке за них успевает не каждый.
-    static func showDistance(speedKmh: Double) -> Double {
-        speedKmh >= AppConfig.laneHighwaySpeedKmh ? AppConfig.laneRowHighwayMeters
-                                                   : AppConfig.engineManeuverApproachMeters
+    /// полосы в потоке за них успевает не каждый. В городе подсказка
+    /// «перестройтесь в левый ряд» (крайний левый) появляется позже, после
+    /// попутных перекрёстков, чтобы не уводить водителя в левоповоротную очередь.
+    static func showDistance(speedKmh: Double,
+                             advice: Advice? = nil,
+                             clearApproachMeters: Double? = nil) -> Double {
+        if speedKmh >= AppConfig.laneHighwaySpeedKmh {
+            return AppConfig.laneRowHighwayMeters
+        }
+        if advice?.isLeftLane == true {
+            return adviceDistance(speedKmh: speedKmh,
+                                  isLeftLane: true,
+                                  clearApproachMeters: clearApproachMeters)
+        }
+        return AppConfig.engineManeuverApproachMeters
     }
 
     // MARK: - Край без полос
@@ -249,13 +272,27 @@ nonisolated enum LaneAdvice {
     // MARK: - Когда сказать
 
     /// С какого расстояния называть ряд: чтобы успеть перестроиться в потоке.
-    /// В городе — не меньше 300 м и 20 секунд пути, на трассе — 600 м и 30 с:
-    /// там ряды шире и поток плотнее, а за 280 м до съезда на 100 км/ч
-    /// остаётся десять секунд.
-    static func adviceDistance(speedKmh: Double) -> Double {
+    /// В городе — не меньше 300 м и 20 секунд пути, на трассе — 600 м и 30 с.
+    /// Для крайнего левого ряда в городе окно короче (150–220 м) и не открывается
+    /// раньше последнего попутного перекрёстка с левым съездом (`clearApproachMeters`),
+    /// иначе водитель заранее попадает в хвост машин на чужом левом повороте.
+    static func adviceDistance(speedKmh: Double,
+                               isLeftLane: Bool = false,
+                               clearApproachMeters: Double? = nil) -> Double {
         let metersPerSecond = max(0, speedKmh) / 3.6
         if speedKmh >= AppConfig.laneHighwaySpeedKmh {
             return max(AppConfig.laneAdviceHighwayMinMeters, metersPerSecond * AppConfig.laneAdviceHighwaySeconds)
+        }
+        if isLeftLane {
+            var window = min(AppConfig.laneAdviceLeftTownMaxMeters,
+                             max(AppConfig.laneAdviceLeftTownMinMeters,
+                                 metersPerSecond * AppConfig.laneAdviceLeftTownSeconds))
+            if let clear = clearApproachMeters, clear.isFinite, clear > 0 {
+                let afterJunction = max(AppConfig.laneAdviceJunctionFloorMeters,
+                                        clear - AppConfig.laneAdviceJunctionClearBufferMeters)
+                window = min(window, afterJunction)
+            }
+            return window
         }
         return max(AppConfig.laneAdviceTownMinMeters, metersPerSecond * AppConfig.laneAdviceTownSeconds)
     }
@@ -281,18 +318,31 @@ nonisolated enum LaneAdvice {
     /// Ряд вливается в фразу манёвра, которая звучит и так: «Через 350 метров
     /// — поверните налево. Перестройтесь в левый ряд». Окно чуть дальше
     /// ближней фразы (город: 300–390 м против 280) — ближняя переезжает к
-    /// окну. Окно далеко (трасса) — ряд в дальней фразе; у съезда, которому
-    /// дальняя не положена, дальняя появляется на краю окна, а ближняя
-    /// остаётся напоминанием.
+    /// окну. Для крайнего левого ряда в городе (до `laneHighwaySpeedKmh`)
+    /// наоборот: ряд никогда не едет в дальней (850 м), а ближняя сдвигается
+    /// ближе (150–220 м и после попутных перекрёстков), чтобы не уводить в
+    /// очередь на левый поворот раньше времени. Окно далеко (трасса) — ряд в
+    /// дальней фразе; у съезда, которому дальняя не положена, дальняя
+    /// появляется на краю окна, а ближняя остаётся напоминанием.
     ///
     /// `cameraHolds` — камера впереди держит голос (в радиусе оповещения или
     /// войдёт в него за секунды): ступени, которые ряд ДОБАВИЛ, ждут, и ряд
     /// едет на обычной ближней фразе. Камера — первой, как у событий дороги.
     static func calls(earlyCall: Bool, hasAdvice: Bool, speedKmh: Double,
-                      cameraHolds: Bool) -> Calls {
+                      cameraHolds: Bool,
+                      advice: Advice? = nil,
+                      clearApproachMeters: Double? = nil) -> Calls {
         var calls = Calls.standard(earlyCall: earlyCall)
         guard hasAdvice else { return calls }
-        let window = adviceDistance(speedKmh: speedKmh)
+        let isLeftLane = advice?.isLeftLane ?? false
+        let window = adviceDistance(speedKmh: speedKmh,
+                                    isLeftLane: isLeftLane,
+                                    clearApproachMeters: clearApproachMeters)
+        if isLeftLane && speedKmh < AppConfig.laneHighwaySpeedKmh {
+            calls.near = min(calls.near, window)
+            calls.adviceOnFar = false
+            return calls
+        }
         if window <= calls.near + AppConfig.laneAdviceMergeGapMeters {
             if !cameraHolds { calls.near = max(calls.near, window) }
             return calls

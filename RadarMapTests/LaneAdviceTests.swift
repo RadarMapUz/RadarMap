@@ -50,8 +50,19 @@ final class LaneAdviceTests: XCTestCase {
 
     func testHighwayShowsTheRowEarlier() {
         XCTAssertEqual(LaneAdvice.showDistance(speedKmh: 40), AppConfig.engineManeuverApproachMeters)
+        XCTAssertEqual(LaneAdvice.showDistance(speedKmh: 70), AppConfig.engineManeuverApproachMeters,
+                       "70 км/ч на проспекте Ташкента — город, не трасса")
         XCTAssertEqual(LaneAdvice.showDistance(speedKmh: 90), AppConfig.laneRowHighwayMeters)
         XCTAssertGreaterThan(AppConfig.laneRowHighwayMeters, AppConfig.engineManeuverApproachMeters)
+        // Крайний левый ряд в городе появляется позже, после попутных перекрёстков.
+        XCTAssertLessThanOrEqual(
+            LaneAdvice.showDistance(speedKmh: 60, advice: .edge(.left), clearApproachMeters: nil),
+            AppConfig.laneAdviceLeftTownMaxMeters
+        )
+        XCTAssertEqual(
+            LaneAdvice.showDistance(speedKmh: 60, advice: .edge(.left), clearApproachMeters: 165),
+            150, accuracy: 0.01
+        )
     }
 }
 
@@ -207,10 +218,81 @@ final class LaneEdgeTests: XCTestCase {
         XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 0), 300)
         XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 40), 300, "в городе — не ближе 300 м")
         XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 60), 60 / 3.6 * 20, accuracy: 0.01)
-        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 70), 600, "трасса — не ближе 600 м")
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 70), 70 / 3.6 * 20, accuracy: 0.01,
+                       "70 км/ч в городе ещё не трасса")
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 85), 708.33, accuracy: 0.5,
+                       "трасса от 85 км/ч — 30 секунд пути, не ближе 600 м")
         XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 120), 1000, accuracy: 0.01)
         XCTAssertGreaterThan(LaneAdvice.adviceDistance(speedKmh: 60), AppConfig.maneuverNearCallMeters,
-                             "ближняя фраза в 280 м на 60 км/ч — поздно для ряда")
+                             "ближняя фраза в 280 м на 60 км/ч — поздно для правого ряда")
+    }
+
+    func testLeftLaneInTownIsDelayedPastEarlierJunctions() {
+        // В городе (включая проспекты 70 км/ч) крайний левый ряд не звучит за 330–850 м:
+        // водитель иначе упрётся в хвост машин на левый поворот на предыдущем перекрёстке.
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 40, isLeftLane: true), 150, accuracy: 0.01)
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 60, isLeftLane: true), 60 / 3.6 * 11, accuracy: 0.01)
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 70, isLeftLane: true), 70 / 3.6 * 11, accuracy: 0.01)
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 80, isLeftLane: true), 220, accuracy: 0.01)
+
+        // Попутный перекрёсток с левым съездом за 170 м до поворота → подсказка в 155 м (после него).
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 70, isLeftLane: true, clearApproachMeters: 170),
+                       155, accuracy: 0.01)
+        // Очень близкий попутный перекрёсток (80 м) → не ближе пола 95 м (успеваем до команды «сейчас»).
+        XCTAssertEqual(LaneAdvice.adviceDistance(speedKmh: 60, isLeftLane: true, clearApproachMeters: 80),
+                       AppConfig.laneAdviceJunctionFloorMeters, accuracy: 0.01)
+
+        // В calls на 70 км/ч крайний левый ряд остаётся в ближней (не в дальней 850 м!).
+        let left70 = LaneAdvice.calls(earlyCall: true, hasAdvice: true, speedKmh: 70,
+                                      cameraHolds: false, advice: .edge(.left), clearApproachMeters: 170)
+        XCTAssertEqual(left70.far, AppConfig.maneuverFarCallMeters)
+        XCTAssertFalse(left70.adviceOnFar, "в городе на 70 км/ч левый ряд нельзя звать за 850 м")
+        XCTAssertEqual(left70.near, 155, accuracy: 0.01)
+
+        // На трассе 100 км/ч — полноценное трассовое окно в дальней фразе.
+        let leftHighway = LaneAdvice.calls(earlyCall: true, hasAdvice: true, speedKmh: 100,
+                                           cameraHolds: false, advice: .edge(.left), clearApproachMeters: 170)
+        XCTAssertTrue(leftHighway.adviceOnFar)
+    }
+
+    func testLeftBlockingJunctionDetection() {
+        // 4-сторонний перекрёсток на север (out=0, in=2, левый рукав 270° въездной) → блокирует левый ряд.
+        let fourWay = RouteService.OSRMResponse.Intersection(
+            lanes: nil, bearings: [0, 90, 180, 270], location: [69.28, 41.32],
+            entry: [true, true, false, true], inIndex: 2, outIndex: 0
+        )
+        XCTAssertTrue(RouteService.hasLeftBlockingBranch(fourWay))
+
+        // Только правый примыкающий заезд на восток (forward=90°, правый=180°) → не блокирует левый ряд.
+        let rightOnly = RouteService.OSRMResponse.Intersection(
+            lanes: nil, bearings: [90, 180, 270], location: [69.28, 41.32],
+            entry: [true, true, false], inIndex: 2, outIndex: 0
+        )
+        XCTAssertFalse(RouteService.hasLeftBlockingBranch(rightOnly))
+
+        // Разворот в разрыве разделительной на восточном проспекте (forward=90° [out=1], левый=0°) → блокирует.
+        let medianUturn = RouteService.OSRMResponse.Intersection(
+            lanes: nil, bearings: [0, 90, 270], location: [69.28, 41.32],
+            entry: [true, true, false], inIndex: 2, outIndex: 1
+        )
+        XCTAssertTrue(RouteService.hasLeftBlockingBranch(medianUturn))
+
+        // Односторонний выезд СЛЕВА (entry=false на 0°, forward=90°) → налево повернуть нельзя.
+        let oneWayFromLeft = RouteService.OSRMResponse.Intersection(
+            lanes: nil, bearings: [0, 90, 180, 270], location: [69.28, 41.32],
+            entry: [false, true, true, false], inIndex: 3, outIndex: 1
+        )
+        XCTAssertFalse(RouteService.hasLeftBlockingBranch(oneWayFromLeft))
+
+        // Явная левоповоротная полоса в разметке OSRM → блокирует.
+        let leftTurnLane = RouteService.OSRMResponse.Intersection(
+            lanes: [
+                RouteService.OSRMResponse.Lane(valid: false, indications: ["left"]),
+                RouteService.OSRMResponse.Lane(valid: true, indications: ["straight"]),
+            ],
+            bearings: [0, 180], location: [69.28, 41.32], entry: [true, false], inIndex: 1, outIndex: 0
+        )
+        XCTAssertTrue(RouteService.hasLeftBlockingBranch(leftTurnLane))
     }
 
     func testTownMovesTheNearCallToTheWindow() {

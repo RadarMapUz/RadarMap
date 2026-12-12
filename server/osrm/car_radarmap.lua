@@ -70,6 +70,12 @@ function setup()
       -- проезд по махалле весит как 9 км/ч, и срез окупается, только если
       -- он втрое короче объезда.
       living_street_rate = 0.6,
+      -- Дворовые проезды / парковки (highway=service): ETA для старта и
+      -- финиша во дворе остаётся честным, а транзитный вес растёт в 4 раза,
+      -- плюс весовой штраф за съезд с улицы во двор — убирает петли
+      -- «направо → вокруг газона → направо» вместо поворота/разворота.
+      service_rate = 0.25,
+      service_enter_weight = 45,
       -- Среднее ожидание у светофора на узел. Замер 04.12 на 76 поездках
       -- (docs/route_bench_2026-12-04.md) — около 23 с на перекрёсток; узлов
       -- бывает два (проспект с разделительной), поэтому 15, а не 23.
@@ -521,6 +527,21 @@ function RadarMapLivingStreetRate(profile, way, result, data)
   -- у улиц его нет — экстрактор считает вес по rate.
 end
 
+-- RadarMap: дворовые проезды и парковки (highway=service) — только для старта
+-- и финиша, но не транзитный объезд перекрёстков и левых поворотов.
+function RadarMapServiceRate(profile, way, result, data)
+  if data.highway ~= 'service' or profile.properties.weight_name ~= 'routability' then
+    return
+  end
+  local k = profile.radarmap.service_rate
+  if result.forward_rate and result.forward_rate > 0 then
+    result.forward_rate = result.forward_rate * k
+  end
+  if result.backward_rate and result.backward_rate > 0 then
+    result.backward_rate = result.backward_rate * k
+  end
+end
+
 -- RadarMap: есть ли на перекрёстке главная (не съезд) — по приоритету OSRM.
 local function radarmap_major_at(profile, turn)
   local limit = profile.radarmap.major_priority_max
@@ -617,8 +638,9 @@ function process_way(profile, way, result, relations)
 
     WayHandlers.penalties,
 
-    -- RadarMap: махалля — не транзит.
+    -- RadarMap: махалля и дворы — не транзит.
     RadarMapLivingStreetRate,
+    RadarMapServiceRate,
 
     -- compute class labels
     WayHandlers.classes,
@@ -719,6 +741,11 @@ function process_turn(profile, turn)
       -- penalize turns from non-local access only segments onto local access only tags
       if not turn.source_restricted and turn.target_restricted then
           turn.weight = constants.max_turn_weight
+      elseif turn.source_road.priority_class < road_priority_class.alley
+         and turn.target_road.priority_class >= road_priority_class.alley then
+          -- RadarMap: съезд с обычной улицы в дворовой проезд/парковку (service)
+          -- штрафуем только по весу (ETA для старта/финиша во дворе не искажается).
+          turn.weight = turn.weight + profile.radarmap.service_enter_weight
       end
   end
 end

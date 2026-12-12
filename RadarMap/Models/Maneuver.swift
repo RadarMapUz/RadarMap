@@ -211,6 +211,10 @@ nonisolated struct RouteStep: Equatable, Sendable {
     var forkOther: ForkBranch.Other? = nil
     /// Та же ветка строкой на языке приложения: «улица Навои — левее».
     var forkCaption: String? = nil
+    /// Чистый участок подъезда (метры) от последнего попутного перекрёстка с
+    /// левым поворотом/разворотом до этого манёвра — чтобы не звать в крайний
+    /// левый ряд до проезда предыдущего перекрёстка. nil — помех не найдено.
+    var clearApproachMeters: CLLocationDistance? = nil
 
     /// Развилка или съезд: два близких выхода, и значок — развилка, а не стрелка.
     var isFork: Bool {

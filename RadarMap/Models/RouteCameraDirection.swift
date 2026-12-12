@@ -26,6 +26,9 @@
 //  Всё недоказанное — как раньше: одиночная камера разделённой дороги без
 //  близнеца (2371) может снимать обе стороны — она наша по маршруту.
 //
+//  Так же — доказанно поперечная (`isProvenCrossing`, 12.12): ось её дороги
+//  поперёк линии маршрута у её точки.
+//
 //  Решение принимается раз на построение (camerasAlong, вне главного
 //  потока) и едет флагом на RouteCamera.
 //
@@ -73,5 +76,26 @@ nonisolated enum RouteCameraDirection {
     static func isProvenOncoming(_ camera: Camera, on points: [MKMapPoint], segment: Int, t: Double) -> Bool {
         isProvenOncoming(camera, headings: headings(points: points, segment: segment, t: t,
                                                     minLength: AppConfig.routeHeadingReliableMeters))
+    }
+
+    /// Камера доказанно поперечная: ось её дороги поперёк КАЖДОГО курса линии
+    /// у её точки — та же проверка оси, что у живого гейта (шаг 2), и при тех
+    /// же условиях: направление неприменимо, профилю доверена тишина. Камера
+    /// поперечной улицы у перекрёстка, который маршрут проезжает прямо, лежит
+    /// в 90 м коридора и звучала как наша (12.12, 2403 на Беруни). Поворот на
+    /// её улицу у её точки даёт курс вдоль оси — доказательства нет.
+    static func isProvenCrossing(_ camera: Camera, axis: Double?, headings: [Double]) -> Bool {
+        if camera.allowsDirectionGate, camera.dir != nil { return false }
+        guard camera.profileMayMute, let axis, !headings.isEmpty else { return false }
+        return headings.allSatisfy {
+            GeoMath.axisDifference(course: $0, axis: axis) > AppConfig.cameraAxisMaxAngle
+        }
+    }
+
+    static func isProvenCrossing(_ camera: Camera, on points: [MKMapPoint], segment: Int, t: Double) -> Bool {
+        let axis = RoadShape(camera: camera)?.axis(near: camera.coordinate) ?? camera.axis.map(Double.init)
+        return isProvenCrossing(camera, axis: axis,
+                                headings: headings(points: points, segment: segment, t: t,
+                                                   minLength: AppConfig.routeHeadingReliableMeters))
     }
 }

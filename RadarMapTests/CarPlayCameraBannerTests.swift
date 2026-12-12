@@ -24,6 +24,20 @@ final class CarPlayCameraBannerTests: XCTestCase {
     }
 
     /// iOS 18–26 (каркас C11a): картинки нет — вид в заголовке, лимит текстом.
+    /// «■» на ходу под камерой: подпись отвечает на нажатие, ограничение
+    /// остаётся в длинном варианте, заголовок не меняется.
+    func testPendingEndIsSaidInTheSubtitle() {
+        let base = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60)
+        let pending = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60,
+                             endPending: true)
+        let note = String(localized: "Завершу после камеры")
+        XCTAssertEqual(pending.titles, base.titles)
+        XCTAssertEqual(pending.subtitles, ["\(base.subtitles[0]) · \(note)", note])
+        let noLimit = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: nil,
+                             endPending: true)
+        XCTAssertEqual(noLimit.subtitles, [note])
+    }
+
     func testWithoutPictureKindIsTitledAndLimitIsTheSubtitle() {
         let text = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60,
                           street: "ул. Лабзак")

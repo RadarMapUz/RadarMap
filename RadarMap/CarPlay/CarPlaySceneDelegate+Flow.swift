@@ -260,11 +260,15 @@ extension CarPlaySceneDelegate {
         // «Отметка · Отменить», вытесненная камерой, — пока окно открыто.
         syncReportBanner()
         presentPendingConfirmIfNeeded()
+        // Подтверждения, вытесненные камерой: прибытие и итог поездки.
+        showArrivalIfFresh()
+        showTripSummaryIfFresh()
         if CarPlayTripToggle.deferredEndStillWanted(askedAt: endConfirmAskedAt, now: Date(),
                                                     tripActive: env.location.isTripActive) {
             confirmEndTrip()
-        } else {
+        } else if endConfirmAskedAt != nil {
             endConfirmAskedAt = nil
+            guidance.endPending = false
         }
     }
 
@@ -328,15 +332,21 @@ extension CarPlaySceneDelegate {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.session == session else { return }
-                if let arrival = self.env.route.lastArrival, arrival.at != Self.arrivalShownAt,
-                   Date().timeIntervalSince(arrival.at) < AppConfig.carPlayArrivalFreshSeconds,
-                   Self.activeDelegate === self, self.model.isOnScreen, self.shownTemplate == nil {
-                    let lines = CarPlayInfo.arrivalLines(name: arrival.name, side: arrival.doorSide)
-                    if self.showToast(lines[0], variants: lines) { Self.arrivalShownAt = arrival.at }
-                }
+                self.showArrivalIfFresh()
                 self.observeArrival()
             }
         }
+    }
+
+    /// Баннер прибытия, пока оно свежее. Подтверждение уступает камере, и у
+    /// цели с камерой рядом «Вы приехали» пропадало молча (12.12) — поэтому
+    /// зовётся и из `bannersFreed`, когда экран освободится.
+    func showArrivalIfFresh() {
+        guard let arrival = env.route.lastArrival, arrival.at != Self.arrivalShownAt,
+              Date().timeIntervalSince(arrival.at) < AppConfig.carPlayArrivalBannerSeconds,
+              Self.activeDelegate === self, model.isOnScreen, shownTemplate == nil else { return }
+        let lines = CarPlayInfo.arrivalLines(name: arrival.name, side: arrival.doorSide)
+        if showToast(lines[0], variants: lines) { Self.arrivalShownAt = arrival.at }
     }
 
     /// Поездка сохранилась — итог одной строкой, пока машина стоит и экран

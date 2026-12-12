@@ -178,6 +178,16 @@ final class SpeedLimitService {
     /// Скачивание идёт прямо сейчас (для честной плашки, а не спиннера-загадки).
     private(set) var isDownloading = false
 
+    /// Кэш с диска уже прочитан. Наблюдаемое: до этого «базы нет» значит
+    /// «ещё читаем» — плашка «не загрузились» мигала на каждом запуске.
+    private(set) var diskChecked = false
+
+    /// Плашка «Ограничения скорости не загрузились»: только когда база
+    /// правда не поднялась — диск прочитан, скачивание не идёт.
+    nonisolated static func showsMissing(ready: Bool, diskChecked: Bool, downloading: Bool) -> Bool {
+        !ready && diskChecked && !downloading
+    }
+
     /// Дорога последнего матчинга: точка полотна и азимут — сырьё для снапа
     /// картинки (RoadSnapper в LocationService). @ObservationIgnored намеренно:
     /// пишется каждый тик, а читается синхронно из LocationService — будить
@@ -196,6 +206,7 @@ final class SpeedLimitService {
         Task {
             await loadLocal()
             localLoaded = true
+            diskChecked = true
             await refreshFromServerIfNeeded()
         }
     }

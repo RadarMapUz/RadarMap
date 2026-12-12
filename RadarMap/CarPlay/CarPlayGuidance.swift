@@ -414,6 +414,7 @@ final class CarPlayGuidance {
         dropSession(.none)
         template = nil
         banners = nil
+        endPending = false
         cameraBanner.reset()
         themed = nil
     }
@@ -1015,6 +1016,15 @@ final class CarPlayGuidance {
 
     /// Баннер камеры — на каждом пересчёте (CarPlayCameraBanner). Решение
     /// «предупреждать ли» уже приняли гейты оповещений.
+    /// «■» на ходу ждёт конца камеры (CarPlaySceneDelegate.endConfirmAskedAt).
+    var endPending = false {
+        didSet {
+            guard endPending != oldValue else { return }
+            cameraBanner.endPending = endPending
+            updateCameraBanner()
+        }
+    }
+
     private func updateCameraBanner() {
         // Возврат карты к машине по камере — тот же признак, что у баннера
         // (CarPlayBrowse.cameraReturn); здесь, а не во вью: ведение

@@ -269,7 +269,16 @@ extension WeatherToday.Window {
         case .ice:
             return calendar.isDate(max(from, now), inSameDayAs: now)
                 ? String(localized: "Сегодня гололёд") : String(localized: "Завтра гололёд")
-        case .snow: return String(localized: "Снегопад")
+        case .snow:
+            // Снег ещё впереди — со временем суток: «Снегопад · 9°» при снеге
+            // ночью читался как снег прямо сейчас при плюсе.
+            guard from > now else { return String(localized: "Снегопад") }
+            switch calendar.component(.hour, from: from) {
+            case 5..<12:  return String(localized: "Утром снегопад")
+            case 12..<18: return String(localized: "Днём снегопад")
+            case 18..<22: return String(localized: "Вечером снегопад")
+            default:      return String(localized: "Ночью снегопад")
+            }
         case .fog:
             switch calendar.component(.hour, from: max(from, now)) {
             case 5..<12:  return String(localized: "Утром туман")

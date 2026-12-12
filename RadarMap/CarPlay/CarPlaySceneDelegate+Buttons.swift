@@ -209,6 +209,7 @@ extension CarPlaySceneDelegate {
     /// баннер сейчас не встанет: на экране баннер камеры, он важнее.
     func confirmEndTrip() {
         endConfirmAskedAt = nil
+        guidance.endPending = false
         let title = CarPlayTripToggle.endTitle(routeActive: env.route.isActive)
         if let banners {
             let banner = CPNavigationAlert(
@@ -232,6 +233,7 @@ extension CarPlaySceneDelegate {
                 // следующей фразой о камере (ревью 08.12) — камера важнее.
                 Log.carplay.notice("стоп на ходу: вопрос отложен до конца камеры")
                 endConfirmAskedAt = Date()
+                guidance.endPending = true
                 return
             }
         }
@@ -407,7 +409,9 @@ extension CarPlaySceneDelegate {
                 self?.dismissTopTemplate { [weak self] in self?.applySound(choice) }
             }
         }
-        actions.append(CPAlertAction(title: String(localized: "Отмена"), style: .cancel) { [weak self] _ in
+        // Лист действий в машине кнопку стиля `.cancel` не рисует (CarPlay
+        // Simulator, 12.12): без неё лист закрывался только сменой звука.
+        actions.append(CPAlertAction(title: String(localized: "Отмена"), style: .default) { [weak self] _ in
             self?.dismissTopTemplate()
         })
         let sheet = CPActionSheetTemplate(

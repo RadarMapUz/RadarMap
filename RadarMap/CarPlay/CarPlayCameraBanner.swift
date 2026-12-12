@@ -46,8 +46,11 @@ nonisolated enum CarPlayCameraBannerText {
     /// `age` — подзаголовок отметки водителей с её возрастом (ReportAge.banner,
     /// 02.11: тренога — это «сейчас»): «Отметка водителей · 12 мин». Заголовок
     /// с расстоянием тот же; nil — камера базы или время неизвестно.
+    /// `endPending` — «■» нажат на ходу, вопрос ждёт конца камеры: без этой
+    /// строки нажатие выглядело несработавшим, и водитель жал ещё раз.
     static func text(name: String, kind: String, distance: String, limit: Int?,
-                     age: [String]? = nil, street: String? = nil, signInImage: Bool = false) -> Text {
+                     age: [String]? = nil, street: String? = nil, signInImage: Bool = false,
+                     endPending: Bool = false) -> Text {
         let limitText = limit.map {
             String(format: String(localized: "Ограничение %lld"), locale: .current, $0)
         }
@@ -60,8 +63,10 @@ nonisolated enum CarPlayCameraBannerText {
         } else {
             subtitles = [limitText].compactMap { $0 }
         }
-        return Text(titles: ["\(kind) · \(distance)", "\(name) · \(distance)", distance],
-                    subtitles: subtitles)
+        let titles = ["\(kind) · \(distance)", "\(name) · \(distance)", distance]
+        guard endPending else { return Text(titles: titles, subtitles: subtitles) }
+        let note = String(localized: "Завершу после камеры")
+        return Text(titles: titles, subtitles: subtitles.prefix(1).map { "\($0) · \(note)" } + [note])
     }
 
     /// Пора ли переписать баннер: цифра сменилась, и прошлое обновление было
@@ -148,6 +153,8 @@ final class CarPlayCameraBanner {
     private var limit: (cameraID: Int, value: Int?)?
     /// Когда тревога пропала при показанном баннере (пауза до снятия).
     private var lostSince: Date?
+    /// «■» на ходу ждёт конца камеры — подпись баннера говорит об этом.
+    var endPending = false
     /// Снятие по истечении паузы. Само `update` по времени не перезапустится:
     /// его зовёт наблюдение, а без маршрута и без новых фиксов наблюдать
     /// нечего — баннер (`duration: 0`) висел бы до смены ближайшей камеры.
@@ -293,7 +300,8 @@ final class CarPlayCameraBanner {
         return CarPlayCameraBannerText.text(name: camera.kind.shortName, kind: camera.kind.displayName,
                                             distance: Formatting.distance(distance),
                                             limit: limit?.value, age: age,
-                                            street: camera.location, signInImage: signInImage)
+                                            street: camera.location, signInImage: signInImage,
+                                            endPending: endPending)
     }
 
     /// Картинка баннера — только на iOS 27 (раньше у баннера её нет).

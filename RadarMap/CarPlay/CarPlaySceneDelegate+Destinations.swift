@@ -705,7 +705,7 @@ extension CarPlaySceneDelegate {
                 CPAlertAction(title: String(localized: "Новая цель"), style: .default) { [weak self] _ in
                     self?.dismissTopTemplate { [weak self] in self?.route(to: place) }
                 },
-                CPAlertAction(title: String(localized: "Отмена"), style: .cancel) { [weak self] _ in
+                CPAlertAction(title: String(localized: "Отмена"), style: .default) { [weak self] _ in
                     self?.dismissTopTemplate()
                 },
             ])
@@ -736,7 +736,7 @@ extension CarPlaySceneDelegate {
                 CPAlertAction(title: Self.stopActionTitle(replacing: env.route.stop?.name), style: .default) { [weak self] _ in
                     self?.dismissTopTemplate { [weak self] in self?.addStop(place) }
                 },
-                CPAlertAction(title: String(localized: "Отмена"), style: .cancel) { [weak self] _ in
+                CPAlertAction(title: String(localized: "Отмена"), style: .default) { [weak self] _ in
                     self?.dismissTopTemplate()
                 },
             ])

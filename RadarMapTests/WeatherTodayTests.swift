@@ -212,6 +212,23 @@ final class WeatherTodayTests: XCTestCase {
         XCTAssertEqual(heat.cardTitle(now: now, current: 40), heat.title(now: now))
     }
 
+    /// Снег впереди назван со временем суток, идущий — просто «Снегопад»:
+    /// «Снегопад · 9°» при снеге с 23:00 читался как снег сейчас при плюсе.
+    func testFutureSnowNamesTimeOfDay() {
+        let calendar = Calendar(identifier: .gregorian)
+        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 15))!
+        func snow(fromHour: Int) -> W.Window {
+            let from = calendar.date(bySettingHour: fromHour % 24, minute: 0, second: 0, of: day)!
+            return W.Window(hazard: .snow, level: 1, from: from, to: from.addingTimeInterval(4 * 3600))
+        }
+        XCTAssertEqual(snow(fromHour: 23).title(now: day, calendar: calendar), String(localized: "Ночью снегопад"))
+        XCTAssertEqual(snow(fromHour: 19).title(now: day, calendar: calendar), String(localized: "Вечером снегопад"))
+        XCTAssertEqual(snow(fromHour: 16).title(now: day, calendar: calendar), String(localized: "Днём снегопад"))
+        XCTAssertEqual(snow(fromHour: 13).title(now: day, calendar: calendar), String(localized: "Снегопад"))
+        XCTAssertEqual(snow(fromHour: 23).cardTitle(now: day, current: 9, calendar: calendar),
+                       String(localized: "Ночью снегопад") + " · 9°")
+    }
+
     func testDegreesUseRealMinus() {
         XCTAssertEqual(W.degrees(-2.4), "\u{2212}2°")
         XCTAssertEqual(W.degrees(3.6), "4°")

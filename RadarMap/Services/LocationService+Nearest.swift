@@ -278,7 +278,7 @@ extension LocationService {
         guard let route, route.isActive else { return nil }
         let routeCamera = route.routeCamera(id: camera.id)
         return LocationGates.routeRemaining(cameraAlong: routeCamera?.distanceAlong,
-                                            provenOncoming: routeCamera?.provenOncoming ?? false,
+                                            provenOncoming: routeCamera.map { !$0.countsAsOurs } ?? false,
                                             progressAlong: route.progressAlong,
                                             isOffRoute: route.isOffRoute,
                                             isProgressFrozen: route.isProgressFrozen)

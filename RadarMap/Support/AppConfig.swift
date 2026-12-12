@@ -3257,6 +3257,8 @@ nonisolated enum AppConfig {
     static let carPlaySceneWaitStep: TimeInterval = 0.15
     /// Прибытие не старше этого — сессия «завершена», иначе «отменена».
     static let carPlayArrivalFreshSeconds: TimeInterval = 10
+    /// Баннер «Вы приехали» встанет и позже, если экран был занят камерой.
+    static let carPlayArrivalBannerSeconds: TimeInterval = 60
     /// «Куда едем?» спрашиваем раз за посадку: переподключение в эти
     /// пределы (моргание кабеля, заглушил на минуту) — та же посадка.
     static let carPlayDestinationOfferRepeatSeconds: TimeInterval = 20 * 60

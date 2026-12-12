@@ -95,11 +95,18 @@ final class SearchModel {
             guard query != oldValue else { return }
             refreshOwn()
             refreshApple()
-            if !query.isEmpty, category != nil {
+            if !isBlank, category != nil {
                 cancelCategory()
                 category = nil
             }
         }
+    }
+
+    /// Одни пробелы — ещё не запрос: экран остаётся с подсказками и недавними.
+    var isBlank: Bool { Self.isBlank(query) }
+
+    nonisolated static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Где стоит машина — подпись расстояния под строкой.

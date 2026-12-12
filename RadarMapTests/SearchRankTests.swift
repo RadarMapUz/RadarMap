@@ -69,6 +69,64 @@ final class SearchRankTests: XCTestCase {
         XCTAssertTrue(SearchRank.personal(pinned: [], recents: [], now: now).isEmpty)
     }
 
+    /// «beruni» у Навои: город и вокзал Беруни за 700 км (Каракалпакстан) —
+    /// ниже одноимённых метро, массива и улицы в Ташкенте. «Самарканд» —
+    /// одноимённого места рядом нет, город по-прежнему первым.
+    func testFarPlaceDoesNotOutrankNearPlaceOfSameName() {
+        let near = CLLocationCoordinate2D(latitude: 41.3223, longitude: 69.2400)
+        let streets = #"""
+        {"version":1,"streets":[\#
+        {"n":"Beruniy shoh ko'chasi","h":[\#((1...111).map { "\"\($0)\"" }.joined(separator: ","))],\#
+        "p":[\#((0..<111).map { $0 == 0 ? "4132185,6923049" : "1,0" }.joined(separator: ","))]},\#
+        {"n":"Samarqand Darvoza koʻchasi","h":[\#((1...200).map { "\"\($0)\"" }.joined(separator: ","))],\#
+        "p":[\#((0..<200).map { $0 == 0 ? "4132000,6923500" : "1,0" }.joined(separator: ","))]}]}
+        """#
+        let cell = VenueBook(venues: [Venue(kind: .metro, name: "Беруни", point: .init(latitude: 41.34462, longitude: 69.20620)),
+                                      Venue(kind: .place, name: "Беруни-1", point: .init(latitude: 41.33252, longitude: 69.22233)),
+                                      Venue(kind: .mall, name: "Самарканд Дарваза", point: .init(latitude: 41.3160, longitude: 69.2310))])
+        let country = VenueBook(venues: [Venue(kind: .place, name: "Беруни", point: .init(latitude: 41.69449, longitude: 60.74966)),
+                                         Venue(kind: .place, name: "Самарканд", point: .init(latitude: 39.65, longitude: 66.96)),
+                                         Venue(kind: .station, name: "Беруни", point: .init(latitude: 41.68448, longitude: 60.73668))]
+                                + (0..<40).map { Venue(kind: .place, name: "Кишлак \($0)", point: .init(latitude: 40, longitude: 65)) })
+        let index = SearchIndex(book: AddressBook.decode(Data(streets.utf8)),
+                                venues: cell.adding(country: country, cell: "262_498_v"))
+        func title(_ row: SearchIndex.Row) -> String {
+            switch row {
+            case .address(let address): return address.title
+            case .venue(let venue): return "\(venue.name) \(venue.kind)"
+            }
+        }
+        for query in ["beruni", "Беруни"] {
+            let rows = index.search(query, near: near).rows.map(title)
+            let farCity = rows.firstIndex(of: "Беруни place"), farStation = rows.firstIndex(of: "Беруни station")
+            for local in ["Беруни metro", "Беруни-1 place", "Beruniy shoh ko'chasi"] {
+                guard let position = rows.firstIndex(of: local) else { return XCTFail("«\(query)»: нет \(local) в \(rows)") }
+                if let farCity { XCTAssertLessThan(position, farCity, "«\(query)»: \(local) ниже города за 700 км: \(rows)") }
+                if let farStation { XCTAssertLessThan(position, farStation, "«\(query)»: \(local) ниже вокзала за 700 км: \(rows)") }
+            }
+        }
+        XCTAssertEqual(index.search("Самарканд", near: near).rows.first.map(title), "Самарканд place",
+                       "рядом одноимённого места нет — город первым")
+    }
+
+    func testOtherRegionNeedsANearPlaceAtLeastAsStrong() {
+        let far = AppConfig.searchOtherRegionMeters + 1
+        let full = AppConfig.searchWeightImportance + AppConfig.searchWeightOtherRegion
+        XCTAssertEqual(SearchRank.otherRegion(distance: far, text: 12, nearPlaceText: 12, importance: 1), full, accuracy: 1e-9)
+        XCTAssertEqual(SearchRank.otherRegion(distance: far, text: 12, nearPlaceText: 11.4, importance: 1), 0,
+                       "рядом только с лишним словом — дальнее не трогаем")
+        XCTAssertEqual(SearchRank.otherRegion(distance: far, text: 12, nearPlaceText: nil, importance: 1), 0)
+        XCTAssertEqual(SearchRank.otherRegion(distance: 100_000, text: 12, nearPlaceText: 12, importance: 1), 0,
+                       "соседняя область — не чужой регион")
+        XCTAssertEqual(SearchRank.otherRegion(distance: nil, text: 12, nearPlaceText: 12, importance: 1), 0)
+        let near = SearchRank.nearPlaceText([(text: 12, distance: 3_800, type: .metro),
+                                             (text: 13, distance: 3_000, type: .other),
+                                             (text: 12.5, distance: 20_000, type: .landmark),
+                                             (text: 11.4, distance: 1_900, type: .landmark)])
+        XCTAssertEqual(near, 12, "заведение и место дальше 10 км не в счёт")
+        XCTAssertNil(SearchRank.nearPlaceText([(text: 12, distance: nil, type: .metro)]))
+    }
+
     func testSamePlaceFromTwoSources() {
         let point = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
         let near = CLLocationCoordinate2D(latitude: 41.3102, longitude: 69.28)

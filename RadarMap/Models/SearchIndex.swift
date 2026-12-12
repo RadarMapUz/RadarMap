@@ -513,13 +513,20 @@ nonisolated struct SearchIndex: Sendable {
         var venueRows: [(Venue, Double)] = []
         var seenVenues = Set<String>()
         if let venueBook, !venues.isEmpty {
-            let rows = venues.map { index, candidate -> Scored<(Int, Candidate)> in
+            let distances = venues.map { index, _ in near.map { Self.distance($0, venueBook.venues[index].point) } }
+            let nearPlaceText = SearchRank.nearPlaceText(zip(venues, distances).map { item, distance in
+                (text: item.1.score, distance: distance, type: SearchRank.RowType.venue(venueBook.venues[item.0].kind))
+            })
+            let rows = zip(venues, distances).map { item, distance -> Scored<(Int, Candidate)> in
+                let (index, candidate) = item
                 let venue = venueBook.venues[index]
-                let (extra, distance) = place(venue.point, type: .venue(venue.kind),
-                                              hinted: placeQuery.kinds.contains(venue.kind))
-                let importance = AppConfig.searchWeightImportance * venueBook.importance[index]
-                return Scored(item: (index, candidate), score: candidate.score + extra + importance,
-                              distance: distance, order: index)
+                let (extra, shown) = place(venue.point, type: .venue(venue.kind),
+                                           hinted: placeQuery.kinds.contains(venue.kind))
+                let importance = venueBook.importance[index]
+                let score = candidate.score + extra + AppConfig.searchWeightImportance * importance
+                    - SearchRank.otherRegion(distance: distance, text: candidate.score,
+                                             nearPlaceText: nearPlaceText, importance: importance)
+                return Scored(item: (index, candidate), score: score, distance: shown, order: index)
             }
             var ranked = Ranked(rows, by: Scored.less)
             while venueRows.count < venueLimit, let row = ranked.next() {

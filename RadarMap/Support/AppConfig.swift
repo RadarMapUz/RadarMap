@@ -3622,6 +3622,12 @@ nonisolated enum AppConfig {
     /// Вес размера улицы и число домов, с которого улица — «полная» (проспект).
     static let searchWeightStreetSize = 1.2
     static let searchStreetSizeHouses = 200.0
+    /// Чужой регион (SearchRank.otherRegion): место рядом — ближе первого
+    /// (свой город: махалля «Самарканд» за 20 км города Самарканд не прячет),
+    /// чужое — дальше второго; штраф чужому сверх снятой важности.
+    static let searchNearPlaceMeters = 10_000.0
+    static let searchOtherRegionMeters = 150_000.0
+    static let searchWeightOtherRegion = 1.0
     /// d₀ близости exp(−d/d₀): в городе и вне его.
     static let searchProximityCityMeters = 5_000.0
     static let searchProximityOutsideMeters = 30_000.0

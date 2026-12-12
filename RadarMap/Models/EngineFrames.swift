@@ -16,7 +16,8 @@
 //  - покой (карта дорисована и стоит) — редкий такт (аудит 26.10);
 //  - под полноэкранным оповещением и на приборке — 15, горячий телефон — 15/20;
 //  - в поездке ровный ход — `engineSteadyFPS` (20), но только после
-//    нескольких секунд подтверждённого спокойствия (гистерезис вниз);
+//    нескольких секунд подтверждённого спокойствия (гистерезис вниз) и
+//    только без зарядки: в машине на проводе карта едет на полных 30;
 //  - всё остальное — 30, и вверх мгновенно: поворот карты, масштаб, наклон
 //    (DriveCamera.Smoother ещё догоняет цель), окно подхода к манёвру, первые
 //    секунды после смены режима.
@@ -43,6 +44,9 @@ nonisolated enum EngineFrames {
         /// Ровный ход подтверждён (Pace): камера не доворачивает, манёвр
         /// далеко, режим давно не менялся.
         var steady = false
+        /// Телефон на зарядке: экономить кадры незачем, 20 к/с на прямой
+        /// глаз видит как подтормаживание (запись с iPhone, 12.12).
+        var charging = false
     }
 
     /// 0 — частота по умолчанию (движок сам выбирает, плавно для жестов).
@@ -59,7 +63,7 @@ nonisolated enum EngineFrames {
         case .reduced: return AppConfig.engineWarmFPS
         case .full:
             if s.lowPower { return AppConfig.engineWarmFPS }
-            return s.driving && s.steady ? AppConfig.engineSteadyFPS : AppConfig.engineFollowFPS
+            return s.driving && s.steady && !s.charging ? AppConfig.engineSteadyFPS : AppConfig.engineFollowFPS
         }
     }
 

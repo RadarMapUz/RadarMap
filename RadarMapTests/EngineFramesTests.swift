@@ -16,10 +16,10 @@ final class EngineFramesTests: XCTestCase {
 
     private func fps(browsing: Bool = false, settled: Bool = false, covered: Bool = false,
                      performance: PerformanceMode = .full, lowPower: Bool = false,
-                     driving: Bool = true, steady: Bool = false) -> Int {
+                     driving: Bool = true, steady: Bool = false, charging: Bool = false) -> Int {
         F.framesPerSecond(F.Situation(browsing: browsing, settled: settled, covered: covered,
                                       performance: performance, lowPower: lowPower,
-                                      driving: driving, steady: steady))
+                                      driving: driving, steady: steady, charging: charging))
     }
 
     // MARK: - Частота по ситуации
@@ -35,6 +35,15 @@ final class EngineFramesTests: XCTestCase {
         XCTAssertLessThan(AppConfig.engineSteadyFPS, AppConfig.engineFollowFPS)
         XCTAssertGreaterThan(AppConfig.engineSteadyFPS, AppConfig.engineHotFPS,
                              "ровный ход — не горячий телефон: скольжение должно остаться гладким")
+    }
+
+    /// На зарядке ровный ход не снижает частоту: в машине на проводе 20 к/с
+    /// видны как подтормаживание, а батарее экономия не нужна. Нагрев и
+    /// оповещение поверх карты своё снижение сохраняют.
+    func testChargingKeepsSteadyDriveSmooth() {
+        XCTAssertEqual(fps(steady: true, charging: true), AppConfig.engineFollowFPS)
+        XCTAssertEqual(fps(covered: true, charging: true), AppConfig.engineHotFPS)
+        XCTAssertEqual(fps(performance: .reduced, steady: true, charging: true), AppConfig.engineWarmFPS)
     }
 
     func testHandsOnTheMapGetFullRateUnlessHot() {

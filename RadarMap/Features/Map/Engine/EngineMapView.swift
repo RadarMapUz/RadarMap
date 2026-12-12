@@ -120,6 +120,8 @@ struct EngineMapView: UIViewRepresentable {
     /// Тепловой режим и энергосбережение: частота кадров и порог сдвига.
     var performance: PerformanceMode = .full
     var lowPower: Bool = false
+    /// Телефон заряжается — ровный ход без снижения частоты (EngineFrames).
+    var charging: Bool = false
     /// Север вверху (режим «следить»); иначе карта крутится по курсу.
     var northUp: Bool = false
     /// Кнопки «+ / −»: счётчик нажатий и шаг — для свободной карты.
@@ -530,7 +532,7 @@ struct EngineMapView: UIViewRepresentable {
             let fps = EngineFrames.framesPerSecond(EngineFrames.Situation(
                 browsing: browsing, settled: settled, covered: model.covered,
                 performance: model.performance, lowPower: model.lowPower,
-                driving: model.driving, steady: steady))
+                driving: model.driving, steady: steady, charging: model.charging))
             guard fps != lastFPS else { return }
             // Только на смене (несколько раз в минуту): журнал замера 36A —
             // сколько кадров движок на деле нарисовал на прежней частоте и

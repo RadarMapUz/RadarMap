@@ -44,7 +44,7 @@ final class RouteService {
         var provenCrossing = false
         var id: Int { camera.id }
         /// Маршрут вправе назвать её нашей (шаг 1 гейтов).
-        var countsAsOurs: Bool { !provenOncoming && !provenCrossing }
+        nonisolated var countsAsOurs: Bool { !provenOncoming && !provenCrossing }
     }
 
     /// Один вариант маршрута — в виде, не зависящем от движка.

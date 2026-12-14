@@ -2219,6 +2219,7 @@ WIDTH_RULE_ENABLED = True
 RULE_WIDTHS = {}
 # Индексы дорог, где полосы поставил модератор (lanes и lane_layout).
 HAND_LANE_INDEX = set()
+WIDTH_RULE_MIN_LANE_METERS = 2.75   # пол правила на полосу
 WIDTH_RULE_BLOCK_DEGREES = 0.1
 # Дом дальше этого от блока на просвет блока не влияет (45 м просвета + запас).
 WIDTH_RULE_HOUSE_MARGIN = 0.0007
@@ -2417,6 +2418,10 @@ def apply_width_rule(roads, explicit_widths, houses_path, work_dir, locked=(), r
             piece = by_id[id(road)]
             row = width_model.features(piece, clearance, hood)
             value, _confidence = width_model.width_for(row)
+            # Пол: полосы из OSM должны поместиться, иначе разметка сожмётся в
+            # нитку; и никакая улица не уже одной полосы.
+            floor = WIDTH_RULE_MIN_LANE_METERS * (piece["lanes"] if road[1] & FLAG_LANES_TAGGED else 1)
+            value = max(value, floor)
             stats["evaluated"] += 1
             if value < row[width_model.FEATURES.index("rule_width")] - 0.01:
                 RULE_WIDTHS[id(road)] = value

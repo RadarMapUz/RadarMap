@@ -4970,6 +4970,17 @@ class WidthRuleTests(unittest.TestCase):
         self.assertNotIn(id(road), build_roads.RULE_WIDTHS)
         self.assertEqual(build_roads.street_width([road], explicit_widths={id(road): 9.0}), 9.0)
 
+    def test_tagged_lanes_always_fit(self):
+        road = self.make_road(code=3, lanes_tag=3)
+        self.run_rule(road, gap=2.5)
+        self.assertGreaterEqual(build_roads.RULE_WIDTHS.get(id(road), 99), 3 * build_roads.WIDTH_RULE_MIN_LANE_METERS,
+                                "три полосы OSM не сжимаются тесным просветом в нитку")
+
+    def test_any_street_is_at_least_one_lane(self):
+        road = self.make_road(code=3)
+        self.run_rule(road, gap=1.0)
+        self.assertGreaterEqual(build_roads.RULE_WIDTHS.get(id(road), 99), build_roads.WIDTH_RULE_MIN_LANE_METERS)
+
     def test_moderator_lanes_are_not_cut(self):
         road = self.make_road(code=6, lanes_tag=2)
         stats = self.run_rule(road, gap=6, locked={id(road)})

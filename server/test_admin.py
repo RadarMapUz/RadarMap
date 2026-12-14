@@ -3124,6 +3124,17 @@ class CameraEditTests(unittest.TestCase):
         self.assertEqual(record["covers"], "both")
         self.assertNotIn("twin", record)
 
+    def test_both_sides_drops_split_false_too_for_old_builds(self):
+        # Старая сборка: sidesAreProven = twin == true || split == false.
+        for base in ({"dir": 270, "twin": True, "split": False}, {"dir": 270, "split": False}):
+            admin.edit_camera(self.conn, "owner", {"id": 7, "type": "c", "dir": None, "speedLimit": 50}, now=1)
+            edit = dict(self.conn.execute("SELECT * FROM camera_edits WHERE camera_id = 7").fetchone())
+            record = admin.apply_camera_edit(dict(base, id=7, type="Стационар камера"), edit)
+            self.assertNotIn("twin", record)
+            self.assertNotIn("split", record)
+        record = admin.card_fields_into_record({"split": False, "twin": True}, {"covers": "own", "dir": 90})
+        self.assertTrue(record["twin"], "own доказательство сохраняет")
+
     def test_old_edit_row_without_covers_still_drops_direction(self):
         # Строка правки, записанная до этапа 3: covers нет — прежнее поведение.
         record = admin.apply_camera_edit({"id": 7, "type": "Стационар камера", "dir": 270, "twin": True},

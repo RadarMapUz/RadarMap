@@ -1827,7 +1827,8 @@ def card_fields_into_record(record, row):
     """covers / dir / twin / checks / zone / hours → строка базы по контракту.
 
     covers own  → ещё и twin: true (старая сборка молчит для попутных, как сегодня);
-    covers both → twin не пишем (старая сборка предупреждает обе стороны);
+    covers both → twin и split не пишем (старая сборка доказывает стороны по
+    twin == true или split == false и заглушила бы вторую — без обоих предупреждает);
     без covers (старые строки панели) — как было: dir значит «одна сторона»."""
     covers = row.get("covers")
     direction = row.get("dir")
@@ -1838,6 +1839,7 @@ def card_fields_into_record(record, row):
         else:
             record.pop("dir", None)
             record.pop("twin", None)
+            record.pop("split", None)
     else:
         record["covers"] = covers
         if direction is not None:
@@ -1847,6 +1849,7 @@ def card_fields_into_record(record, row):
             record["twin"] = True
         else:
             record.pop("twin", None)
+            record.pop("split", None)
     checks = camera_checks.loads(row.get("checks"))
     if checks is not None:
         if checks:

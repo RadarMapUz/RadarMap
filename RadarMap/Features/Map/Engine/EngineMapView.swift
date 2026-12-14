@@ -1061,6 +1061,7 @@ struct EngineMapView: UIViewRepresentable {
             stopDetail.styleLoaded(style)
             alongRoute.styleLoaded(style)
             destinationBuilding.styleLoaded(style)
+            groundDetail.styleLoaded()
             maneuverArrow.styleLoaded()
             signalAhead.styleLoaded()
             hiddenLayers = nil
@@ -1814,6 +1815,7 @@ struct EngineMapView: UIViewRepresentable {
         private let stopDetail = EngineStopDetail()
         private let alongRoute = EngineAlongRoute()
         private let destinationBuilding = EngineDestinationBuilding()
+        private let groundDetail = EngineGroundDetail()
         /// Номера вдоль пути по скорости (AlongRouteDetail.labelsShown, гистерезис).
         private var alongLabels = true
         /// Слои горячего телефона показаны (nil — после загрузки стиля).
@@ -1888,6 +1890,10 @@ struct EngineMapView: UIViewRepresentable {
                                        active: model.driving && modernLoaded
                                            && AlongRouteDetail.nearDestination(destinationMeters(model)),
                                        address: model.destinationName, daylight: model.daylight, in: view)
+            // Шлагбаумы: вне поездки — вблизи всегда, в поездке — у цели.
+            groundDetail.update(gatesShown: !model.driving
+                                    || AlongRouteDetail.nearDestination(destinationMeters(model)),
+                                daylight: model.daylight, in: style)
             if model.carScale != nil {
                 carDetail.prioritize(street: model.detail.denseLabels ? model.maneuverStreet : nil, in: style)
             }

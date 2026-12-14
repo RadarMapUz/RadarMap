@@ -3868,6 +3868,9 @@ nonisolated enum AppConfig {
     static let destinationBuildingMaxTries = 10
     /// Окно запроса домов вокруг точки цели на экране, pt.
     static let destinationBuildingQueryPoints: Double = 60
+    /// Шлагбаумы (barrier=lift_gate) — с этого масштаба: дальше их россыпь у
+    /// каждого двора.
+    static let liftGateMinZoom: Double = 16.5
 
     // MARK: - Подпись у пробки на маршруте (JamEndLabel)
 

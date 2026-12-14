@@ -20,6 +20,10 @@ _link — съезд и параллельная улица ref этой дор�
 ТЕГ НИЖЕ ПОПРАВКИ ОСТАЁТСЯ. Снижение до 80 не поднимает 60 у моста: такой знак
 ставят поверх общего режима, и поправка не вправе его отменить.
 
+ПРАВКИ ПАНЕЛИ — второй путь (apply_panel_edits): модератор щёлкает по оси улицы,
+и лимит ложится на участок между перекрёстками. Накладываются после поправок и
+поднять зону поправки не могут.
+
 Логика чистая: на входе сегменты и записи way, на выходе новый список — ни диска,
 ни сети, ни osmium. Покрыто test_limit_overrides.py.
 """
@@ -471,6 +475,7 @@ def apply_overrides(segments, ways, doc):
 
     dropped = set()
     added = []
+    zone_ids = set()
     stats = {"created": 0, "replaced": 0, "kept_lower_m": 0.0}
     for way_id in sorted(claimed):
         record = by_id[way_id]
@@ -488,7 +493,9 @@ def apply_overrides(segments, ways, doc):
         for limit in sorted({item[2] for item in overlay}):
             for low, high in _merge([(a, b) for a, b, c in overlay if c == limit]):
                 for flat in _chunks(_slice(nodes, low, high)):
-                    added.append([limit, record["cls"], flat])
+                    piece = [limit, record["cls"], flat]
+                    added.append(piece)
+                    zone_ids.add(id(piece))
                     stats["created"] += 1
         if old is not None:
             dropped.add(id(old))
@@ -506,10 +513,14 @@ def apply_overrides(segments, ways, doc):
         if key not in existing:
             existing.add(key)
             result.append(segment)
+    # Куски зон с лимитом поправки: правка панели не вправе поднять их выше
+    # (apply_panel_edits). В файл не пишется — id живут только в этом прогоне.
+    report["zones"] = {id(segment): segment[0] for segment in result if id(segment) in zone_ids}
     return result, report
 
 
-def way_record(way_id, highway, cls, tags_oneway, tags_ref, nodes, segment=None, junction=None):
+def way_record(way_id, highway, cls, tags_oneway, tags_ref, nodes, segment=None, junction=None,
+               name=None):
     """Запись way для наложения. nodes — [(id узла, lat, lon)], из collect()."""
     if junction == "roundabout" or tags_oneway in ("yes", "1", "true"):
         oneway = 1
@@ -518,7 +529,8 @@ def way_record(way_id, highway, cls, tags_oneway, tags_ref, nodes, segment=None,
     else:
         oneway = 0
     return {"id": way_id, "highway": highway, "cls": cls, "oneway": oneway,
-            "refs": normalize_ref(tags_ref), "nodes": nodes, "segment": segment}
+            "refs": normalize_ref(tags_ref), "nodes": nodes, "segment": segment,
+            "name": (name or "").strip()}
 
 
 # --- Гейт публикации. Сервер пересобирает файл сам, а подпись ставится на маке.
@@ -611,6 +623,620 @@ def describe(report):
     stats = report["stats"]
     lines.append("поправки: новых сегментов %d, заменено way с тегом %d, оставлено тега ниже %d м" % (
         stats["created"], stats["replaced"], stats["kept_lower_m"]))
+    return lines
+
+
+# --- Правки панели: «здесь 60» щелчком по оси дороги.
+#
+# Поправка выше адресует дорогу по ref и двум точкам с измеренной длиной — так
+# описывается решение кенгаша на двадцать километров. Модератор щёлкает в ОДНУ
+# точку улицы, у которой ref нет вовсе, поэтому у правок свой путь: точка,
+# азимут оси и «в обе стороны». Накладываются после поправок и тем же итогом:
+# новый список сегментов и отчёт, где каждая правка либо применена, либо названа
+# причина — молча пропавшей правки не бывает.
+
+PANEL_KIND = "maxspeed"
+# Принята и опубликована; черновик и снятая в файл не попадают, но и здесь не в счёт.
+PANEL_STATUSES = (1, 2)
+PANEL_ROAD_CLASSES = {1, 2, 3, 4, 5, 6, 7}
+# Магнит сажает точку на ось, дальше 15 м — уже соседняя дорога.
+PANEL_HIT_METERS = 15
+PANEL_AXIS_DEGREES = 30
+# Без way не видно перекрёстков: берём столько дороги в обе стороны от точки.
+PANEL_REACH_METERS = 150
+# Встречное полотно раздельной дороги: десятки метров от своего, в горах больше.
+PANEL_PAIR_METERS = 60
+# Перекрёсток дальше рамки сборщика не виден, и участок тянулся бы до конца way.
+PANEL_MAX_STRETCH_METERS = 2000
+# Узлы way и точки сегмента одного way совпадают до округления в 5 знаков.
+PANEL_ON_METERS = 1.0
+# Точка на самом перекрёстке: участок берётся впереди по азимуту.
+PANEL_NODE_METERS = 3.0
+
+
+def panel_limit_ok(limit):
+    """Лимит правки: целое 5…130 и кратное 5 — диапазон parse_limit, без «47»."""
+    return (isinstance(limit, int) and not isinstance(limit, bool)
+            and 5 <= limit <= 130 and limit % 5 == 0)
+
+
+def load_panel_edits(path):
+    """Правки панели из файла или None, если файла нет. Битый файл — ValueError."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            doc = json.load(handle)
+    except FileNotFoundError:
+        return None
+    items = doc.get("items") if isinstance(doc, dict) else doc
+    if not isinstance(items, list):
+        raise ValueError("правки панели: нет списка items")
+    return items
+
+
+def panel_items(items):
+    """Только правки лимита в действующем статусе: экспорт несёт и другие виды."""
+    return [item for item in items or ()
+            if isinstance(item, dict) and item.get("kind") == PANEL_KIND
+            and item.get("status") in PANEL_STATUSES]
+
+
+def panel_points(items):
+    """Точки правок (lat, lon): сборщику запомнить way вокруг них."""
+    out = []
+    for item in panel_items(items):
+        geom = item.get("geom")
+        if isinstance(geom, list) and len(geom) == 2 and all(_number(v) for v in geom):
+            out.append((float(geom[1]), float(geom[0])))
+    return out
+
+
+def panel_fingerprint(items):
+    """Отпечаток набора правок: только поля, от которых зависит результат."""
+    fields = []
+    for item in panel_items(items):
+        props = item.get("props") if isinstance(item.get("props"), dict) else {}
+        anchor = item.get("anchor") if isinstance(item.get("anchor"), dict) else {}
+        fields.append([str(item.get("id")), item.get("geom"), props.get("limit"),
+                       props.get("both") is True, anchor.get("bearing"), anchor.get("cls"),
+                       item.get("updated")])
+    fields.sort(key=lambda field: json.dumps(field, default=str))
+    encoded = json.dumps(fields, separators=(",", ":"), ensure_ascii=False, default=str).encode()
+    return hashlib.sha256(encoded).hexdigest()[:16]
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _parse_panel(item):
+    """Правка в виде для наложения или ValueError с причиной для отчёта."""
+    geom = item.get("geom")
+    if not (isinstance(geom, list) and len(geom) == 2 and all(_number(v) for v in geom)
+            and -180 <= geom[0] <= 180 and -90 <= geom[1] <= 90):
+        raise ValueError("нет точки [lon, lat]")
+    props = item.get("props") if isinstance(item.get("props"), dict) else {}
+    limit = props.get("limit")
+    if not panel_limit_ok(limit):
+        raise ValueError("лимит %r вне набора 5…130 км/ч с шагом 5" % (limit,))
+    anchor = item.get("anchor") if isinstance(item.get("anchor"), dict) else {}
+    bearing = anchor.get("bearing")
+    if not (_number(bearing) and 0 <= bearing <= 360):
+        raise ValueError("нет азимута дороги: без него не понять, какое полотно")
+    cls = anchor.get("cls")
+    name = anchor.get("name")
+    updated = item.get("updated")
+    return {"id": str(item.get("id")), "lat": float(geom[1]), "lon": float(geom[0]),
+            "limit": limit, "bearing": float(bearing) % 360, "both": props.get("both") is True,
+            "cls": cls if isinstance(cls, int) and not isinstance(cls, bool) else None,
+            "name": name.strip() if isinstance(name, str) else "",
+            "updated": updated if _number(updated) else 0}
+
+
+def _turn(first, second):
+    diff = abs(first - second) % 360
+    return min(diff, 360 - diff)
+
+
+def _same_name(first, second):
+    return " ".join(first.casefold().split()) == " ".join(second.casefold().split())
+
+
+def _points(flat):
+    return [(flat[i], flat[i + 1]) for i in range(0, len(flat) - 1, 2)]
+
+
+def _cumulative(points):
+    out = [0.0]
+    for a, b in zip(points, points[1:]):
+        out.append(out[-1] + _meters(a[0], a[1], b[0], b[1]))
+    return out
+
+
+def _to_polyline(lat, lon, points):
+    best = math.inf
+    for a, b in zip(points, points[1:]):
+        best = min(best, _project(lat, lon, a, b)[0])
+    return best
+
+
+class _Board:
+    """Рабочий список сегментов: правки режут сегменты по очереди, вход не трогают."""
+
+    def __init__(self, segments, zones):
+        self.segments = list(segments)
+        self.zones = dict(zones or {})   # id куска зоны поправки -> её лимит
+        self.boxes = {}
+
+    def box(self, segment):
+        key = id(segment)
+        if key not in self.boxes:
+            flat = segment[2]
+            lats, lons = flat[0::2], flat[1::2]
+            self.boxes[key] = (min(lats), max(lats), min(lons), max(lons))
+        return self.boxes[key]
+
+    def near(self, lat_low, lat_high, lon_low, lon_high, meters):
+        margin_lat = meters / 111320.0
+        margin_lon = margin_lat / max(math.cos(math.radians((lat_low + lat_high) / 2)), 0.1)
+        for segment in self.segments:
+            if len(segment) < 3 or len(segment[2]) < 4:
+                continue
+            low_lat, high_lat, low_lon, high_lon = self.box(segment)
+            if (low_lat <= lat_high + margin_lat and high_lat >= lat_low - margin_lat
+                    and low_lon <= lon_high + margin_lon and high_lon >= lon_low - margin_lon):
+                yield segment
+
+    def around(self, lat, lon, meters):
+        return self.near(lat, lat, lon, lon, meters)
+
+
+def _segment_hits(board, edit, reach=PANEL_HIT_METERS):
+    """Сегменты у точки по оси правки: (метры, сегмент, номер шага, t, нарисован по азимуту)."""
+    out = []
+    for segment in board.around(edit["lat"], edit["lon"], reach):
+        if segment[1] not in PANEL_ROAD_CLASSES and segment[1] != 0:
+            continue
+        points = _points(segment[2])
+        best = None
+        for k in range(len(points) - 1):
+            distance, t = _project(edit["lat"], edit["lon"], points[k], points[k + 1])
+            if distance > reach or points[k] == points[k + 1]:
+                continue
+            drawn = _bearing(points[k], points[k + 1])
+            along = _turn(drawn, edit["bearing"]) <= PANEL_AXIS_DEGREES
+            against = _turn(drawn + 180, edit["bearing"]) <= PANEL_AXIS_DEGREES
+            if (along or against) and (best is None or distance < best[0]):
+                best = (distance, segment, k, t, along)
+        if best:
+            out.append(best)
+    return out
+
+
+def _way_travel(way, pos, along_drawing):
+    """Азимут движения по шагу way; для двусторонней — по рисованию."""
+    nodes = way["nodes"]
+    drawn = _bearing((nodes[pos][1], nodes[pos][2]), (nodes[pos + 1][1], nodes[pos + 1][2]))
+    if way["oneway"] < 0:
+        return (drawn + 180) % 360
+    if way["oneway"] > 0:
+        return drawn
+    return drawn if along_drawing else (drawn + 180) % 360
+
+
+def _way_box(way, boxes):
+    """Рамка way, один раз на прогон: правок десятки, way вокруг них — десятки тысяч."""
+    box = boxes.get(id(way))
+    if box is None:
+        lats = [node[1] for node in way["nodes"]]
+        lons = [node[2] for node in way["nodes"]]
+        box = boxes[id(way)] = (min(lats), max(lats), min(lons), max(lons))
+    return box
+
+
+def _way_hits(ways, lat, lon, reach, boxes):
+    """Шаги way у точки: (метры, way, номер шага, t, азимут рисования)."""
+    margin = reach / 111320.0 * 2
+    out = []
+    for way in ways:
+        if way.get("cls") not in PANEL_ROAD_CLASSES or len(way["nodes"]) < 2:
+            continue
+        low_lat, high_lat, low_lon, high_lon = _way_box(way, boxes)
+        if (low_lat > lat + margin or high_lat < lat - margin
+                or low_lon > lon + margin * 1.4 or high_lon < lon - margin * 1.4):
+            continue
+        nodes = way["nodes"]
+        best = None
+        for pos in range(len(nodes) - 1):
+            a, b = (nodes[pos][1], nodes[pos][2]), (nodes[pos + 1][1], nodes[pos + 1][2])
+            if a == b or (min(a[0], b[0]) > lat + margin or max(a[0], b[0]) < lat - margin
+                          or min(a[1], b[1]) > lon + margin * 1.4 or max(a[1], b[1]) < lon - margin * 1.4):
+                continue
+            distance, t = _project(lat, lon, a, b)
+            if distance <= reach and (best is None or distance < best[0]):
+                best = (distance, way, pos, t, _bearing(a, b))
+        if best:
+            out.append(best)
+    return out
+
+
+def _rank(edit, cls, name, distance):
+    """Своя улица прежде соседней: имя, потом класс магнита, потом расстояние."""
+    if edit["name"] and name:
+        name_rank = 0 if _same_name(edit["name"], name) else 2
+    else:
+        name_rank = 1
+    cls_rank = 0 if edit["cls"] is None or edit["cls"] == cls else 1
+    return name_rank, cls_rank, distance
+
+
+def _junctions(ways):
+    """Узлы, где сходятся две дороги: на них участок правки кончается."""
+    seen, out = set(), set()
+    for way in ways:
+        if way.get("cls") not in PANEL_ROAD_CLASSES:
+            continue
+        for node in {node[0] for node in way["nodes"]}:
+            if node in seen:
+                out.add(node)
+            seen.add(node)
+    return out
+
+
+def _way_stretch(way, pos, t, ahead_by_drawing, point, junctions):
+    """Узлы участка way между перекрёстками вокруг точки: (i0, i1)."""
+    nodes = way["nodes"]
+    last = len(nodes) - 1
+
+    def cut(i):
+        return i == 0 or i == last or nodes[i][0] in junctions
+
+    at = None
+    for i in (pos, pos + 1):
+        if 0 < i < last and cut(i) and _meters(point[0], point[1], nodes[i][1], nodes[i][2]) <= PANEL_NODE_METERS:
+            at = i
+    if at is not None:
+        if ahead_by_drawing:
+            i0, i1 = at, at + 1
+            while not cut(i1):
+                i1 += 1
+        else:
+            i0, i1 = at - 1, at
+            while not cut(i0):
+                i0 -= 1
+    else:
+        i0, i1 = pos, pos + 1
+        while not cut(i0):
+            i0 -= 1
+        while not cut(i1):
+            i1 += 1
+    cumulative = _cumulative([(node[1], node[2]) for node in nodes])
+    here = cumulative[pos] + (cumulative[pos + 1] - cumulative[pos]) * t
+    while i1 - i0 > 1 and here - cumulative[i0] > PANEL_MAX_STRETCH_METERS:
+        i0 += 1
+    while i1 - i0 > 1 and cumulative[i1] - here > PANEL_MAX_STRETCH_METERS:
+        i1 -= 1
+    return i0, i1
+
+
+def _on_stretch(board, stretch):
+    """Шаги сегментов, лежащие на участке: {id: (сегмент, [(p0, p1)])} и сами шаги."""
+    lats = [p[0] for p in stretch]
+    lons = [p[1] for p in stretch]
+    plan, on_steps = {}, []
+    for segment in board.near(min(lats), max(lats), min(lons), max(lons), PANEL_ON_METERS * 2):
+        if segment[1] not in PANEL_ROAD_CLASSES and segment[1] != 0:
+            continue
+        points = _points(segment[2])
+        near = [_to_polyline(p[0], p[1], stretch) <= PANEL_ON_METERS for p in points]
+        for k in range(len(points) - 1):
+            if near[k] and near[k + 1] and points[k] != points[k + 1]:
+                plan.setdefault(id(segment), (segment, []))[1].append((float(k), float(k + 1)))
+                on_steps.append((points[k], points[k + 1]))
+    return plan, on_steps
+
+
+def _uncovered(stretch, on_steps):
+    """Куски участка, где сегмента нет вовсе: дорога без тега maxspeed."""
+    runs, current = [], []
+    for a, b in zip(stretch, stretch[1:]):
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        covered = any(_project(middle[0], middle[1], c, d)[0] <= PANEL_ON_METERS for c, d in on_steps)
+        if covered:
+            if len(current) >= 2:
+                runs.append(current)
+            current = []
+        else:
+            if not current:
+                current = [a]
+            current.append(b)
+    if len(current) >= 2:
+        runs.append(current)
+    return runs
+
+
+def _plan_by_way(board, ways, junctions, boxes, edit, notes):
+    """Участок по way OSM: (план по сегментам, новые куски, метры, сторон, way) или None."""
+    point = (edit["lat"], edit["lon"])
+    hits = []
+    for distance, way, pos, t, drawn in _way_hits(ways, point[0], point[1], PANEL_HIT_METERS, boxes):
+        along = _turn(drawn, edit["bearing"]) <= PANEL_AXIS_DEGREES
+        against = _turn(drawn + 180, edit["bearing"]) <= PANEL_AXIS_DEGREES
+        if not (along or against):
+            continue
+        if way["oneway"] != 0:
+            with_traffic = along if way["oneway"] > 0 else against
+            if not with_traffic and not edit["both"]:
+                continue
+        hits.append((_rank(edit, way["cls"], way.get("name", ""), distance), way, pos, t, along))
+    if not hits:
+        return None
+    hits.sort(key=lambda hit: hit[0])
+    _rank_key, way, pos, t, along = hits[0]
+    sides = [(way, pos, t, along)]
+    if way["oneway"] == 0:
+        if not edit["both"]:
+            notes.append("дорога двусторонняя: в файле лимитов направления нет, лимит в обе стороны")
+    elif edit["both"]:
+        travel = _way_travel(way, pos, along)
+        pairs = []
+        for distance, other, other_pos, other_t, _drawn in _way_hits(ways, point[0], point[1], PANEL_PAIR_METERS, boxes):
+            if other is way or other["oneway"] == 0:
+                continue
+            if _turn(_way_travel(other, other_pos, True), (travel + 180) % 360) > PANEL_AXIS_DEGREES:
+                continue
+            same = ((way.get("name") and other.get("name") and _same_name(way["name"], other["name"]))
+                    or (way["refs"] and other["refs"] & way["refs"]))
+            if same:
+                pairs.append((distance, other, other_pos, other_t))
+        if pairs:
+            pairs.sort(key=lambda pair: pair[0])
+            _d, other, other_pos, other_t = pairs[0]
+            sides.append((other, other_pos, other_t, True))
+        else:
+            notes.append("встречное полотно не найдено: лимит только на одной стороне")
+    plan, new_runs, meters = {}, [], 0.0
+    for side_way, side_pos, side_t, ahead in sides:
+        i0, i1 = _way_stretch(side_way, side_pos, side_t, ahead, point, junctions)
+        stretch = [(node[1], node[2]) for node in side_way["nodes"][i0:i1 + 1]]
+        meters += _cumulative(stretch)[-1]
+        side_plan, on_steps = _on_stretch(board, stretch)
+        for key, (segment, parts) in side_plan.items():
+            plan.setdefault(key, (segment, []))[1].extend(parts)
+        for run in _uncovered(stretch, on_steps):
+            new_runs.append((side_way["cls"], run))
+    return plan, new_runs, meters, len(sides), [side[0]["id"] for side in sides]
+
+
+def _walk(board, segment, position, direction, reach, both):
+    """Интервалы параметров по сегментам на reach метров от точки в одну сторону.
+
+    На стыке идём в сегмент, продолжающий ось (±30°); нарисованный навстречу
+    берём только при «в обе стороны» — иначе это может быть встречная полоса.
+    """
+    out = []
+    visited = {id(segment)}
+    remaining = reach
+    while True:
+        points = _points(segment[2])
+        cumulative = _cumulative(points)
+        last = len(points) - 1
+        pos = min(int(position), last - 1) if last > 0 else 0
+        here = cumulative[pos] + (cumulative[pos + 1] - cumulative[pos]) * (position - pos)
+        end = cumulative[-1] if direction > 0 else 0.0
+        if abs(end - here) >= remaining:
+            target = here + remaining * direction
+            k = 0
+            while k < last - 1 and cumulative[k + 1] < target:
+                k += 1
+            span = cumulative[k + 1] - cumulative[k]
+            param = k + (0.0 if span == 0 else (target - cumulative[k]) / span)
+            out.append((segment, min(position, param), max(position, param)))
+            return out
+        out.append((segment, min(position, float(last) if direction > 0 else 0.0),
+                    max(position, float(last) if direction > 0 else 0.0)))
+        remaining -= abs(end - here)
+        tip = points[-1] if direction > 0 else points[0]
+        heading = _bearing(points[-2], points[-1]) if direction > 0 else _bearing(points[1], points[0])
+        best = None
+        for other in board.around(tip[0], tip[1], PANEL_ON_METERS * 2):
+            if id(other) in visited or other[1] != segment[1]:
+                continue
+            others = _points(other[2])
+            if len(others) < 2:
+                continue
+            for start, step, start_param, step_direction in (
+                    (others[0], others[1], 0.0, 1), (others[-1], others[-2], float(len(others) - 1), -1)):
+                if _meters(tip[0], tip[1], start[0], start[1]) > PANEL_ON_METERS or start == step:
+                    continue
+                if step_direction != direction and not both:
+                    continue
+                turn = _turn(_bearing(start, step), heading)
+                if turn <= PANEL_AXIS_DEGREES and (best is None or turn < best[0]):
+                    best = (turn, other, start_param, step_direction)
+        if best is None:
+            return out
+        _turn_value, segment, position, direction = best
+        visited.add(id(segment))
+
+
+def _plan_by_segments(board, edit, notes):
+    """Без way: участок ±150 м по самим сегментам. (план, метры, сторон) или причина."""
+    hits = _segment_hits(board, edit)
+    if not hits:
+        return None, "на дороге нет сегмента в %d м по азимуту (в OSM нет тега maxspeed), " \
+                     "а геометрии way нет — создать не из чего" % PANEL_HIT_METERS
+    ranked = sorted(hits, key=lambda hit: (_rank(edit, hit[1][1], "", hit[0]), hit[0]))
+    along = [hit for hit in ranked if hit[4]]
+    against = [hit for hit in ranked if not hit[4]]
+    chosen = along[:1]
+    if edit["both"]:
+        chosen += against[:1]
+    elif not along:
+        return None, "сегмент нарисован против азимута, а данных way нет: не понять, " \
+                     "встречное это полотно или двусторонняя дорога"
+    if edit["both"] and len(chosen) == 1:
+        notes.append("встречного сегмента в %d м нет: лимит на одном сегменте" % PANEL_HIT_METERS)
+    plan, meters = {}, 0.0
+    for _distance, segment, k, t, _along in chosen:
+        for direction in (1, -1):
+            for piece, low, high in _walk(board, segment, k + t, direction, PANEL_REACH_METERS, edit["both"]):
+                if high > low:
+                    plan.setdefault(id(piece), (piece, []))[1].append((low, high))
+                    nodes = [(None, lat, lon) for lat, lon in _points(piece[2])]
+                    meters += _length(nodes, low, high)
+    return (plan, meters, len(chosen)), None
+
+
+def _commit(board, owner, edit, plan, new_runs, stats):
+    """Наложить план одной правки. Причина отказа — до любых изменений."""
+    limit = edit["limit"]
+    for segment, _parts in plan.values():
+        ceiling = board.zones.get(id(segment))
+        if ceiling is not None and limit > ceiling:
+            return "на участке официальной поправки %d км/ч: выше неё правка не ставится" % ceiling
+    replaced = {}
+    for key, (segment, parts) in plan.items():
+        if segment[0] == limit:
+            stats["already"] += 1
+            continue
+        points = _points(segment[2])
+        nodes = [(None, lat, lon) for lat, lon in points]
+        merged = _merge(parts)
+        pieces = []
+        for low, high in merged:
+            for flat in _chunks(_slice(nodes, low, high)):
+                pieces.append(([limit, segment[1], flat], edit["id"]))
+        for low, high in _complement(merged, len(nodes)):
+            if high - low > 1e-9:
+                for flat in _chunks(_slice(nodes, low, high)):
+                    pieces.append(([segment[0], segment[1], flat], owner.get(key)))
+        replaced[key] = (segment, pieces)
+        stats["changed"] += 1
+    if replaced:
+        rebuilt = []
+        for segment in board.segments:
+            entry = replaced.get(id(segment))
+            if entry is None:
+                rebuilt.append(segment)
+                continue
+            ceiling = board.zones.pop(id(segment), None)
+            for piece, piece_owner in entry[1]:
+                rebuilt.append(piece)
+                if ceiling is not None:
+                    board.zones[id(piece)] = ceiling
+                if piece_owner is not None:
+                    owner[id(piece)] = piece_owner
+        board.segments = rebuilt
+    for cls, run in new_runs:
+        for flat in _chunks([(round(lat, 5), round(lon, 5)) for lat, lon in run]):
+            piece = [limit, cls, flat]
+            board.segments.append(piece)
+            owner[id(piece)] = edit["id"]
+            stats["created"] += 1
+    return None
+
+
+def _live_at(board, edit):
+    """Причина, если лимита правки у её точки нет (перекрыла другая правка), иначе None."""
+    nearest = None
+    for distance, segment, _k, _t, _along in _segment_hits(board, edit):
+        if segment[0] == edit["limit"]:
+            return None
+        if nearest is None or distance < nearest[0]:
+            nearest = (distance, segment)
+    if nearest is None:
+        return "у точки правки после наложения нет сегмента"
+    return nearest[1]
+
+
+def apply_panel_edits(segments, items, ways=None, zones=None):
+    """Наложить правки лимита из панели. (новый список, отчёт); вход не меняется.
+
+    segments — [limit, cls, flat], как после apply_overrides; ways — записи
+    way_record (из collect, с узлами дорог вокруг правок) или None: тогда участок
+    берётся по самим сегментам. zones — report["zones"] поправок: их куски правка
+    может только понизить. Правки применяются от старой к новой, и новая на том же
+    участке побеждает; та, чей лимит у собственной точки перекрыт, уходит в failed.
+    """
+    edits = panel_items(items)
+    report = {"sha": panel_fingerprint(edits), "applied": [], "failed": {}, "details": {}}
+    stats = {"changed": 0, "created": 0, "already": 0}
+    board = _Board(segments, zones)
+    owner = {}
+    junctions = _junctions(ways) if ways else set()
+    boxes = {}
+    parsed = []
+    seen = set()
+    for item in edits:
+        ident = str(item.get("id"))
+        if ident in seen:
+            report["failed"][ident] = "повтор id в файле правок"
+            continue
+        seen.add(ident)
+        try:
+            parsed.append(_parse_panel(item))
+        except ValueError as error:
+            report["failed"][ident] = str(error)
+    parsed.sort(key=lambda edit: (edit["updated"], edit["id"].zfill(12)))
+
+    for edit in parsed:
+        notes = []
+        by_way = _plan_by_way(board, ways, junctions, boxes, edit, notes) if ways else None
+        if by_way is not None:
+            plan, new_runs, meters, sides, way_ids = by_way
+            mode = "way"
+        else:
+            notes = []
+            found, why = _plan_by_segments(board, edit, notes)
+            if found is None:
+                if ways:
+                    why = "в %d м нет дороги по азимуту %.0f°" % (PANEL_HIT_METERS, edit["bearing"])
+                report["failed"][edit["id"]] = why
+                continue
+            plan, meters, sides = found
+            new_runs, way_ids, mode = [], [], "segments"
+        refusal = _commit(board, owner, edit, plan, new_runs, stats)
+        if refusal:
+            report["failed"][edit["id"]] = refusal
+            continue
+        report["applied"].append(edit["id"])
+        report["details"][edit["id"]] = {"limit": edit["limit"], "mode": mode, "meters": round(meters),
+                                         "sides": sides, "ways": way_ids, "notes": notes}
+
+    for edit in parsed:
+        if edit["id"] not in report["details"]:
+            continue
+        other = _live_at(board, edit)
+        if other is None:
+            continue
+        report["applied"].remove(edit["id"])
+        del report["details"][edit["id"]]
+        if isinstance(other, str):
+            report["failed"][edit["id"]] = other
+            continue
+        by = owner.get(id(other))
+        report["failed"][edit["id"]] = "у точки правки лимит %d%s" % (
+            other[0], " от правки %s" % by if by and by != edit["id"] else "")
+    report["stats"] = stats
+    return board.segments, report
+
+
+def describe_panel(report):
+    """Строки для журнала крона, как describe() у поправок."""
+    lines = []
+    for ident in report["applied"]:
+        detail = report["details"][ident]
+        line = "правка панели %s: %d км/ч, %d м, сторон %d (%s)" % (
+            ident, detail["limit"], detail["meters"], detail["sides"],
+            "по way" if detail["mode"] == "way" else "по сегментам")
+        if detail["notes"]:
+            line += " — " + "; ".join(detail["notes"])
+        lines.append(line)
+    for ident, why in sorted(report["failed"].items()):
+        lines.append("ПРАВКА ПАНЕЛИ НЕ ПРИМЕНЕНА %s: %s" % (ident, why))
+    stats = report["stats"]
+    lines.append("правки панели: изменено сегментов %d, новых %d, лимит уже стоял %d" % (
+        stats["changed"], stats["created"], stats["already"]))
     return lines
 
 

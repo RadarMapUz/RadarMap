@@ -5,6 +5,7 @@
 проверяется то, что попадает водителю на экран цифрой лимита и суммой штрафа.
 """
 import gzip
+import hashlib
 import json
 import os
 import tempfile
@@ -177,6 +178,129 @@ class MainRoadFloorTests(unittest.TestCase):
         segments = [[20, 6, []], [40, 6, []], [5, 7, []], [30, 8, []]]
         self.assertEqual(sl.floor_main_roads(segments), 0)
         self.assertEqual([s[0] for s in segments], [20, 40, 5, 30])
+
+
+
+def fake_segments(count=sl.MIN_SEGMENTS, limit=80):
+    """Сегменты, проходящие ворота: улицы на восток, по одной на 0.001° широты."""
+    out = []
+    for i in range(count):
+        lat = round(40.0 + i * 0.001, 5)
+        out.append([limit, 3, [lat, 69.0, lat, 69.001, lat, 69.002, lat, 69.003, lat, 69.004]])
+    return out
+
+
+def maxspeed_edit(lat, lon=69.002, limit=60, ident=1):
+    return {"id": ident, "kind": "maxspeed", "status": 1, "geom": [lon, lat], "raw": [lon, lat],
+            "anchor": {"cls": 3, "name": "", "bearing": 90.0, "atNode": False},
+            "props": {"limit": limit, "both": False}}
+
+
+class PanelEditsWiringTests(unittest.TestCase):
+    """Правки панели в кроне: без файла всё как раньше, с файлом — отметка рядом с поправками."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.out = os.path.join(self.dir, "speed_limits.json")
+        self.saved = (sl.OUT, sl.PANEL_EDITS, sl.OVERRIDES, sl.collect)
+        sl.OUT = self.out
+        sl.OVERRIDES = os.path.join(self.dir, "нет_поправок.json")
+        sl.PANEL_EDITS = os.path.join(self.dir, "limit_edits.json")
+        self.calls = []
+
+        def collect(pbf, wanted=frozenset(), near=()):
+            self.calls.append((wanted, list(near)))
+            return fake_segments(), 0, []
+        sl.collect = collect
+
+    def tearDown(self):
+        sl.OUT, sl.PANEL_EDITS, sl.OVERRIDES, sl.collect = self.saved
+        for name in os.listdir(self.dir):
+            os.unlink(os.path.join(self.dir, name))
+        os.rmdir(self.dir)
+
+    def read(self, suffix=".json"):
+        with open(self.out.replace(".json", suffix), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def write_edits(self, doc):
+        with open(sl.PANEL_EDITS, "w", encoding="utf-8") as handle:
+            if isinstance(doc, str):
+                handle.write(doc)
+            else:
+                json.dump(doc, handle)
+
+    def test_without_the_file_nothing_changes(self):
+        self.assertEqual(sl.main(), 0)
+        self.assertEqual(self.calls, [(frozenset(), [])], "без правок сборщик не ищет дороги вокруг")
+        for suffix in (".json", "_v2.json"):
+            doc = self.read(suffix)
+            self.assertNotIn("panel_edits", doc)
+            self.assertNotIn("limit_overrides", doc)
+        # Прежняя формула хэша: выкладка кода без правок не переписывает файл телефонам.
+        with open(self.out + ".hash") as handle:
+            stored = handle.read().strip()
+        expected = hashlib.sha256(json.dumps([fake_segments(), None], separators=(",", ":"),
+                                             sort_keys=True).encode()).hexdigest()
+        self.assertEqual(stored, expected)
+
+    def test_second_run_without_edits_is_unchanged(self):
+        self.assertEqual(sl.main(), 0)
+        version = self.read()["version"]
+        self.assertEqual(sl.main(), 0)
+        self.assertEqual(self.read()["version"], version)
+
+    def test_edits_are_applied_and_marked_in_both_files(self):
+        target = 40.0 + 10 * 0.001
+        self.write_edits({"items": [maxspeed_edit(target), maxspeed_edit(41.5, lon=70.5, ident=2),
+                                    {"id": 3, "kind": "lanes", "status": 1, "geom": [69.0, 40.0]}]})
+        self.assertEqual(sl.main(), 0)
+        self.assertEqual(self.calls[0][1], [(round(target, 5), 69.002), (41.5, 70.5)])
+        v1, v2 = self.read(), self.read("_v2.json")
+        self.assertEqual(v1["panel_edits"], v2["panel_edits"])
+        mark = v2["panel_edits"]
+        self.assertEqual(sorted(mark), ["applied", "failed", "sha"])
+        self.assertEqual(mark["applied"], ["1"])
+        self.assertIn("2", mark["failed"], "правка мимо дорог — в отметке, а не потеряна")
+        self.assertIn(60, {segment[0] for segment in v2["segments"]})
+        self.assertEqual(len(v1["segments"]), len(v2["segments"]))
+
+    def test_removing_the_last_edit_rewrites_the_file(self):
+        self.write_edits({"items": [maxspeed_edit(40.0 + 10 * 0.001)]})
+        sl.main()
+        self.write_edits({"items": []})
+        sl.main()
+        self.assertNotIn(60, {segment[0] for segment in self.read("_v2.json")["segments"]})
+        self.assertEqual(self.read()["panel_edits"]["applied"], [])
+
+    def test_broken_file_cancels_publication(self):
+        # Битый файл — не «правок нет»: иначе 40 у школы молча вернулось бы к OSM.
+        self.write_edits("{битый")
+        self.assertEqual(sl.main(), 1)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_panel_goes_after_official_overrides(self):
+        segments = fake_segments()
+        zone = segments[0]
+        calls = []
+
+        def fake_overlay(found, ways, doc, zones=None):
+            calls.append("поправки")
+            zones[id(zone)] = 80
+            return found, {"sha": "x", "applied": ["a"], "failed": {}}
+
+        saved = sl.overlay_overrides
+        sl.overlay_overrides = fake_overlay
+        try:
+            result, mark, panel = sl.assemble(segments, [], {"format": 1, "overrides": []},
+                                              [maxspeed_edit(40.0, limit=100)])
+        finally:
+            sl.overlay_overrides = saved
+        self.assertEqual(calls, ["поправки"])
+        self.assertEqual(mark["applied"], ["a"])
+        self.assertIn("официальной поправки", panel["failed"]["1"])
+        self.assertIs(result[0], zone)
 
 
 if __name__ == "__main__":

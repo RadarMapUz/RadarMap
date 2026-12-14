@@ -626,5 +626,359 @@ class ExtractWiringTest(unittest.TestCase):
         self.assertIn("a", mark["failed"])
 
 
+
+# --- Правки панели: «здесь 60» щелчком по оси.
+#
+# Улица на восток по 41.0, шаг 0.001° ≈ 84 м. Встречное полотно — в 11 м севернее.
+
+PRIMARY = 3
+RESIDENTIAL = 6
+
+
+def street(lat=LAT, lon_start=69.0, count=21, limit=80, cls=PRIMARY, east=True):
+    points = [(lat, round(lon_start + i * 0.001, 5)) for i in range(count)]
+    if not east:
+        points.reverse()
+    return [limit, cls, [value for point in points for value in point]]
+
+
+def edit(lon=69.01, lat=LAT, limit=60, bearing=90.0, both=False, ident=1, cls=PRIMARY,
+         name="", status=1, kind="maxspeed", updated=0):
+    return {"id": ident, "kind": kind, "status": status, "geom": [lon, lat], "raw": [lon, lat],
+            "anchor": {"cls": cls, "name": name, "bearing": bearing, "atNode": False},
+            "props": {"limit": limit, "both": both}, "updated": updated}
+
+
+def limit_near(segments, lon, lat=LAT, axis=90.0):
+    """Лимит ближайшего сегмента по оси у точки — как его увидит клиент."""
+    best = None
+    for segment in segments:
+        points = lo._points(segment[2])
+        for a, b in zip(points, points[1:]):
+            distance, _t = lo._project(lat, lon, a, b)
+            turn = lo._turn(lo._bearing(a, b), axis)
+            if distance > 5 or min(turn, 180 - turn) > 30:
+                continue
+            if best is None or distance < best[0]:
+                best = (distance, segment[0])
+    return None if best is None else best[1]
+
+
+def total_meters(segments, limit):
+    out = 0.0
+    for segment in segments:
+        if segment[0] == limit:
+            out += lo._cumulative(lo._points(segment[2]))[-1]
+    return out
+
+
+class PanelBySegmentsTest(unittest.TestCase):
+    """Без way: участок ±150 м по самим сегментам."""
+
+    def test_limit_lands_around_the_point_only(self):
+        road = street()
+        result, report = lo.apply_panel_edits([road], [edit()])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertEqual(limit_near(result, 69.01), 60)
+        self.assertEqual(limit_near(result, 69.004), 80, "дальше 150 м — прежний лимит")
+        self.assertEqual(limit_near(result, 69.016), 80)
+        self.assertAlmostEqual(total_meters(result, 60), 300, delta=5)
+        self.assertEqual(report["details"]["1"]["mode"], "segments")
+
+    def test_input_is_not_changed(self):
+        road = street()
+        before = json.dumps(road)
+        lo.apply_panel_edits([road], [edit()])
+        self.assertEqual(json.dumps(road), before)
+
+    def test_continues_into_the_next_segment_of_the_same_road(self):
+        # Сегменты режутся по 24 точки и по way: стык не должен обрывать участок.
+        first = street(count=11)
+        second = street(lon_start=69.01, count=11)
+        result, report = lo.apply_panel_edits([first, second], [edit(lon=69.009)])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertEqual(limit_near(result, 69.0095), 60)
+        self.assertEqual(limit_near(result, 69.0105), 60)
+        self.assertAlmostEqual(total_meters(result, 60), 300, delta=5)
+
+    def test_opposite_carriageway_is_kept_without_both(self):
+        east = street()
+        west = street(lat=LAT + 0.0001, east=False)
+        result, report = lo.apply_panel_edits([east, west], [edit()])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertIn(west, result, "встречное полотно не тронуто — тот же объект")
+        self.assertEqual(limit_near(result, 69.01, LAT + 0.0001), 80)
+
+    def test_both_takes_the_opposite_carriageway_too(self):
+        east = street()
+        west = street(lat=LAT + 0.0001, east=False)
+        result, report = lo.apply_panel_edits([east, west], [edit(both=True)])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertEqual(report["details"]["1"]["sides"], 2)
+        self.assertEqual(limit_near(result, 69.01), 60)
+        self.assertEqual(limit_near(result, 69.01, LAT + 0.0001), 60)
+
+    def test_drawn_against_the_bearing_is_refused_not_guessed(self):
+        # Без way не понять, встречка это или двусторонняя улица: отказ с причиной.
+        west = street(east=False)
+        result, report = lo.apply_panel_edits([west], [edit()])
+        self.assertEqual(report["applied"], [])
+        self.assertIn("против азимута", report["failed"]["1"])
+        self.assertEqual(result, [west])
+
+    def test_cross_street_is_not_taken(self):
+        cross = [80, PRIMARY, [40.999, 69.01, 41.001, 69.01]]
+        result, report = lo.apply_panel_edits([cross], [edit()])
+        self.assertIn("1", report["failed"])
+        self.assertEqual(result, [cross])
+
+    def test_far_from_every_segment_is_reported_not_lost(self):
+        road = street()
+        result, report = lo.apply_panel_edits([road], [edit(lat=LAT + 0.01)])
+        self.assertEqual(report["applied"], [])
+        self.assertIn("нет сегмента", report["failed"]["1"])
+        self.assertEqual(result, [road])
+
+    def test_footway_is_not_a_road(self):
+        path = street(cls=8)
+        _result, report = lo.apply_panel_edits([path], [edit()])
+        self.assertIn("1", report["failed"])
+
+
+class PanelValidationTest(unittest.TestCase):
+    def test_limits_outside_the_set_are_refused(self):
+        road = street()
+        for ident, limit in enumerate((47, 140, 0, "60", True, None, 3), start=1):
+            result, report = lo.apply_panel_edits([road], [edit(limit=limit, ident=ident)])
+            self.assertIn(str(ident), report["failed"], limit)
+            self.assertIn("лимит", report["failed"][str(ident)])
+            self.assertEqual(result, [road])
+
+    def test_allowed_limits(self):
+        for limit in (5, 20, 45, 60, 130):
+            self.assertTrue(lo.panel_limit_ok(limit), limit)
+        for limit in (4, 47, 135, 60.0, False):
+            self.assertFalse(lo.panel_limit_ok(limit), limit)
+
+    def test_missing_bearing_is_refused(self):
+        item = edit()
+        del item["anchor"]["bearing"]
+        _result, report = lo.apply_panel_edits([street()], [item])
+        self.assertIn("азимут", report["failed"]["1"])
+
+    def test_broken_point_is_refused(self):
+        item = edit()
+        item["geom"] = [69.01]
+        _result, report = lo.apply_panel_edits([street()], [item])
+        self.assertIn("1", report["failed"])
+
+    def test_other_kinds_and_withdrawn_are_ignored(self):
+        road = street()
+        items = [edit(kind="lanes", ident=1), edit(status=3, ident=2), edit(status=0, ident=3)]
+        result, report = lo.apply_panel_edits([road], items)
+        self.assertEqual((report["applied"], report["failed"]), ([], {}))
+        self.assertEqual(result, [road])
+
+    def test_published_status_is_applied_too(self):
+        _result, report = lo.apply_panel_edits([street()], [edit(status=2)])
+        self.assertEqual(report["applied"], ["1"])
+
+    def test_every_edit_is_either_applied_or_failed(self):
+        items = [edit(ident=1), edit(ident=2, lat=LAT + 0.01), edit(ident=3, limit=47),
+                 edit(ident=4, lon=69.018, limit=70)]
+        _result, report = lo.apply_panel_edits([street()], items)
+        self.assertEqual(sorted(report["applied"] + list(report["failed"])), ["1", "2", "3", "4"])
+
+    def test_duplicate_id_is_refused(self):
+        _result, report = lo.apply_panel_edits([street()], [edit(), edit(lon=69.015)])
+        self.assertIn("повтор", report["failed"]["1"])
+
+
+class PanelOrderTest(unittest.TestCase):
+    def test_newer_edit_wins_and_the_older_is_reported(self):
+        items = [edit(ident=1, limit=60, updated=10), edit(ident=2, limit=70, updated=20)]
+        result, report = lo.apply_panel_edits([street()], items)
+        self.assertEqual(report["applied"], ["2"])
+        self.assertIn("от правки 2", report["failed"]["1"])
+        self.assertEqual(limit_near(result, 69.01), 70)
+
+    def test_neighbouring_edits_both_live(self):
+        items = [edit(ident=1, lon=69.004, limit=60), edit(ident=2, lon=69.016, limit=70)]
+        result, report = lo.apply_panel_edits([street()], items)
+        self.assertEqual(sorted(report["applied"]), ["1", "2"])
+        self.assertEqual(limit_near(result, 69.004), 60)
+        self.assertEqual(limit_near(result, 69.016), 70)
+        self.assertEqual(limit_near(result, 69.01), 80)
+
+    def test_same_limit_already_there_is_applied_without_rewriting(self):
+        road = street(limit=60)
+        result, report = lo.apply_panel_edits([road], [edit(limit=60)])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertEqual(result, [road])
+        self.assertEqual(report["stats"]["already"], 1)
+
+
+class PanelOfficialZoneTest(unittest.TestCase):
+    """Кусок зоны поправки правка панели может только понизить."""
+
+    def test_cannot_raise_an_official_zone(self):
+        road = street(limit=80)
+        _result, report = lo.apply_panel_edits([road], [edit(limit=100)], zones={id(road): 80})
+        self.assertIn("официальной поправки", report["failed"]["1"])
+
+    def test_can_lower_inside_an_official_zone(self):
+        road = street(limit=80)
+        result, report = lo.apply_panel_edits([road], [edit(limit=60)], zones={id(road): 80})
+        self.assertEqual(report["applied"], ["1"])
+        self.assertEqual(limit_near(result, 69.01), 60)
+
+    def test_zones_come_out_of_apply_overrides(self):
+        ways = carriageways()
+        result, report = lo.apply_overrides([], ways, document(override()))
+        self.assertTrue(report["zones"])
+        self.assertTrue(all(segment[0] == 80 for segment in result if id(segment) in report["zones"]))
+        _after, panel = lo.apply_panel_edits(result, [edit(lon=69.03, limit=100)], zones=report["zones"])
+        self.assertIn("официальной поправки", panel["failed"]["1"])
+
+
+def way(way_id, nodes, highway="primary", oneway=None, name="", ref=None, limit=None):
+    segment = None
+    if limit is not None:
+        segment = [limit, sl.road_class_code(highway),
+                   [value for _id, lat, lon in nodes for value in (lat, lon)]]
+    return lo.way_record(way_id, highway, sl.road_class_code(highway), oneway, ref, nodes,
+                         segment, name=name)
+
+
+def grid_street(count=11, lat=LAT, node_base=100, east=True):
+    nodes = [(node_base + i, lat, round(69.0 + i * 0.001, 5)) for i in range(count)]
+    return nodes if east else list(reversed(nodes))
+
+
+def crossings(main_nodes, at, base=900):
+    """Поперечные улицы через узлы main_nodes[i]: на них участок правки кончается."""
+    out = []
+    for number, index in enumerate(at):
+        node = main_nodes[index]
+        out.append(way(base + number, [(base * 10 + number, node[1] - 0.001, node[2]), node,
+                                       (base * 10 + 50 + number, node[1] + 0.001, node[2])],
+                       highway="residential"))
+    return out
+
+
+class PanelByWayTest(unittest.TestCase):
+    """С way: участок между перекрёстками, а на улице без тега — новый сегмент."""
+
+    def test_untagged_street_gets_a_segment_between_junctions(self):
+        nodes = grid_street()
+        ways = [way(1, nodes, highway="residential", name="Navoiy")] + crossings(nodes, (3, 8))
+        result, report = lo.apply_panel_edits([], [edit(lon=69.0055, limit=40, cls=RESIDENTIAL,
+                                                        name="Navoiy")], ways)
+        self.assertEqual(report["applied"], ["1"], report["failed"])
+        self.assertEqual(report["details"]["1"]["mode"], "way")
+        self.assertEqual({segment[1] for segment in result}, {RESIDENTIAL})
+        all_lons = [lon for segment in result for lon in segment[2][1::2]]
+        self.assertAlmostEqual(min(all_lons), 69.003, places=5)
+        self.assertAlmostEqual(max(all_lons), 69.008, places=5)
+        self.assertGreater(report["stats"]["created"], 0)
+        self.assertTrue(any("двусторонняя" in note for note in report["details"]["1"]["notes"]))
+
+    def test_tagged_way_is_cut_at_junctions_and_keeps_the_rest(self):
+        nodes = grid_street()
+        main = way(1, nodes, oneway="yes", limit=80)
+        ways = [main] + crossings(nodes, (3, 8))
+        result, report = lo.apply_panel_edits([main["segment"]], [edit(lon=69.0055)], ways)
+        self.assertEqual(report["applied"], ["1"], report["failed"])
+        self.assertEqual(limit_near(result, 69.0055), 60)
+        self.assertEqual(limit_near(result, 69.0075), 60)
+        self.assertEqual(limit_near(result, 69.0025), 80, "за перекрёстком прежний знак")
+        self.assertEqual(limit_near(result, 69.0085), 80)
+        self.assertAlmostEqual(total_meters(result, 60), 5 * 84, delta=5)
+        self.assertEqual(report["stats"]["created"], 0, "сегмент был — новых не нужно")
+
+    def test_oneway_against_the_bearing_is_not_touched(self):
+        # Встречное полотно раздельной дороги: правка «на восток» его не меняет.
+        west_nodes = grid_street(east=False, node_base=300)
+        west = way(2, west_nodes, oneway="yes", limit=80)
+        result, report = lo.apply_panel_edits([west["segment"]], [edit(lon=69.0055)], [west])
+        self.assertIn("1", report["failed"])
+        self.assertEqual(result, [west["segment"]])
+
+    def test_both_finds_the_paired_carriageway_by_name(self):
+        east_nodes = grid_street(node_base=100)
+        west_nodes = grid_street(lat=LAT + 0.0003, node_base=300, east=False)
+        east = way(1, east_nodes, oneway="yes", name="Amir Temur", limit=80)
+        west = way(2, west_nodes, oneway="yes", name="Amir Temur", limit=80)
+        service = way(3, grid_street(lat=LAT - 0.0002, node_base=500, east=False),
+                      highway="service", oneway="yes", name="", limit=20)
+        segments = [east["segment"], west["segment"], service["segment"]]
+        result, report = lo.apply_panel_edits(segments, [edit(lon=69.0055, both=True, name="Amir Temur")],
+                                              [east, west, service])
+        self.assertEqual(report["applied"], ["1"], report["failed"])
+        self.assertEqual(report["details"]["1"]["sides"], 2)
+        self.assertEqual(limit_near(result, 69.0055), 60)
+        self.assertEqual(limit_near(result, 69.0055, LAT + 0.0003), 60)
+        self.assertIn(service["segment"], result, "безымянный проезд рядом не тронут")
+
+    def test_both_without_a_pair_says_so(self):
+        east = way(1, grid_street(), oneway="yes", limit=80)
+        _result, report = lo.apply_panel_edits([east["segment"]], [edit(both=True)], [east])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertTrue(any("встречное полотно не найдено" in note
+                            for note in report["details"]["1"]["notes"]))
+
+    def test_no_road_near_the_point(self):
+        nodes = grid_street()
+        _result, report = lo.apply_panel_edits([], [edit(lat=LAT + 0.01)], [way(1, nodes)])
+        self.assertIn("нет дороги", report["failed"]["1"])
+
+    def test_stretch_is_capped_far_from_unseen_junctions(self):
+        long_nodes = [(100 + i, LAT, round(69.0 + i * 0.001, 5)) for i in range(101)]
+        main = way(1, long_nodes, oneway="yes")
+        result, report = lo.apply_panel_edits([], [edit(lon=69.05)], [main])
+        self.assertEqual(report["applied"], ["1"])
+        self.assertLessEqual(total_meters(result, 60), 2 * lo.PANEL_MAX_STRETCH_METERS + 1)
+
+
+class PanelFileTest(unittest.TestCase):
+    def test_missing_file_is_none(self):
+        self.assertIsNone(lo.load_panel_edits("/nonexistent/limit_edits.json"))
+
+    def test_broken_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = os.path.join(work, "edits.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("{битый")
+            with self.assertRaises(ValueError):
+                lo.load_panel_edits(path)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"items": "нет"}, handle)
+            with self.assertRaises(ValueError):
+                lo.load_panel_edits(path)
+
+    def test_items_and_bare_list(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = os.path.join(work, "edits.json")
+            for doc in ({"version": 1, "items": [edit()]}, [edit()]):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(doc, handle)
+                self.assertEqual(len(lo.load_panel_edits(path)), 1)
+
+    def test_fingerprint_follows_the_result_not_the_order(self):
+        first, second = edit(ident=1), edit(ident=2, lon=69.016)
+        self.assertEqual(lo.panel_fingerprint([first, second]), lo.panel_fingerprint([second, first]))
+        changed = edit(ident=1, limit=70)
+        self.assertNotEqual(lo.panel_fingerprint([first]), lo.panel_fingerprint([changed]))
+        noted = edit(ident=1)
+        noted["note"] = "знак у школы"
+        self.assertEqual(lo.panel_fingerprint([first]), lo.panel_fingerprint([noted]))
+
+    def test_describe_names_every_edit(self):
+        _result, report = lo.apply_panel_edits([street()], [edit(ident=1), edit(ident=2, limit=47)])
+        text = "\n".join(lo.describe_panel(report))
+        self.assertIn("правка панели 1: 60 км/ч", text)
+        self.assertIn("ПРАВКА ПАНЕЛИ НЕ ПРИМЕНЕНА 2", text)
+
+
 if __name__ == "__main__":
     unittest.main()

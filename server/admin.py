@@ -1274,6 +1274,9 @@ stroke-width="3" stroke-linecap="round"/></svg>""",
 }
 
 
+LIMIT_ICON = """<svg viewBox="0 0 48 28"><circle cx="24" cy="14" r="11.5" fill="#fff" stroke="#d90d1a"
+stroke-width="3"/><text x="24" y="18" font-size="10" font-weight="700" text-anchor="middle"
+font-family="-apple-system,Segoe UI,Roboto,sans-serif" fill="#1c1c1e">60</text></svg>"""
 BOX_ICON = """<svg viewBox="0 0 48 28"><rect x="10" y="4" width="28" height="20" rx="2" fill="#e6effb"
 stroke="#0b62d0" stroke-width="1.6" stroke-dasharray="4 3"/></svg>"""
 GATE_ICON = """<svg viewBox="0 0 48 28"><rect x="7" y="6" width="5" height="18" rx="1.5"
@@ -1357,6 +1360,7 @@ def render_editor_ml(drafts):
         ri("turn_lanes", PROP_ICONS["turn_lanes"], "Направления полос", "2"),
         ri("u_turn", PROP_ICONS["u_turn"], "Разворот на дороге", "3"),
         '<div class="sep"></div>',
+        ri("maxspeed", LIMIT_ICON, "Ограничение скорости", "L"),
         ri("area:8", AREA_ICONS[8], "Контур перекрёстка", "J"),
         ri("", AREA_ICONS[6], "Обвести дом и местность", "H", menu="area"),
         ri("", ROUTE_ICONS["turn_ban"], "Запреты для маршрута", "", menu="route"),
@@ -1509,6 +1513,7 @@ body{{overflow:hidden;padding:0}}
     <label title="Камеры с жалобами и решениями"><input type="checkbox" id="lyr-cams" checked>Камеры</label>
     <label title="Свои правки поверх карты"><input type="checkbox" id="lyr-mine" checked>Своё</label>
     <label title="Дома от нейросети, которых нет в OSM (C)"><input type="checkbox" id="lyr-cand">Кандидаты</label>
+    <button id="preview" title="Собрать видимый квартал с принятыми правками — как увидит водитель после сборки">Как у водителя</button>
     <button id="viewday" title="Дневная и ночная карта (Y)">Ночь</button>
     <button id="viewsat" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
   </div>
@@ -2081,6 +2086,97 @@ def camera_snap_suggestion(camera_id):
 SERVICE_ACCOUNTS = {"claude"}
 
 
+# Предпросмотр квартала: правки, собранные в настоящие тайлы до воскресенья.
+# Сборка идёт на этом же сервере по вырезке входов (preview_build), одна за раз.
+WORK_DIR = os.environ.get("RADARMAP_WORK", "/opt/radarmap/work")
+# Набор лимитов, который сейчас у водителей (v2 — с классом дороги).
+LIMITS_PATH = os.environ.get("RADARMAP_LIMITS_FILE", os.path.join(os.path.dirname(CAMERAS_PATH),
+                                                                  "speed_limits_v2.json"))
+PREVIEWS_DIR = os.environ.get("RADARMAP_PREVIEWS", os.path.join(WORK_DIR, "preview"))
+_PREVIEW = {"jobs": None}
+
+
+def preview_jobs():
+    """Менеджер сборок предпросмотра — один на процесс панели."""
+    if _PREVIEW["jobs"] is None:
+        import preview_build
+        _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR)
+    return _PREVIEW["jobs"]
+
+
+def release_tile_path(z, x, y):
+    """Тайл текущего выпуска — для клеток вне собранного квартала."""
+    version = tile_release()
+    if version is None:
+        return None
+    path = os.path.join(WEBROOT, "v", str(version), "mvt", str(z), str(x), f"{y}.mvt")
+    return path if os.path.isfile(path) else None
+
+
+# Лимит под вопросом: поток устойчиво едет намного быстрее знака. Не
+# «водители нарушают» — на это пробки не отвечают, — а «знак в данных, скорее
+# всего, не тот»: так выглядит снятое ограничение или лимит соседнего участка.
+LIMIT_DOUBT_EXCESS = 25      # км/ч сверх знака
+LIMIT_DOUBT_PIECES = 6       # независимых кусков треков на участке, не меньше
+
+
+def limit_doubts(box, limit=30):
+    """Участки в рамке, где свободная скорость потока выше знака на 25+ км/ч.
+
+    Свободная скорость — 85-й процентиль средних по часам недели (час с
+    пробкой её не занижает). Только участки, подтверждённые 6+ независимыми
+    кусками треков: два проезда — не статистика."""
+    import limits_lookup
+    path = TRAFFIC_DB_PATH
+    if not os.path.exists(path):
+        return []
+    try:
+        segments = limits_lookup.load_segments(LIMITS_PATH)
+    except (OSError, ValueError):
+        return []
+    south, west, north, east = box
+    try:
+        tconn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        nodes = {row[0]: (row[2], row[1]) for row in tconn.execute(
+            "SELECT id, lat, lon FROM traffic_nodes WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+            (south, north, west, east))}
+        if not nodes:
+            return []
+        hours = {}
+        for u, v, n, total, pieces in tconn.execute(
+                "SELECT u, v, n, sum_kmh, pieces FROM traffic_profile WHERE n >= 2"):
+            if u in nodes and v in nodes and n:
+                hours.setdefault((u, v), []).append((total / n, pieces or 0))
+        tconn.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for (u, v), means in hours.items():
+        if sum(p for _m, p in means) < LIMIT_DOUBT_PIECES:
+            continue
+        speeds = sorted(m for m, _p in means)
+        free = speeds[min(len(speeds) - 1, int(0.85 * len(speeds)))]
+        a, b = nodes[u], nodes[v]
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        k = math.cos(math.radians(middle[1]))
+        bearing = (math.degrees(math.atan2((b[0] - a[0]) * k, b[1] - a[1])) + 360) % 360
+        found = limits_lookup.limit_at(segments, middle[0], middle[1], bearing)
+        if not found or not found[0]:
+            continue
+        if free >= found[0] + LIMIT_DOUBT_EXCESS:
+            out.append({"point": [round(middle[0], 6), round(middle[1], 6)], "limit": found[0],
+                        "observed": round(free), "bearing": round(bearing)})
+    out.sort(key=lambda item: item["limit"] - item["observed"])
+    # Соседние ребра одного участка — одной строкой.
+    kept = []
+    for item in out:
+        if all(map_edits.meters_between(item["point"], other["point"]) > 150 for other in kept):
+            kept.append(item)
+        if len(kept) >= limit:
+            break
+    return kept
+
+
 def two_hands():
     """Правило двух рук действует, когда в панели больше одного человека: один
     — некому подтверждать, и правило выродилось бы в «никто не может скрыть»."""
@@ -2563,6 +2659,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.changes_page(conn))
             if path == "/api/todo":
                 return self.todo_json(conn)
+            if path == "/api/limit":
+                return self.limit_json()
+            if path.startswith("/api/preview/"):
+                token = path.rsplit("/", 1)[1]
+                status = preview_jobs().status(token)
+                return self._json(status or {"error": "нет такой сборки"}, 200 if status else 404)
+            if path.startswith("/preview/") and path.endswith(".mvt"):
+                return self.preview_tile(path)
             if path == "/api/lanes/suggest":
                 box = self._bbox()
                 if box is None:
@@ -2672,6 +2776,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if path == "/api/camera/act":
                 return self.camera_act_json(conn, self._json_body(raw))
+            if path == "/api/preview":
+                return self.preview_start_json(self._json_body(raw))
             if path == "/api/junction/review":
                 return self.junction_review_json(conn, self._json_body(raw))
             if path == "/changes/act":
@@ -3598,6 +3704,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({
             # Узлы — с запасом вокруг кадра: на зуме улиц центр большой развязки
             # часто лежит за краем экрана, а сама клякса — в нём.
+            "limits": limit_doubts(padded(box, 0.004)),
             "junctions": map_edits.junction_queue(edits_tiles_dir(), *padded(box, 0.006),
                                                   reviewed=map_edits.junction_reviews(conn),
                                                   drawn=drawn),
@@ -3620,7 +3727,8 @@ class Handler(BaseHTTPRequestHandler):
         geom, raw_point = field.get("geom"), field.get("raw")
         if not (isinstance(geom, list) and isinstance(raw_point, list)):
             return self._json({"error": "нужна геометрия"}, 400)
-        problem = map_edits.route_props_problem(kind, field.get("props") or {})
+        problem = (map_edits.route_props_problem(kind, field.get("props") or {})
+                   or map_edits.limit_props_problem(kind, field.get("props") or {}))
         if problem:
             return self._json({"error": problem}, 400)
         if kind == "area" and (field.get("props") or {}).get("area") == map_edits.AREA_JUNCTION:
@@ -3696,6 +3804,67 @@ class Handler(BaseHTTPRequestHandler):
                    "approval_" + decision, f"{APPROVAL_NAMES.get(row['kind'], row['kind'])} {row['target']}",
                    who=who)
         conn.commit()
+
+    def limit_json(self):
+        """Какой лимит сейчас у водителей в этой точке — для карточки правки."""
+        import limits_lookup
+        query = parse_qs(urlparse(self.path).query)
+        try:
+            lat, lon = float(query["lat"][0]), float(query["lon"][0])
+            bearing = float(query["bearing"][0]) if query.get("bearing") else None
+        except (KeyError, IndexError, ValueError):
+            return self._json({"error": "нужна точка"}, 400)
+        try:
+            segments = limits_lookup.load_segments(LIMITS_PATH)
+        except (OSError, ValueError):
+            return self._json({"limit": None, "note": "данных лимитов на сервере нет"})
+        found = limits_lookup.limit_at(segments, lon, lat, bearing)
+        return self._json({"limit": found[0], "cls": found[1]} if found else {"limit": None})
+
+    def preview_start_json(self, data):
+        """Собрать квартал с правками. Рамка — видимая часть карты; потолок
+        размера держит модуль (не больше 9 тайлов)."""
+        try:
+            box = (float(data["south"]), float(data["west"]), float(data["north"]), float(data["east"]))
+        except (KeyError, TypeError, ValueError):
+            return self._json({"error": "нужна рамка карты"}, 400)
+        build_roads_py = os.path.join(WORK_DIR, "build_roads.py")
+        if not os.path.isfile(build_roads_py):
+            return self._json({"error": "сборки дорог на этом сервере нет"}, 503)
+        jobs = preview_jobs()
+        jobs.cleanup()
+        os.makedirs(PREVIEWS_DIR, exist_ok=True)
+        edits_path = os.path.join(PREVIEWS_DIR, f"edits-{int(time.time())}.json")
+        with open(edits_path, "w", encoding="utf-8") as handle:
+            json.dump(export_edits(), handle, ensure_ascii=False)
+        try:
+            token = jobs.start(box, edits_path, WORK_DIR, build_roads_py)
+        except (ValueError, RuntimeError) as error:
+            return self._json({"error": str(error)}, 409)
+        self._json({"token": token})
+
+    def preview_tile(self, path):
+        """Тайл предпросмотра: собранный — из сборки, остальные — из выпуска.
+        Токен и числа строго проверяет модуль; путь из URL в файл не идёт."""
+        parts = path.split("/")
+        try:
+            token, z, x, y = parts[2], int(parts[3]), int(parts[4]), int(parts[5][:-len(".mvt")])
+        except (IndexError, ValueError):
+            return self._send(404, page("/", "Не найдено", ""))
+        found = preview_jobs().tile_path(token, z, x, y) or release_tile_path(z, x, y)
+        if not found:
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        with open(found, "rb") as handle:
+            blob = handle.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.mapbox-vector-tile")
+        self.send_header("Content-Length", str(len(blob)))
+        self.send_header("Cache-Control", "private, max-age=600")
+        self.end_headers()
+        self.wfile.write(blob)
 
     def camera_act_json(self, conn, data):
         """Решение по камере без перезагрузки страницы — для списка с картой и
@@ -5226,6 +5395,16 @@ def main():
         index = sys.argv.index("--sweep")
         tiles = sys.argv[index + 1] if len(sys.argv) > index + 1 else edits_tiles_dir()
         print(sweep_edits(tiles))
+        return
+    if "--export-limit-edits" in sys.argv:
+        conn = db()
+        try:
+            map_edits.ensure_tables(conn)
+            items = map_edits.export_limit_edits(conn)
+        finally:
+            conn.close()
+        print(json.dumps({"version": 1, "updatedAt": time.strftime("%Y-%m-%d"), "items": items},
+                         ensure_ascii=False, separators=(",", ":")))
         return
     if "--export-edits" in sys.argv:
         print(json.dumps(export_edits(), ensure_ascii=False, separators=(",", ":")))

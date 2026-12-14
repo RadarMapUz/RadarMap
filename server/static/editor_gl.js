@@ -28,7 +28,8 @@
                   lock: 'Размеченная область', name: 'Название',
                   area: 'Местность', turn_ban: 'Запрет поворота',
                   no_entry: 'Кирпич', oneway: 'Одностороннее',
-                  unbarrier: 'Убран барьер', point_hide: 'Скрыта точка' };
+                  unbarrier: 'Убран барьер', point_hide: 'Скрыта точка',
+                  maxspeed: 'Ограничение скорости' };
   const CLASSES = [
     { code: 1, name: 'Магистраль' }, { code: 2, name: 'Скоростная' },
     { code: 3, name: 'Проспект' },   { code: 4, name: 'Улица' },
@@ -118,6 +119,7 @@
     lyrCams: document.getElementById('lyr-cams'),
     lyrMine: document.getElementById('lyr-mine'),
     lyrCand: document.getElementById('lyr-cand'),
+    preview: document.getElementById('preview'),
   };
 
   // --- Состояние ----------------------------------------------------------
@@ -143,6 +145,8 @@
   let loadFlight = null;
   let toastTimer = null;
   let sideTab = 'work';
+  let radarTiles = null;     // адреса тайлов выпуска — вернуть после предпросмотра
+  let previewToken = null;
   let suggestions = [];     // подсказки полос в кадре
   let suggestionsOn = true;
   const remembered = {};
@@ -669,6 +673,9 @@
         if (style.glyphs) { style.glyphs = absolute(style.glyphs); }
         if (typeof style.sprite === 'string') { style.sprite = absolute(style.sprite); }
         ['center', 'zoom', 'bearing', 'pitch'].forEach(function (key) { delete style[key]; });
+        if (style.sources.radar) { radarTiles = style.sources.radar.tiles.slice(); }
+        previewToken = null;
+        markPreview('');
         return style;
       });
   }
@@ -855,6 +862,7 @@
     if (edit.kind === 'point') { return POINTS[props.point] || 'Обстановка'; }
     if (edit.kind === 'point_hide') { return 'Скрыт: ' + (POINTS[props.point] || 'объект'); }
     if (edit.kind === 'area') { return AREAS[props.area] || 'Местность'; }
+    if (edit.kind === 'maxspeed') { return 'Ограничение ' + (props.limit || '?') + (props.both === false ? ' (в одну сторону)' : ''); }
     if (edit.kind === 'geometry') { return className(props.cls) + (props.replace ? ' (поправлена)' : ''); }
     return (NAMES[edit.kind] || edit.kind) + (props.lanes ? ' · ' + props.lanes : '');
   }
@@ -1075,7 +1083,11 @@
         return { title: 'Полосы: ' + (item.name || item.heading) + ' · класс ' + item.cls + ' · ' + item.meters + ' м',
                  point: item.point };
       });
-      queue = drafts.concat(junctions, lanes);
+      const limits = (data.limits || []).map(function (item) {
+        return { title: 'Лимит под вопросом: знак ' + item.limit + ', поток едет ' + item.observed,
+                 point: item.point, limit: item };
+      });
+      queue = drafts.concat(junctions, limits, lanes);
       queueAt = -1;
       renderTodo();
     });
@@ -1113,7 +1125,7 @@
     if (!coarse) { els.todo.appendChild(node('div', 'Клавиши ] и [ — по очереди.', 'muted')); }
     queue.slice(0, 20).forEach(function (item, index) {
       els.todo.appendChild(button(item.title, 'todo-row' + (item.draft ? ' draft' : '') +
-                                  (item.junction ? ' junction' : '') + (index === queueAt ? ' on' : ''),
+                                  (item.junction || item.limit ? ' junction' : '') + (index === queueAt ? ' on' : ''),
                                   function () { goTo(index); }));
     });
   }
@@ -1130,6 +1142,14 @@
     renderTodo();
     if (item.draft) { setTimeout(function () { select(item.id); }, 500); }
     if (item.junction) { setTimeout(function () { showJunctionCard(item.junction); }, 500); }
+    if (item.limit) {
+      setTimeout(function () {
+        setTool('maxspeed');
+        placeLimit(item.point, null);
+        hint('Знак ' + item.limit.limit + ', а свободный поток едет ' + item.limit.observed +
+             ' км/ч — проверьте знак на месте или по панораме.', true);
+      }, 500);
+    }
   }
 
   function ago(seconds) {
@@ -1523,6 +1543,65 @@
       closeCard();
     }));
     row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  // --- Ограничение скорости -----------------------------------------------
+  //
+  // Лимит говорит голосом («Превышение скорости») и считает штраф. Правка
+  // садится на ось дороги и уходит в ежемесячную сборку лимитов, а не в тайлы.
+
+  const LIMITS = [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+
+  function placeLimit(ll, existing) {
+    snapAt(ll).then(function (snap) {
+      if (snap.error) { problem(snap.error, ll, function () { placeLimit(ll, existing); }); return; }
+      if (!snap.onRoad || !snap.anchor) { hint('Вне дороги или две дороги рядом — щёлкните точнее по нужной улице.'); return; }
+      const road = (snap.candidates || [])[0] || {};
+      get('/api/limit?lat=' + snap.point[1].toFixed(6) + '&lon=' + snap.point[0].toFixed(6) +
+          '&bearing=' + snap.anchor.bearing).then(function (now) {
+        showLimitCard(ll, snap, road, now && now.limit ? now : null, existing);
+      });
+    });
+  }
+
+  function showLimitCard(ll, snap, road, now, existing) {
+    closeCard();
+    const props = existing ? existing.props || {} : {};
+    openCard('Ограничение скорости' + (existing ? ' · #' + existing.id : ''),
+             (road.name || className(snap.anchor.cls)) + ' · азимут ' + snap.anchor.bearing + '°');
+    els.card.appendChild(node('div', now ? 'Сейчас у водителей: ' + now.limit + ' км/ч (из данных лимитов)'
+                                         : 'Сейчас знака в данных нет — приложение берёт лимит по классу дороги.', 'muted'));
+    current = { kind: 'maxspeed', geom: snap.point, raw: ll, anchor: snap.anchor, fingerprint: snap.fingerprint };
+    setSource('rm-sel', road.points ? [{ type: 'Feature', properties: {},
+                                         geometry: { type: 'LineString', coordinates: road.points } }] : []);
+    const pick = picker('Знак', LIMITS.map(function (v) { return [v, v + ' км/ч']; }), props.limit || (now ? now.limit : 60));
+    els.card.appendChild(pick.label);
+    const both = check('В обе стороны', props.both !== false && !road.oneWay);
+    els.card.appendChild(both.label);
+    const note = field('Чем проверено (знак, фото, был на месте)', 'text', existing ? existing.note || '' : '');
+    els.card.appendChild(note.label);
+    els.card.appendChild(node('div', 'Лимит распространится на участок этой улицы до ближайших перекрёстков. '
+                              + 'У водителей — после ежемесячной сборки лимитов и подписи владельцем.', 'muted'));
+    const row = actions();
+    row.appendChild(button(existing ? 'Применить' : 'Добавить', 'primary', function () {
+      const limit = parseInt(pick.input.value, 10);
+      const payload = { kind: 'maxspeed', geom: snap.point, raw: ll, anchor: snap.anchor,
+                        fingerprint: snap.fingerprint, props: { limit: limit, both: both.input.checked },
+                        note: note.input.value || '', status: ACCEPTED };
+      if (existing) { payload.id = existing.id; payload.version = existing.version; }
+      const step = editStep('Ограничение ' + limit + ' · ' + (road.name || className(snap.anchor.cls)), payload, existing);
+      if (existing) { step.hides = existing.id; }
+      const warnings = [];
+      if (now && Math.abs(now.limit - limit) >= 30) {
+        warnings.push('Было ' + now.limit + ', станет ' + limit + ' — большой шаг. Проверьте знак на месте.');
+      }
+      if (snap.anchor.cls <= 2 && limit < 50) { warnings.push('На магистрали знак ниже 50 бывает редко — проверьте.'); }
+      if (snap.anchor.cls >= 6 && limit > 60) { warnings.push('Во дворе и на жилой улице выше 60 не бывает.'); }
+      closeCard();
+      stageChecked(step, warnings);
+    }));
+    if (existing) { row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(existing)); closeCard(); })); }
+    row.appendChild(button('Отмена', 'ghost', closeCard));
   }
 
   function markArea(ll) {
@@ -2035,6 +2114,7 @@
       return;
     }
     if (edit.kind === 'geometry') { showRoadCard(edit); return; }
+    if (edit.kind === 'maxspeed') { placeLimit(edit.raw || edit.geom, edit); return; }
     if (edit.kind === 'area') { showAreaCard(edit); return; }
     if (edit.kind === 'point' || edit.kind === 'point_hide') { showOwnPoint(edit); return; }
     if (edit.kind === 'lanes' || edit.kind === 'turn_lanes' || edit.kind === 'u_turn') {
@@ -2184,6 +2264,7 @@
       return;
     }
     if (tool === 'box') { return; }
+    if (tool === 'maxspeed') { placeLimit(ll, null); return; }
     if (tool === 'lock') { markArea(ll); return; }
     if (tool.indexOf('point:') === 0) { placePoint(ll, parseInt(tool.slice(6), 10)); return; }
     if (ROUTE[tool]) { placeRoute(ll); return; }
@@ -2319,6 +2400,63 @@
     actions().appendChild(button('Закрыть', 'ghost', closeCard));
   }
 
+  // --- Предпросмотр «как у водителя» ---------------------------------------
+  //
+  // Между «сохранил» и «увидел у водителя» — воскресная сборка. Предпросмотр
+  // собирает видимый квартал с принятыми правками на сервере (~минута) и
+  // подменяет наши тайлы в этом квартале. Остальная карта — как в выпуске.
+
+  function markPreview(text) {
+    if (els.preview) { els.preview.textContent = text || 'Как у водителя'; }
+  }
+
+  function startPreview() {
+    if (!map) { return; }
+    if (previewToken) { stopPreview(); return; }
+    if (map.getZoom() < 15.3) { hint('Приблизьте карту до квартала — собирается только видимый кусок.'); return; }
+    if (pending.length && !window.confirm('В черновике есть несохранённое (' + pending.length +
+                                          ') — в предпросмотр попадёт только сохранённое. Собрать?')) { return; }
+    const b = map.getBounds();
+    markPreview('Собираю…');
+    post('/api/preview', { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() })
+      .then(function (answer) {
+        if (answer.error) { markPreview(''); hint('Предпросмотр: ' + answer.error); return; }
+        const token = answer.token;
+        hint('Собираю квартал с правками — около минуты. Можно продолжать работу.', true);
+        (function poll() {
+          get('/api/preview/' + token).then(function (state) {
+            if (!state || state.error) { markPreview(''); return; }
+            if (state.state === 'ready') { applyPreview(token, state); return; }
+            if (state.state === 'failed') {
+              markPreview('');
+              problem('Сборка не удалась: ' + (state.error || 'без объяснений'), map.getCenter().toArray(), null);
+              return;
+            }
+            markPreview(state.state === 'building' ? 'Собираю…' : 'Готовлю…');
+            setTimeout(poll, 3000);
+          });
+        })();
+      });
+  }
+
+  function applyPreview(token, state) {
+    const source = map.getSource('radar');
+    if (!source || !source.setTiles) { markPreview(''); return; }
+    previewToken = token;
+    source.setTiles([window.location.origin + base + '/preview/' + token + '/{z}/{x}/{y}.mvt']);
+    markPreview('Обычная карта');
+    hint('Квартал собран с вашими правками — так его увидит водитель после публикации. '
+         + 'Тайлов: ' + ((state.tiles || []).length) + '.', true);
+  }
+
+  function stopPreview() {
+    const source = map && map.getSource('radar');
+    if (source && source.setTiles && radarTiles) { source.setTiles(radarTiles); }
+    previewToken = null;
+    markPreview('');
+    hint('Обычная карта — как сейчас у водителей.');
+  }
+
   // --- Инструменты и клавиши ------------------------------------------------
 
   function hideMenus() {
@@ -2332,6 +2470,7 @@
     turn_lanes: 'Щелчок по подходу к перекрёстку — направления полос.',
     u_turn: 'Щелчок по дороге — разворот.',
     lock: 'Щелчок — разметить область: автоматика здесь перестанет двигать.',
+    maxspeed: 'Щелчок по дороге — ограничение скорости на этом участке.',
     turn_ban: 'Щелчок в центр перекрёстка — откуда и куда нельзя.',
     no_entry: 'Щелчок по улице у знака «въезд запрещён».',
     oneway: 'Щелчок по кварталу одностороннего движения.',
@@ -2388,7 +2527,7 @@
                  b: 'point:7', и: 'point:7', q: 'road:3', й: 'road:3', w: 'road:4', ц: 'road:4',
                  e: 'road:6', у: 'road:6', r: 'road:7', к: 'road:7', h: 'area:6', р: 'area:6',
                  i: 'area:9', ш: 'area:9', j: 'area:8', о: 'area:8', z: 'lock', я: 'lock',
-                 x: 'box', ч: 'box', '1': 'lanes', '2': 'turn_lanes', '3': 'u_turn' };
+                 x: 'box', ч: 'box', l: 'maxspeed', д: 'maxspeed', '1': 'lanes', '2': 'turn_lanes', '3': 'u_turn' };
 
   function onKey(e) {
     if (e.metaKey || e.ctrlKey) {
@@ -2458,7 +2597,7 @@
      ['A S D G F B', 'светофор, переход, стоп-линия, лежачий, разворот, шлагбаум'],
      ['Q W E R', 'нарисовать проспект, улицу, жилую, проезд'], ['1 2 3', 'полосы, направления, разворот'],
      ['J', 'контур перекрёстка'], ['H I', 'дом, островок'], ['Z', 'разметить область'],
-     ['X или Shift+потянуть', 'выделить рамкой'],
+     ['X или Shift+потянуть', 'выделить рамкой'], ['L', 'ограничение скорости'],
      ['Enter / Esc', 'закончить / отменить рисование'], ['Backspace / Delete', 'убрать вершину'],
      ['Ctrl+S', 'сохранить'], ['Ctrl+Z', 'отменить шаг'], ['] [', 'по очереди работы'],
      ['Y', 'день и ночь'], ['C', 'кандидаты нейросети'], ['\\', 'снимок в iD']].forEach(function (pair) {
@@ -2564,6 +2703,7 @@
   els.discard.addEventListener('click', discardAll);
   if (els.viewDay) { els.viewDay.addEventListener('click', toggleDay); }
   if (els.viewSat) { els.viewSat.addEventListener('click', openID); }
+  if (els.preview) { els.preview.addEventListener('click', startPreview); }
   [els.lyrCams, els.lyrMine].forEach(function (box) { if (box) { box.addEventListener('change', applyLayerToggles); } });
   if (els.lyrCand) { els.lyrCand.addEventListener('change', onCandToggle); }
   els.worksum.addEventListener('click', function () { setTab('work'); });

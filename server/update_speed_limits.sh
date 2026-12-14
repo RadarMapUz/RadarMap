@@ -29,5 +29,11 @@ fi
 
 mv "$DIR/uz-new.osm.pbf" "$PBF"
 echo "$(date -Is) выгрузка $((SIZE / 1024 / 1024)) МБ, считаем лимиты"
+# Ограничения, поставленные в конструкторе панели, — снимком принятых правок
+# (extract_speed_limits.py читает его из RADARMAP_LIMIT_EDITS). Не выгрузилось —
+# считаем без них: прошлый месяц не должен сорваться из-за панели.
+python3 /opt/radarmap/api/admin.py --export-limit-edits > /opt/radarmap/work/limit_edits.json.new \
+    && mv /opt/radarmap/work/limit_edits.json.new /opt/radarmap/work/limit_edits.json \
+    || echo "правки ограничений не выгружены — считаем без них"
 python3 /opt/radarmap/api/extract_speed_limits.py
 echo "$(date -Is) готово"

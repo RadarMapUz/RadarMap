@@ -117,7 +117,11 @@ CREATE TABLE IF NOT EXISTS route_checks(
 # запекание, и «панель завела новый вид раньше сборки» здесь невозможно —
 # в отличие от точек, где такое допускается намеренно.
 KINDS = {"lanes", "turn_lanes", "u_turn", "geometry", "point", "remove",
-         "lock", "name", "area", "point_hide"}
+         "lock", "name", "area", "point_hide", "maxspeed"}
+# Ограничение скорости едет не в тайлы, а в набор лимитов (extract_speed_limits.py
+# читает экспорт admin.py --export-limit-edits): лимит говорит голосом и считает
+# штраф, и живёт в своём подписанном наборе.
+LIMIT_KINDS = {"maxspeed"}
 
 # Правки маршрута (91). Едут не в тайлы, а в граф OSRM: сборка на маке
 # забирает их чтением (admin.py --export-route-patches) и накладывает на
@@ -133,7 +137,7 @@ KIND_NAMES = {"lanes": "Полосы", "turn_lanes": "Направления п�
               "point": "Обстановка", "remove": "Убрана дорога",
               "lock": "Размеченная область", "name": "Название",
               "area": "Местность", "turn_ban": "Запрет поворота",
-              "point_hide": "Скрыта точка",
+              "point_hide": "Скрыта точка", "maxspeed": "Ограничение скорости",
               "no_entry": "Кирпич", "oneway": "Одностороннее",
               "unbarrier": "Убран барьер"}
 
@@ -674,7 +678,26 @@ def export_accepted(conn):
     rows = conn.execute(
         "SELECT * FROM map_edits WHERE status IN (?, ?) ORDER BY id",
         (ACCEPTED, PUBLISHED)).fetchall()
-    return [row_to_dict(row) for row in rows if row["kind"] not in ROUTE_KINDS]
+    return [row_to_dict(row) for row in rows if row["kind"] not in ROUTE_KINDS | LIMIT_KINDS]
+
+
+def export_limit_edits(conn):
+    """Снимок правок ограничения скорости для ежемесячной сборки лимитов."""
+    rows = conn.execute(
+        "SELECT * FROM map_edits WHERE status IN (?, ?) AND kind = 'maxspeed' ORDER BY id",
+        (ACCEPTED, PUBLISHED)).fetchall()
+    return [row_to_dict(row) for row in rows]
+
+
+def limit_props_problem(kind, props):
+    """Что не так с правкой лимита; None — годна. Лимит говорит голосом и
+    считает штраф — число вне знаков, которые бывают на дорогах, не пропускаем."""
+    if kind not in LIMIT_KINDS:
+        return None
+    limit = (props or {}).get("limit")
+    if not isinstance(limit, int) or not (5 <= limit <= 130) or limit % 5:
+        return "ограничение — число от 5 до 130, кратное 5"
+    return None
 
 
 def export_route_patches(conn):

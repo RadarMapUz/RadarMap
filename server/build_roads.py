@@ -49,6 +49,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from collections import Counter, OrderedDict, defaultdict
 
 import search_names
@@ -2208,6 +2209,23 @@ def street_key(road):
             bool(flags & FLAG_LINK))
 
 
+# Поправленное правило ширины проезжей части (width_model.calibrated): ширина
+# не больше 2 × просвет до домов − 3 м, у жилой улицы класса 6 — не больше 5,5 м.
+# Выключатель одной строкой: False — ширина считается как раньше, по классу и
+# полосам. Консольный `--no-width-rule` делает то же на один прогон.
+WIDTH_RULE_ENABLED = True
+# id(дорога) → ширина по правилу, только у кусков, где правило даёт уже, чем
+# прежняя формула. Явный тег width и разметка полос модератором сюда не попадают.
+RULE_WIDTHS = {}
+# Индексы дорог, где полосы поставил модератор (lanes и lane_layout).
+HAND_LANE_INDEX = set()
+WIDTH_RULE_BLOCK_DEGREES = 0.1
+# Дом дальше этого от блока на просвет блока не влияет (45 м просвета + запас).
+WIDTH_RULE_HOUSE_MARGIN = 0.0007
+# Соседи для явной ширины и встречной ленты — в пределах 150 м.
+WIDTH_RULE_PIECE_MARGIN = 0.002
+
+
 def street_width(pieces, explicit_widths=None):
     """Одна ширина на улицу.
 
@@ -2222,7 +2240,10 @@ def street_width(pieces, explicit_widths=None):
     tagged = [p for p in pieces if p[1] & FLAG_LANES_TAGGED and lanes_of(p[1])]
     inferred = [p for p in pieces if p[1] & FLAG_LANES_INFERRED and lanes_of(p[1])]
     source = tagged or inferred or pieces
-    return max(road_width_meters(p[0], lanes_of(p[1])) for p in source)
+    # Поправка правила ширины (width_model.calibrated) — только у кусков, где
+    # она сработала; остальные идут по прежней формуле, поэтому улица по-прежнему
+    # берёт наибольшую ширину из своих кусков.
+    return max(RULE_WIDTHS.get(id(p)) or road_width_meters(p[0], lanes_of(p[1])) for p in source)
 
 
 SHORT_LINK_METERS = 150.0
@@ -2270,6 +2291,141 @@ def heal_gap_names(roads):
         else:
             out.append(road)
     return out, healed
+
+
+def _width_block(point):
+    step = WIDTH_RULE_BLOCK_DEGREES
+    return int(math.floor(point[0] / step)), int(math.floor(point[1] / step))
+
+
+def _blocks_around(box, margin, wanted):
+    """Блоки из wanted, которых касается рамка (x0, y0, x1, y1) с запасом margin."""
+    step = WIDTH_RULE_BLOCK_DEGREES
+    for gx in range(int(math.floor((box[0] - margin) / step)), int(math.floor((box[2] + margin) / step)) + 1):
+        for gy in range(int(math.floor((box[1] - margin) / step)), int(math.floor((box[3] + margin) / step)) + 1):
+            if (gx, gy) in wanted:
+                yield (gx, gy)
+
+
+def apply_width_rule(roads, explicit_widths, houses_path, work_dir, locked=(), road_meta=None, handles=64):
+    """Поправленное правило ширины: заполняет RULE_WIDTHS, возвращает {счётчики}.
+
+    Куски без тега ширины считаются по признакам из графа и домов
+    (width_model.features → width_for, без обученной модели) и попадают в
+    RULE_WIDTHS, только если правило даёт УЖЕ прежней формулы. Не трогаем: явный
+    тег width, нарисованное руками, мосты и тоннели (над ними дома — не просвет),
+    дороги, где полосы поставил модератор (`locked` — id(дорога)): человек видел
+    спутник, и потолок класса с просветом его не режут.
+
+    Память не растёт со страной: дороги и дома раскладываются по блокам 0.1°
+    (≈ 11 км), в памяти живёт один блок. Дома идут потоком в временные файлы
+    блоков (с запасом на просвет через границу), как stream_houses.
+    """
+    import width_model
+    RULE_WIDTHS.clear()
+    stats = {"evaluated": 0, "narrowed": 0, "houses": 0, "blocks": 0}
+    if not houses_path or not os.path.exists(houses_path):
+        return stats
+    meta = road_meta or {}
+    skip_flags = FLAG_HAND_DRAWN | FLAG_BRIDGE | FLAG_TUNNEL
+    by_block = defaultdict(list)
+    for index, road in enumerate(roads):
+        if (len(road[2]) < 2 or road[1] & skip_flags or id(road) in locked
+                or id(road) in explicit_widths):
+            continue
+        by_block[_width_block(_midpoint(road[2]))].append(index)
+    if not by_block:
+        return stats
+    wanted = set(by_block)
+
+    work = os.path.join(work_dir, "_width_rule")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, exist_ok=True)
+    open_files = OrderedDict()
+    seen = set()
+
+    def sink(key):
+        handle = open_files.get(key)
+        if handle is not None:
+            open_files.move_to_end(key)
+            return handle
+        while len(open_files) >= handles:
+            open_files.popitem(last=False)[1].close()
+        handle = open(os.path.join(work, "%d_%d.jsonl" % key), "a", encoding="utf-8")
+        open_files[key] = handle
+        seen.add(key)
+        return handle
+
+    try:
+        with open(houses_path, encoding="utf-8") as source:
+            for line in source:
+                line = line.lstrip("\x1e").strip()
+                if not line:
+                    continue
+                try:
+                    geometry = (json.loads(line).get("geometry") or {})
+                except ValueError:
+                    continue
+                kind = geometry.get("type")
+                polygons = ([geometry["coordinates"]] if kind == "Polygon"
+                            else geometry["coordinates"] if kind == "MultiPolygon" else [])
+                for polygon in polygons:
+                    ring = [(round(p[0], 6), round(p[1], 6)) for p in polygon[0]]
+                    if len(ring) < 4:
+                        continue
+                    xs = [p[0] for p in ring]
+                    ys = [p[1] for p in ring]
+                    row = json.dumps(ring, separators=(",", ":"))
+                    stats["houses"] += 1
+                    for key in _blocks_around((min(xs), min(ys), max(xs), max(ys)),
+                                              WIDTH_RULE_HOUSE_MARGIN, wanted):
+                        sink(key).write(row + "\n")
+    finally:
+        for handle in open_files.values():
+            handle.close()
+
+    # Куски-соседи для явной ширины и встречной ленты: по блокам, где есть работа.
+    margin = WIDTH_RULE_PIECE_MARGIN
+    ctx_blocks = defaultdict(list)
+    for index, road in enumerate(roads):
+        if len(road[2]) < 2:
+            continue
+        mid = _midpoint(road[2])
+        for key in _blocks_around((mid[0], mid[1], mid[0], mid[1]), margin, wanted):
+            ctx_blocks[key].append(index)
+
+    for key in sorted(wanted):
+        rings = []
+        path = os.path.join(work, "%d_%d.jsonl" % key)
+        if key in seen:
+            with open(path, encoding="utf-8") as handle:
+                rings = [[tuple(p) for p in json.loads(row)] for row in handle]
+        pieces = []
+        for index in ctx_blocks[key]:
+            road = roads[index]
+            code, flags, points = road[0], road[1], road[2]
+            pieces.append({"id": id(road), "code": code, "oneway": bool(flags & FLAG_ONEWAY),
+                           "lanes": lanes_of(flags), "name": road[3] if len(road) > 3 else "",
+                           "points": points, "bridge": bool(flags & FLAG_BRIDGE),
+                           "maxspeed": width_model.parse_maxspeed((meta.get(id(road)) or {}).get("maxspeed")),
+                           "width": explicit_widths.get(id(road))})
+        by_id = {piece["id"]: piece for piece in pieces}
+        clearance = width_model.Clearance(rings)
+        hood = width_model.Neighbourhood(pieces)
+        for index in by_block[key]:
+            road = roads[index]
+            piece = by_id[id(road)]
+            row = width_model.features(piece, clearance, hood)
+            value, _confidence = width_model.width_for(row)
+            stats["evaluated"] += 1
+            if value < row[width_model.FEATURES.index("rule_width")] - 0.01:
+                RULE_WIDTHS[id(road)] = value
+                stats["narrowed"] += 1
+        stats["blocks"] += 1
+        if key in seen:
+            os.remove(path)
+    shutil.rmtree(work, ignore_errors=True)
+    return stats
 
 
 def apply_lane_inference(roads, explicit_widths=None):
@@ -2736,6 +2892,7 @@ def _near_indexes(cells, spot):
 def reset_hand_state():
     del HAND_GAPS[:]
     HAND_META.clear()
+    HAND_LANE_INDEX.clear()
     del HAND_ARROWS[:]
     del HAND_ARROW_CLEAR[:]
     del RENAMES[:]
@@ -3093,6 +3250,7 @@ def apply_edits(roads, edits, meters=25.0):
                 # стоит и здесь. Опечатка модератора не должна залить квартал
                 # асфальтом.
                 lanes_by_index[index] = clamp_lanes(roads[index][0], props["lanes"])
+                HAND_LANE_INDEX.add(index)
             elif kind == "name":
                 names_by_index[index] = props["name"].strip()
             elif kind == "road_attrs":
@@ -3133,6 +3291,7 @@ def apply_edits(roads, edits, meters=25.0):
             else:
                 flags = with_lanes(flags, total) | FLAG_LANES_TAGGED
                 HAND_META[index] = meta
+                HAND_LANE_INDEX.add(index)
                 _hand_arrow_rows(points, fwd_turns, bwd_turns)
         if index in names_by_index:
             # Название — единственное, что человек знает лучше OSM всегда: он
@@ -10304,6 +10463,8 @@ def main():
     parser.add_argument("--lane-overlay", dest="lane_overlay", action="append", default=[],
                         help="доп. ряды полос из проверенных lanes.csv / lanes.json "
                              "(формат build_lane_overlay.py)")
+    parser.add_argument("--no-width-rule", dest="no_width_rule", action="store_true", default=False,
+                        help="не применять правило ширины по просвету между домами")
     parser.add_argument("--edits", dest="edits", default=None,
                         help="снимок правок панели (необязателен)")
     args = parser.parse_args()
@@ -10362,6 +10523,18 @@ def main():
     # Раскладка полос от руки — поверх разметки OSM, уже по итоговым дорогам.
     if HAND_META:
         road_meta = merge_hand_meta(roads, road_meta)
+    # Ширина полотна по просвету между домами — после правок модератора:
+    # дороги с его полосами правило не режет.
+    if WIDTH_RULE_ENABLED and not args.no_width_rule:
+        locked = {id(roads[i]) for i in HAND_LANE_INDEX if i < len(roads)}
+        began = time.monotonic()
+        width_stats = apply_width_rule(roads, explicit_widths, args.houses, args.tiles_dir,
+                                       locked=locked, road_meta=road_meta)
+        print(f"ширина по просвету между домами: проверено {width_stats['evaluated']} кусков, "
+              f"уже прежней формулы {width_stats['narrowed']}, домов {width_stats['houses']}, "
+              f"блоков {width_stats['blocks']}, {time.monotonic() - began:.1f} с")
+    else:
+        RULE_WIDTHS.clear()
     print(f"имена улиц восстановлены у кусков: {healed_names}")
     print(f"полосы угаданы по соседям: {inferred_count} кусков")
     # Сырьё дальше не нужно, и держать его — не мелочь.

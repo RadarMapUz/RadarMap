@@ -1015,5 +1015,37 @@ class StreetEditTests(unittest.TestCase):
         self.assertFalse(reason_of(edits)["applied"])
 
 
+class HandLaneIndexTests(unittest.TestCase):
+    """Какие дороги правило ширины обязано оставить модератору."""
+    def setUp(self):
+        build_roads.reset_hand_state()
+        self.east = road(6, [(41.300, 69.250), (41.300, 69.252)], "Улица")
+        self.line = [list(p) for p in self.east[2]]
+
+    def test_lanes_and_layout_edits_mark_the_road(self):
+        build_roads.report_start([])
+        build_roads.apply_edits([self.east], [edit("lanes", self.line, {"lanes": 2})])
+        self.assertEqual(build_roads.HAND_LANE_INDEX, {0})
+
+    def test_layout_marks_the_road(self):
+        props = {"fwd": [{"turns": "", "bus": False, "line_left": None}],
+                 "bwd": [{"turns": "", "bus": False, "line_left": None}]}
+        edits = [edit("lane_layout", self.line, props)]
+        build_roads.report_start(edits)
+        build_roads.apply_edits([self.east], edits)
+        self.assertEqual(build_roads.HAND_LANE_INDEX, {0})
+
+    def test_class_edit_alone_does_not_lock_the_width(self):
+        edits = [edit("road_attrs", self.line, {"cls": 5})]
+        build_roads.report_start(edits)
+        build_roads.apply_edits([self.east], edits)
+        self.assertEqual(build_roads.HAND_LANE_INDEX, set())
+
+    def test_reset_clears_it(self):
+        build_roads.HAND_LANE_INDEX.add(3)
+        build_roads.reset_hand_state()
+        self.assertEqual(build_roads.HAND_LANE_INDEX, set())
+
+
 if __name__ == "__main__":
     unittest.main()

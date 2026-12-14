@@ -42,7 +42,9 @@ Stdlib-only (sqlite3 + http.server), слушает 127.0.0.1:8093. Вход п�
     python3 admin.py --people             # кто может войти
 """
 import html
+import base64
 import json
+import re
 import math
 import os
 import sqlite3
@@ -1125,95 +1127,127 @@ def mvt_stamp():
     return newest
 
 
-def render_editor_gl():
-    """Панель на MapLibre — рядом с рабочей, за флагом.
+def render_editor_ml(drafts):
+    """Конструктор на MapLibre — на той же карте, что у водителя.
 
-    Переход на векторный стек делается ПАРАЛЛЕЛЬНО, а не заменой: конструктор
-    — единственный инструмент разметки, и если он неделю ведёт себя странно,
-    встаёт вся работа по картам. Обе панели работают одновременно, картинки
-    сравниваются на одних и тех же местах, откат — это адрес.
-
-    Чужих источников на странице нет вовсе: библиотека лежит своим файлом,
-    тайлы свои, спутника пока нет. Ровно поэтому CSP здесь строже, чем у
-    рабочей панели, а не мягче.
-    """
-    logout_url = u("/logout")
-    # Метка сборки в адресе тайла. Без неё браузер модератора показывает
-    # вчерашнюю карту после публикации и не спрашивает сервер: адрес тот же,
-    # значит можно взять из кэша. Понять это со стороны нельзя вовсе.
-    stamp = mvt_stamp()
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Конструктор на MapLibre</title>
-<link rel="stylesheet" href="{static_url("vendor/maplibre-gl.css")}">
-<style>
- html,body{{margin:0;height:100%;background:#0e1013;color:#e8e8e8;
-   font:14px/1.4 -apple-system,Segoe UI,Roboto,sans-serif}}
- #map{{position:absolute;inset:0}}
- .bar{{position:absolute;left:12px;top:12px;z-index:5;display:flex;gap:8px;
-   align-items:center;background:#161a20cc;border:1px solid #2a2f38;
-   border-radius:10px;padding:8px 12px;backdrop-filter:blur(6px)}}
- .bar a{{color:#8ab4f8;text-decoration:none}}
- .bar b{{font-weight:600}}
- .note{{position:absolute;right:12px;bottom:12px;z-index:5;max-width:360px;
-   background:#161a20cc;border:1px solid #2a2f38;border-radius:10px;
-   padding:10px 12px;color:#9aa3af}}
- #count{{color:#9aa3af}}
- #find{{background:#0e1013;border:1px solid #2a2f38;border-radius:8px;
-   color:#e8e8e8;padding:6px 10px;width:190px;font:inherit}}
- .found{{position:absolute;left:12px;top:56px;z-index:6;min-width:260px;
-   background:#161a20f2;border:1px solid #2a2f38;border-radius:10px;
-   overflow:hidden}}
- .found button{{display:block;width:100%;text-align:left;background:none;
-   border:0;color:#e8e8e8;padding:8px 12px;font:inherit;cursor:pointer}}
- .found button:hover{{background:#1f2530}}
-</style></head><body>
-<div id="map" data-stamp="{stamp}"></div>
-<div class="bar">
-  <b>MapLibre</b>
-  <input id="find" type="search" placeholder="улица и дом" autocomplete="off">
-  <span id="count">каркас</span>
-  <a id="same" href="{u("/editor")}">та же точка в рабочей</a>
-  <a href="{logout_url}">выйти</a>
-</div>
-<div id="found" class="found" hidden></div>
-<div class="note">
-<b>Q W E R</b> — рисовать дорогу · <b>H</b> — обвести дом ·
-<b>1</b> — полосы · <b>A</b> светофор, <b>S</b> переход, <b>D</b> стоп-линия,
-<b>F</b> разворот, <b>G</b> лежачий.<br>
-<b>Enter</b> закончить · <b>Esc</b> отменить · <b>Backspace</b> убрать вершину.
-Вершину можно тянуть — узел поедет со всеми улицами.</div>
-<script src="{static_url("vendor/maplibre-gl.js")}"></script>
-<script src="{static_url("editor_gl.js")}"></script>
-</body></html>"""
-
-
-def render_editor(api_key, drafts):
-    """Страница конструктора.
-
-    Тот же стек и та же форма, что у /map: своя полная страница вместо page(),
-    потому что карта обязана занять экран целиком, а не жить внутри <main> с
-    полями. Там уже стоит карта со спутником, ключ, послабленная ровно на одной
-    странице CSP и свой скрипт файлом без сборки. Второй стек ради второй карты
-    означал бы две подложки, два способа авторизации и две вещи, которые
-    ломаются порознь.
+    Подложка — стиль приложения (make_style.py --app) и тайлы текущего
+    выпуска: что видно здесь, то увидит телефон. Прежний конструктор рисовал
+    сеть своим холстом поверх пустой карты Яндекса и на каждый сдвиг качал
+    2 МБ дорог и местности — это и был «лаг» (замер 14.12: 3 с на кадр).
+    Теперь карту рисует видеокарта из тех же тайлов, а сервер отвечает только
+    за правки и магнит.
     """
     header, two = nav("/editor")
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Конструктор · RadarMap</title><style>{CSS}
+<title>Конструктор · RadarMap</title>
+<link rel="stylesheet" href="{static_url("vendor/maplibre-gl.css")}">
+<style>{CSS}
 body{{overflow:hidden}}
-#map{{position:absolute;inset:var(--hdr) 0 0 0;background:#0e1013}}
-/* Земля своей карты.
-   Красить контейнер бесполезно: ymaps кладёт поверх свою панель со СВОЕЙ
-   светлой картинкой-фоном (тот самый «в клеточку»), и наша ночная схема
-   выходила чёрным по белому. Гасим картинку и задаём цвет там, где он
-   действительно виден. Селектор по куску класса, а не по версии: версия
-   библиотеки в имени класса и меняется вместе с ней. */
-#map ymaps[class*="i-ua_js"], #map ymaps[class$="ground-pane"]
-{{background-image:none;background-color:#0e1013}}
-.tools{{position:absolute;top:calc(var(--hdr) + 12px);left:12px;z-index:4;display:flex;gap:8px;
+#map{{position:absolute;inset:var(--hdr) 0 0 0;background:#e9ebee}}
+{editor_panel_css()}
+.views a.view{{text-align:center;text-decoration:none}}
+/* Своя правка поверх карты: ручка, за которую её берут. */
+.handle{{width:14px;height:14px;border-radius:50%;border:2px solid #fff;
+background:#ffb020;box-shadow:0 0 0 1px #0006;cursor:grab}}
+.handle.node{{background:#9b7bff}}
+.handle.mid{{width:10px;height:10px;opacity:.6;background:#8a8f98}}
+.handle.move{{background:#3cdcff;width:16px;height:16px}}
+.handle.pin{{background:#ff4d4f;width:16px;height:16px}}
+.handle.on{{box-shadow:0 0 0 3px #3cdcff}}
+.maplibregl-popup-content{{background:#12161d;color:#e7e9ee;border:1px solid #2b3038;
+border-radius:10px;font-size:13px}}
+.maplibregl-popup-tip{{display:none}}
+.maplibregl-ctrl-attrib{{font-size:10px}}
+</style></head>
+<body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
+<div id="map"></div>
+<div class="tools" data-base="{esc(u(''))}" data-drafts="{drafts}">
+  <input id="find" class="find" placeholder="Место, «41.31, 69.28» или «#12»"
+         autocomplete="off" enterkeyhint="search">
+  <div class="found" id="found" hidden></div>
+  <div class="views">
+    <button id="viewday" class="view day" title="Дневная и ночная карта (Y)">Ночь</button>
+    <button id="viewsat" class="view" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
+    <a id="viewold" class="view" href="{esc(u("/editor/old"))}" title="Прежний конструктор на Яндексе — на время перехода">Старый</a>
+  </div>
+{editor_palette(drafts)}
+</div>
+<aside class="card" id="card" hidden></aside>
+<div class="toast" id="toast"></div>
+<script src="{static_url("vendor/maplibre-gl.js")}"></script>
+<script src="{static_url("editor_gl.js")}"></script>
+</body></html>"""
+
+
+# Стиль карты конструктора — ТОТ ЖЕ шаблон, что вшит в приложение
+# (server/omt/make_style.py --app → RadarMap/Resources/MapStyle). Ищем его
+# рядом с панелью (выкладка кладёт копию в static/style) и в репо.
+WEBROOT = os.environ.get("RADARMAP_WEBROOT", os.path.dirname(CAMERAS_PATH))
+STYLE_DIRS = [d for d in (
+    os.environ.get("RADARMAP_STYLE_DIR", ""),
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "style"),
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "RadarMap",
+                 "Resources", "MapStyle")) if d]
+_RELEASE = {"mtime": None, "version": None}
+
+
+def tiles_base():
+    """Где лежат тайлы, глифы и спрайт: каталог сайта над панелью
+    (/radarmap/admin → /radarmap). Путь без хоста — браузер дополнит своим, и
+    политика страницы остаётся «только свой источник». RADARMAP_TILES_BASE —
+    для разработки на маке, где выпуска рядом нет."""
+    override = os.environ.get("RADARMAP_TILES_BASE", "").rstrip("/")
+    if override:
+        return override
+    return BASE.rsplit("/", 1)[0] if BASE else ""
+
+
+def tile_release():
+    """Номер текущего выпуска тайлов из tiles_root.json. Подпись здесь не
+    проверяем: стиль только показывает карту и ничего не применяет молча."""
+    path = os.path.join(WEBROOT, "tiles_root.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return None
+    if _RELEASE["mtime"] != mtime:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                envelope = json.load(handle)
+            payload = json.loads(base64.b64decode(envelope["payload"]))
+            _RELEASE.update(mtime=mtime, version=int(payload["version"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    return _RELEASE["version"]
+
+
+def editor_style(theme):
+    """Стиль карты для конструктора, готовый к загрузке, или None."""
+    theme = "dark" if theme == "dark" else "light"
+    version = tile_release()
+    base = tiles_base()
+    for folder in STYLE_DIRS:
+        path = os.path.join(folder, f"map_style_{theme}.json")
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        if version is None and "{{TILESET}}" in text:
+            return None
+        text = text.replace("{{BASE}}", base).replace("{{TILESET}}", str(version))
+        try:
+            return json.loads(text)
+        except ValueError:
+            return None
+    return None
+
+
+def editor_panel_css():
+    """Палитра, карточка и полоска отмены — одни у обоих конструкторов."""
+    return f""".tools{{position:absolute;top:calc(var(--hdr) + 12px);left:12px;z-index:4;display:flex;gap:8px;
 flex-direction:column;width:260px;max-height:calc(100vh - var(--hdr) - 36px);overflow:auto}}
 .tool{{display:flex;align-items:center;gap:10px;padding:7px 10px;
 border-radius:10px;border:1px solid #2b3038;background:#12161df2;color:#8ea0bb;
@@ -1321,19 +1355,14 @@ font-size:12px;cursor:pointer;line-height:1.35}}
   .toast{{left:8px;right:8px;bottom:auto;top:60px;transform:none;
           justify-content:space-between}}
 }}
-</style></head>
-<body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
-<div id="map"></div>
-<div class="tools" data-base="{esc(u(''))}" data-drafts="{drafts}">
-  <input id="find" class="find" placeholder="Место, «41.31, 69.28» или «#12»"
-         autocomplete="off" enterkeyhint="search">
-  <div class="found" id="found" hidden></div>
-  <div class="views">
-    <button id="viewschema" class="view on">Своя карта</button>
-    <button id="viewsat" class="view" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
-    <button id="viewday" class="view day" title="Дневная и ночная схема (Y)">День</button>
-  </div>
-  <div class="toolrow">
+"""
+
+
+def editor_palette(drafts):
+    """Плитки инструментов, подсказка и очередь работы — общие у обоих
+    конструкторов: модератор переходит между ними и не должен искать
+    знакомую плитку заново."""
+    return f"""  <div class="toolrow">
     {tool_button(SELECT_ICON, "Выбрать", "V", 'data-kind="select"', " on")}
     {tool_button(PROP_ICONS["lanes"], "Полосы", "1", 'data-kind="lanes"')}
     {tool_button(PROP_ICONS["turn_lanes"], "Направления", "2",
@@ -1410,7 +1439,48 @@ font-size:12px;cursor:pointer;line-height:1.35}}
     <summary id="worksum">Здесь работать</summary>
     <div class="todo" id="todo"></div>
   </details>
-</div>
+"""
+
+
+def render_editor(api_key, drafts):
+    """Страница конструктора.
+
+    Тот же стек и та же форма, что у /map: своя полная страница вместо page(),
+    потому что карта обязана занять экран целиком, а не жить внутри <main> с
+    полями. Там уже стоит карта со спутником, ключ, послабленная ровно на одной
+    странице CSP и свой скрипт файлом без сборки. Второй стек ради второй карты
+    означал бы две подложки, два способа авторизации и две вещи, которые
+    ломаются порознь.
+    """
+    header, two = nav("/editor")
+    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Конструктор · RadarMap</title><style>{CSS}
+body{{overflow:hidden}}
+#map{{position:absolute;inset:var(--hdr) 0 0 0;background:#0e1013}}
+/* Земля своей карты.
+   Красить контейнер бесполезно: ymaps кладёт поверх свою панель со СВОЕЙ
+   светлой картинкой-фоном (тот самый «в клеточку»), и наша ночная схема
+   выходила чёрным по белому. Гасим картинку и задаём цвет там, где он
+   действительно виден. Селектор по куску класса, а не по версии: версия
+   библиотеки в имени класса и меняется вместе с ней. */
+#map ymaps[class*="i-ua_js"], #map ymaps[class$="ground-pane"]
+{{background-image:none;background-color:#0e1013}}
+{editor_panel_css()}
+</style></head>
+<body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
+<div id="map"></div>
+<div class="tools" data-base="{esc(u(''))}" data-drafts="{drafts}">
+  <input id="find" class="find" placeholder="Место, «41.31, 69.28» или «#12»"
+         autocomplete="off" enterkeyhint="search">
+  <div class="found" id="found" hidden></div>
+  <div class="views">
+    <button id="viewschema" class="view on">Своя карта</button>
+    <button id="viewsat" class="view" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
+    <button id="viewday" class="view day" title="Дневная и ночная схема (Y)">День</button>
+  </div>
+{editor_palette(drafts)}</div>
 <aside class="card" id="card" hidden></aside>
 <div class="toast" id="toast"></div>
 <script src="https://api-maps.yandex.ru/2.1/?apikey={esc(api_key)}&lang=ru_RU"></script>
@@ -1671,9 +1741,19 @@ class Handler(BaseHTTPRequestHandler):
     CSP_GL = ("default-src 'none'; form-action 'self'; frame-ancestors 'none'; "
               "script-src 'self'; worker-src blob:; child-src blob:; "
               "style-src 'self' 'unsafe-inline'; "
-              f"img-src 'self' data: blob: {SATELLITE}; "
-              f"connect-src 'self' {SATELLITE}; "
+              "img-src 'self' data: blob:; "
+              "connect-src 'self'; "
               "font-src 'self'")
+
+    @classmethod
+    def csp_gl(cls):
+        """Политика конструктора. Тайлы с другого хоста — только при
+        разработке (RADARMAP_TILES_BASE), и тогда этот хост добавляется явно."""
+        origin = re.match(r"https?://[^/]+", tiles_base() or "")
+        if not origin:
+            return cls.CSP_GL
+        return (cls.CSP_GL.replace("img-src 'self'", f"img-src 'self' {origin.group(0)}")
+                .replace("connect-src 'self'", f"connect-src 'self' {origin.group(0)}"))
     CSP_MAP = ("default-src 'none'; form-action 'self'; frame-ancestors 'none'; "
                # yastatic.net обязателен: api-maps.yandex.ru — только загрузчик,
                # сам код карты лежит там. Без него страница открывается, а карта
@@ -1875,7 +1955,11 @@ class Handler(BaseHTTPRequestHandler):
                 query = parse_qs(urlparse(self.path).query).get("q", [""])[0]
                 return self._json({"found": search_cameras(query)})
             if path == "/editor":
+                return self.editor_ml_page(conn)
+            if path == "/editor/old":
                 return self.editor_page(conn)
+            if path == "/api/style":
+                return self.style_json()
             if path == "/api/edits":
                 return self.edits_json(conn)
             if path == "/api/areas":
@@ -1916,9 +2000,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.mvt_tile(path)
             if path.startswith("/glyphs/"):
                 return self.glyph_range(path)
-            # Второй конструктор на MapLibre снят (14.12): тайлов MVT на сервере
-            # нет, пути без префикса панели — он показывал тёмный пустой фон.
-            # Код лежит до сборки тайлов; ссылки ведут в рабочий конструктор.
+            # Конструктор на MapLibre теперь основной и живёт на /editor.
             if path == "/editor-gl":
                 return self._redirect(u("/editor"))
             # Старые адреса ведут на карту: два способа делать одно и то же —
@@ -2429,6 +2511,18 @@ class Handler(BaseHTTPRequestHandler):
         conn.commit()
 
     # --- Конструктор карты
+
+    def editor_ml_page(self, conn):
+        drafts = conn.execute("SELECT COUNT(*) n FROM map_edits WHERE status = ?",
+                              (map_edits.DRAFT,)).fetchone()["n"]
+        self._send(200, render_editor_ml(drafts), csp=self.csp_gl())
+
+    def style_json(self):
+        theme = parse_qs(urlparse(self.path).query).get("theme", ["light"])[0]
+        style = editor_style(theme)
+        if style is None:
+            return self._json({"error": "нет стиля или выпуска тайлов на сервере"}, 503)
+        self._json(style)
 
     def editor_page(self, conn):
         api_key = admin_auth.read_config().get("yandex_key", "")

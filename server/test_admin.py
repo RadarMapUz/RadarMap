@@ -1012,7 +1012,7 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(code, 200)
         text = body.decode()
         self.assertIn("Конструктор", text)
-        self.assertNotIn("editor_gl.js", text)
+        self.assertIn("editor_gl.js", text)
 
     def test_gl_page_needs_a_session(self):
         code, _body, _headers = _get_full(self.port, "/editor-gl", cookie="")
@@ -1215,9 +1215,73 @@ class PaletteTests(AdminTest):
             self.assertIn(f'<span class="key">{key}</span>', body)
 
     def test_opens_on_our_own_map(self):
-        body = self.page()
-        self.assertIn('id="viewschema" class="view on"', body)
-        self.assertIn('id="viewsat" class="view"', body)
+        """Конструктор — на MapLibre и карте приложения, без Яндекса (14.12).
+        Прежний живёт на /editor/old на время перехода."""
+        code, body, headers = _get_full(self.port, "/editor")
+        self.assertEqual(code, 200)
+        text = body.decode()
+        self.assertIn("maplibre-gl.js", text)
+        self.assertIn("editor_gl.js", text)
+        self.assertNotIn("api-maps.yandex", text)
+        self.assertIn('id="viewsat"', text)
+        csp = headers.get("Content-Security-Policy", "")
+        self.assertIn("connect-src 'self'", csp)
+        self.assertIn("worker-src blob:", csp)
+        self.assertNotIn("yandex", csp)
+        old = self.page_old()
+        self.assertIn('id="viewschema" class="view on"', old)
+
+    def page_old(self):
+        conf = admin_auth.read_config(self.conf.name)
+        conf["yandex_key"] = "test-key"
+        with open(self.conf.name, "w", encoding="utf-8") as handle:
+            handle.writelines(f"{k}={v}\n" for k, v in conf.items())
+        try:
+            code, body = _get(self.port, "/editor/old")
+        finally:
+            conf.pop("yandex_key", None)
+            with open(self.conf.name, "w", encoding="utf-8") as handle:
+                handle.writelines(f"{k}={v}\n" for k, v in conf.items())
+        self.assertEqual(code, 200)
+        return body
+
+    def test_style_is_the_app_style_on_the_current_release(self):
+        """Стиль карты конструктора — шаблон приложения с номером выпуска из
+        tiles_root.json и путями сайта над панелью."""
+        import base64
+        folder = tempfile.mkdtemp()
+        with open(os.path.join(folder, "map_style_light.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 8, "sources": {"radar": {"type": "vector",
+                       "tiles": ["{{BASE}}/v/{{TILESET}}/mvt/{z}/{x}/{y}.mvt"]}},
+                       "glyphs": "{{BASE}}/glyphs/{fontstack}/{range}.pbf", "layers": []}, handle)
+        payload = base64.b64encode(json.dumps({"version": 77}).encode()).decode()
+        with open(os.path.join(folder, "tiles_root.json"), "w", encoding="utf-8") as handle:
+            json.dump({"payload": payload, "sig": "x"}, handle)
+        saved = (admin.STYLE_DIRS, admin.WEBROOT, admin.BASE, dict(admin._RELEASE))
+        admin.STYLE_DIRS, admin.WEBROOT, admin.BASE = [folder], folder, "/radarmap/admin"
+        admin._RELEASE.update(mtime=None, version=None)
+        try:
+            style = admin.editor_style("light")
+            self.assertEqual(style["sources"]["radar"]["tiles"],
+                             ["/radarmap/v/77/mvt/{z}/{x}/{y}.mvt"])
+            self.assertEqual(style["glyphs"], "/radarmap/glyphs/{fontstack}/{range}.pbf")
+            os.remove(os.path.join(folder, "tiles_root.json"))
+            self.assertIsNone(admin.editor_style("light"), "без выпуска тайлов стиля нет")
+        finally:
+            admin.STYLE_DIRS, admin.WEBROOT, admin.BASE = saved[0], saved[1], saved[2]
+            admin._RELEASE.clear()
+            admin._RELEASE.update(saved[3])
+
+    def test_style_endpoint_says_when_there_is_no_release(self):
+        saved = admin.WEBROOT
+        admin.WEBROOT = tempfile.mkdtemp()
+        admin._RELEASE.update(mtime=None, version=None)
+        try:
+            code, body = _get(self.port, "/api/style?theme=dark")
+        finally:
+            admin.WEBROOT = saved
+        self.assertEqual(code, 503)
+        self.assertIn("выпуска", body)
 
     def test_palette_has_no_leftover_word_lists(self):
         # Старые подписи вида «Q · Проспект» означали бы, что где-то осталась

@@ -98,4 +98,48 @@ final class AlongRouteDetailTests: XCTestCase {
         XCTAssertTrue(AlongRouteDetail.needsRewrite(anchor, nil))
         XCTAssertFalse(AlongRouteDetail.needsRewrite(nil, nil))
     }
+
+    // MARK: - Скорость и цель
+
+    /// Гаснут выше 65, возвращаются ниже 55: на 60 км/ч не мигают.
+    func testLabelsFollowSpeedWithHysteresis() {
+        XCTAssertTrue(AlongRouteDetail.labelsShown(speedKmh: 50, was: true))
+        XCTAssertTrue(AlongRouteDetail.labelsShown(speedKmh: 60, was: true), "60 — ещё видны")
+        XCTAssertFalse(AlongRouteDetail.labelsShown(speedKmh: 70, was: true))
+        XCTAssertFalse(AlongRouteDetail.labelsShown(speedKmh: 60, was: false), "с трассы на 60 — ещё нет")
+        XCTAssertTrue(AlongRouteDetail.labelsShown(speedKmh: 50, was: false))
+        XCTAssertFalse(AlongRouteDetail.labelsShown(speedKmh: -1, was: false), "скорость неизвестна — как было")
+        XCTAssertTrue(AlongRouteDetail.labelsShown(speedKmh: -1, was: true))
+    }
+
+    func testLastKilometre() {
+        XCTAssertTrue(AlongRouteDetail.nearDestination(900))
+        XCTAssertFalse(AlongRouteDetail.nearDestination(1_500))
+        XCTAssertFalse(AlongRouteDetail.nearDestination(nil))
+    }
+
+    func testHouseNumberFromAddress() {
+        XCTAssertEqual(AlongRouteDetail.houseNumber(inAddress: "улица Беруни, 30а"), "30а")
+        XCTAssertEqual(AlongRouteDetail.houseNumber(inAddress: "Юнусабад, 4-квартал, 12/3"), "12/3")
+        XCTAssertNil(AlongRouteDetail.houseNumber(inAddress: "Чорсу базар"))
+        XCTAssertNil(AlongRouteDetail.houseNumber(inAddress: "Метро, Беруни"))
+        XCTAssertNil(AlongRouteDetail.houseNumber(inAddress: "улица, 998909661110"), "телефон — не номер")
+    }
+
+    private func square(_ centre: CLLocationCoordinate2D, _ half: Double) -> [CLLocationCoordinate2D] {
+        let n = at(0, half, from: centre), s = at(180, half, from: centre)
+        let ne = at(90, half, from: n), nw = at(270, half, from: n)
+        let se = at(90, half, from: s), sw = at(270, half, from: s)
+        return [nw, ne, se, sw, nw]
+    }
+
+    /// Точка в доме — этот дом; на тротуаре у подъезда — ближайший; в поле — никакой.
+    func testDestinationBuilding() {
+        let home = square(start, 15)
+        let neighbour = square(at(90, 60), 15)
+        XCTAssertEqual(AlongRouteDetail.building(at: start, among: [neighbour, home], within: 35), 1)
+        let porch = at(180, 25)
+        XCTAssertEqual(AlongRouteDetail.building(at: porch, among: [neighbour, home], within: 35), 1)
+        XCTAssertNil(AlongRouteDetail.building(at: at(180, 200), among: [neighbour, home], within: 35))
+    }
 }

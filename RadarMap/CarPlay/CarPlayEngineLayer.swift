@@ -279,6 +279,8 @@ struct CarPlayEngineLayer: View {
             panTotal: model.panTotal,
             // Флаг цели (с 29.H и в машине): у цели — с ореолом и пунктиром.
             destination: detail.destination,
+            destinationName: env.route.isActive ? env.route.destinationName : nil,
+            speedKmh: env.location.speedKmh,
             // Перекрытия и ремонт (12б.5) — в машине тоже: о ремонте говорит
             // голос, и значок должен стоять там, где о нём сказали.
             roadEvents: env.mobile.roadEvents,

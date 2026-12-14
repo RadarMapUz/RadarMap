@@ -208,6 +208,10 @@ struct EngineMapView: UIViewRepresentable {
     var panTotal: CGSize = .zero
     /// Флаг цели маршрута и точка долгого тапа (бар действий открыт).
     var destination: CLLocationCoordinate2D?
+    /// Адрес цели — номер дома для плашки над зданием цели (EngineDestinationBuilding).
+    var destinationName: String? = nil
+    /// Скорость, км/ч (−1 — неизвестна): номера вдоль пути — в городском темпе.
+    var speedKmh: Double = -1
     var pressedPoint: CLLocationCoordinate2D?
     /// Перекрытия и ремонт (12б.5): точка и вид — «radar-closure»/«radar-roadwork».
     var roadEvents: [RoadEvent] = []
@@ -1056,6 +1060,7 @@ struct EngineMapView: UIViewRepresentable {
             EngineLaneArrowsOrder.raise(in: style)
             stopDetail.styleLoaded(style)
             alongRoute.styleLoaded(style)
+            destinationBuilding.styleLoaded(style)
             maneuverArrow.styleLoaded()
             signalAhead.styleLoaded()
             hiddenLayers = nil
@@ -1808,6 +1813,9 @@ struct EngineMapView: UIViewRepresentable {
         /// Значки заведений стоя (29.D): порядок слоёв и круг у машины.
         private let stopDetail = EngineStopDetail()
         private let alongRoute = EngineAlongRoute()
+        private let destinationBuilding = EngineDestinationBuilding()
+        /// Номера вдоль пути по скорости (AlongRouteDetail.labelsShown, гистерезис).
+        private var alongLabels = true
         /// Слои горячего телефона показаны (nil — после загрузки стиля).
         private var hotShown: Bool?
         /// Плоские дома показаны (nil — после загрузки стиля).
@@ -1818,9 +1826,23 @@ struct EngineMapView: UIViewRepresentable {
         /// главный кандидат CPU в CarPlay по аудиту энергии.
         private var modernDrivingLayerIDs: [String]?
 
-        /// Номера домов и заведения вдоль пути — в поездке новой карты.
+        /// Номера домов и заведения вдоль пути — в поездке новой карты, в
+        /// городском темпе; в последний километр до цели — на любой скорости.
         private func alongRouteShown(_ model: EngineMapView) -> Bool {
             model.driving && modernLoaded
+                && (alongLabels || AlongRouteDetail.nearDestination(destinationMeters(model)))
+        }
+
+        /// Цель: флаг, а без флага — конец линии маршрута.
+        private func destinationTarget(_ model: EngineMapView) -> CLLocationCoordinate2D? {
+            model.destination ?? (model.route.count >= 2 ? model.route.last : nil)
+        }
+
+        /// Сколько до цели по прямой — для «последнего километра».
+        private func destinationMeters(_ model: EngineMapView) -> Double? {
+            destinationTarget(model).map {
+                GeoMath.fastDistance(model.coordinate.latitude, model.coordinate.longitude, $0.latitude, $0.longitude)
+            }
         }
 
         private func drivingLayerIDs(_ style: MLNStyle) -> [String] {
@@ -1838,6 +1860,7 @@ struct EngineMapView: UIViewRepresentable {
             // домов, заправки, парковки. Своих значков парковок у цели нет —
             // значки тайлов остаются (MapDetailLayers.shown).
             let parkingsKnown = model.detailMarks.contains { $0.kind == .parking }
+            alongLabels = AlongRouteDetail.labelsShown(speedKmh: model.speedKmh, was: alongLabels)
             // Входы решения не менялись — множества не пересчитываются: это
             // зовётся на каждом фиксе, а меняется на смене решения.
             let key = LayerKey(detail: model.detail, parkingsKnown: parkingsKnown, driving: model.driving,
@@ -1861,6 +1884,10 @@ struct EngineMapView: UIViewRepresentable {
                               progress: model.routeProgress, coordinate: model.coordinate,
                               course: model.cameraCourseDegrees ?? model.courseDegrees,
                               daylight: model.daylight, busy: Set(stopRows), in: style)
+            destinationBuilding.update(destination: destinationTarget(model),
+                                       active: model.driving && modernLoaded
+                                           && AlongRouteDetail.nearDestination(destinationMeters(model)),
+                                       address: model.destinationName, daylight: model.daylight, in: view)
             if model.carScale != nil {
                 carDetail.prioritize(street: model.detail.denseLabels ? model.maneuverStreet : nil, in: style)
             }

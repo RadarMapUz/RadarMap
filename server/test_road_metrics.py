@@ -319,5 +319,104 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(rm.compare({"medians_on_asphalt": 12.6}, {"medians_on_asphalt": 4.8}), [])
 
 
+class WidthErrorTests(unittest.TestCase):
+    def test_median_p90_and_bias(self):
+        pairs = [(8, 7), (9, 7), (7, 7), (12, 7), (7, 8)]
+        errors = rm.width_errors(pairs)
+        self.assertEqual(errors["n"], 5)
+        self.assertEqual(errors["median"], 1.0)
+        self.assertEqual(errors["p90"], 5.0)
+        self.assertEqual(errors["bias"], 1.0)
+
+    def test_empty_is_none_not_zero(self):
+        self.assertIsNone(rm.width_errors([])["median"])
+        self.assertIsNone(rm.width_errors([(0, 7)])["median"])
+
+
+class RibbonTests(unittest.TestCase):
+    def test_ribbon_covers_half_width_each_side_only(self):
+        line = [m(-50, 0), m(50, 0)]
+        cover = rm.PolygonIndex(rm.ribbon_rings(line, 8.0))
+        self.assertTrue(cover.covers(m(0, 3.5)))
+        self.assertTrue(cover.covers(m(0, -3.5)))
+        self.assertFalse(cover.covers(m(0, 4.5)))
+
+    def test_cross_section_recovers_width(self):
+        line = [m(-50, 0), m(50, 0)]
+        cover = rm.PolygonIndex(rm.ribbon_rings(line, 8.0))
+        self.assertAlmostEqual(rm.measured_width(line, cover), 8.0, delta=1.0)
+
+    def test_cross_section_stops_at_covered_median(self):
+        asphalt = rm.PolygonIndex([square(-50, -8, 50, 8)])
+        median = rm.PolygonIndex([square(-50, -1, 50, 1)])
+        visible = rm.Uncovered(asphalt, median)
+        self.assertIsNone(rm.cross_section_width(m(0, 0), 0.0, visible))
+        self.assertAlmostEqual(rm.cross_section_width(m(0, 4), math.pi / 2, visible), 7.0, delta=1.0)
+
+    def test_point_off_cover_is_none(self):
+        cover = rm.PolygonIndex([square(-5, -5, 5, 5)])
+        self.assertIsNone(rm.cross_section_width(m(20, 0), 0.0, cover))
+
+    def test_reference_pairs_and_metrics_gate_on_size(self):
+        line = [m(-50, 0), m(50, 0)]
+        cover = rm.PolygonIndex(rm.ribbon_rings(line, 10.0))
+        pairs = rm.reference_width_pairs([(line, 7.0)], cover)
+        self.assertEqual(len(pairs), 1)
+        self.assertAlmostEqual(pairs[0][0], 10.0, delta=1.0)
+        few = rm.width_metrics(([(line, 7.0)], []), cover)
+        self.assertIsNone(few["width_error_median"])
+        many = rm.width_metrics(([(line, 7.0)] * rm.WIDTH_REF_MIN_PIECES, []), cover)
+        self.assertAlmostEqual(many["width_error_median"], 3.0, delta=1.0)
+        self.assertGreater(many["_width_bias"], 0)
+
+    def test_no_reference_is_silent(self):
+        out = rm.width_metrics(None, rm.PolygonIndex([]))
+        self.assertIsNone(out["width_error_median"])
+        self.assertIsNone(out["carriageway_miss"])
+
+
+class CarriagewayIouTests(unittest.TestCase):
+    def test_perfect_overlap(self):
+        ring = square(-30, -4, 30, 4)
+        out = rm.carriageway_iou(rm.PolygonIndex([ring]), [ring])
+        self.assertAlmostEqual(out["iou"], 1.0, places=2)
+
+    def test_wider_than_reference_lowers_iou(self):
+        ref = square(-30, -4, 30, 4)
+        wide = rm.PolygonIndex([square(-30, -8, 30, 8)])
+        out = rm.carriageway_iou(wide, [ref])
+        self.assertAlmostEqual(out["iou"], 0.5, delta=0.07)
+
+    def test_no_overlap_is_zero_and_empty_is_none(self):
+        ref = square(-30, -4, 30, 4)
+        away = rm.PolygonIndex([square(-30, 40, 30, 48)])
+        self.assertEqual(rm.carriageway_iou(away, [ref])["iou"], 0.0)
+        self.assertIsNone(rm.carriageway_iou(away, [])["iou"])
+
+    def test_miss_is_one_minus_iou(self):
+        ref = square(-30, -4, 30, 4)
+        cover = rm.PolygonIndex([ref])
+        out = rm.width_metrics(([], [ref] * rm.WIDTH_REF_MIN_PIECES), cover)
+        self.assertLess(out["carriageway_miss"], 2.0)
+
+
+class HousesUnderRibbonsTests(unittest.TestCase):
+    def test_wide_ribbon_eats_house_narrow_does_not(self):
+        line = [m(-50, 0), m(50, 0)]
+        house = [square(-10, 4, 10, 12)]
+        self.assertEqual(rm.house_share_under_ribbons(house, rm.ribbon_rings(line, 6.0)), 0.0)
+        self.assertGreater(rm.house_share_under_ribbons(house, rm.ribbon_rings(line, 12.0)), 0.1)
+
+
+class WidthGateTests(unittest.TestCase):
+    def test_width_error_regression_stops_publish(self):
+        reasons = rm.compare({"width_error_median": 1.5}, {"width_error_median": 2.5})
+        self.assertEqual(len(reasons), 1)
+
+    def test_missing_reference_never_blocks(self):
+        self.assertEqual(rm.compare({"width_error_median": None}, {"width_error_median": 9.0}), [])
+        self.assertEqual(rm.compare({"width_error_median": 1.5}, {"width_error_median": None}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

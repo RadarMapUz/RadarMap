@@ -4914,5 +4914,99 @@ class Stage2GeometryAndTagTests(unittest.TestCase):
             self.assertGreater(rows[0][2][0], 40_000_000)
 
 
+class WidthRuleTests(unittest.TestCase):
+    """Поправленное правило ширины: просвет до домов и потолок жилой улицы."""
+    LAT, LON = 41.3, 69.25
+    KX = 111_320 * math.cos(math.radians(41.3))
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
+        build_roads.RULE_WIDTHS.clear()
+        self.addCleanup(build_roads.RULE_WIDTHS.clear)
+
+    def at(self, dx, dy):
+        return (self.LON + dx / self.KX, self.LAT + dy / 111_320)
+
+    def houses_file(self, gap):
+        """Два дома вдоль дороги, по сторонам на расстоянии gap (None — домов нет)."""
+        path = os.path.join(self.work, "houses.geojsonl")
+        with open(path, "w", encoding="utf-8") as out:
+            for sign in ((-1, 1) if gap else ()):
+                for x in (-60, 0, 60):
+                    y0, y1 = (gap, gap + 10) if sign > 0 else (-gap - 10, -gap)
+                    ring = [self.at(x - 20, y0), self.at(x + 20, y0), self.at(x + 20, y1),
+                            self.at(x - 20, y1), self.at(x - 20, y0)]
+                    out.write(json.dumps({"type": "Feature", "properties": {"building": "yes"},
+                                          "geometry": {"type": "Polygon", "coordinates": [ring]}}) + "\n")
+        return path
+
+    def make_road(self, code=3, lanes_tag=0, extra_flags=0):
+        flags = build_roads.with_lanes(extra_flags, lanes_tag) | (build_roads.FLAG_LANES_TAGGED if lanes_tag else 0)
+        return (code, flags, [self.at(-100, 0), self.at(100, 0)], "Улица")
+
+    def run_rule(self, road, gap, explicit=None, locked=()):
+        return build_roads.apply_width_rule([road], explicit or {}, self.houses_file(gap), self.work, locked=locked)
+
+    def test_clearance_cuts_the_class_width(self):
+        road = self.make_road(code=3)
+        self.run_rule(road, gap=5.5)
+        self.assertEqual(build_roads.RULE_WIDTHS[id(road)], 9.0)
+
+    def test_no_houses_leaves_the_old_width(self):
+        road = self.make_road(code=3)
+        self.run_rule(road, gap=None)
+        self.assertNotIn(id(road), build_roads.RULE_WIDTHS)
+
+    def test_residential_class_is_capped(self):
+        road = self.make_road(code=6)
+        self.run_rule(road, gap=30)
+        self.assertEqual(build_roads.RULE_WIDTHS[id(road)], 5.5)
+
+    def test_explicit_width_tag_wins_and_is_not_touched(self):
+        road = self.make_road(code=6)
+        stats = self.run_rule(road, gap=6, explicit={id(road): 9.0})
+        self.assertEqual(stats["evaluated"], 0)
+        self.assertNotIn(id(road), build_roads.RULE_WIDTHS)
+        self.assertEqual(build_roads.street_width([road], explicit_widths={id(road): 9.0}), 9.0)
+
+    def test_tagged_lanes_always_fit(self):
+        road = self.make_road(code=3, lanes_tag=3)
+        self.run_rule(road, gap=2.5)
+        self.assertGreaterEqual(build_roads.RULE_WIDTHS.get(id(road), 99), 3 * build_roads.WIDTH_RULE_MIN_LANE_METERS,
+                                "три полосы OSM не сжимаются тесным просветом в нитку")
+
+    def test_any_street_is_at_least_one_lane(self):
+        road = self.make_road(code=3)
+        self.run_rule(road, gap=1.0)
+        self.assertGreaterEqual(build_roads.RULE_WIDTHS.get(id(road), 99), build_roads.WIDTH_RULE_MIN_LANE_METERS)
+
+    def test_moderator_lanes_are_not_cut(self):
+        road = self.make_road(code=6, lanes_tag=2)
+        stats = self.run_rule(road, gap=6, locked={id(road)})
+        self.assertEqual(stats["evaluated"], 0)
+        self.assertEqual(build_roads.street_width([road]), 7.0)
+
+    def test_bridge_and_hand_drawn_are_skipped(self):
+        bridge = self.make_road(code=3, extra_flags=build_roads.FLAG_BRIDGE)
+        hand = self.make_road(code=3, extra_flags=build_roads.FLAG_HAND_DRAWN)
+        stats = build_roads.apply_width_rule([bridge, hand], {}, self.houses_file(6), self.work)
+        self.assertEqual(stats["evaluated"], 0)
+
+    def test_street_width_takes_the_widest_piece(self):
+        narrow, wide = self.make_road(code=3), self.make_road(code=3)
+        build_roads.RULE_WIDTHS[id(narrow)] = 9.0
+        self.assertEqual(build_roads.street_width([narrow, wide]), 22.5)
+        self.assertEqual(build_roads.street_width([narrow]), 9.0)
+
+    def test_switch_off_leaves_the_old_formula(self):
+        road = self.make_road(code=6)
+        build_roads.RULE_WIDTHS[id(road)] = 5.5
+        self.assertEqual(build_roads.street_width([road]), 5.5)
+        build_roads.RULE_WIDTHS.clear()
+        self.assertEqual(build_roads.street_width([road]), 7.0)
+        self.assertTrue(build_roads.WIDTH_RULE_ENABLED)
+
+
 if __name__ == "__main__":
     unittest.main()

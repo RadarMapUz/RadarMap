@@ -19,9 +19,9 @@ if [ "${1:-}" = run ]; then
 fi
 # Один запуск за раз на весь прогон: таймеры дорог и графа после выключения
 # света просыпаются вместе, и второй не должен менять код под первым.
-# Статус и радары не ждут сборку: замок только для roads/osrm.
+# Статус и радары не ждут сборку: замок только для roads/osrm/nightly.
 case "${1:-}" in
-    roads|osrm) exec 9>"$ROOT/run.lock"; if command -v flock >/dev/null; then flock 9; fi ;;
+    roads|osrm|nightly) exec 9>"$ROOT/run.lock"; if command -v flock >/dev/null; then flock 9; fi ;;
 esac
 # Часов на батарейке у Pi нет: до синхронизации время сборки было бы ложным.
 if [ "${1:-}" != status ] && [ "${1:-}" != advice ] && [ "${1:-}" != poll ] && [ -z "${RADARMAP_PI_GATE:-}" ] && command -v timedatectl >/dev/null; then

@@ -49,9 +49,10 @@ import turn_audit as ta  # noqa: E402
 
 REPO_FILE = os.path.join(HERE, "patches", "route_patches.json")
 
-KINDS = ("turn_ban", "no_entry", "oneway", "unbarrier", "relation_fix")
+KINDS = ("turn_ban", "no_entry", "oneway", "unbarrier", "relation_fix", "u_turn")
 KIND_WORDS = {"turn_ban": "запрет поворота", "no_entry": "кирпич", "oneway": "одностороннее",
-              "unbarrier": "убрать барьер", "relation_fix": "починить relation"}
+              "unbarrier": "убрать барьер", "relation_fix": "починить relation",
+              "u_turn": "разворот в разрыве"}
 NO_TURNS = {"no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn"}
 ONLY_TURNS = {"only_left_turn", "only_right_turn", "only_straight_on", "only_u_turn"}
 
@@ -60,6 +61,11 @@ VERDICT_WORDS = {APPLIED: "применена", CAUGHT_UP: "OSM догнал", C
 
 # Узел опоры уехал дальше — это уже не дрожание координат выгрузки.
 MOVE_METERS = 5.0
+# Разворот в разрыве: проезжие ищутся вокруг точки на разделительной, а связка
+# между ними заводится, только если проезжие не дальше друг от друга.
+UTURN_FIND_METERS = 45.0
+UTURN_ACROSS_MAX_METERS = 50.0
+UTURN_REUSE_NODE_METERS = 3.0
 # Перекрёсток с разделительными: узлы двух проезжих частей — в 20–40 м.
 CLUSTER_METERS = 40.0
 BEARING_DEGREES = 35.0
@@ -151,6 +157,13 @@ def normalize(raw, source):
             out["path"] = [int(n) for n in path]
         elif intent is None or not isinstance(intent.get("bearing"), (int, float)):
             return None, "нужен path или intent с bearing"
+    elif kind == "u_turn":
+        if intent is None:
+            return None, "нужен intent с точкой at"
+        allow = raw.get("allow")
+        if allow is not None and not isinstance(allow, bool):
+            return None, "allow: да или нет"
+        out["allow"] = True if allow is None else allow
     elif kind == "unbarrier":
         node = raw.get("node")
         if node is not None:
@@ -226,6 +239,12 @@ def from_panel(item):
                 out["expect"] = {"at": props["path_at"]}
     elif kind in ("no_entry", "oneway") and "intent" in out:
         out["intent"]["bearing"] = props.get("bearing")
+    elif kind == "u_turn":
+        # Старая правка («разворот» с полосами, без allow) — разворот разрешён.
+        allow = props.get("allow")
+        out["allow"] = True if allow is None else allow
+        if props.get("gap_m") is not None:
+            out["gap_m"] = props.get("gap_m")
     return out
 
 
@@ -573,6 +592,8 @@ def resolve(patch, net):
         return resolve_oneway(patch, net)
     if kind == "unbarrier":
         return resolve_barrier(patch, net)
+    if kind == "u_turn":
+        return resolve_uturn(patch, net)
     return resolve_relation(patch, net)
 
 
@@ -611,6 +632,127 @@ def resolve_turn(patch, net):
     return decision(patch, APPLIED, "", path=path, maneuver=maneuver_kind,
                     plan=[("restriction", patch["restriction"], path, patch["id"])],
                     check={"ban_paths": [path]} if patch["restriction"] in NO_TURNS else {})
+
+
+def _nearest_point(p, a, b):
+    """Ближайшая к p точка отрезка a–b (широта, долгота)."""
+    kx = 111320.0 * math.cos(math.radians(p[0]))
+    ax, ay = (a[1] - p[1]) * kx, (a[0] - p[0]) * 111320.0
+    bx, by = (b[1] - p[1]) * kx, (b[0] - p[0]) * 111320.0
+    dx, dy = bx - ax, by - ay
+    norm = dx * dx + dy * dy
+    t = 0.0 if norm == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / norm))
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+
+def uturn_pair(net, at):
+    """Две встречные односторонние проезжие около точки на разделительной.
+
+    → ((a, b, точка на A), (c, d, точка на B) или None) — отрезки по ходу
+    движения. A — ближайшая; B идёт ей навстречу и лежит по другую сторону
+    точки. None — односторонних проезжих рядом нет.
+    """
+    found = []
+    for key in net.seg:
+        a, b = key
+        pa, pb = net.at(a), net.at(b)
+        if abs(pa[0] - at[0]) > 0.01 or abs(pa[1] - at[1]) > 0.01:
+            continue
+        dist = _to_segment(at, pa, pb)
+        if dist > UTURN_FIND_METERS:
+            continue
+        forward, back = net.can_go(a, b), net.can_go(b, a)
+        if forward == back:
+            continue
+        x, y = (a, b) if forward else (b, a)
+        found.append((dist, x, y, _nearest_point(at, net.at(x), net.at(y))))
+    found.sort()
+    if not found:
+        return None
+    _, a, b, qa = found[0]
+    heading = math.radians(net.bearing(a, b))
+    kx = 111320.0 * math.cos(math.radians(at[0]))
+    left = (-math.cos(heading), math.sin(heading))        # (восток, север)
+
+    def side(q):
+        return ((q[1] - at[1]) * kx) * left[0] + ((q[0] - at[0]) * 111320.0) * left[1]
+    second = None
+    for _, c, d, qb in found[1:]:
+        if angle_apart(net.bearing(a, b), net.bearing(c, d)) < 150 or side(qa) * side(qb) >= 0:
+            continue
+        second = (c, d, qb)
+        break
+    return (a, b, qa), second
+
+
+def resolve_uturn(patch, net):
+    """Разворот в разрыве разделительной → решение по графу.
+
+    allow=false: запретить поворот «разворот» через связку OSM (relation
+    no_u_turn в обе стороны); связки нет — граф и так без разворота.
+    allow=true: связка в OSM уже есть — «OSM догнал» (если её не запрещает
+    relation); нет — заводится связка: узлы на обеих проезжих и короткий путь
+    между ними, проезжий в обе стороны.
+    """
+    at = tuple(patch["intent"]["at"])
+    pair = uturn_pair(net, at)
+    if pair is None:
+        return decision(patch, CHECK, "рядом нет односторонней проезжей части — разворот "
+                                       "в разрыве ставится на проспекте с разделительной")
+    (a1, a2, qa), second = pair
+    heading = net.bearing(a1, a2)
+    paths, ambiguous = [], None
+    for fb in (heading, (heading + 180.0) % 360.0):
+        path, why = geometric_turn({"at": at, "from_bearing": fb, "to_bearing": (fb + 180.0) % 360.0}, net)
+        if path and path not in paths:
+            paths.append(path)
+        elif why and why.startswith("неоднозначно"):
+            ambiguous = why
+    if ambiguous and not paths:
+        return decision(patch, CHECK, ambiguous)
+    if not patch.get("allow", True):
+        return _uturn_ban(patch, net, paths)
+    if paths:
+        for path in paths:
+            hit = existing_turn(net, path, "no_u_turn")
+            if hit:
+                return decision(patch, CHECK, f"в OSM здесь запрещён разворот (relation {hit[1]}) — "
+                                              "снять запрет в OSM или убрать правку", path=path)
+        return decision(patch, CAUGHT_UP, "в OSM связка для разворота уже есть", path=paths[0], paths=paths)
+    if second is None:
+        return decision(patch, CHECK, "встречной проезжей части по другую сторону точки нет")
+    c1, c2, qb = second
+    if ta.meters(qa, qb) > UTURN_ACROSS_MAX_METERS:
+        return decision(patch, CHECK, f"проезжие дальше {UTURN_ACROSS_MAX_METERS:.0f} м друг от друга — "
+                                      "это не разрыв разделительной")
+    specs = []
+    for x, y, q in ((a1, a2, qa), (c1, c2, qb)):
+        near = min((x, y), key=lambda n: ta.meters(q, net.at(n)))
+        if ta.meters(q, net.at(near)) <= UTURN_REUSE_NODE_METERS:
+            specs.append({"node": near})
+        else:
+            specs.append({"between": [x, y], "at": [round(q[0], 7), round(q[1], 7)]})
+    return decision(patch, APPLIED, "", plan=[("link", specs[0], specs[1], patch["id"])],
+                    check={})
+
+
+def _uturn_ban(patch, net, paths):
+    if not paths:
+        return decision(patch, CAUGHT_UP, "в графе здесь и так нет разворота")
+    subs = []
+    for number, path in enumerate(paths, start=1):
+        sub = dict(patch, kind="turn_ban", restriction="no_u_turn", path=path,
+                   id=f"{patch['id']}#{number}")
+        subs.append(resolve_turn(sub, net))
+    checked = [d for d in subs if d["verdict"] == CHECK]
+    if checked:
+        return decision(patch, CHECK, checked[0]["reason"], path=paths[0], paths=paths)
+    plan = [item for d in subs for item in d.get("plan") or ()]
+    bans = [p for d in subs for p in (d.get("check") or {}).get("ban_paths", [])]
+    verdict = APPLIED if any(d["verdict"] == APPLIED for d in subs) else CAUGHT_UP
+    reason = "" if verdict == APPLIED else "; ".join(d["reason"] for d in subs if d["reason"])
+    return decision(patch, verdict, reason, path=paths[0], paths=paths, plan=plan,
+                    check={"ban_paths": bans} if bans else {})
 
 
 def resolve_oneway(patch, net):
@@ -771,6 +913,7 @@ class Changes:
         self.restrictions = []               # (значение, путь узлов, id правки)
         self.relation_members = {}           # relation → новые участники
         self.normalize = set()               # relation, у которых via надо сделать концом пути
+        self.links = []                      # (опора A, опора B, id правки): связки разворотов
         self.notes = []
 
     def way_for(self, a, b):
@@ -815,6 +958,9 @@ class Changes:
             self.normalize.add(rid)
         elif op == "normalize":
             self.normalize.add(item[1])
+        elif op == "link":
+            _, one, other, pid = item
+            self.links.append((one, other, pid))
 
     def cut(self, wid, node):
         refs = self.net.ways[wid]["nodes"]
@@ -901,7 +1047,47 @@ class Changes:
             node = net.nodes[nid]
             out_nodes[nid] = {"at": node["at"], "tags": tags, "version": node["version"] + 1,
                               "action": "modify"}
+        self.add_links(out_nodes, out_ways, chunks, new_id)
         return {"nodes": out_nodes, "ways": out_ways, "relations": out_relations}
+
+    def add_links(self, out_nodes, out_ways, chunks, new_id):
+        """Связки разворотов: новые узлы на проезжих и путь между ними."""
+        net = self.net
+        for one, other, pid in self.links:
+            ends = []
+            for spec in (one, other):
+                if "node" in spec:
+                    ends.append(spec["node"])
+                    continue
+                x, y = spec["between"]
+                nid = new_id()
+                out_nodes[nid] = {"at": tuple(spec["at"]), "tags": {}, "version": 1, "action": "create"}
+                self.insert_node(out_ways, chunks, x, y, nid)
+                ends.append(nid)
+            wid = new_id()
+            out_ways[wid] = {"nodes": ends, "tags": {"highway": "service", "radarmap:patch": pid},
+                             "version": 1, "action": "create", "origin": None}
+
+    def insert_node(self, out_ways, chunks, x, y, nid):
+        """Вставить узел nid между соседями x и y пути, которому принадлежит отрезок."""
+        net = self.net
+        wid = self.way_for(x, y)
+        for cid, way in out_ways.items():
+            if way.get("origin") != wid:
+                continue
+            refs = way["nodes"]
+            for i in range(len(refs) - 1):
+                if seg_key(refs[i], refs[i + 1]) == seg_key(x, y):
+                    way["nodes"] = refs[:i + 1] + [nid] + refs[i + 1:]
+                    return
+        refs = list(net.ways[wid]["nodes"])
+        for i in range(len(refs) - 1):
+            if seg_key(refs[i], refs[i + 1]) == seg_key(x, y):
+                refs = refs[:i + 1] + [nid] + refs[i + 1:]
+                break
+        w = net.ways[wid]
+        out_ways[wid] = {"nodes": refs, "tags": dict(w["tags"]), "version": w["version"] + 1,
+                         "action": "modify", "origin": wid}
 
     def repoint(self, tags, members, chunks):
         """Участники relation после разреза путей: каждый from/to — на кусок
@@ -1000,7 +1186,12 @@ def josm_xml(objects, net, node_versions):
 
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6" generator="RadarMap route_patches" upload="true">']
     shown = set()
+    fresh = {nid for nid, n in objects["nodes"].items() if n["action"] == "create"}
     for nid, n in sorted(objects["nodes"].items()):
+        if nid in fresh:
+            lines.append(_node_xml(neg(nid), {"at": n["at"], "tags": n["tags"]}, ' action="modify"'))
+            shown.add(nid)
+            continue
         orig = net.nodes[nid]
         lines.append(_node_xml(nid, {"at": orig["at"], "tags": n["tags"], "version": orig["version"]},
                                ' action="modify"'))
@@ -1014,10 +1205,11 @@ def josm_xml(objects, net, node_versions):
             lines.append(_node_xml(r, {"at": orig["at"], "tags": orig.get("tags") or {},
                                        "version": node_versions.get(r) or orig.get("version") or 1}))
     for wid, w in sorted(objects["ways"].items()):
+        nodes = [neg(r) if r in fresh else r for r in w["nodes"]]
         if w["action"] == "create":
-            lines.append(_way_xml(neg(wid), {"nodes": w["nodes"], "tags": w["tags"]}, ' action="modify"'))
+            lines.append(_way_xml(neg(wid), {"nodes": nodes, "tags": w["tags"]}, ' action="modify"'))
         else:
-            lines.append(_way_xml(wid, {"nodes": w["nodes"], "tags": w["tags"],
+            lines.append(_way_xml(wid, {"nodes": nodes, "tags": w["tags"],
                                         "version": net.ways[wid]["version"]}, ' action="modify"'))
     for rid, r in sorted(objects["relations"].items()):
         members = [(t, remap.get(ref, ref) if t == "w" else ref, role) for t, ref, role in r["members"]]

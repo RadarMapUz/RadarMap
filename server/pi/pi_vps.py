@@ -831,9 +831,11 @@ def accept_roads(args):
         rm_tree(staging)
         drop(path)
         sweep = sweep_edits()
+        ingest = ingest_build_report()
         set_status("roads", accepted=now_iso(), accepted_name=name, built_at=meta.get("built_at"),
                    pbf_md5=meta.get("pbf_md5"), minutes=meta.get("minutes"), peak_mb=meta.get("peak_mb"),
-                   gate_rc=gate_rc, gate=(gate_out or "")[:400], sweep=sweep, rejected=None, waiting=None,
+                   gate_rc=gate_rc, gate=(gate_out or "")[:400], sweep=sweep, ingest=ingest,
+                   edits_lost=meta.get("edits_lost"), rejected=None, waiting=None,
                    rejected_for=None, rejected_reason=None)
         verdict = "ворота пройдены" if gate_rc == 0 else f"ворота НЕ пройдены: {(gate_out or '')[:200]}"
         log(f"✓ дороги {name}: кандидат на месте ({files} файлов, собран {meta.get('built_at')}); {verdict}")
@@ -847,6 +849,36 @@ def accept_roads(args):
         return 0
     finally:
         os.close(fd)
+
+
+def ingest_build_report(candidate=None):
+    """Сообщить панели, какие правки легли в принятый кандидат и какие нет.
+
+    Отчёт сборки (edits_report.json) приехал вместе с кандидатом; панель ставит
+    правкам built_at и причину (admin.py --ingest-build-report). Упавший вызов
+    приём не ломает: кандидат уже на месте, а статусы правок догонит следующая
+    сборка. Возвращает короткую строку для статуса.
+    """
+    candidate = candidate or CANDIDATE
+    report = os.path.join(candidate, "edits_report.json")
+    if not os.path.isfile(report):
+        log("отчёта по правкам в кандидате нет — сборка старого образца")
+        return "нет отчёта"
+    admin = os.path.join(API, "admin.py")
+    if not os.path.exists(admin):
+        return "панели нет"
+    try:
+        r = subprocess.run([sys.executable, admin, "--ingest-build-report", report],
+                           capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f"отчёт по правкам не передан панели: {e.__class__.__name__}: {e}")
+        return "не удалась"
+    if r.returncode != 0:
+        log("отчёт по правкам не передан панели:", (r.stderr.strip() or r.stdout.strip())[-300:])
+        return "не удалась"
+    out = (r.stdout.strip().splitlines() or [""])[-1][:200]
+    log("отчёт по правкам передан панели:", out)
+    return out or "передан"
 
 
 def release_request(meta):

@@ -514,3 +514,64 @@ def payload_row(row, scale=1e5):
     if olds:
         out.append(olds)
     return out
+
+
+# --- Правки панели: другие названия улиц ------------------------------------
+#
+# street_alias («бывш.», «как называют») и переименование дороги в конструкторе
+# должны находиться поиском, а не только подписываться на карте: улицу
+# переименовали, а по новому имени её не найти (дефект Д5, 14.12.2026).
+# Правка садится на улицу так же, как реестр старых имён: по имени и месту.
+STREET_EDIT_ADDRESS_METERS = 2000.0
+# У записи набора `u` одна точка — середина всей улицы, а улица длиннее.
+STREET_EDIT_ROAD_METERS = 6000.0
+
+
+def apply_street_edits(addresses, streets, rows, cell_of, scale=1e5):
+    """Другие названия улиц из правок → (приклеено, [(строка, причина)]).
+
+    rows — [{edit, street, alias, old, point (lon, lat), create, code}].
+    Название клеится к улице с тем же основным или другим именем рядом с
+    точкой: и в адресном файле (`a`), и в наборе улиц (`u`). `create` —
+    переименование дороги: если улицы с прежним именем рядом нет (у дороги не
+    было имени), заводится новая запись набора `u`, иначе поиск её не знал бы.
+    """
+    applied, missed = 0, []
+    for row in rows:
+        lon, lat = row["point"]
+        alias, old = row["alias"], row.get("old", False)
+        want = core_key(row["street"]) if row.get("street") else None
+        hit = False
+        keys = {cell_of(lat + dy, lon + dx) for dy in (-0.5, 0.0, 0.5) for dx in (-0.5, 0.0, 0.5)}
+        if want:
+            for key in sorted(keys):
+                for street in (addresses.get(key) or {}).get("streets") or []:
+                    names = [street.get("n", "")] + list(street.get("a", []))
+                    if want not in {core_key(n) for n in names}:
+                        continue
+                    if min((_meters(lat, lon, a, b) for a, b in _street_points(street, scale)),
+                           default=math.inf) > STREET_EDIT_ADDRESS_METERS:
+                        continue
+                    (_add_old_street if old else _add_alt_street)(street, alias)
+                    hit = True
+                for record in (streets.get(key) or {}).get("streets") or []:
+                    names = [record.get("n", "")] + list(record.get("a", []))
+                    if want not in {core_key(n) for n in names}:
+                        continue
+                    here = record.get("p") or [0, 0]
+                    if _meters(lat, lon, here[0] / scale, here[1] / scale) > STREET_EDIT_ROAD_METERS:
+                        continue
+                    (_add_old_street if old else _add_alt_street)(record, alias)
+                    hit = True
+        if not hit and row.get("create") and not old:
+            payload = streets.setdefault(cell_of(lat, lon), {
+                "version": 1, "streets": [], "crossings": {"names": [], "at": []}})
+            payload["streets"].append({"n": alias, "p": [round(lat * scale), round(lon * scale)],
+                                       "c": row.get("code", 6)})
+            payload["streets"].sort(key=lambda r: (r["n"], r["p"]))
+            hit = True
+        if hit:
+            applied += 1
+        else:
+            missed.append((row, "улицы с таким названием рядом нет"))
+    return applied, missed

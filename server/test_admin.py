@@ -645,6 +645,26 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(code, 303, "вход с Origin: null должен проходить")
         self.assertTrue(cookie, "сессия не выдана")
 
+    def test_login_lands_in_panel_behind_prefix(self):
+        """За nginx панель живёт под /radarmap/admin: после входа — туда, а не
+        в корень домена (на главную сайта, 14.12.2026)."""
+        data = urllib.parse.urlencode({"password": TEST_PASSWORD}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/login", data=data, method="POST")
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        old = admin.BASE
+        admin.BASE = "/radarmap/admin"
+        try:
+            urllib.request.build_opener(NoRedirect).open(req, timeout=10)
+            location = ""
+        except urllib.error.HTTPError as e:
+            location = e.headers.get("Location", "") if e.headers else ""
+        finally:
+            admin.BASE = old
+        self.assertEqual(location, "/radarmap/admin/")
+
     def test_foreign_origin_is_still_refused(self):
         """Послабление для «null» не должно открывать дорогу чужой странице."""
         code = _post(self.port, "/cameras/act", {"camera_id": 7, "action": "hide"},

@@ -2420,6 +2420,7 @@ ROAD_CARD_CSS = """
 .closex{margin:0;min-height:28px;width:28px;padding:0;font-size:18px;line-height:1;flex:none}
 .inspector .cardbar{position:sticky;bottom:-14px;z-index:2;margin:10px -14px -14px;padding:10px 14px;
   background:var(--surface);border-top:1px solid var(--stroke)}
+@media (max-width:820px){.inspector .cardbar{position:static;margin:10px 0 0;padding:10px 0 0}}
 .facts{margin:4px 0;font-size:12px;color:var(--text-2)}.facts summary{cursor:pointer;font-weight:600}
 .facts .muted{margin-top:4px}
 .cardtabs button.on{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}

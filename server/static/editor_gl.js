@@ -4360,11 +4360,11 @@
     return distanceToLine(mid, road.points) <= 6 && Math.abs(mine - theirs) <= Math.max(12, mine * 0.3);
   }
 
-  function editsOnRoad(road) {
+  function editsOnRoad(road, pool) {
     const hidden = {};
     pending.forEach(function (step) { if (step.hides) { hidden[step.hides] = true; } });
     const found = { layout: null, attrs: null, legacy: [] };
-    editsInFrame.forEach(function (edit) {
+    pool.forEach(function (edit) {
       if (edit.status === 3 || hidden[edit.id]) { return; }
       if (edit.kind === 'lane_layout' && sameRoad(edit, road)) {
         if (!found.layout || edit.id > found.layout.id) { found.layout = edit; }
@@ -4700,10 +4700,10 @@
   }
 
   // «Как у соседнего куска»: соседи по концам, у которых уже есть раскладка.
-  function neighbourLayouts(road) {
+  function neighbourLayouts(road, pool) {
     const ends = [road.points[0], road.points[road.points.length - 1]];
     const out = [];
-    editsInFrame.forEach(function (edit) {
+    pool.forEach(function (edit) {
       if (edit.kind !== 'lane_layout' || edit.status === 3 || !Array.isArray(edit.geom[0])) { return; }
       if (sameRoad(edit, road)) { return; }
       const first = edit.geom[0], last = edit.geom[edit.geom.length - 1];
@@ -4751,10 +4751,24 @@
     try { window.sessionStorage.setItem(CARD_TAB_KEY, name); } catch (error) { /* ничего */ }
   }
 
+  let openSeq = 0;
+
+  // Правки вокруг куска берём у сервера, а не из кадра: сосед по улице бывает за экраном,
+  // а карточка обязана знать, что уже лежит на куске и рядом с ним.
   function openRoadCard(road, snap, ll, tabName) {
+    const seq = ++openSeq;
+    softGet('/api/edits' + boxQuery(boxAround(road.points, 0.0005))).then(function (data) {
+      if (seq !== openSeq) { return; }
+      const fetched = (data && data.edits) || [];
+      fetched.forEach(function (edit) { known[edit.id] = edit; });
+      showRoadCard(road, snap, ll, tabName, fetched.length ? fetched : editsInFrame);
+    });
+  }
+
+  function showRoadCard(road, snap, ll, tabName, pool) {
     closeCard();
     cancelDrawing(true);
-    const found = editsOnRoad(road);
+    const found = editsOnRoad(road, pool);
     const pendingLayout = pendingFor('lane_layout', road);
     const pendingAttrs = pendingFor('road_attrs', road);
     let model, source;
@@ -4766,7 +4780,7 @@
       else { model = modelFromMap(road); source = 'map'; }
     }
     roadCard = {
-      road: road, snap: snap, ll: ll, mid: middleOf(road.points), found: found, model: model, source: source,
+      road: road, snap: snap, ll: ll, mid: middleOf(road.points), found: found, pool: pool, model: model, source: source,
       tab: tabName || savedTab(), selected: null, segment: null, segmentError: '',
       attrs: pendingAttrs ? pendingAttrs.payload.props : (found.attrs ? found.attrs.props : {}),
       attrsSource: pendingAttrs ? 'draft' : (found.attrs ? 'edit' : 'map'),
@@ -4930,7 +4944,7 @@
     const spreadRow = node('div', '', 'chiprow');
     spreadRow.appendChild(button('На всю улицу', 'chip', function () { applyLayout('street'); }));
     spreadRow.appendChild(button('До перекрёстка', 'chip', function () { applyLayout('segment'); }));
-    const neighbours = neighbourLayouts(rc.road);
+    const neighbours = neighbourLayouts(rc.road, rc.pool);
     const like = button(neighbours.length ? 'Как у соседнего (' + summaryOfLayout(neighbours[0].props) + ')' : 'Как у соседнего',
                         'chip', function () {
       if (!neighbours.length) { return; }

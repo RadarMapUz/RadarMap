@@ -40,6 +40,14 @@ final class EngineStopDetail {
         base = [:]
         clearedAt = nil
         clearedLayers = []
+        // Исходные фильтры — сразу, до любых правок: ряды заведений в поездке
+        // режет и EngineAlongRoute, и снятый позже «исходный» фильтр унёс бы
+        // его полосу.
+        for id in MapDetailLayers.orientation + MapDetailLayers.placeRows {
+            if let layer = style.layer(withIdentifier: id) as? MLNVectorStyleLayer {
+                base[id] = .some(layer.predicate)
+            }
+        }
         guard let route = style.layer(withIdentifier: Self.anchor) else { return }
         // poi-level-3, -2, -1 — в прежнем порядке, сразу под маршрутом.
         for layer in style.layers.filter({ MapDetailLayers.liesUnderRoute($0.identifier) }) {

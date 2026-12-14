@@ -27,6 +27,14 @@ MAX_TILE_LOSS = 0.25
 # Сколько тайлов вправе исчезнуть насовсем. Ноль: тайл пропадает только если
 # из региона исчезли ВСЕ дороги, а такого не бывает.
 MAX_TILES_GONE = 0
+# Краевые тайлы в сотню байт — одна-три дороги на границе страны или
+# квартала. Удалённый в OSM проезд делает такому тайлу «−100%», и ворота
+# стояли на мелочи (14.12: 20 тайлов по 85–234 байта при общем +0,1%).
+# Потайловые проверки смотрят только на тайлы от этого размера; от
+# обрезанной выгрузки защищает общий объём и предел на число мелких пропаж.
+MIN_TILE_BYTES = 2048
+# Мелких тайлов, пропавших разом, больше этого — уже не правки, а дыра.
+MAX_SMALL_GONE = 20
 
 
 def _totals(index):
@@ -156,13 +164,17 @@ def decide(previous, candidate, allow_grid_change=False, allow_big_change=False)
         return not reasons, reasons
 
     gone = [key for key in previous["tiles"] if key not in candidate["tiles"]]
-    if len(gone) > MAX_TILES_GONE:
-        reasons.append(f"тайлов исчезло: {len(gone)} ({', '.join(sorted(gone)[:5])})")
+    big_gone = [key for key in gone if previous["tiles"][key].get("bytes", 0) >= MIN_TILE_BYTES]
+    if len(big_gone) > MAX_TILES_GONE:
+        reasons.append(f"тайлов исчезло: {len(big_gone)} ({', '.join(sorted(big_gone)[:5])})")
+    small_gone = len(gone) - len(big_gone)
+    if small_gone > MAX_SMALL_GONE:
+        reasons.append(f"мелких тайлов исчезло: {small_gone} (больше {MAX_SMALL_GONE} разом)")
 
     shrunk = []
     for key, meta in previous["tiles"].items():
         fresh = candidate["tiles"].get(key)
-        if not fresh or not meta.get("bytes"):
+        if not fresh or meta.get("bytes", 0) < MIN_TILE_BYTES:
             continue
         loss = (meta["bytes"] - fresh.get("bytes", 0)) / meta["bytes"]
         if loss > MAX_TILE_LOSS:

@@ -44,8 +44,8 @@ class GateTests(unittest.TestCase):
 
     def test_vanished_tile_is_refused(self):
         # Тайл исчезает, только если из региона пропали ВСЕ дороги.
-        previous = even(10, 1000)
-        candidate = index({f"t{i}": (f"b{i}", 1000) for i in range(9)})
+        previous = even(10, 5000)
+        candidate = index({f"t{i}": (f"b{i}", 5000) for i in range(9)})
         ok, reasons = roads_gate.decide(previous, candidate)
         self.assertFalse(ok)
         self.assertTrue(any("исчезло" in r for r in reasons), reasons)
@@ -53,12 +53,32 @@ class GateTests(unittest.TestCase):
     def test_single_tile_gutted_is_refused(self):
         # Общий объём в норме, а один тайл потерял три четверти: так выглядит
         # регион, выпавший из выгрузки.
-        previous = even(20, 1000)
-        tiles = {f"t{i}": (f"b{i}", 1000) for i in range(20)}
-        tiles["t7"] = ("b7", 200)
+        previous = even(20, 5000)
+        tiles = {f"t{i}": (f"b{i}", 5000) for i in range(20)}
+        tiles["t7"] = ("b7", 1000)
         ok, reasons = roads_gate.decide(previous, index(tiles))
         self.assertFalse(ok)
         self.assertTrue(any("похудело" in r for r in reasons), reasons)
+
+    def test_small_edge_tiles_do_not_stop(self):
+        # 14.12: краевые тайлы по сотне байт потеряли проезд-другой после
+        # правок в OSM, а общий объём +0,1%. Это не пропажа данных.
+        tiles = {f"t{i}": (f"a{i}", 5000) for i in range(100)}
+        tiles.update({"edge1": ("e1", 140), "edge2": ("e2", 85), "edge3": ("e3", 234)})
+        previous = index(tiles)
+        fresh = {f"t{i}": (f"b{i}", 5000) for i in range(100)}
+        fresh["edge3"] = ("e3b", 97)          # −59%
+        ok, reasons = roads_gate.decide(previous, index(fresh))
+        self.assertTrue(ok, reasons)
+
+    def test_many_small_tiles_gone_still_stop(self):
+        # А мелочь, пропавшая разом в большом числе, — уже дыра в выгрузке.
+        tiles = {f"t{i}": (f"a{i}", 5000) for i in range(200)}
+        tiles.update({f"s{i}": (f"s{i}", 300) for i in range(40)})
+        fresh = {f"t{i}": (f"b{i}", 5000) for i in range(200)}
+        ok, reasons = roads_gate.decide(index(tiles), index(fresh))
+        self.assertFalse(ok)
+        self.assertTrue(any("мелких тайлов исчезло" in r for r in reasons), reasons)
 
     def test_empty_candidate_is_refused(self):
         ok, reasons = roads_gate.decide(even(10), index({}))

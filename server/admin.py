@@ -3509,8 +3509,18 @@ def sweep_edits(tiles_dir):
         decisions = osm_queue.sweep(conn, tiles_dir=tiles_dir)
         moved, queued = osm_queue.apply_sweep(conn, decisions)
         counts = osm_queue.summary(decisions)
+        # Правка, которую сверка сдвинула или потеряла, лежит на проверенном
+        # участке — значит, участок уже не тот, что смотрели.
+        reset = 0
+        for decision in decisions:
+            if decision["verdict"] in (osm_queue.RESETTLED, osm_queue.CHECK, osm_queue.LOST,
+                                       osm_queue.CAUGHT_UP):
+                spot = decision.get("point") or map_edits.edit_point(decision["edit"])
+                if spot:
+                    reset += map_edits.mark_changed_near(
+                        conn, spot, "сверка с OSM сдвинула правку на участке")
         log_action(conn, None, "osm-sweep",
-                   f"подвинуто {moved}, в очередь {queued}")
+                   f"подвинуто {moved}, в очередь {queued}, участков к перепроверке {reset}")
         conn.commit()
     finally:
         conn.close()
@@ -3536,6 +3546,87 @@ def mark_published(version):
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------
+# Участки работы (этап 1 плана 14.12)
+# --------------------------------------------------------------------------
+
+SEG_PAD_LAT, SEG_PAD_LON = 0.012, 0.016
+SEG_MIN_ZOOM_SPAN = 0.06      # кадр шире этого (в градусах) участки не считаем
+SEG_LINES_LIMIT = 700
+
+
+def segment_world(conn, box):
+    """Участки вокруг рамки: дороги берём с запасом, чтобы цепочки у края не
+    обрезались и ключи не зависели от того, что сейчас в кадре."""
+    south, west, north, east = box
+    wide = (south - SEG_PAD_LAT, west - SEG_PAD_LON, north + SEG_PAD_LAT, east + SEG_PAD_LON)
+    roads = map_edits.load_roads(edits_tiles_dir(), *wide)
+    return map_edits.build_segments(roads)
+
+
+def segment_names(segment):
+    """(район, город) участка по подписям карты."""
+    places = map_edits.places_around(edits_tiles_dir(), segment["middle"])
+    return map_edits.district_of(segment["middle"], places)
+
+
+def segment_limit_probe():
+    try:
+        import limits_lookup
+        segments = limits_lookup.load_segments(LIMITS_PATH)
+    except (OSError, ValueError, ImportError):
+        return None
+
+    def probe(point):
+        found = limits_lookup.limit_at(segments, point[0], point[1])
+        return found[0] if found else None
+    return probe
+
+
+def segment_detail(conn, segment, now, who):
+    """Участок целиком для карточки: состояние, чек-лист, дома нейросети."""
+    pad = 0.0004
+    south, west, north, east = segment["box"]
+    box = (south - pad, west - pad, north + pad, east + pad)
+    tiles = edits_tiles_dir()
+    edits = map_edits.in_bbox(conn, *box)
+    points = map_edits.load_points(tiles, *box)
+    cams = [(c["lat"], c["lon"]) for c in cameras().values()
+            if south - pad <= c["lat"] <= north + pad and west - pad <= c["lon"] <= east + pad]
+    row = map_edits.segment_rows(conn, [segment["key"]]).get(segment["key"])
+    view = map_edits.segment_state_view(segment, row, now)
+    checks = map_edits._checks_of(row)
+    items = map_edits.segment_checklist(segment, edits, points, cams, segment_limit_probe(), checks)
+    houses = map_edits.count_houses(segment, map_edits.load_candidates(tiles, *box))
+    district, city = segment_names(segment)
+    return {"key": segment["key"], "name": segment["name"], "cls": segment["cls"],
+            "length": segment["length"], "point": list(segment["middle"]),
+            "lines": [[[round(x, 6), round(y, 6)] for x, y in line] for line in segment["lines"]],
+            "state": view["state"], "stateName": map_edits.SEG_NAMES[view["state"]],
+            "who": view["who"], "takenAt": view["taken_at"], "reason": view["reason"],
+            "doneBy": view["done_by"], "doneAt": view["done_at"], "mine": view["who"] == who,
+            "items": items, "complete": map_edits.checks_complete(items),
+            "houses": houses, "district": district, "city": city}
+
+
+def segment_from_request(conn, field, box_pad=0.002):
+    """Участок по точке (и ключу, если он уже известен клиенту)."""
+    try:
+        lon, lat = float(field["lon"]), float(field["lat"])
+    except (KeyError, TypeError, ValueError):
+        return None, "нужна точка"
+    segments = segment_world(conn, (lat - box_pad, lon - box_pad, lat + box_pad, lon + box_pad))
+    wanted = str(field.get("key") or "")
+    found = None
+    if wanted:
+        found = next((s for s in segments if s["key"] == wanted), None)
+    if found is None:
+        found = map_edits.segment_at(segments, (lon, lat))
+    if found is None:
+        return None, "здесь нет участка улицы"
+    return found, ""
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "RadarMapAdmin/1.0"
@@ -3872,6 +3963,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(status or {"error": "нет такой сборки"}, 200 if status else 404)
             if path.startswith("/preview/") and path.endswith(".mvt"):
                 return self.preview_tile(path)
+            if path == "/api/segments":
+                return self.segments_json(conn)
+            if path == "/api/segments/progress":
+                return self.segments_progress_json(conn)
+            if path == "/api/segment":
+                return self.segment_json(conn)
             if path == "/api/lanes/suggest":
                 box = self._bbox()
                 if box is None:
@@ -3961,6 +4058,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.snap_json(self._json_body(raw))
             if path == "/api/edit":
                 return self.edit_save_json(conn, self._json_body(raw))
+            if path == "/api/segment/act":
+                return self.segment_act_json(conn, self._json_body(raw))
+            if path == "/api/edit/layout-spread":
+                return self.layout_spread_json(conn, self._json_body(raw))
             if path == "/api/edit/street":
                 return self.street_lanes_json(conn, self._json_body(raw))
             if path == "/api/edit/withdraw":
@@ -4719,6 +4820,158 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "нужна рамка карты"}, 400)
         self._json({"houses": map_edits.load_candidates(edits_tiles_dir(), *box)})
 
+    # --- Участки работы ---
+
+    def segments_json(self, conn):
+        """Участки кадра, у которых есть история: проверенные, в работе,
+        изменившиеся. Нетронутых — только счёт: рисовать их незачем."""
+        box = self._bbox()
+        if box is None:
+            return self._json({"error": "нужна рамка карты"}, 400)
+        if box[2] - box[0] > SEG_MIN_ZOOM_SPAN:
+            return self._json({"error": "приблизьте карту — участки считаются вблизи", "segments": []}, 400)
+        map_edits.ensure_tables(conn)
+        now = time.time()
+        south, west, north, east = box
+        states = map_edits.segments_with_state(conn, segment_world(conn, box), now)
+        conn.commit()
+        counts = {name: 0 for name in map_edits.SEG_NAMES}
+        shown = []
+        for item in states:
+            sw, ww, nw, ew = item["box"]
+            if nw < south or sw > north or ew < west or ww > east:
+                continue
+            counts[item["state"]] += 1
+            if item["state"] == map_edits.SEG_NEW and not item["checks"]:
+                continue
+            shown.append({"key": item["key"], "name": item["name"], "cls": item["cls"],
+                          "length": item["length"], "state": item["state"], "who": item["who"],
+                          "lines": [[[round(x, 6), round(y, 6)] for x, y in line] for line in item["lines"]]})
+        self._json({"segments": shown[:SEG_LINES_LIMIT], "counts": counts})
+
+    def segment_json(self, conn):
+        query = parse_qs(urlparse(self.path).query)
+        field = {name: (query.get(name) or [""])[0] for name in ("lat", "lon", "key")}
+        map_edits.ensure_tables(conn)
+        found, problem = segment_from_request(conn, field)
+        if found is None:
+            return self._json({"error": problem}, 404 if "нет участка" in problem else 400)
+        self._json(segment_detail(conn, found, time.time(), self.who()))
+
+    def segments_progress_json(self, conn):
+        """«Чиланзар: проверено 34 из 120». Клетки считаются по мере просмотра:
+        за один запрос не больше двух, остальное — «ещё считаю»."""
+        query = parse_qs(urlparse(self.path).query)
+        try:
+            lat, lon = float(query["lat"][0]), float(query["lon"][0])
+        except (KeyError, IndexError, ValueError):
+            return self._json({"error": "нужна точка"}, 400)
+        map_edits.ensure_tables(conn)
+        tiles = edits_tiles_dir()
+        now = time.time()
+        places = map_edits.places_around(tiles, (lon, lat))
+        district, city = map_edits.district_of((lon, lat), places)
+        budget = 0 if query.get("peek") else 2
+        _, pending = map_edits.census_window(conn, tiles, (lon, lat), now, budget=budget, places=places)
+        conn.commit()
+        done, total = map_edits.district_progress(conn, district, city)
+        city_done, city_total = (map_edits.district_progress(conn, "", city) if city else (0, 0))
+        self._json({"district": district, "city": city, "done": done, "total": total,
+                    "cityDone": city_done, "cityTotal": city_total, "pending": pending})
+
+    def segment_act_json(self, conn, field):
+        action = str(field.get("action") or "")
+        if action not in ("take", "release", "check", "uncheck", "done", "reopen", "sync"):
+            return self._json({"error": "неизвестное действие"}, 400)
+        map_edits.ensure_tables(conn)
+        found, problem = segment_from_request(conn, field)
+        if found is None:
+            return self._json({"error": problem}, 404 if "нет участка" in problem else 400)
+        who, now = self.who(), time.time()
+        district, city = segment_names(found)
+        names = (district, city)
+        before = segment_detail(conn, found, now, who)
+        ok, why = True, ""
+        if action == "take":
+            ok, why = map_edits.take_segment(conn, found, who, now, *names)
+        elif action == "release":
+            ok, why = map_edits.release_segment(conn, found, who, now)
+        elif action in ("check", "uncheck"):
+            ok, why = map_edits.set_check(conn, found, str(field.get("item") or ""),
+                                          action == "check", who, now, *names)
+        elif action == "reopen":
+            ok, why = map_edits.reopen_segment(conn, found, who, now, *names)
+        elif action == "done":
+            ok, why = map_edits.finish_segment(conn, found, who, now, before["items"], *names)
+        elif action == "sync":
+            # После сохранения правок: если закрыто всё, участок проверен сам.
+            if before["complete"] and before["state"] == map_edits.SEG_TAKEN and before["mine"]:
+                ok, why = map_edits.finish_segment(conn, found, who, now, before["items"], *names)
+        if not ok:
+            conn.rollback()
+            return self._json({"error": why}, 409)
+        log_action(conn, None, "segment-" + action, f"{found['name'] or 'без названия'} · {found['key']}", who=who)
+        conn.commit()
+        self._json(segment_detail(conn, found, now, who))
+
+    def layout_spread_json(self, conn, field):
+        """Раскладку полос — на соседние куски: «на всю улицу» или «до
+        следующего перекрёстка». Каждый кусок получает СВОЮ правку lane_layout
+        (разные опоры и версии), у кусков, нарисованных в обратную сторону,
+        стороны меняются местами. Старая раскладка на куске снимается."""
+        scope = field.get("scope")
+        if scope not in ("street", "segment"):
+            return self._json({"error": "распространить можно «на улицу» или «до перекрёстка»"}, 400)
+        props = field.get("props") or {}
+        problem = map_edits.new_props_problem("lane_layout", props, [[0, 0], [1, 1]])
+        if problem:
+            return self._json({"error": problem}, 400)
+        try:
+            lat, lon = float(field["lat"]), float(field["lon"])
+        except (KeyError, TypeError, ValueError):
+            return self._json({"error": "нужна точка"}, 400)
+        map_edits.ensure_tables(conn)
+        tiles = edits_tiles_dir()
+        span = 0.02
+        roads = map_edits.load_roads(tiles, lat - span, lon - span, lat + span, lon + span)
+        seed = map_edits.snap((lon, lat), roads)
+        if seed.road is None:
+            return self._json({"error": "вне дороги"}, 400)
+        if scope == "street":
+            pieces = map_edits.street_pieces(roads, seed.road)
+        else:
+            segments = map_edits.build_segments(roads)
+            owner = map_edits.segment_at(segments, seed.point)
+            pieces = owner["pieces"] if owner else [seed.road]
+        seed_index = next((i for i, r in enumerate(pieces) if r is seed.road), 0)
+        lines = [[tuple(p) for p in r["points"]] for r in pieces]
+        existing = [e for e in map_edits.in_bbox(conn, lat - span, lon - span, lat + span, lon + span)
+                    if e["kind"] in ("lane_layout", "lanes", "turn_lanes")]
+        made, replaced = [], []
+        who = self.who()
+        for line, flipped in map_edits.oriented_pieces(lines, seed_index):
+            middle = map_edits.middle_of(line)
+            if middle is None:
+                continue
+            piece_props = map_edits.mirrored_layout(props) if flipped else dict(props)
+            spot = map_edits.snap((middle[0], middle[1]), roads)
+            for old in existing:
+                if old["status"] != map_edits.WITHDRAWN and map_edits.edit_point(old) \
+                        and map_edits.meters_between(map_edits.edit_point(old), middle) <= 6.0 \
+                        and old["kind"] == "lane_layout":
+                    if map_edits.withdraw(conn, old["id"], old["version"]):
+                        replaced.append(old["id"])
+            new_id = map_edits.create(
+                conn, "lane_layout", raw=list(middle), snapped=[list(p) for p in line],
+                anchor=spot.anchor, props=piece_props, note=str(field.get("note") or ""), author=who,
+                fingerprint_value=map_edits.fingerprint(middle, roads), status=map_edits.ACCEPTED)
+            made.append({"id": new_id, "version": 1})
+        log_action(conn, None, "edit-layout-spread",
+                   f"раскладка на {len(made)} кусках ({'улица' if scope == 'street' else 'до перекрёстка'})", who=who)
+        conn.commit()
+        self._json({"made": made, "replaced": replaced, "pieces": len(pieces),
+                    "name": (seed.road.get("name") or "").strip()})
+
     def street_lanes_json(self, conn, field):
         """Полосы НА ВСЮ УЛИЦУ, а не на кусок.
 
@@ -4803,6 +5056,15 @@ class Handler(BaseHTTPRequestHandler):
         result = map_edits.snap((lon, lat), roads, meters=reach,
                                 prefer_node=bool(field.get("preferNode")))
 
+        shown = found[:3]
+        pad = 0.0004
+        tile_points = []
+        if shown:
+            xs = [p[0] for item in shown for p in item["road"]["points"]]
+            ys = [p[1] for item in shown for p in item["road"]["points"]]
+            tile_points = map_edits.load_points(edits_tiles_dir(), min(ys) - pad, min(xs) - pad,
+                                                max(ys) + pad, max(xs) + pad)
+
         def described(item):
             road = item["road"]
             flags = road.get("flags", 0)
@@ -4821,6 +5083,9 @@ class Handler(BaseHTTPRequestHandler):
                              else (-1 if flags & map_edits.FLAG_TUNNEL else 0),
                     "measured": bool(flags & map_edits.FLAG_LANES_TAGGED),
                     "drawn": bool(flags & map_edits.FLAG_HAND_DRAWN),
+                    # Что сейчас нарисовано у этого куска: стрелки по сторонам и
+                    # «А». Данных нет — пустые списки, и карточка так и скажет.
+                    "arrows": map_edits.arrows_on(tile_points, [tuple(p) for p in road["points"]]),
                     "anchor": {"cls": road["cls"], "name": road.get("name", ""),
                                "bearing": round(item["bearing"], 1),
                                "atNode": False}}
@@ -5006,6 +5271,22 @@ class Handler(BaseHTTPRequestHandler):
                              "id": edit["id"], "mine": True})
         self._json({"points": from_tiles[:1500] + mine})
 
+    def todo_segments(self, conn, box, who):
+        """Непроверенные участки кадра — от магистралей к мелким улицам."""
+        if box[2] - box[0] > SEG_MIN_ZOOM_SPAN:
+            return []
+        south, west, north, east = box
+        states = map_edits.segments_with_state(conn, segment_world(conn, box), time.time())
+        conn.commit()
+        inside = [s for s in states if s["box"][2] >= south and s["box"][0] <= north
+                  and s["box"][3] >= west and s["box"][1] <= east]
+        waiting = map_edits.todo_segments(inside, who)
+        taken_by_others = sum(1 for s in inside if s["state"] == map_edits.SEG_TAKEN and s["who"] != who)
+        return {"items": [{"key": s["key"], "name": s["name"], "cls": s["cls"], "meters": s["length"],
+                           "state": s["state"], "point": list(s["middle"]),
+                           "heading": map_edits.heading_words(s["lines"][0])} for s in waiting],
+                "left": len(waiting), "others": taken_by_others}
+
     def todo_json(self, conn):
         """Что делать дальше в видимой рамке.
 
@@ -5044,6 +5325,7 @@ class Handler(BaseHTTPRequestHandler):
                                                   reviewed=map_edits.junction_reviews(conn),
                                                   drawn=drawn),
             "lanes": map_edits.todo(roads, edits),
+            "segments": self.todo_segments(conn, box, who),
             # Черновики — тоже работа: начал и не закончил. Их в очереди
             # ставим первыми, потому что забытый черновик не едет никуда.
             "drafts": [{"id": e["id"], "kind": e["kind"], "point": (e["draw"] or {}).get("point") or e["geom"]}

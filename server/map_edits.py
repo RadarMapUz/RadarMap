@@ -98,6 +98,44 @@ CREATE TABLE IF NOT EXISTS map_edit_history(
 );
 CREATE INDEX IF NOT EXISTS idx_history_edit ON map_edit_history(edit_id, version);
 
+-- Участки работы (этап 1 плана 14.12): кусок улицы между перекрёстками
+-- магистралей, его состояние и ответы чек-листа. Ключ — отпечаток куска, не
+-- номер: пересборка карты нумерацию меняет, а кусок остаётся тем же.
+CREATE TABLE IF NOT EXISTS work_segments(
+    key        TEXT PRIMARY KEY,
+    name       TEXT DEFAULT '',
+    cls        INTEGER,
+    lat        REAL,
+    lon        REAL,
+    min_lat    REAL, max_lat REAL, min_lon REAL, max_lon REAL,
+    length     INTEGER DEFAULT 0,
+    district   TEXT DEFAULT '',
+    city       TEXT DEFAULT '',
+    state      TEXT NOT NULL DEFAULT 'new',
+    who        TEXT DEFAULT '',
+    taken_at   REAL,
+    done_by    TEXT DEFAULT '',
+    done_at    REAL,
+    geom_hash  TEXT DEFAULT '',
+    checks     TEXT DEFAULT '{}',
+    reason     TEXT DEFAULT '',
+    updated    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_segments_box ON work_segments(min_lat, max_lat);
+CREATE INDEX IF NOT EXISTS idx_segments_district ON work_segments(district, state);
+
+-- Счёт участков по клеткам карты: сколько их в каждом районе и городе. Нужен
+-- для «проверено 34 из 120»; считается по мере просмотра и пересчитывается,
+-- когда файл клетки изменился.
+CREATE TABLE IF NOT EXISTS work_census(
+    tile         TEXT PRIMARY KEY,
+    stamp        TEXT NOT NULL,
+    built        REAL NOT NULL,
+    total        INTEGER NOT NULL DEFAULT 0,
+    by_district  TEXT NOT NULL DEFAULT '{}',
+    by_city      TEXT NOT NULL DEFAULT '{}'
+);
+
 -- Ответы на «можно ли отсюда налево/разворот?» экрана «Перекрёстки без
 -- запретов» (91). Ключ — путь узлов OSM манёвра: так ответ узнаётся и в
 -- пересчитанном списке карточек. «Нельзя» заводит правку turn_ban.
@@ -640,7 +678,7 @@ def row_to_dict(row):
 # широту — это вторая ВЕРШИНА вместо координаты, то есть метка уезжает в
 # случайное место. Ровно так и было, и выглядело как «панель ставит что-то
 # сама».
-LINE_KINDS = {"geometry", "remove"}
+LINE_KINDS = {"geometry", "remove", "road_attrs", "lane_layout", "street_alias"}
 RING_KINDS = {"area"}
 
 
@@ -2529,3 +2567,653 @@ def roads_near(tiles_dir, point, meters=200.0):
     d_lat = meters / LAT_METERS
     d_lon = d_lat / max(0.2, math.cos(math.radians(lat)))
     return load_roads(tiles_dir, lat - d_lat, lon - d_lon, lat + d_lat, lon + d_lon)
+
+
+# ---------------------------------------------------------------------------
+# Участки работы (этап 1 плана 14.12)
+# ---------------------------------------------------------------------------
+#
+# Участок — кусок улицы между перекрёстками с магистралями, то есть то, что
+# модератор называет «этот квартал проспекта». Сборка режет дороги на кусочки
+# по каждому узлу, и проверять поштучно значит тратить силы на сорок метров
+# асфальта; цельная улица в пять километров — наоборот, слишком крупно, чтобы
+# сказать «проверил».
+#
+# Граница участка — узел, где к улице подходит магистраль (класс не хуже
+# SEGMENT_MAIN_CLASS) под другим именем, а также каждый третий по отпечатку
+# перекрёсток с мелкой улицей: без второго правила безымянная длинная улица
+# становилась одним участком в километры. Отпечаток считается от координаты
+# узла и потому не зависит от того, какой кусок карты сейчас в кадре.
+
+SEGMENT_MAX_CLASS = 6
+SEGMENT_MAIN_CLASS = 4
+SEGMENT_CUT_EVERY = 3
+SEGMENT_TAKE_SECONDS = 24 * 3600
+
+SEG_NEW, SEG_TAKEN, SEG_DONE, SEG_CHANGED = "new", "taken", "done", "changed"
+SEG_NAMES = {SEG_NEW: "не смотрели", SEG_TAKEN: "в работе", SEG_DONE: "проверен",
+             SEG_CHANGED: "изменился после проверки"}
+
+CHECK_ITEMS = (("lanes", "Полосы"), ("arrows", "Стрелки"), ("bus", "Автобусная полоса"),
+               ("signals", "Светофоры и стоп-линии"), ("crossings", "Переходы"),
+               ("limit", "Лимит скорости"), ("cameras", "Камеры"))
+CHECK_IDS = {item[0] for item in CHECK_ITEMS}
+# Дальше этого от линии участка правка или объект «не здесь».
+SEGMENT_NEAR_METERS = 25.0
+SEGMENT_CAMERA_METERS = 40.0
+SEGMENT_HOUSE_METERS = 60.0
+# Точки набора «p»: коды те же, что POINT_* в build_roads.py.
+POINT_LIGHT, POINT_STOP, POINT_CROSS, POINT_ARROWS = 1, 3, 5, 6
+
+
+def _node_key(point):
+    return (int(round(point[0] * 50000)), int(round(point[1] * 50000)))
+
+
+def _name_key(name):
+    return " ".join((name or "").lower().split())
+
+
+def _node_cut(node):
+    digest = hashlib.sha1(f"{node[0]},{node[1]}".encode()).digest()
+    return digest[0] % SEGMENT_CUT_EVERY == 0
+
+
+def shape_hash(pieces):
+    """Отпечаток формы и свойств куска: геометрия до метра, класс, признаки,
+    число полос. Меняется — участок «изменился после проверки»."""
+    parts = []
+    for road in pieces:
+        flags = road.get("flags", 0) & (FLAG_ONEWAY | FLAG_BRIDGE | FLAG_TUNNEL
+                                        | FLAG_LANES_MASK | FLAG_LANES_TAGGED)
+        shape = ";".join(f"{round(x, 5)},{round(y, 5)}" for x, y in road["points"])
+        parts.append(f"{road.get('cls')}|{_name_key(road.get('name'))}|{flags}|{shape}")
+    parts.sort()
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+def build_segments(roads):
+    """Дороги кадра → участки. Чистая функция: порядок дорог не влияет."""
+    pieces = [r for r in roads
+              if r.get("cls", 99) <= SEGMENT_MAX_CLASS and len(r.get("points") or ()) >= 2]
+    pieces.sort(key=lambda r: (_node_key(r["points"][0]), _node_key(r["points"][-1]),
+                               r.get("cls", 0), len(r["points"])))
+    ident = [(r.get("cls"), _name_key(r.get("name"))) for r in pieces]
+    at = {}
+    for index, road in enumerate(pieces):
+        for end in (road["points"][0], road["points"][-1]):
+            at.setdefault(_node_key(end), set()).add(index)
+
+    parent = list(range(len(pieces)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for node in sorted(at):
+        here = sorted(at[node])
+        if len(here) < 2:
+            continue
+        by_ident = {}
+        for i in here:
+            by_ident.setdefault(ident[i], []).append(i)
+        for key, same in by_ident.items():
+            if len(same) != 2:
+                continue
+            others = [i for i in here if ident[i] != key]
+            if key[1]:
+                if any(pieces[i].get("cls", 99) <= SEGMENT_MAIN_CLASS for i in others):
+                    continue
+                if others and _node_cut(node):
+                    continue
+            elif others:
+                continue
+            a, b = find(same[0]), find(same[1])
+            if a != b:
+                parent[b] = a
+
+    groups = {}
+    for index in range(len(pieces)):
+        groups.setdefault(find(index), []).append(index)
+
+    out = []
+    seen = {}
+    for members in groups.values():
+        group = [pieces[i] for i in members]
+        degree = {}
+        for road in group:
+            for end in (road["points"][0], road["points"][-1]):
+                node = _node_key(end)
+                degree[node] = degree.get(node, 0) + 1
+        ends = sorted(node for node, count in degree.items() if count == 1)
+        if len(ends) != 2:
+            ends = sorted(degree)[:1] + sorted(degree)[-1:]
+        coarse = [(round(n[0] / 5.0), round(n[1] / 5.0)) for n in ends]
+        name = max((r.get("name") or "" for r in group), key=len)
+        cls = min(r.get("cls", 99) for r in group)
+        key = hashlib.sha1(f"{_name_key(name)}|{coarse}".encode()).hexdigest()[:14]
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            key = f"{key}{seen[key]}"
+        lines = [[tuple(p) for p in r["points"]] for r in group]
+        length = sum(polyline_meters(line) for line in lines)
+        longest = max(lines, key=polyline_meters)
+        middle = middle_of(longest)
+        xs = [p[0] for line in lines for p in line]
+        ys = [p[1] for line in lines for p in line]
+        out.append({"key": key, "name": name, "cls": cls, "length": int(round(length)),
+                    "lines": lines, "middle": middle, "pieces": group,
+                    "box": (min(ys), min(xs), max(ys), max(xs)),
+                    "hash": shape_hash(group)})
+    out.sort(key=lambda s: (s["cls"], -s["length"], s["key"]))
+    return out
+
+
+def segment_at(segments, point, meters=SEGMENT_NEAR_METERS):
+    """Участок, по линии которого щёлкнули. Ближайший в пределах meters."""
+    best, best_distance = None, meters
+    for segment in segments:
+        south, west, north, east = segment["box"]
+        pad = meters / LAT_METERS * 1.6
+        if not (south - pad <= point[1] <= north + pad and west - pad <= point[0] <= east + pad):
+            continue
+        for line in segment["lines"]:
+            distance = nearest_on(point, line)[2]
+            if distance < best_distance:
+                best, best_distance = segment, distance
+    return best
+
+
+def _near_any(point, lines, meters):
+    for line in lines:
+        if nearest_on(point, line)[2] <= meters:
+            return True
+    return False
+
+
+def edit_point(edit):
+    """Где правка живёт на карте: точка или середина линии."""
+    geom = edit.get("geom") or []
+    if geom and isinstance(geom[0], (list, tuple)):
+        return middle_of([tuple(p) for p in geom])
+    if len(geom) == 2:
+        return list(geom)
+    return None
+
+
+TURN_CODE_TOKENS = {0: "none", 1: "through", 2: "left", 3: "right", 4: "slight_left",
+                    5: "slight_right", 6: "reverse", 7: "through;left", 8: "through;right",
+                    9: "left;right", 10: "left;reverse"}
+TURN_BUS_CODE = 11
+_TURNS_SHIFT, _TURNS_COUNT_SHIFT = 13, 48
+
+
+def arrow_row(flags):
+    """Строка стрелок из флагов точки: [(токен OSM, автобусная?)] слева направо."""
+    count = (int(flags) >> _TURNS_COUNT_SHIFT) & 0xF
+    row = []
+    for index in range(min(count, 8)):
+        code = (int(flags) >> (_TURNS_SHIFT + index * 4)) & 0xF
+        if code == TURN_BUS_CODE:
+            row.append(("", True))
+        else:
+            row.append((TURN_CODE_TOKENS.get(code, ""), False))
+    return row
+
+
+def arrows_on(points, line, meters=22.0):
+    """Что сейчас нарисовано на карте у этого куска: {fwd, bwd}.
+
+    Ряд стрелок лежит у конца подхода, и его азимут — направление движения.
+    Относим ряд к «вперёд», если он смотрит так же, как кусок от первой точки
+    к последней. Данных нет — пусто, и карточка так и скажет."""
+    if len(line) < 2:
+        return {"fwd": [], "bwd": []}
+    heading = bearing(line[0], line[-1])
+    out = {"fwd": [], "bwd": []}
+    for item in points:
+        if item.get("kind") != POINT_ARROWS:
+            continue
+        if nearest_on(item["point"], line)[2] > meters:
+            continue
+        row = arrow_row(item["flags"])
+        if not row:
+            continue
+        side = "fwd" if _bearing_apart(item["azimuth"], heading) <= 90 else "bwd"
+        if not out[side]:
+            out[side] = [{"turns": t, "bus": bus} for t, bus in row]
+    return out
+
+
+def district_of(point, places):
+    """Район и город по ближайшим подписям карты → (район, город)."""
+    district, city = "", ""
+    best_d, best_c = 7000.0, 25000.0
+    for place in places:
+        distance = meters_between(point, place["point"])
+        rank = place["rank"]
+        if rank == 5 and distance < best_d:
+            district, best_d = place["name"], distance
+        elif rank <= 2 and distance < best_c:
+            city, best_c = place["name"], distance
+    return district or city, city
+
+
+def places_around(tiles_dir, point, meters=30000.0):
+    d_lat = meters / LAT_METERS
+    d_lon = d_lat / max(0.2, math.cos(math.radians(point[1])))
+    found = load_places(tiles_dir, point[1] - d_lat, point[0] - d_lon,
+                        point[1] + d_lat, point[0] + d_lon, mpp=None, limit=3000)
+    return [p for p in found if p["rank"] <= 5]
+
+
+def segment_checklist(segment, edits, points, cameras, limit_probe, checks, houses=None):
+    """Чек-лист участка: что закрыто данными, что — отметкой «здесь нет»."""
+    lines = segment["lines"]
+    near_edits = []
+    for edit in edits:
+        if edit.get("status") == WITHDRAWN:
+            continue
+        spot = edit_point(edit)
+        if spot and _near_any(spot, lines, SEGMENT_NEAR_METERS):
+            near_edits.append(edit)
+
+    def first(kinds, test=None):
+        for edit in near_edits:
+            if edit["kind"] in kinds and (test is None or test(edit.get("props") or {})):
+                return edit
+        return None
+
+    def near_points(kind):
+        return [p for p in points if p.get("kind") == kind and _near_any(p["point"], lines, SEGMENT_NEAR_METERS)]
+
+    def laid(side_list, field_test):
+        return any(field_test(lane) for lane in (side_list or []) if isinstance(lane, dict))
+
+    arrows = [p for p in near_points(POINT_ARROWS) if (p["flags"] >> _TURNS_COUNT_SHIFT) & 0xF]
+    result = {}
+    tagged = [r for r in segment["pieces"] if r.get("flags", 0) & FLAG_LANES_TAGGED]
+    edit = first({"lanes", "turn_lanes", "lane_layout"})
+    if edit:
+        result["lanes"] = f"правка #{edit['id']}"
+    elif tagged:
+        result["lanes"] = "полосы указаны в OSM"
+    edit = first({"turn_lanes", "lane_layout"}, lambda p: (
+        p.get("turns") or laid(p.get("fwd"), lambda l: l.get("turns")) or laid(p.get("bwd"), lambda l: l.get("turns"))))
+    if edit:
+        result["arrows"] = f"правка #{edit['id']}"
+    elif arrows:
+        result["arrows"] = "стрелки есть на карте"
+    edit = first({"lane_layout"}, lambda p: laid(p.get("fwd"), lambda l: l.get("bus"))
+                  or laid(p.get("bwd"), lambda l: l.get("bus")))
+    if edit:
+        result["bus"] = f"правка #{edit['id']}"
+    elif any(any(bus for _, bus in arrow_row(p["flags"])) for p in arrows):
+        result["bus"] = "«А» есть на карте"
+    edit = first({"point", "hide_generated", "point_hide"}, lambda p: p.get("point") in (1, 3)
+                 or p.get("what") in ("stop_line", "light"))
+    if edit:
+        result["signals"] = f"правка #{edit['id']}"
+    elif near_points(POINT_LIGHT) or near_points(POINT_STOP):
+        result["signals"] = "есть на карте"
+    edit = first({"point", "hide_generated", "point_hide"}, lambda p: p.get("point") == 5
+                 or p.get("what") == "crossing")
+    if edit:
+        result["crossings"] = f"правка #{edit['id']}"
+    elif near_points(POINT_CROSS):
+        result["crossings"] = "есть на карте"
+    edit = first({"maxspeed"})
+    if edit:
+        result["limit"] = f"правка #{edit['id']}"
+    elif limit_probe is not None and segment.get("middle"):
+        found = limit_probe(segment["middle"])
+        if found:
+            result["limit"] = f"на карте {found} км/ч"
+    for lat, lon in cameras or ():
+        if _near_any((lon, lat), lines, SEGMENT_CAMERA_METERS):
+            result["cameras"] = "камера в базе"
+            break
+
+    items = []
+    for item_id, label in CHECK_ITEMS:
+        if item_id in result:
+            items.append({"id": item_id, "label": label, "status": "data", "why": result[item_id]})
+        elif checks.get(item_id) == "none":
+            items.append({"id": item_id, "label": label, "status": "none", "why": "здесь этого нет"})
+        else:
+            items.append({"id": item_id, "label": label, "status": "open", "why": ""})
+    return items
+
+
+def count_houses(segment, houses):
+    """Сколько домов от нейросети лежит вдоль участка."""
+    count = 0
+    for house in houses or ():
+        ring = house.get("points") or []
+        if ring and _near_any(_center_of(ring), segment["lines"], SEGMENT_HOUSE_METERS):
+            count += 1
+    return count
+
+
+def _center_of(points):
+    return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
+
+
+def checks_complete(items):
+    return all(item["status"] != "open" for item in items)
+
+
+def effective_state(row, now):
+    """Состояние для показа: «в работе» без движения сутки — свободен."""
+    if row is None:
+        return SEG_NEW, "", None
+    state = row["state"]
+    if state == SEG_TAKEN and row["taken_at"] and now - row["taken_at"] > SEGMENT_TAKE_SECONDS:
+        return SEG_NEW, "", None
+    if state == SEG_TAKEN:
+        return SEG_TAKEN, row["who"] or "", row["taken_at"]
+    return state, row["who"] or "", row["taken_at"]
+
+
+def segment_rows(conn, keys):
+    keys = list(keys)
+    out = {}
+    for start in range(0, len(keys), 400):
+        chunk = keys[start:start + 400]
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(f"SELECT * FROM work_segments WHERE key IN ({marks})", chunk):
+            out[row["key"]] = row
+    return out
+
+
+def _save_base(conn, segment, district, city, now):
+    box = segment["box"]
+    conn.execute(
+        "INSERT INTO work_segments(key, name, cls, lat, lon, min_lat, max_lat, min_lon, max_lon, length, "
+        "district, city, updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(key) DO UPDATE SET name=excluded.name, cls=excluded.cls, lat=excluded.lat, "
+        "lon=excluded.lon, min_lat=excluded.min_lat, max_lat=excluded.max_lat, min_lon=excluded.min_lon, "
+        "max_lon=excluded.max_lon, length=excluded.length, district=excluded.district, city=excluded.city",
+        (segment["key"], segment["name"], segment["cls"], segment["middle"][1], segment["middle"][0],
+         box[0], box[2], box[1], box[3], segment["length"], district, city, now))
+
+
+def segment_state_view(segment, row, now):
+    """Состояние участка для показа. Дорога изменилась после проверки — это
+    видно здесь же, по отпечатку, без отдельного прохода."""
+    state, who, taken_at = effective_state(row, now)
+    reason = ""
+    if row is not None and state == SEG_DONE and row["geom_hash"] and row["geom_hash"] != segment["hash"]:
+        state, reason = SEG_CHANGED, "дорога участка изменилась после проверки"
+    elif row is not None and state == SEG_CHANGED:
+        reason = row["reason"] or "изменился после проверки"
+    return {"state": state, "who": who, "taken_at": taken_at, "reason": reason,
+            "done_by": row["done_by"] if row is not None else "",
+            "done_at": row["done_at"] if row is not None else None}
+
+
+def segments_with_state(conn, segments, now):
+    """Участки кадра с их состоянием; изменившиеся после проверки записываются."""
+    rows = segment_rows(conn, [s["key"] for s in segments])
+    out = []
+    for segment in segments:
+        row = rows.get(segment["key"])
+        view = segment_state_view(segment, row, now)
+        if view["state"] == SEG_CHANGED and row is not None and row["state"] == SEG_DONE:
+            conn.execute("UPDATE work_segments SET state=?, reason=?, updated=? WHERE key=?",
+                         (SEG_CHANGED, view["reason"], now, segment["key"]))
+        out.append(dict(segment, **view, checks=_checks_of(row)))
+    return out
+
+
+def _checks_of(row):
+    if row is None:
+        return {}
+    try:
+        value = json.loads(row["checks"] or "{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def take_segment(conn, segment, who, now, district="", city=""):
+    """Взять участок. (True, '') или (False, почему нельзя)."""
+    row = segment_rows(conn, [segment["key"]]).get(segment["key"])
+    view = segment_state_view(segment, row, now)
+    if view["state"] == SEG_TAKEN and view["who"] != who:
+        return False, f"участок в работе у {view['who']}: он освободится, если тот не вернётся за сутки"
+    if view["state"] == SEG_DONE:
+        return False, "участок уже проверен — чтобы работать снова, откройте его заново"
+    _save_base(conn, segment, district, city, now)
+    conn.execute("UPDATE work_segments SET state=?, who=?, taken_at=?, updated=? WHERE key=?",
+                 (SEG_TAKEN, who, now, now, segment["key"]))
+    return True, ""
+
+
+def release_segment(conn, segment, who, now):
+    row = segment_rows(conn, [segment["key"]]).get(segment["key"])
+    if row is None or row["state"] != SEG_TAKEN:
+        return False, "участок не в работе"
+    if row["who"] != who:
+        return False, f"участок взял {row['who']}"
+    conn.execute("UPDATE work_segments SET state=?, who='', taken_at=NULL, updated=? WHERE key=?",
+                 (SEG_NEW, now, segment["key"]))
+    return True, ""
+
+
+def set_check(conn, segment, item, value, who, now, district="", city=""):
+    """Галочка «здесь этого нет» (value=True) или её снятие."""
+    if item not in CHECK_IDS:
+        return False, "неизвестный пункт чек-листа"
+    row = segment_rows(conn, [segment["key"]]).get(segment["key"])
+    view = segment_state_view(segment, row, now)
+    if view["state"] == SEG_TAKEN and view["who"] != who:
+        return False, f"участок в работе у {view['who']}"
+    checks = _checks_of(row)
+    if value:
+        checks[item] = "none"
+    else:
+        checks.pop(item, None)
+    _save_base(conn, segment, district, city, now)
+    conn.execute("UPDATE work_segments SET checks=?, updated=? WHERE key=?",
+                 (json.dumps(checks, ensure_ascii=False), now, segment["key"]))
+    return True, ""
+
+
+def finish_segment(conn, segment, who, now, items, district="", city=""):
+    """«Проверен»: только когда закрыты все пункты."""
+    if not checks_complete(items):
+        left = ", ".join(i["label"].lower() for i in items if i["status"] == "open")
+        return False, "не закрыто: " + left
+    row = segment_rows(conn, [segment["key"]]).get(segment["key"])
+    view = segment_state_view(segment, row, now)
+    if view["state"] == SEG_TAKEN and view["who"] != who:
+        return False, f"участок в работе у {view['who']}"
+    _save_base(conn, segment, district, city, now)
+    conn.execute("UPDATE work_segments SET state=?, who='', taken_at=NULL, done_by=?, done_at=?, "
+                 "geom_hash=?, reason='', updated=? WHERE key=?",
+                 (SEG_DONE, who, now, segment["hash"], now, segment["key"]))
+    return True, ""
+
+
+def reopen_segment(conn, segment, who, now, district="", city=""):
+    """Открыть проверенный (или изменившийся) участок заново — в работу."""
+    row = segment_rows(conn, [segment["key"]]).get(segment["key"])
+    if row is not None:
+        view = segment_state_view(segment, row, now)
+        if view["state"] == SEG_TAKEN and view["who"] != who:
+            return False, f"участок в работе у {view['who']}"
+    _save_base(conn, segment, district, city, now)
+    conn.execute("UPDATE work_segments SET state=?, who=?, taken_at=?, checks='{}', reason='', updated=? "
+                 "WHERE key=?", (SEG_TAKEN, who, now, now, segment["key"]))
+    return True, ""
+
+
+def mark_changed_near(conn, point, reason, meters=60.0, now=None):
+    """Проверенные участки у точки → «изменился после проверки». Зовёт сверка с
+    OSM, когда сдвинула правку: участок, по которому она прошла, надо глянуть."""
+    now = now or time.time()
+    pad = meters / LAT_METERS * 1.5
+    pad_lon = pad / max(0.2, math.cos(math.radians(point[1])))
+    rows = conn.execute(
+        "SELECT key FROM work_segments WHERE state = ? AND min_lat <= ? AND max_lat >= ? "
+        "AND min_lon <= ? AND max_lon >= ?",
+        (SEG_DONE, point[1] + pad, point[1] - pad, point[0] + pad_lon, point[0] - pad_lon)).fetchall()
+    for row in rows:
+        conn.execute("UPDATE work_segments SET state=?, reason=?, updated=? WHERE key=?",
+                     (SEG_CHANGED, reason, now, row["key"]))
+    return len(rows)
+
+
+def todo_segments(states, who, limit=40):
+    """Очередь «Что поправить»: непроверенные участки, от главных дорог к
+    мелким. Занятые другим не предлагаем — он над ними работает."""
+    out = []
+    for segment in states:
+        if segment["state"] == SEG_DONE:
+            continue
+        if segment["state"] == SEG_TAKEN and segment["who"] != who:
+            continue
+        out.append(segment)
+    out.sort(key=lambda s: (s["state"] != SEG_TAKEN, s["cls"], -s["length"], s["key"]))
+    return out[:limit]
+
+
+def district_progress(conn, district, city=""):
+    """Сколько участков района проверено → (проверено, всего по счёту клеток)."""
+    column, value = ("district", district) if district else ("city", city)
+    done = conn.execute(f"SELECT COUNT(*) n FROM work_segments WHERE state = ? AND {column} = ?",
+                        (SEG_DONE, value)).fetchone()["n"]
+    total = 0
+    for row in conn.execute("SELECT by_district, by_city FROM work_census"):
+        source = row["by_district"] if district else row["by_city"]
+        try:
+            total += int(json.loads(source or "{}").get(value, 0))
+        except ValueError:
+            pass
+    return done, total
+
+
+def tile_stamp(tiles_dir, name):
+    path = os.path.join(tiles_dir, name)
+    try:
+        info = os.stat(path)
+    except OSError:
+        return ""
+    return f"{int(info.st_mtime)}:{info.st_size}"
+
+
+def census_tile(conn, tiles_dir, tile_box, stamp, now, places=None):
+    """Посчитать участки клетки 0,05° и записать счёт по районам и городам."""
+    south, west, north, east = tile_box
+    pad_lat, pad_lon = 0.012, 0.016
+    roads = load_roads(tiles_dir, south - pad_lat, west - pad_lon, north + pad_lat, east + pad_lon)
+    segments = [s for s in build_segments(roads)
+                if south <= s["middle"][1] < north and west <= s["middle"][0] < east]
+    if places is None:
+        places = places_around(tiles_dir, ((west + east) / 2, (south + north) / 2))
+    by_district, by_city = {}, {}
+    for segment in segments:
+        district, city = district_of(segment["middle"], places)
+        if district:
+            by_district[district] = by_district.get(district, 0) + 1
+        if city:
+            by_city[city] = by_city.get(city, 0) + 1
+    key = f"{round(south, 3)}_{round(west, 3)}"
+    conn.execute("INSERT OR REPLACE INTO work_census(tile, stamp, built, total, by_district, by_city) "
+                 "VALUES(?,?,?,?,?,?)",
+                 (key, stamp, now, len(segments), json.dumps(by_district, ensure_ascii=False),
+                  json.dumps(by_city, ensure_ascii=False)))
+    return len(segments)
+
+
+def census_window(conn, tiles_dir, center, now, budget=2, half=2, places=None):
+    """Досчитать клетки вокруг центра. → (посчитано сейчас, осталось)."""
+    step = TILE_DEGREES_V2
+    row0 = int(math.floor((center[1] + 90) / step))
+    col0 = int(math.floor((center[0] + 180) / step))
+    wanted = []
+    for dr in range(-half, half + 1):
+        for dc in range(-half, half + 1):
+            row, col = row0 + dr, col0 + dc
+            box = (row * step - 90, col * step - 180, (row + 1) * step - 90, (col + 1) * step - 180)
+            names = (f"road2_{row}_{col}_s.json", f"road2_{row}_{col}_y.json")
+            stamp = "|".join(tile_stamp(tiles_dir, n) for n in names)
+            if stamp == "|":
+                continue
+            wanted.append((abs(dr) + abs(dc), box, stamp))
+    wanted.sort(key=lambda w: w[0])
+    have = {row["tile"]: row["stamp"] for row in conn.execute("SELECT tile, stamp FROM work_census")}
+    todo_tiles = [w for w in wanted if have.get(f"{round(w[1][0], 3)}_{round(w[1][1], 3)}") != w[2]]
+    done = 0
+    for _, box, stamp in todo_tiles[:budget]:
+        census_tile(conn, tiles_dir, box, stamp, now, places)
+        done += 1
+    return done, max(0, len(todo_tiles) - done)
+
+
+# --- Размножение раскладки полос --------------------------------------------
+
+def oriented_pieces(pieces, seed_index=0):
+    """Куски одной цепочки с признаком «идут навстречу первому»: полосы
+    «вперёд/назад» заданы по направлению куска, и у соседа, нарисованного с
+    другого конца, стороны меняются местами."""
+    count = len(pieces)
+    flipped = {seed_index: False}
+    queue = [seed_index]
+    while queue:
+        current = queue.pop(0)
+        a = pieces[current]
+        a_start, a_end = a[0], a[-1]
+        for other in range(count):
+            if other in flipped:
+                continue
+            b = pieces[other]
+            b_start, b_end = b[0], b[-1]
+            if _same_spot(a_end, b_start) or _same_spot(a_start, b_end):
+                flipped[other] = flipped[current]
+            elif _same_spot(a_end, b_end) or _same_spot(a_start, b_start):
+                flipped[other] = not flipped[current]
+            else:
+                continue
+            queue.append(other)
+    return [(pieces[i], flipped.get(i)) for i in range(count) if i in flipped]
+
+
+def mirrored_layout(props):
+    """Раскладка для куска, нарисованного в обратную сторону: стороны меняются
+    местами, а линия «слева» остаётся слева от своего направления."""
+    out = dict(props)
+    out["fwd"], out["bwd"] = props.get("bwd"), props.get("fwd")
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def layout_from_legacy(edit, oneway=False):
+    """Старая правка lanes/turn_lanes → раскладка lane_layout.
+
+    Полос «всего» делим по сторонам: одностороннюю отдаём целиком вперёд,
+    двустороннюю — поровну (лишняя — вперёд). Стрелки turn_lanes относим к
+    движению вперёд: ряд стрелок рисуется у конца подхода."""
+    props = edit.get("props") or {}
+    total = props.get("lanes")
+    if not isinstance(total, int) or total < 1:
+        return None
+    if oneway:
+        fwd_n, bwd_n = total, 0
+    else:
+        fwd_n = (total + 1) // 2
+        bwd_n = total - fwd_n
+    turns = (props.get("turns") or "").split("|") if props.get("turns") else []
+    fwd = []
+    for index in range(fwd_n):
+        token = turns[index] if index < len(turns) else None
+        lane = {}
+        if token and token != "none":
+            lane["turns"] = token
+        fwd.append(lane)
+    layout = {"fwd": fwd}
+    if bwd_n:
+        layout["bwd"] = [{} for _ in range(bwd_n)]
+    return layout

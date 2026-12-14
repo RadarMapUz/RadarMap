@@ -2157,3 +2157,320 @@ class TileCacheBudgetTests(unittest.TestCase):
             json.dump({"version": 1, "roads": []}, handle)
         os.utime(self.paths[0], (os.path.getmtime(self.paths[0]) + 5,) * 2)
         self.assertEqual(map_edits._tile_roads(self.paths[0]), [])
+
+
+# ---------------------------------------------------------------------------
+# Участки работы и раскладка полос (план панели 14.12, этапы 1 и 2)
+# ---------------------------------------------------------------------------
+
+def piece(cls, name, *coords, flags=0):
+    return road(cls, line(*coords), name, flags)
+
+
+class SegmentBuildTests(unittest.TestCase):
+    """Участок — кусок улицы между перекрёстками магистралей."""
+
+    def avenue(self):
+        # Проспект из трёх кусков; на втором узле его пересекает магистраль.
+        return [
+            piece(3, "Навои", (41.300, 69.250), (41.301, 69.250)),
+            piece(3, "Навои", (41.301, 69.250), (41.302, 69.250)),
+            piece(3, "Навои", (41.302, 69.250), (41.303, 69.250)),
+            piece(3, "Навои", (41.303, 69.250), (41.304, 69.250)),
+            piece(3, "Амира Темура", (41.302, 69.249), (41.302, 69.250)),
+            piece(3, "Амира Темура", (41.302, 69.250), (41.302, 69.251)),
+        ]
+
+    def test_main_road_cuts_the_street_into_segments(self):
+        found = [s for s in map_edits.build_segments(self.avenue()) if s["name"] == "Навои"]
+        self.assertEqual(len(found), 2, "магистраль режет проспект на два участка")
+        self.assertEqual(sorted(s["length"] for s in found), [223, 223])
+
+    def test_pieces_without_a_crossing_join_into_one(self):
+        pieces = [piece(3, "Навои", (41.300, 69.250), (41.301, 69.250)),
+                  piece(3, "Навои", (41.301, 69.250), (41.302, 69.250))]
+        found = map_edits.build_segments(pieces)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["length"], 223)
+
+    def test_key_does_not_depend_on_order_or_neighbours_in_frame(self):
+        one = map_edits.build_segments(self.avenue())
+        two = map_edits.build_segments(list(reversed(self.avenue())))
+        self.assertEqual({s["key"] for s in one}, {s["key"] for s in two})
+
+    def test_key_survives_centimetres_but_hash_notices_a_moved_road(self):
+        base = [piece(3, "Навои", (41.300, 69.250), (41.301, 69.250))]
+        nudged = [piece(3, "Навои", (41.300, 69.2500002), (41.301, 69.2500002))]
+        moved = [piece(3, "Навои", (41.300, 69.250), (41.3005, 69.2502), (41.301, 69.250))]
+        a, b, c = (map_edits.build_segments(x)[0] for x in (base, nudged, moved))
+        self.assertEqual(a["key"], b["key"])
+        self.assertEqual(a["hash"], b["hash"], "метр точности не поднимает очередь")
+        self.assertEqual(a["key"], c["key"], "изменилась форма, а не место концов")
+        self.assertNotEqual(a["hash"], c["hash"])
+
+    def test_yard_service_roads_are_not_segments(self):
+        pieces = [piece(7, "", (41.3, 69.25), (41.301, 69.25))]
+        self.assertEqual(map_edits.build_segments(pieces), [])
+
+    def test_segment_at_picks_the_nearest_line(self):
+        segments = map_edits.build_segments(self.avenue())
+        hit = map_edits.segment_at(segments, (69.25001, 41.3005))
+        self.assertEqual(hit["name"], "Навои")
+        self.assertIsNone(map_edits.segment_at(segments, (69.27, 41.35)))
+
+
+class SegmentStateTests(unittest.TestCase):
+    """Переходы состояний: не смотрели → в работе → проверен → изменился."""
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+        self.pieces = [piece(3, "Навои", (41.300, 69.250), (41.301, 69.250))]
+        self.segment = map_edits.build_segments(self.pieces)[0]
+        self.now = 1_000_000.0
+
+    def items(self, **status):
+        return [{"id": i, "label": l, "status": status.get(i, "data")} for i, l in map_edits.CHECK_ITEMS]
+
+    def view(self, now=None):
+        row = map_edits.segment_rows(self.conn, [self.segment["key"]]).get(self.segment["key"])
+        return map_edits.segment_state_view(self.segment, row, now or self.now)
+
+    def test_new_by_default(self):
+        self.assertEqual(self.view()["state"], map_edits.SEG_NEW)
+
+    def test_take_blocks_another_moderator_until_a_day_passes(self):
+        self.assertTrue(map_edits.take_segment(self.conn, self.segment, "аня", self.now)[0])
+        ok, why = map_edits.take_segment(self.conn, self.segment, "борис", self.now + 60)
+        self.assertFalse(ok)
+        self.assertIn("аня", why)
+        later = self.now + map_edits.SEGMENT_TAKE_SECONDS + 1
+        self.assertEqual(self.view(later)["state"], map_edits.SEG_NEW, "через 24 ч участок свободен")
+        self.assertTrue(map_edits.take_segment(self.conn, self.segment, "борис", later)[0])
+        self.assertEqual(self.view(later)["who"], "борис")
+
+    def test_owner_can_retake_and_release_but_not_a_stranger(self):
+        map_edits.take_segment(self.conn, self.segment, "аня", self.now)
+        self.assertTrue(map_edits.take_segment(self.conn, self.segment, "аня", self.now + 5)[0])
+        self.assertFalse(map_edits.release_segment(self.conn, self.segment, "борис", self.now)[0])
+        self.assertTrue(map_edits.release_segment(self.conn, self.segment, "аня", self.now)[0])
+        self.assertEqual(self.view()["state"], map_edits.SEG_NEW)
+
+    def test_done_needs_every_item_closed(self):
+        ok, why = map_edits.finish_segment(self.conn, self.segment, "аня", self.now,
+                                           self.items(limit="open", cameras="open"))
+        self.assertFalse(ok)
+        self.assertIn("лимит скорости", why)
+        self.assertEqual(self.view()["state"], map_edits.SEG_NEW)
+        self.assertTrue(map_edits.finish_segment(self.conn, self.segment, "аня", self.now, self.items())[0])
+        view = self.view()
+        self.assertEqual((view["state"], view["done_by"]), (map_edits.SEG_DONE, "аня"))
+
+    def test_changed_geometry_resets_a_checked_segment(self):
+        map_edits.finish_segment(self.conn, self.segment, "аня", self.now, self.items())
+        self.assertEqual(self.view()["state"], map_edits.SEG_DONE)
+        self.pieces[0]["points"] = line((41.300, 69.250), (41.3005, 69.2502), (41.301, 69.250))
+        moved = map_edits.build_segments(self.pieces)[0]
+        self.assertEqual(moved["key"], self.segment["key"])
+        states = map_edits.segments_with_state(self.conn, [moved], self.now + 5)
+        self.assertEqual(states[0]["state"], map_edits.SEG_CHANGED)
+        self.assertIn("изменилась", states[0]["reason"])
+        stored = self.conn.execute("SELECT state FROM work_segments").fetchone()[0]
+        self.assertEqual(stored, map_edits.SEG_CHANGED, "сброс запоминается, а не только показывается")
+
+    def test_osm_sweep_marks_checked_segments_near_the_edit(self):
+        map_edits.finish_segment(self.conn, self.segment, "аня", self.now, self.items())
+        self.assertEqual(map_edits.mark_changed_near(self.conn, (69.25001, 41.3005), "сверка", now=self.now), 1)
+        self.assertEqual(self.view()["state"], map_edits.SEG_CHANGED)
+        # Дальний участок не трогаем.
+        map_edits.reopen_segment(self.conn, self.segment, "аня", self.now)
+        map_edits.finish_segment(self.conn, self.segment, "аня", self.now, self.items())
+        self.assertEqual(map_edits.mark_changed_near(self.conn, (69.30, 41.40), "сверка"), 0)
+
+    def test_reopen_clears_old_answers(self):
+        map_edits.set_check(self.conn, self.segment, "bus", True, "аня", self.now)
+        map_edits.finish_segment(self.conn, self.segment, "аня", self.now, self.items())
+        map_edits.reopen_segment(self.conn, self.segment, "борис", self.now + 5)
+        view = self.view()
+        self.assertEqual((view["state"], view["who"]), (map_edits.SEG_TAKEN, "борис"))
+        row = map_edits.segment_rows(self.conn, [self.segment["key"]])[self.segment["key"]]
+        self.assertEqual(map_edits._checks_of(row), {})
+
+    def test_unknown_check_is_refused(self):
+        self.assertFalse(map_edits.set_check(self.conn, self.segment, "взрыв", True, "аня", self.now)[0])
+
+    def test_queue_skips_done_and_strangers_and_goes_main_roads_first(self):
+        small = piece(6, "Тупик", (41.31, 69.26), (41.311, 69.26))
+        big = piece(3, "Навои", (41.32, 69.27), (41.321, 69.27))
+        done = piece(3, "Готово", (41.33, 69.28), (41.331, 69.28))
+        theirs = piece(3, "Чужой", (41.34, 69.29), (41.341, 69.29))
+        segments = map_edits.build_segments([small, big, done, theirs])
+        by_name = {s["name"]: s for s in segments}
+        map_edits.finish_segment(self.conn, by_name["Готово"], "аня", self.now, self.items())
+        map_edits.take_segment(self.conn, by_name["Чужой"], "борис", self.now)
+        states = map_edits.segments_with_state(self.conn, segments, self.now + 1)
+        queue = map_edits.todo_segments(states, "аня")
+        self.assertEqual([s["name"] for s in queue], ["Навои", "Тупик"])
+
+    def test_progress_counts_done_against_the_census(self):
+        for name, number in (("А", 0), ("Б", 1)):
+            seg = map_edits.build_segments([piece(3, name, (41.3 + number * .01, 69.25),
+                                                  (41.301 + number * .01, 69.25))])[0]
+            map_edits.finish_segment(self.conn, seg, "аня", self.now, self.items(), district="Чиланзар", city="Ташкент")
+        self.conn.execute("INSERT INTO work_census(tile, stamp, built, total, by_district, by_city) "
+                          "VALUES('a','1',1,5,'{\"Чиланзар\": 5}','{\"Ташкент\": 5}')")
+        self.assertEqual(map_edits.district_progress(self.conn, "Чиланзар"), (2, 5))
+        self.assertEqual(map_edits.district_progress(self.conn, "", "Ташкент"), (2, 5),
+                         "город считается по своей колонке, а не по району")
+        self.assertEqual(map_edits.district_progress(self.conn, "Юнусабад"), (0, 0))
+
+
+class SegmentChecklistTests(unittest.TestCase):
+
+    def setUp(self):
+        self.segment = map_edits.build_segments(
+            [piece(3, "Навои", (41.300, 69.250), (41.301, 69.250))])[0]
+
+    def lookup(self, items):
+        return {item["id"]: item for item in items}
+
+    def edit(self, kind, props, geom=None, status=1):
+        return {"id": 5, "kind": kind, "status": status, "props": props,
+                "geom": geom or [69.25, 41.3005]}
+
+    def test_everything_open_on_an_empty_segment(self):
+        items = map_edits.segment_checklist(self.segment, [], [], [], None, {})
+        self.assertTrue(all(i["status"] == "open" for i in items))
+        self.assertFalse(map_edits.checks_complete(items))
+
+    def test_item_closes_by_data_and_by_checkbox(self):
+        edits = [self.edit("lane_layout", {"fwd": [{"turns": "left", "bus": True}], "bwd": []},
+                           geom=line((41.300, 69.250), (41.301, 69.250)))]
+        items = self.lookup(map_edits.segment_checklist(self.segment, edits, [], [], None, {"cameras": "none"}))
+        for closed in ("lanes", "arrows", "bus"):
+            self.assertEqual(items[closed]["status"], "data", closed)
+        self.assertEqual(items["cameras"]["status"], "none")
+        self.assertEqual(items["limit"]["status"], "open")
+
+    def test_withdrawn_edit_does_not_close_an_item(self):
+        edits = [self.edit("lanes", {"lanes": 4}, status=map_edits.WITHDRAWN)]
+        items = self.lookup(map_edits.segment_checklist(self.segment, edits, [], [], None, {}))
+        self.assertEqual(items["lanes"]["status"], "open")
+
+    def test_osm_data_closes_items_without_any_edit(self):
+        pieces = [piece(3, "Навои", (41.300, 69.250), (41.301, 69.250), flags=map_edits.FLAG_LANES_TAGGED)]
+        segment = map_edits.build_segments(pieces)[0]
+        row = map_edits.TURN_BUS_CODE << 13 | 1 << 48
+        points = [{"kind": 1, "flags": 0, "point": (69.25, 41.3005), "azimuth": 0, "width": 0},
+                  {"kind": 6, "flags": row, "point": (69.25, 41.3009), "azimuth": 0, "width": 0},
+                  {"kind": 5, "flags": 0, "point": (69.2501, 41.3002), "azimuth": 0, "width": 0}]
+        items = self.lookup(map_edits.segment_checklist(
+            segment, [], points, [(41.3005, 69.25005)], lambda p: 60, {}))
+        for closed in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.assertEqual(items[closed]["status"], "data", closed)
+
+    def test_far_edit_does_not_count(self):
+        edits = [self.edit("maxspeed", {"limit": 60}, geom=[69.26, 41.3005])]
+        items = self.lookup(map_edits.segment_checklist(self.segment, edits, [], [], None, {}))
+        self.assertEqual(items["limit"]["status"], "open")
+
+    def test_houses_along_the_segment(self):
+        near = {"points": [(69.25005, 41.3004), (69.25010, 41.3004), (69.25010, 41.30045)]}
+        far = {"points": [(69.26, 41.31), (69.2601, 41.31), (69.2601, 41.3101)]}
+        self.assertEqual(map_edits.count_houses(self.segment, [near, far]), 1)
+
+
+class LaneArrowsTests(unittest.TestCase):
+
+    def test_arrow_row_decodes_codes_left_to_right(self):
+        flags = (2 << 13) | (1 << 17) | (8 << 21) | (3 << 48)
+        self.assertEqual(map_edits.arrow_row(flags), [("left", False), ("through", False), ("through;right", False)])
+
+    def test_bus_letter_is_a_lane_flag_not_an_arrow(self):
+        flags = (11 << 13) | (1 << 17) | (2 << 48)
+        self.assertEqual(map_edits.arrow_row(flags), [("", True), ("through", False)])
+
+    def test_rows_are_assigned_to_sides_by_azimuth(self):
+        lane = line((41.300, 69.250), (41.302, 69.250))
+        north = {"kind": 6, "flags": (1 << 13) | (1 << 48), "point": (69.25, 41.3019), "azimuth": 0}
+        south = {"kind": 6, "flags": (2 << 13) | (1 << 48), "point": (69.25, 41.3001), "azimuth": 180}
+        far = {"kind": 6, "flags": (3 << 13) | (1 << 48), "point": (69.27, 41.31), "azimuth": 0}
+        found = map_edits.arrows_on([north, south, far], lane)
+        self.assertEqual(found["fwd"], [{"turns": "through", "bus": False}])
+        self.assertEqual(found["bwd"], [{"turns": "left", "bus": False}])
+
+    def test_no_arrows_means_empty_lists_not_a_guess(self):
+        self.assertEqual(map_edits.arrows_on([], line((41.3, 69.25), (41.301, 69.25))), {"fwd": [], "bwd": []})
+
+
+class LayoutSpreadTests(unittest.TestCase):
+
+    def test_neighbour_drawn_the_other_way_gets_sides_swapped(self):
+        a = line((41.300, 69.250), (41.301, 69.250))
+        b = line((41.302, 69.250), (41.301, 69.250))       # навстречу a
+        c = line((41.302, 69.250), (41.303, 69.250))       # продолжает b с конца
+        found = dict((tuple(map(tuple, p)), f) for p, f in map_edits.oriented_pieces([a, b, c], 0))
+        self.assertFalse(found[tuple(a)])
+        self.assertTrue(found[tuple(b)])
+        self.assertFalse(found[tuple(c)], "b развёрнут, а c его продолжает: c снова по a")
+
+    def test_mirrored_layout_swaps_forward_and_back(self):
+        props = {"fwd": [{"turns": "left"}], "bwd": [{"bus": True}], "centre": "double"}
+        mirrored = map_edits.mirrored_layout(props)
+        self.assertEqual(mirrored["fwd"], [{"bus": True}])
+        self.assertEqual(mirrored["bwd"], [{"turns": "left"}])
+        self.assertEqual(mirrored["centre"], "double")
+
+    def test_one_way_layout_keeps_only_one_side(self):
+        mirrored = map_edits.mirrored_layout({"fwd": [{"turns": "through"}]})
+        self.assertEqual(mirrored, {"bwd": [{"turns": "through"}]})
+
+    def test_legacy_lanes_become_a_layout(self):
+        edit = {"props": {"lanes": 5, "turns": "left|through|through|through;right|right"}}
+        layout = map_edits.layout_from_legacy(edit)
+        self.assertEqual((len(layout["fwd"]), len(layout["bwd"])), (3, 2))
+        self.assertEqual(layout["fwd"][0], {"turns": "left"})
+        one_way = map_edits.layout_from_legacy({"props": {"lanes": 3}}, oneway=True)
+        self.assertEqual((len(one_way["fwd"]), "bwd" in one_way), (3, False))
+        self.assertIsNone(map_edits.layout_from_legacy({"props": {}}))
+
+    def test_new_layout_passes_server_validation(self):
+        layout = map_edits.layout_from_legacy({"props": {"lanes": 4, "turns": "left|through|through|right"}})
+        self.assertIsNone(map_edits.new_props_problem("lane_layout", layout, [[69.25, 41.3], [69.25, 41.301]]))
+
+    def test_new_line_kinds_are_drawn_as_lines(self):
+        for kind in ("road_attrs", "lane_layout", "street_alias"):
+            drawn = map_edits.draw_of({"kind": kind, "geom": [[69.25, 41.3], [69.251, 41.3]], "props": {}})
+            self.assertEqual(drawn["shape"], "line", kind)
+            self.assertEqual(drawn["point"], [69.25, 41.3])
+
+
+class SegmentCensusTests(unittest.TestCase):
+
+    def test_census_counts_segments_by_district_and_recounts_on_new_file(self):
+        folder = tempfile.mkdtemp()
+        try:
+            conn = sqlite3.connect(":memory:")
+            conn.row_factory = sqlite3.Row
+            map_edits.ensure_tables(conn)
+            # Клетка 0,05° в окрестностях Ташкента.
+            step = map_edits.TILE_DEGREES_V2
+            row, column = int((41.3 + 90) / step), int((69.25 + 180) / step)
+            box = (row * step - 90, column * step - 180, (row + 1) * step - 90, (column + 1) * step - 180)
+            self.assertEqual(map_edits.census_tile(conn, folder, box, "1", 10.0,
+                                                   places=[{"rank": 5, "name": "Район", "point": (69.25, 41.3)}]), 0)
+            self.assertEqual(conn.execute("SELECT total FROM work_census").fetchone()[0], 0)
+            conn.execute("DELETE FROM work_census")
+            conn.execute("INSERT INTO work_census VALUES('x','1',1,0,'{}','{}')")
+            done, pending = map_edits.census_window(conn, folder, (69.25, 41.3), 20.0, budget=2)
+            self.assertEqual((done, pending), (0, 0), "нет файлов клетки — считать нечего")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_district_is_the_nearest_named_district_else_the_city(self):
+        places = [{"rank": 5, "name": "Чиланзар", "point": (69.20, 41.27)},
+                  {"rank": 1, "name": "Ташкент", "point": (69.24, 41.31)}]
+        self.assertEqual(map_edits.district_of((69.205, 41.272), places), ("Чиланзар", "Ташкент"))
+        self.assertEqual(map_edits.district_of((70.5, 41.4), places), ("", ""),
+                         "вдали от всего — без района, а не «ближайший за сто километров»")

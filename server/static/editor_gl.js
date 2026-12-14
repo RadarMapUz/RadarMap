@@ -1237,7 +1237,7 @@
     if (edit.kind === 'maxspeed') { return 'Ограничение ' + (props.limit || '?') + (props.both === false ? ' (в одну сторону)' : ''); }
     if (edit.kind === 'geometry') { return className(props.cls) + (props.replace ? ' (поправлена)' : ''); }
     if (edit.kind === 'lane_layout') { return 'Разметка полос · ' + layoutSummary({ fwd: props.fwd || [], bwd: props.bwd || [] }); }
-    if (edit.kind === 'road_attrs') { return 'Свойства дороги · ' + Object.keys(props).join(', '); }
+    if (edit.kind === 'road_attrs') { return 'Свойства дороги · ' + attrNames(props); }
     if (edit.kind === 'hide_generated') { return 'Скрыто: ' + (GENERATED_NAMES[props.what] || 'нарисованное сборкой').toLowerCase(); }
     if (edit.kind === 'area_hide') { return 'Убран ' + (props.what === 'island' ? 'островок' : 'дом') + ' OSM'; }
     return (NAMES[edit.kind] || edit.kind) + (props.lanes ? ' · ' + props.lanes : '');
@@ -4862,6 +4862,10 @@
     facts.appendChild(node('div', laneFacts(rc.road), 'muted'));
     body.appendChild(facts);
     body.appendChild(node('div', from, 'muted'));
+    if (rc.found.legacy.length && rc.source !== 'legacy') {
+      body.appendChild(node('div', 'На этом куске есть старая правка «' + rc.found.legacy.map(function (e) { return (NAMES[e.kind] || e.kind) + ' #' + e.id; }).join(', ') +
+                            '» — при сохранении разметки она заменится.', 'warnline'));
+    }
     const counters = node('div', '', 'counters');
     [['fwd', 'Вперёд'], ['bwd', 'Назад']].forEach(function (side) {
       const cell = node('div', '', 'counter');
@@ -5035,7 +5039,7 @@
                         anchor: road.anchor, fingerprint: rc.snap && rc.snap.fingerprint, props: next,
                         note: '', status: ACCEPTED };
       if (before) { payload.id = before.id; payload.version = before.version; }
-      const step = editStep('Свойства дороги · ' + Object.keys(next).join(', '), payload, before);
+      const step = editStep('Свойства дороги · ' + attrNames(next), payload, before);
       if (before) { addHide(step, before.id); }
       dropPending('road_attrs', road);
       rememberSegment();
@@ -5216,9 +5220,12 @@
       seen[mark] = true;
       return promise.then(function () {
         const spot = { lat: task.lat, lon: task.lon, key: task.key };
-        return post('/api/segment/act', Object.assign({ action: 'take' }, spot)).then(function () {
-          return post('/api/segment/act', Object.assign({ action: 'sync' }, spot));
+        // Сначала смотрим, в каком состоянии участок: брать нужно только свободный.
+        return post('/api/segment/act', Object.assign({ action: 'sync' }, spot)).then(function (data) {
+          const free = data && !data.error && (data.state === 'new' || data.state === 'changed');
+          return free ? post('/api/segment/act', Object.assign({ action: 'take' }, spot)) : data;
         }).then(function (data) {
+          if (!data || data.error) { return null; }
           if (data && data.complete && data.state === 'taken' && data.mine) {
             ready.push({ lat: task.lat, lon: task.lon, key: data.key, name: data.name });
           }
@@ -5303,8 +5310,14 @@
   const GENERATED_NAMES = { light: 'Значок светофора', crossing: 'Зебра', stop_line: 'Стоп-линия' };
   const GENERATED_CODE = { light: 1, crossing: 5, stop_line: 3 };
 
+  const ATTR_WORDS = { cls: 'класс', oneway: 'движение', bridge: 'мост', tunnel: 'тоннель', surface: 'покрытие', name: 'название' };
+
+  function attrNames(props) {
+    return Object.keys(props || {}).filter(function (k) { return ATTR_WORDS[k]; }).map(function (k) { return ATTR_WORDS[k]; }).join(', ');
+  }
+
   function hideGeneratedStep(what, at, label) {
-    return editStep(label || ('Скрыть: ' + GENERATED_NAMES[what].toLowerCase() + ' (нарисована сборкой)'),
+    return editStep(label || ('Скрыть нарисованное сборкой: ' + GENERATED_NAMES[what].toLowerCase()),
                     { kind: 'hide_generated', geom: at, raw: at, props: { what: what }, status: ACCEPTED }, null);
   }
 
@@ -5318,7 +5331,7 @@
     const island = featureAt(point, ['radar-island-hatch', 'radar-median'], 3);
     if (island) { return 'island'; }
     const house = featureAt(point, ['building-3d', 'building-flat'], 2);
-    return house ? 'house' : null;
+    return house ? 'building' : null;
   }
 
   // --- Запуск -------------------------------------------------------------

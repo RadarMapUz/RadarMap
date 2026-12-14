@@ -289,6 +289,69 @@ class PanelEndToEnd(unittest.TestCase):
         _, todo = self.panel.json("GET", "/api/todo?south=41.2&west=69.1&north=41.4&east=69.4")
         self.assertEqual([item["id"] for item in todo["failed"]], [self.saved["hide_generated"]])
 
+    # Проспект Навои из четырёх кусков и магистраль Темура: два участка по два куска.
+    SEG_ROADS = [
+        [3, 0, [4130000, 6925000, 100, 0], "Навои"], [3, 0, [4130100, 6925000, 100, 0], "Навои"],
+        [3, 0, [4130200, 6925000, 100, 0], "Навои"], [3, 0, [4130300, 6925000, 100, 0], "Навои"],
+        [3, 0, [4130200, 6924900, 0, 100], "Темура"], [3, 0, [4130200, 6925000, 0, 100], "Темура"],
+    ]
+    SOUTH = {"lat": 41.3005, "lon": 69.2500}
+
+    def put_tiles(self):
+        row, column = int((41.30 + 90) / 0.05), int((69.25 + 180) / 0.05)
+        path = os.path.join(self.panel.dir, "tiles", "road2_%d_%d_s.json" % (row, column))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"version": 2, "roads": self.SEG_ROADS}, handle)
+
+    def act(self, action, **extra):
+        return self.panel.json("POST", "/api/segment/act", dict(self.SOUTH, action=action, **extra))
+
+    def test_8_segment_from_take_to_checked_and_back_to_the_queue(self):
+        self.put_tiles()
+        code, detail = self.panel.json("GET", "/api/segment?lat=41.3005&lon=69.25")
+        self.assertEqual((code, detail["state"], detail["name"]), (200, "new", "Навои"))
+        code, todo = self.panel.json("GET", "/api/todo?south=41.295&west=69.245&north=41.307&east=69.255")
+        self.assertEqual(todo["segments"]["left"], 4)
+        self.assertEqual(self.act("take")[1]["state"], "taken")
+        self.assertEqual(self.act("done")[0], 409, "чек-лист не закрыт — проверен быть не может")
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            code, detail = self.act("check", item=item)
+            self.assertEqual(code, 200, detail)
+        self.assertTrue(detail["complete"])
+        self.assertEqual(self.act("done")[1]["state"], "done")
+        _, cover = self.panel.json("GET", "/api/segments?south=41.295&west=69.245&north=41.307&east=69.255")
+        self.assertEqual([s["state"] for s in cover["segments"]], ["done"])
+        # Проверенный участок из очереди ушёл.
+        _, todo = self.panel.json("GET", "/api/todo?south=41.295&west=69.245&north=41.307&east=69.255")
+        self.assertEqual(todo["segments"]["left"], 3)
+        _, again = self.act("reopen")
+        self.assertEqual(again["state"], "taken")
+
+    def test_9_road_card_layout_spread_and_checklist(self):
+        self.put_tiles()
+        layout = {"fwd": [{"turns": "left"}, {"bus": True}], "bwd": [{"turns": "through"}], "centre": "double"}
+        code, spread = self.panel.json("POST", "/api/edit/layout-spread", dict(self.SOUTH, scope="segment", props=layout))
+        self.assertEqual(code, 200, spread)
+        self.assertEqual(len(spread["made"]), 2)
+        _, detail = self.panel.json("GET", "/api/segment?lat=41.3005&lon=69.25")
+        status = {item["id"]: item["status"] for item in detail["items"]}
+        self.assertEqual((status["lanes"], status["arrows"], status["bus"]), ("data", "data", "data"))
+        code, snap = self.panel.json("POST", "/api/snap", self.SOUTH)
+        self.assertEqual(code, 200)
+        self.assertEqual(snap["candidates"][0]["arrows"], {"fwd": [], "bwd": []})
+        code, body = self.panel.json("POST", "/api/edit", {
+            "kind": "road_attrs", "geom": [[69.25, 41.3], [69.25, 41.301]], "raw": [69.25, 41.3],
+            "props": {"cls": 4, "oneway": 1, "surface": "unpaved"}, "status": 1})
+        self.assertEqual(code, 200, body)
+        # Раскладка и свойства уходят в выгрузку для сборки карты.
+        tiles = self.panel.cli("--export-edits")
+        self.assertEqual(tiles.returncode, 0, tiles.stderr)
+        exported = json.loads(tiles.stdout.strip().splitlines()[-1])["items"]
+        made = {item["id"] for item in exported if item["kind"] == "lane_layout"}
+        self.assertTrue({m["id"] for m in spread["made"]} <= made, "обе правки куска ушли в выгрузку")
+        self.assertIn("road_attrs", {item["kind"] for item in exported})
+        self.assertIn(body["id"], {item["id"] for item in exported})
+
 
 if __name__ == "__main__":
     # Тесты пронумерованы: порядок — это сценарий «поставил → собрал → выпустил».

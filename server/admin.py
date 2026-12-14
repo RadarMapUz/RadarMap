@@ -3571,8 +3571,9 @@ def sweep_edits(tiles_dir):
         # участке — значит, участок уже не тот, что смотрели.
         reset = 0
         for decision in decisions:
-            if decision["verdict"] in (osm_queue.RESETTLED, osm_queue.CHECK, osm_queue.LOST,
-                                       osm_queue.CAUGHT_UP):
+            # Молчаливая пересадка на метр-другой участок не сбрасывает: сброс
+            # нужен там, где OSM изменился настолько, что человеку надо глянуть.
+            if decision["verdict"] in (osm_queue.CHECK, osm_queue.LOST, osm_queue.CAUGHT_UP):
                 spot = decision.get("point") or map_edits.edit_point(decision["edit"])
                 if spot:
                     reset += map_edits.mark_changed_near(

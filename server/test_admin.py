@@ -3382,6 +3382,43 @@ class RoadCardApiTests(SegmentStand):
         arrows = json.loads(body)["candidates"][0]["arrows"]
         self.assertEqual([lane["turns"] for lane in arrows["fwd"]], ["left", "through"])
 
+    def finish_segment_by_checks(self):
+        self.act("take")
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.act("check", item=item)
+        self.assertEqual(self.act("done")[1]["state"], "done")
+
+    def edit_off_the_road(self, meters_west):
+        """Правка с чужим отпечатком, лежащая в стороне от дороги: сверка
+        решит её пересадить на ось и сдвиг будет заметным."""
+        shift = meters_west / 111320.0 / 0.7507
+        conn = admin.db()
+        try:
+            map_edits.ensure_tables(conn)
+            map_edits.create(conn, "lanes", raw=[69.25 - shift, 41.3005], snapped=[69.25 - shift, 41.3005],
+                             anchor={"cls": 3, "name": "Навои", "bearing": 0, "atNode": False},
+                             props={"lanes": 4}, author="владелец", fingerprint_value="старый-отпечаток",
+                             status=map_edits.ACCEPTED)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_real_sweep_with_a_visible_shift_returns_the_checked_segment(self):
+        self.finish_segment_by_checks()
+        self.edit_off_the_road(8)
+        summary = admin.sweep_edits(self.work)
+        self.assertIn("в очередь", summary)
+        _, detail = self.detail()
+        self.assertEqual(detail["state"], "changed", summary)
+        self.assertIn("сверка", detail["reason"])
+
+    def test_real_sweep_with_a_silent_shift_leaves_the_segment_checked(self):
+        self.finish_segment_by_checks()
+        self.edit_off_the_road(1.5)
+        admin.sweep_edits(self.work)
+        _, detail = self.detail()
+        self.assertEqual(detail["state"], "done", "метр-другой — молчаливая пересадка, а не повод перепроверять")
+
     def test_osm_sweep_returns_checked_segment_to_the_queue(self):
         self.act("take")
         for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):

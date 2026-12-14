@@ -3887,11 +3887,32 @@ def export_search_patch(version):
     return payload
 
 
-def mark_search_patch(version):
-    """Заплатка версии N лежит на сервере (после публикации или отката)."""
+def search_patch_known_version(conn):
+    """Наибольшая версия заплатки, которую панель когда-либо выпускала или
+    публиковала: версия не переиспользуется, телефон держит индекс по ней."""
+    top = search_patch_published_version(conn)
+    for row in conn.execute("SELECT key FROM release_meta WHERE key LIKE 'search_patch_ids:%'"):
+        try:
+            top = max(top, int(row[0].split(":", 1)[1]))
+        except ValueError:
+            continue
+    return top
+
+
+def mark_search_patch(version, like=None, empty=False):
+    """Заплатка версии N лежит на сервере (после публикации или отката).
+    like — версия, чей состав она повторяет (откат: прежнее содержимое под
+    новой версией)."""
     conn = db()
     try:
         conn.execute("CREATE TABLE IF NOT EXISTS release_meta(key TEXT PRIMARY KEY, value TEXT)")
+        if empty:
+            meta_set(conn, f"search_patch_ids:{int(version)}", "[]")
+        elif like is not None:
+            ids = meta_get(conn, f"search_patch_ids:{int(like)}")
+            if ids is None:
+                raise ValueError(f"состав заплатки v{int(like)} неизвестен")
+            meta_set(conn, f"search_patch_ids:{int(version)}", ids)
         if meta_get(conn, f"search_patch_ids:{int(version)}") is None:
             raise ValueError(f"состав заплатки v{int(version)} неизвестен")
         meta_set(conn, "search_patch_published", int(version))
@@ -7797,7 +7818,16 @@ def main():
         return
     if "--mark-search-patch" in sys.argv:
         index = sys.argv.index("--mark-search-patch")
-        print(json.dumps({"published": mark_search_patch(int(sys.argv[index + 1]))}))
+        like = int(sys.argv[sys.argv.index("--like") + 1]) if "--like" in sys.argv else None
+        print(json.dumps({"published": mark_search_patch(int(sys.argv[index + 1]), like, "--empty" in sys.argv)}))
+        return
+    if "--search-patch-known-version" in sys.argv:
+        conn = db()
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS release_meta(key TEXT PRIMARY KEY, value TEXT)")
+            print(json.dumps({"version": search_patch_known_version(conn)}))
+        finally:
+            conn.close()
         return
     if "--mark-published" in sys.argv:
         index = sys.argv.index("--mark-published")

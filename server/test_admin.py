@@ -4081,6 +4081,28 @@ class SearchPatchChannelTests(SearchStand):
         finally:
             conn.close()
 
+    def test_rollback_marks_old_content_under_a_new_version_and_known_version_only_grows(self):
+        self.save("address", {"street": "Навои", "number": "1"}, geom=(69.2511, 41.3011))
+        admin.export_search_patch(3)
+        admin.mark_search_patch(3)
+        self.save("venue", {"op": "add", "kind": 8, "name": "Аптека"}, geom=(69.2512, 41.3012))
+        admin.export_search_patch(4)
+        admin.mark_search_patch(4)
+        conn = admin.db()
+        try:
+            self.assertEqual(admin.search_patch_known_version(conn), 4)
+            admin.mark_search_patch(5, like=3)
+            self.assertEqual(admin.search_patch_published_version(conn), 5)
+            self.assertEqual(len(admin.published_search_ids(conn)), 1, "состав — как у v3")
+            self.assertEqual(admin.ready_items(conn)["search"], ["новое место: Аптека"])
+            admin.mark_search_patch(6, empty=True)
+            self.assertEqual(admin.published_search_ids(conn), [])
+            self.assertEqual(admin.search_patch_known_version(conn), 6)
+        finally:
+            conn.close()
+        with self.assertRaises(ValueError):
+            admin.mark_search_patch(9, like=8)
+
     def test_mark_unknown_version_is_refused(self):
         with self.assertRaises(ValueError):
             admin.mark_search_patch(77)

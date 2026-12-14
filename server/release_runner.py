@@ -22,7 +22,10 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+
+import map_edits
 
 HOST = os.environ.get("RADARMAP_HOST", "root@45.130.148.94")
 ADMIN = "python3 /opt/radarmap/api/admin.py"
@@ -137,6 +140,62 @@ def search_state():
     return envelope_state("search_patch.json")
 
 
+def envelope_version(text):
+    try:
+        return int(json.loads(base64.b64decode(json.loads(text)["payload"]))["version"])
+    except Exception:  # noqa: BLE001 — нечитаемый файл версии не даёт
+        return 0
+
+
+def local_envelope_version(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return envelope_version(handle.read())
+    except OSError:
+        return 0
+
+
+def next_version(server_version, last_path, archive_prefix=None, panel_known=0):
+    """Новая версия = наибольшая из всех известных + 1, только вперёд: телефон
+    держит файл по номеру версии, и повтор номера он принимает за «то же»."""
+    top = max(int(server_version or 0), int(panel_known or 0), local_envelope_version(last_path))
+    if archive_prefix and os.path.isdir(ARCHIVE_DIR):
+        for name in os.listdir(ARCHIVE_DIR):
+            if name.startswith(archive_prefix) and name.endswith(".json"):
+                number = name[len(archive_prefix):-len(".json")].lstrip("v")
+                top = max(top, int(number) if number.isdigit() else 0,
+                          local_envelope_version(os.path.join(ARCHIVE_DIR, name)))
+    return top + 1
+
+
+def search_next_version(server_version):
+    try:
+        known = int(panel("--search-patch-known-version").get("version") or 0)
+    except SshDown:
+        raise
+    except Exception as error:  # noqa: BLE001 — панель без флага: остальные источники всё равно считаются
+        log("панель не назвала известную версию заплатки:", error)
+        known = 0
+    return next_version(server_version, SEARCH_LAST, "search_patch-", known)
+
+
+def sign_envelope(payload_text):
+    """Конверт {payload, sig} тем же ключом и тем же способом, что в publish_*.sh."""
+    key = os.environ.get("RADARMAP_OTA_KEY", os.path.expanduser("~/.radarmap/ota_signing.pem"))
+    if not os.path.exists(key):
+        raise ChannelFailed("Нет ключа подписи: " + key)
+    data = payload_text.encode("utf-8")
+    with tempfile.NamedTemporaryFile(suffix=".payload") as source:
+        source.write(data)
+        source.flush()
+        signed = subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", source.name],
+                                capture_output=True, timeout=60)
+    if signed.returncode != 0 or not signed.stdout:
+        raise ChannelFailed("Не подписал заплатку: " + signed.stderr.decode(errors="replace").strip()[-200:])
+    return json.dumps({"payload": base64.b64encode(data).decode(),
+                       "sig": base64.b64encode(signed.stdout).decode()}) + "\n"
+
+
 def envelope_state(name):
     text = remote_text(f"{WEBROOT}/{name}")
     if not text:
@@ -212,7 +271,7 @@ def release_cameras(ctx):
     ctx.step(1, 4, "Забираю решения модератора")
     version, sha = overrides_state()
     before = {"version": version, "sha256": sha}
-    new = version + 1
+    new = next_version(version, OVERRIDES_LAST)
     ctx.step(2, 4, "Подписываю решения")
     code, lines = run(["bash", os.path.join(HERE, "publish_overrides.sh"), str(new), "--yes"])
     if code != 0:
@@ -359,7 +418,7 @@ def release_search(ctx):
         with open(archive, "w", encoding="utf-8") as handle:
             handle.write(text)
         before["archive"] = archive
-    new = version + 1
+    new = search_next_version(version)
     ctx.step(2, 4, "Подписываю заплатку")
     code, lines = run(["bash", os.path.join(HERE, "publish_search_patch.sh"), str(new), "--yes"])
     if code != 0:
@@ -413,26 +472,55 @@ def rollback_camdb(ctx):
 
 
 def rollback_search(ctx):
-    archive = before_of(ctx.rollback).get("archive")
-    if not archive or not os.path.exists(archive):
+    # Прежнее содержимое выкладывается НОВОЙ версией и заново подписанным:
+    # старый файл вернул бы телефонам уже виденную версию, и они его не взяли бы.
+    # Версия «до» — 0 без архива: заплатки не было, выкладываем пустую.
+    rolled = before_of(ctx.rollback)
+    archive = rolled.get("archive")
+    if archive:
+        if not os.path.exists(archive):
+            raise ChannelFailed("Прежней заплатки нет в архиве: " + str(archive))
+        with open(archive, encoding="utf-8") as handle:
+            saved = handle.read()
+        try:
+            old = json.loads(base64.b64decode(json.loads(saved)["payload"]))
+            old_version = int(old["version"])
+        except Exception:  # noqa: BLE001 — любой мусор в архиве — отказ, а не падение
+            raise ChannelFailed("Архив прежней заплатки не читается: " + str(archive))
+        content = {name: old.get(name) or [] for name in ("houses", "venues", "aliases")}
+    elif "version" in rolled and not rolled["version"]:
+        old_version = None
+        content = {"houses": [], "venues": [], "aliases": []}
+    else:
         raise ChannelFailed("Прежней заплатки нет в архиве: " + str(archive))
-    with open(archive, encoding="utf-8") as handle:
-        saved = handle.read()
-    try:
-        old_version = json.loads(base64.b64decode(json.loads(saved)["payload"]))["version"]
-    except Exception:  # noqa: BLE001 — любой мусор в архиве — отказ, а не падение
-        raise ChannelFailed("Архив прежней заплатки не читается: " + str(archive))
-    before = {"sha256": search_state()[1]}
-    ctx.step(1, 3, "Возвращаю прежнюю заплатку поиска")
-    error = upload(archive, f"{WEBROOT}/search_patch.json")
+    current_version, current_sha = search_state()
+    before = {"version": current_version, "sha256": current_sha}
+    new = search_next_version(current_version)
+    payload = dict(content, version=new, generated=time.strftime("%Y-%m-%d", time.gmtime()))
+    problem = map_edits.search_patch_problem(payload, expect_version=new)
+    if problem:
+        raise ChannelFailed("Прежняя заплатка не проходит проверку: " + problem, before=before)
+    ctx.step(1, 3, f"Выкладываю прежнюю заплатку поиска как версию {new}" if old_version
+             else f"Выкладываю пустую заплатку как версию {new}")
+    envelope = sign_envelope(map_edits.canonical_patch(payload))
+    os.makedirs(os.path.dirname(SEARCH_LAST), exist_ok=True)
+    staged = SEARCH_LAST + ".new"
+    with open(staged, "w", encoding="utf-8") as handle:
+        handle.write(envelope)
+    error = upload(staged, f"{WEBROOT}/search_patch.json")
     if error:
+        os.remove(staged)
         raise ChannelFailed("Не залил прежнюю заплатку: " + error, before=before)
+    os.replace(staged, SEARCH_LAST)
     ctx.step(2, 3, "Проверяю, что сервер раздаёт прежнее")
     got_version, got_sha = search_state()
-    if got_sha != sha_of(saved):
+    if got_version != new or got_sha != sha_of(envelope):
         raise ChannelFailed("После отката сервер раздаёт не прежнюю заплатку", before=before)
     ctx.step(3, 3, "Сообщаю панели, какая заплатка лежит")
-    panel(f"--mark-search-patch {int(old_version)}")
+    if old_version:
+        panel(f"--mark-search-patch {new} --like {int(old_version)}")
+    else:
+        panel(f"--mark-search-patch {new} --empty")
     return {"before": before, "after": {"version": got_version, "sha256": got_sha, "archive": archive}}
 
 

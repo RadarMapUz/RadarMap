@@ -342,15 +342,24 @@ class SearchPatchTests(World):
         rr.SEARCH_LAST = os.path.join(self.tmp, "search_last.json")
         self.search_file = envelope(3)
         self.marked = []
+        self.known_version = 0
         self.published_args = []
+        self.key = os.path.join(self.tmp, "ota.pem")
+        made = subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", self.key], capture_output=True)
+        if made.returncode != 0:
+            self.skipTest("нет openssl с Ed25519")
+        os.environ["RADARMAP_OTA_KEY"] = self.key
+        self.addCleanup(os.environ.pop, "RADARMAP_OTA_KEY", None)
         self.base_ssh, self.base_run = rr.ssh, rr.run
 
         def ssh(command, data=None, timeout=120):
             if command.endswith("search_patch.json"):
                 return done(self.search_file) if self.search_file else done("", 1)
+            if command.endswith("--search-patch-known-version"):
+                return done('{"version": %d}\n' % self.known_version)
             if "--mark-search-patch" in command:
-                self.marked.append(command.rsplit(" ", 1)[1])
-                return done('{"published": %s}\n' % self.marked[-1])
+                self.marked.append(command.split("--mark-search-patch ", 1)[1])
+                return done('{"published": 1}\n')
             return self.base_ssh(command, data, timeout)
 
         def run(cmd, env=None, cwd=None, on_line=None):
@@ -419,26 +428,82 @@ class SearchPatchTests(World):
         self.assertLess(first["cameras"], first["search"])
         self.assertLess(first["search"], first["map"])
 
-    def test_rollback_uploads_the_archive_and_tells_the_panel(self):
-        archive = os.path.join(self.tmp, "search_patch-v3.json")
-        with open(archive, "w") as handle:
-            handle.write(envelope(3))
-        self.search_file = envelope(4)
-        orig_upload = rr.upload
-
+    def uploading(self):
         def upload(local, remote):
             result = self.fake_upload(local, remote)
             if remote.endswith("search_patch.json"):
                 self.search_file = self.uploaded[-1][1]
             return result
         rr.upload = upload
+
+    def archive_of(self, version, houses=()):
+        payload = {"version": version, "generated": "2026-12-01", "venues": [], "aliases": [],
+                   "houses": [{"street": "Навои", "number": "1", "lat": 41.3, "lon": 69.2} for _ in houses]}
+        path = os.path.join(self.tmp, "search_patch-v%d.json" % version)
+        with open(path, "w") as handle:
+            handle.write(json.dumps({"payload": base64.b64encode(json.dumps(payload).encode()).decode(), "sig": "x"}))
+        return path
+
+    def payload_on_server(self):
+        return json.loads(base64.b64decode(json.loads(self.search_file)["payload"]))
+
+    def test_rollback_publishes_the_old_content_under_a_new_signed_version(self):
+        archive = self.archive_of(3, houses=(1,))
+        self.search_file = envelope(4)
+        self.uploading()
         self.make(kind="rollback", channels=("search",),
                   search={"rollback": {"before": {"version": 3, "archive": archive}, "after": {"version": 4}}})
         rr.main()
-        rr.upload = orig_upload
         self.assertEqual(self.uploaded[-1][0], rr.WEBROOT + "/search_patch.json")
         self.assertEqual(self.last("search")["state"], "done", self.last("search"))
-        self.assertEqual(self.marked, ["3"], "панель узнаёт, какая заплатка теперь на сервере")
+        now = self.payload_on_server()
+        self.assertEqual(now["version"], 5, "версия растёт: 4 уже лежала на телефонах")
+        self.assertEqual(len(now["houses"]), 1)
+        self.assertEqual(self.marked, ["5 --like 3"], "панель узнаёт новую версию и чей это состав")
+        self.assertEqual(rr.local_envelope_version(rr.SEARCH_LAST), 5, "точка отсчёта следующего выпуска обновлена")
+        envelope_now = json.loads(self.search_file)
+        pub, payload_file, sig_file = (os.path.join(self.tmp, n) for n in ("pub.pem", "p.bin", "s.bin"))
+        subprocess.run(["openssl", "pkey", "-in", self.key, "-pubout", "-out", pub], check=True)
+        with open(payload_file, "wb") as handle:
+            handle.write(base64.b64decode(envelope_now["payload"]))
+        with open(sig_file, "wb") as handle:
+            handle.write(base64.b64decode(envelope_now["sig"]))
+        ok = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pub, "-rawin",
+                             "-in", payload_file, "-sigfile", sig_file], capture_output=True)
+        self.assertEqual(ok.returncode, 0, "подпись откатной заплатки сходится")
+
+    def test_next_release_after_rollback_goes_above_everything_seen(self):
+        archive = self.archive_of(3)
+        self.search_file = envelope(4)
+        self.uploading()
+        self.make(kind="rollback", channels=("search",),
+                  search={"rollback": {"before": {"version": 3, "archive": archive}}})
+        rr.main()
+        self.assertEqual(rr.local_envelope_version(rr.SEARCH_LAST), 5)
+        self.make(channels=("search",))
+        rr.main()
+        self.assertEqual(self.published_args[-1], ["6", "--yes"])
+
+    def test_version_never_reuses_a_number_known_to_the_panel_or_archives(self):
+        self.known_version = 9
+        self.make(channels=("search",))
+        rr.main()
+        self.assertEqual(self.published_args, [["10", "--yes"]])
+        os.makedirs(rr.ARCHIVE_DIR, exist_ok=True)
+        with open(os.path.join(rr.ARCHIVE_DIR, "search_patch-v14.json"), "w") as handle:
+            handle.write(envelope(14))
+        self.assertEqual(rr.next_version(3, os.path.join(self.tmp, "none.json"), "search_patch-"), 15)
+
+    def test_rollback_of_the_first_publication_publishes_an_empty_patch(self):
+        self.search_file = envelope(1)
+        self.uploading()
+        self.make(kind="rollback", channels=("search",),
+                  search={"rollback": {"before": {"version": 0, "sha256": None}, "after": {"version": 1}}})
+        rr.main()
+        self.assertEqual(self.last("search")["state"], "done", self.last("search"))
+        now = self.payload_on_server()
+        self.assertEqual((now["version"], now["houses"], now["venues"], now["aliases"]), (2, [], [], []))
+        self.assertEqual(self.marked, ["2 --empty"])
 
     def test_rollback_without_archive_fails(self):
         self.make(kind="rollback", channels=("search",), search={"rollback": {"before": {}}})

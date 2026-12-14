@@ -512,6 +512,75 @@ class AdminTest(unittest.TestCase):
         _, body = _get(self.port, "/cameras")
         self.assertIn("Юнусабад", body, "модератор должен видеть адрес, а не голый id")
 
+    # --- Скрипты страниц (14.12) ---
+
+    PAGES = ("/", "/cameras", "/map", "/candidates", "/mobile", "/editor", "/junctions",
+             "/junctions/turns", "/changes", "/feedback", "/usage", "/traffic",
+             "/status", "/journal", "/search?q=7")
+
+    def test_no_inline_scripts_anywhere(self):
+        """Политика страниц выполняет только скрипты-файлы. Встроенный код —
+        <script> без src и on…="…" — браузер молча отбрасывал: карта камер
+        оставалась пустой, «Скрыть» шло без подтверждения. Тест на текст
+        страницы этого не видел, поэтому сторожим сам приём."""
+        import re
+        for path in self.PAGES:
+            code, body = _get(self.port, path)
+            self.assertEqual(code, 200, path)
+            self.assertNotRegex(body, r"<script(?![^>]*\bsrc=)[^>]*>", f"{path}: встроенный <script>")
+            self.assertIsNone(re.search(r"\son[a-z]+=", body), f"{path}: встроенный обработчик")
+
+    def test_pages_allow_own_script_files(self):
+        """Подтверждения и фильтры живут в static/panel.js — политика обязана
+        его пускать, иначе они снова отключатся молча."""
+        for path in ("/", "/cameras", "/changes"):
+            _code, body, headers = _get_full(self.port, path)
+            self.assertIn("script-src 'self'", headers.get("Content-Security-Policy", ""), path)
+            self.assertIn("/static/panel.js", body.decode(), path)
+            self.assertEqual(headers.get("Cache-Control"), "no-store", path)
+
+    def test_hide_asks_for_confirmation(self):
+        self.add_report()
+        _, body = _get(self.port, "/cameras")
+        self.assertIn('data-confirm="Скрыть камеру у всех пользователей?', body)
+
+    def test_search_finds_camera_by_id_and_address(self):
+        for query in ("7", "Юнусабад"):
+            _, body = _get(self.port, "/search?q=" + urllib.parse.quote(query))
+            self.assertIn("#7", body, query)
+
+    def test_health_lives_inside_status(self):
+        code, body = _get(self.port, "/health")
+        self.assertEqual(code, 200)
+        self.assertIn("Пульт", body)
+        self.assertIn("Последние решения", body)
+
+    def test_session_cookie_stays_on_panel_paths(self):
+        old = admin.BASE
+        admin.BASE = "/radarmap/admin"
+        try:
+            self.assertEqual(admin.cookie_path(), "/radarmap/admin/")
+        finally:
+            admin.BASE = old
+        self.assertEqual(admin.cookie_path(), "/")
+
+    def test_feedback_status_change_is_journaled(self):
+        conn = admin.db()
+        try:
+            conn.execute("INSERT INTO feedback(device, message, contact, app_version, received) "
+                         "VALUES('t', 'не работает поиск', '', '2.5.6', ?)", (time.time(),))
+            feedback_id = conn.execute("SELECT MAX(id) FROM feedback").fetchone()[0]
+            conn.commit()
+        finally:
+            conn.close()
+        _post(self.port, "/feedback/act", {"id": feedback_id, "status": "answered",
+                                           "note": "", "action": "save"})
+        _, body = _get(self.port, "/journal")
+        self.assertIn(f"#{feedback_id}: отвечено", body)
+        _, body = _get(self.port, "/feedback")
+        self.assertIn("отвечено", body)
+        self.assertNotIn(">answered<", body)
+
 
     # --- Кандидаты «не в базе» ---
 
@@ -586,7 +655,7 @@ class AdminTest(unittest.TestCase):
             with open(self.conf.name, "w", encoding="utf-8") as handle:
                 handle.writelines(f"{k}={v}\n" for k, v in conf.items())
         self.assertEqual(code, 200)
-        self.assertIn("Кандидаты (не в базе) · 1", body)
+        self.assertIn("Кандидаты · 1", body)
         self.assertIn('href="/candidates"', body)
 
     def test_missing_candidates_file_is_an_empty_section_not_an_error(self):
@@ -936,20 +1005,14 @@ class AdminTest(unittest.TestCase):
     # инструмент разметки, и если он неделю ведёт себя странно, встаёт вся
     # работа по картам. Откат здесь — это адрес, а не выкат.
 
-    def test_gl_page_carries_the_strict_policy(self):
-        code, body, headers = _get_full(self.port, "/editor-gl")
+    def test_gl_page_leads_to_the_working_editor(self):
+        """Второй конструктор снят (14.12): тайлов MVT нет, и он показывал
+        пустой фон. Старая ссылка ведёт в рабочий конструктор."""
+        code, body, _headers = _get_full(self.port, "/editor-gl")
         self.assertEqual(code, 200)
-        csp = headers.get("Content-Security-Policy", "")
-        # Чужих источников на странице нет вовсе: библиотека лежит своим
-        # файлом, тайлы свои. Поэтому политика строже рабочей, а не мягче.
-        self.assertIn("script-src 'self'", csp)
-        self.assertNotIn("yandex", csp)
-        # blob: обязателен: MapLibre поднимает воркеры из blob-URL, и без
-        # этого карта молча не рисует ничего.
-        self.assertIn("worker-src blob:", csp)
         text = body.decode()
-        self.assertIn("maplibre-gl.js", text)
-        self.assertIn("editor_gl.js", text)
+        self.assertIn("Конструктор", text)
+        self.assertNotIn("editor_gl.js", text)
 
     def test_gl_page_needs_a_session(self):
         code, _body, _headers = _get_full(self.port, "/editor-gl", cookie="")
@@ -1384,7 +1447,7 @@ class EditorApiTests(AdminTest):
             conn.close()
         body = _get(self.port, "/journal")[1]
         self.assertIn("иван", body)
-        self.assertIn("edit-withdraw", body)
+        self.assertIn("правка карты снята", body)
 
     def test_journal_search_narrows_to_the_person(self):
         conn = admin.db()
@@ -1427,8 +1490,7 @@ class EditorApiTests(AdminTest):
         finally:
             conn.close()
         body = _get(self.port, "/")[1]
-        self.assertIn("черновиков в конструкторе", body)
-        self.assertIn("размеченных областей", body)
+        self.assertIn("черновиков 1", body)
 
     def test_changes_page_needs_a_session(self):
         self.assertEqual(_get(self.port, "/changes", cookie="")[0], 401)

@@ -1,7 +1,8 @@
 // Базовый префикс панели: на общем домене она живёт под /radarmap/admin, и
-// абсолютный '/api/cameras' ушёл бы в корень чужого сайта. Значение кладёт
-// сама страница (window.RM_BASE), пусто — панель в корне (SSH-туннель).
-var BASE = (typeof window !== 'undefined' && window.RM_BASE) || '';
+// абсолютный '/api/cameras' ушёл бы в корень чужого сайта. Значение — в
+// атрибуте <body data-base>: встроенный <script>window.RM_BASE…> политика
+// страницы не выполняла, и карта камер оставалась пустой (14.12).
+var BASE = (document.body && document.body.getAttribute('data-base')) || '';
 
 // Модерация положения камер: одна карта на всю страну.
 //
@@ -187,7 +188,7 @@ ymaps.ready(function () {
     }).then(function (r) {
       if (r.status === 401 || r.status === 403) {
         toast('сессия истекла — войдите заново', false);
-        setTimeout(function () { location.href = '/login'; }, 1500);
+        setTimeout(function () { location.href = BASE + '/login'; }, 1500);
         return null;
       }
       return r.text().then(function (text) {

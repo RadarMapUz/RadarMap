@@ -237,6 +237,39 @@ def log_action(conn, camera_id, action, detail="", who=""):
                  (time.time(), camera_id, action, detail))
 
 
+AUTH_LABELS = {"always": "всегда", "whenInUse": "при использовании",
+               "denied": "запрещено", "restricted": "ограничено",
+               "notDetermined": "не спрошено", "?": "неизвестно"}
+
+
+def is_simulator(model):
+    """Модель из отчёта — симулятор Xcode или эмулятор Android."""
+    name = (model or "").lower()
+    return (name in ("arm64", "x86_64", "i386") or "simulator" in name
+            or "sdk_gphone" in name or "emulator" in name)
+
+
+FEEDBACK_STATUS = {"new": "новое", "open": "в работе", "answered": "отвечено"}
+
+ACTION_LABELS = {
+    "hide": "камера скрыта", "move": "камера перенесена", "restore": "камера возвращена",
+    "reject": "жалоба отклонена", "resolve": "жалоба разобрана", "snooze": "отложено на 30 дней",
+    "undo": "перенос отменён", "publish": "публикация решений",
+    "mobile_kill": "метка снята", "mobile_extend": "метка продлена",
+    "mobile_block": "источник заблокирован", "mobile_unblock": "источник разблокирован",
+    "candidate_reject": "кандидат отклонён",
+    "edit-create": "правка карты создана", "edit-save": "правка карты сохранена",
+    "edit-withdraw": "правка карты снята",
+    "turn_undo": "ответ по повороту отменён", "junction_undo": "ответ по перекрёстку отменён",
+    "feedback": "обращение",
+}
+
+
+def action_label(action):
+    """Решение словами: в журнале стояли «hide», «mobile_kill», «edit-save»."""
+    return ACTION_LABELS.get(action, action)
+
+
 # --------------------------------------------------------------------------
 # База камер: нужна, чтобы показывать адрес, а не голый id
 # --------------------------------------------------------------------------
@@ -300,20 +333,34 @@ body { margin:0; background:var(--bg); color:var(--text);
        font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
        padding-bottom:40px; -webkit-text-size-adjust:100%; }
 
-/* Шапка: горизонтальная прокрутка вместо переноса — семь вкладок в две
-   строки на телефоне съедали треть экрана. */
-header { position:sticky; top:0; z-index:5; background:rgba(11,15,24,.92);
+/* Шапка: шесть разделов сверху, подразделы активного — второй строкой.
+   Четырнадцать вкладок в одну строку уезжали за край ноутбука («Пульт» и
+   «Выход» не было видно), и по ним не было понятно, что главное (14.12).
+   Высота каждой строки фиксирована: карта и конструктор считают от неё
+   свой отступ (--hdr). */
+:root { --hdr:53px; }
+body.two { --hdr:95px; }
+header { position:sticky; top:0; z-index:5; background:rgba(11,15,24,.95);
          backdrop-filter:saturate(160%) blur(12px);
-         border-bottom:1px solid var(--stroke); padding:8px 10px;
-         display:flex; gap:4px; align-items:center;
-         overflow-x:auto; scrollbar-width:none; }
-header::-webkit-scrollbar { display:none; }
+         border-bottom:1px solid var(--stroke); }
+header nav { display:flex; gap:4px; align-items:center; padding:0 10px;
+             overflow-x:auto; scrollbar-width:none; }
+header nav::-webkit-scrollbar { display:none; }
+header nav.sec { height:52px; }
+header nav.sub { height:42px; border-top:1px solid var(--stroke); background:rgba(8,11,18,.6); }
 header a { color:var(--text-2); text-decoration:none; padding:7px 11px;
            border-radius:10px; font-size:14px; white-space:nowrap;
            display:inline-flex; align-items:center; gap:6px; }
+header nav.sub a { font-size:13px; padding:6px 10px; }
 header a:hover { background:var(--surface-2); }
 header a.on { background:#0e2434; color:var(--accent); font-weight:600; }
-header a.out { margin-left:auto; color:var(--text-3); }
+header nav.sub a.on { background:transparent; box-shadow:inset 0 -2px 0 var(--accent);
+                      border-radius:0; }
+header .brand { color:var(--text); font-weight:700; margin-right:6px; padding-left:2px; }
+header form.find { margin-left:auto; display:flex; }
+header form.find input { width:190px; padding:7px 10px; font-size:13px;
+                         background:#0b111a; border-radius:10px; }
+header a.out { color:var(--text-3); }
 /* Счётчик необработанного прямо на вкладке: иначе про очередь узнаёшь,
    только если в неё зайти. */
 header .n { background:var(--bad); color:#fff; border-radius:999px;
@@ -342,6 +389,8 @@ h1:first-child { margin-top:4px; }
            letter-spacing:.4px; }
 .tile .v { font-size:27px; font-weight:650; letter-spacing:-.6px; margin-top:3px; }
 .tile .s { color:var(--text-3); font-size:12px; margin-top:2px; }
+.tile.idle { opacity:.55; }
+.tile.idle:hover { opacity:.9; }
 
 .tag { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px;
        background:var(--surface-2); color:var(--text-2); white-space:nowrap; }
@@ -406,13 +455,25 @@ button.ghost { background:transparent; color:var(--text-2);
 }
 """
 
-TABS = (("/", "Сводка"), ("/map", "Карта"), ("/editor", "Конструктор"),
-        ("/junctions", "Перекрёстки"),
-        ("/changes", "Что изменилось"), ("/cameras", "Камеры"),
-        ("/mobile", "Передвижные"), ("/feedback", "Обращения"),
-        ("/usage", "Люди"), ("/traffic", "Пробки"), ("/turns", "Повороты"),
-        ("/journal", "Журнал"),
-        ("/status", "Пульт"), ("/health", "Здоровье"))
+# Разделы панели (14.12): шесть дел вместо четырнадцати вкладок. Внутри раздела
+# — подразделы; адрес подраздела, а за ним и вложенные страницы (/junctions/…),
+# подсвечивают свой раздел. Карта камер, кандидаты и метки — части одной
+# работы с камерами; «Здоровье» влито в «Пульт»; пустые «Повороты» — в
+# «Перекрёстки»; «Люди» и «Пробки» — не модерация, а аналитика.
+SECTIONS = (
+    ("Входящие", (("/", "Входящие"),)),
+    ("Камеры", (("/cameras", "Жалобы"), ("/map", "Карта положения"),
+                ("/candidates", "Кандидаты"), ("/mobile", "Метки водителей"))),
+    ("Карта", (("/editor", "Конструктор"), ("/junctions", "Перекрёстки"),
+               ("/changes", "Изменения OSM"))),
+    ("Обращения", (("/feedback", "Обращения"),)),
+    ("Аналитика", (("/usage", "Люди"), ("/traffic", "Пробки"))),
+    ("Система", (("/status", "Пульт"), ("/journal", "Журнал"))),
+)
+# Старые адреса, которые живут внутри другого подраздела.
+SECTION_ALIASES = {"/turns": "/junctions", "/health": "/status", "/search": "/cameras"}
+# Плоский список — для старых проверок и ссылок по разделам.
+TABS = tuple(item for _title, items in SECTIONS for item in items)
 
 # Префикс, под которым панель видна снаружи: "/radarmap/admin" на общем домене
 # или пусто при доступе через SSH-туннель. Внутрь запросы приходят уже без
@@ -425,6 +486,12 @@ BASE = os.environ.get("RADARMAP_ADMIN_BASE", "").rstrip("/")
 def u(path):
     """Внешний адрес внутреннего пути."""
     return f"{BASE}{path}" if BASE else path
+
+
+def cookie_path():
+    """Кука сессии — только на адреса панели: на общем домене Path=/ уносил
+    её и в публичный /radarmap/api, и на лендинг (14.12)."""
+    return f"{BASE}/" if BASE else "/"
 
 
 def esc(value):
@@ -472,27 +539,55 @@ def pending_counts(conn):
 _request = threading.local()
 
 
-def page(active, title, body, counts=None):
+def active_item(active):
+    """Подраздел, к которому относится адрес: сам он, старый псевдоним или
+    вложенная страница (/junctions/turns → «Перекрёстки»)."""
+    active = SECTION_ALIASES.get(active, active)
+    paths = [path for _title, items in SECTIONS for path, _name in items]
+    if active in paths:
+        return active
+    nested = [path for path in paths if path != "/" and active.startswith(path + "/")]
+    return max(nested, key=len) if nested else active
+
+
+def nav(active, counts=None):
+    """Шапка панели — одна на все страницы, включая карту и конструктор:
+    у них была своя копия вкладок, и разделы расходились. Возвращает
+    (html, есть ли вторая строка)."""
     counts = counts if counts is not None else getattr(_request, "counts", {})
-    # Адреса — заранее в переменные: вложенные кавычки внутри f-строки
-    # разрешены только с Python 3.12, а на сервере 3.10.
-    logout_url = u("/logout")
+    current = active_item(active)
 
-    def tab(path, name):
-        # Счётчик прямо на вкладке: без него про очередь узнаёшь, только если
-        # в неё зайти, а очередь — единственная причина открывать панель.
-        number = counts.get(path) or 0
-        badge = f'<span class="n">{number}</span>' if number else ""
-        on = "on" if path == active else ""
-        return f'<a href="{esc(u(path))}" class="{on}">{esc(name)}{badge}</a>'
+    def badge(number):
+        return f'<span class="n">{number}</span>' if number else ""
 
-    tabs = "".join(tab(path, name) for path, name in TABS)
+    sections, sub = [], ""
+    for title, items in SECTIONS:
+        mine = any(path == current for path, _name in items)
+        total = sum(counts.get(path) or 0 for path, _name in items)
+        sections.append(f'<a href="{esc(u(items[0][0]))}" class="{"on" if mine else ""}">'
+                        f'{esc(title)}{badge(total)}</a>')
+        if mine and len(items) > 1:
+            sub = "".join(f'<a href="{esc(u(path))}" class="{"on" if path == current else ""}">'
+                          f'{esc(name)}{badge(counts.get(path) or 0)}</a>'
+                          for path, name in items)
+    find = (f'<form class="find" method="get" action="{esc(u("/search"))}">'
+            '<input name="q" placeholder="Камера: id или адрес" autocomplete="off" '
+            'enterkeyhint="search"></form>')
+    html_ = (f'<header><nav class="sec"><span class="brand">RadarMap</span>{"".join(sections)}'
+             f'{find}<a href="{esc(u("/logout"))}" class="out">Выход</a></nav>'
+             + (f'<nav class="sub">{sub}</nav>' if sub else "") + '</header>')
+    return html_, bool(sub)
+
+
+def page(active, title, body, counts=None):
+    header, two = nav(active, counts)
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>{esc(title)} · RadarMap</title><style>{CSS}</style></head>
-<body><header>{tabs}<a href="{logout_url}" class="out">Выход</a></header>
-<main>{body}</main></body></html>"""
+<body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
+<main>{body}</main>
+<script src="{esc(static_url("panel.js"))}" defer></script></body></html>"""
 
 
 
@@ -718,6 +813,63 @@ def search_cameras(query, limit=20):
     return found
 
 
+# Жалоба старше — очередь «гниёт», и Входящие говорят об этом словами.
+ROT_DAYS = 30
+
+
+def junction_pending_count(conn):
+    """Сколько перекрёстков ждут ответа — та же мера, что у «Перекрёстков»."""
+    try:
+        payload = load_junction_cards()
+        if payload is None:
+            return 0
+        map_edits.ensure_tables(conn)
+        answers = map_edits.route_checks(conn)
+        return sum(1 for card in payload["cards"]
+                   if any(move["key"] not in answers for move in card["moves"]))
+    except (sqlite3.Error, KeyError, TypeError):
+        return 0
+
+
+def search_page(query):
+    """Результаты поиска из шапки: камера по id или части адреса. Раньше
+    искать умела только карта, и до камеры из жалобы шли глазами."""
+    query = (query or "").strip()
+    found = search_cameras(query, limit=50) if query else []
+    if not query:
+        body = '<div class="empty">Введите номер камеры или часть адреса</div>'
+    elif not found:
+        body = f'<div class="empty">Ничего не нашлось по «{esc(query)}»</div>'
+    else:
+        body = "".join(
+            f'<div class="card"><div class="row"><b>#{item["id"]}</b>'
+            f'<span>{esc(item["title"])}</span>'
+            f'<a class="map" href="{esc(u("/map") + "#" + str(item["id"]))}">на карте положения</a>'
+            f'<a class="map" href="{esc(u("/journal") + "?q=" + str(item["id"]))}">журнал</a>'
+            f'</div></div>' for item in found)
+    return page("/search", "Поиск", f'<h1>Поиск: {esc(query)}</h1>{body}')
+
+
+def pager(path, total, start, size, params=None):
+    """«‹ Назад · 31–60 из 198 · Далее ›» — постранично вместо одной
+    страницы на 160 КБ и двести форм."""
+    if total <= size:
+        return ""
+    params = {k: v for k, v in (params or {}).items() if v}
+
+    def link(offset, text):
+        query = "&".join(f"{k}={urllib.parse.quote(str(v))}" for k, v in
+                         {**params, "from": offset}.items())
+        return f'<a href="{esc(u(path) + "?" + query)}">{esc(text)}</a>'
+    parts = []
+    if start > 0:
+        parts.append(link(max(0, start - size), "‹ Назад"))
+    parts.append(f'<span class="muted">{start + 1}–{min(total, start + size)} из {total}</span>')
+    if start + size < total:
+        parts.append(link(start + size, "Далее ›"))
+    return f'<div class="row" style="justify-content:center;margin:12px 0">{" · ".join(parts)}</div>'
+
+
 def static_url(name):
     """Адрес скрипта со СЛЕПКОМ его содержимого.
 
@@ -736,7 +888,8 @@ def static_url(name):
 
 
 def render_moderation_map(api_key, pending, camera_count, candidates=0):
-    logout_url, moderate_js = u("/logout"), static_url("moderate.js")
+    moderate_js = static_url("moderate.js")
+    header, two = nav("/map")
     """Главный экран модерации: одна карта на все камеры.
 
     Прежний путь «список → страница камеры → перетащить → назад» стоил семи
@@ -749,8 +902,8 @@ def render_moderation_map(api_key, pending, camera_count, candidates=0):
 <meta name="robots" content="noindex, nofollow">
 <title>Карта камер · RadarMap</title><style>{CSS}
 body{{overflow:hidden}}
-#map{{position:absolute;inset:52px 0 0 0}}
-.side{{position:absolute;top:64px;right:12px;width:320px;max-height:calc(100vh - 88px);
+#map{{position:absolute;inset:var(--hdr) 0 0 0}}
+.side{{position:absolute;top:calc(var(--hdr) + 12px);right:12px;width:320px;max-height:calc(100vh - var(--hdr) - 36px);
 overflow:auto;background:#12161d;border:1px solid #232a35;border-radius:14px;
 padding:14px;z-index:4;display:none}}
 .side.on{{display:block}}
@@ -760,7 +913,7 @@ padding:14px;z-index:4;display:none}}
 .row b{{font-size:20px}}
 .warn{{background:#2a2013;border:1px solid #6b5320;border-radius:10px;padding:9px 10px;
 margin:10px 0;font-size:12px;color:#e3c07b;line-height:1.45}}
-.tools{{position:absolute;top:64px;left:12px;z-index:4;display:flex;gap:8px;
+.tools{{position:absolute;top:calc(var(--hdr) + 12px);left:12px;z-index:4;display:flex;gap:8px;
 flex-direction:column;width:290px}}
 .tools input{{width:100%;padding:9px 11px;border-radius:9px;border:1px solid #2b3038;
 background:#12161df2;color:#e7e9ee;font-size:14px}}
@@ -782,9 +935,7 @@ border:1px solid #232a35;border-radius:10px;padding:8px 10px;font-size:11px;
 color:#8ea0bb;line-height:1.7}}
 .dot{{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}}
 </style></head>
-<body><header>{"".join(
-    f'<a href="{esc(u(path))}" class="{"on" if path == "/map" else ""}">{esc(name)}</a>'
-    for path, name in TABS)}<a href="{logout_url}" class="out">Выход</a></header>
+<body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
 
 <div class="tools">
@@ -794,7 +945,7 @@ color:#8ea0bb;line-height:1.7}}
     <span class="chip on" data-filter="all">Все · {camera_count}</span>
     <span class="chip" data-filter="work">Требуют проверки</span>
     <span class="chip" data-filter="done">Правки · {pending}</span>
-    <a class="chip" href="{esc(u("/candidates"))}">Кандидаты (не в базе) · {candidates}</a>
+    <a class="chip" href="{esc(u("/candidates"))}">Кандидаты · {candidates}</a>
   </div>
 </div>
 
@@ -826,7 +977,6 @@ color:#8ea0bb;line-height:1.7}}
 </div>
 
 <script src="https://api-maps.yandex.ru/2.1/?apikey={esc(api_key)}&lang=ru_RU"></script>
-<script>window.RM_BASE={json.dumps(BASE)};</script>
 <script src="{moderate_js}"></script>
 </body></html>"""
 
@@ -952,49 +1102,9 @@ def tool_button(icon, name, key, attrs, extra=""):
 # Поиск и выбор в очереди. Скрипт страницей, а не файлом: он в двадцать строк
 # и живёт ровно на одной странице; отдельный файл здесь стоил бы запроса и
 # ещё одного места, где можно забыть обновить версию.
-CHANGES_JS = """<script>
-(function () {
-  const rows = Array.prototype.slice.call(document.querySelectorAll('.chg'));
-  const find = document.getElementById('qfind');
-  const picked = document.getElementById('picked');
-  const all = document.getElementById('pickall');
-  function count() {
-    const n = rows.filter(function (row) {
-      const box = row.querySelector('.pick');
-      return box && box.checked && row.style.display !== 'none';
-    }).length;
-    picked.textContent = n ? 'выбрано ' + n : '';
-  }
-  if (find) {
-    find.addEventListener('input', function () {
-      const want = find.value.trim().toLowerCase();
-      rows.forEach(function (row) {
-        row.style.display = !want || row.textContent.toLowerCase().indexOf(want) >= 0
-          ? '' : 'none';
-      });
-      count();
-    });
-  }
-  if (all) {
-    all.addEventListener('click', function () {
-      const visible = rows.filter(function (row) { return row.style.display !== 'none'; });
-      const turnOn = visible.some(function (row) {
-        const box = row.querySelector('.pick');
-        return box && !box.checked;
-      });
-      visible.forEach(function (row) {
-        const box = row.querySelector('.pick');
-        if (box) { box.checked = turnOn; }
-      });
-      count();
-    });
-  }
-  rows.forEach(function (row) {
-    const box = row.querySelector('.pick');
-    if (box) { box.addEventListener('change', count); }
-  });
-})();
-</script>"""
+# Фильтр, «выбрать все» и счётчик «Изменений» — в static/panel.js: встроенный
+# скрипт отключала политика страницы (14.12).
+CHANGES_JS = ""
 
 
 def mvt_stamp():
@@ -1088,13 +1198,13 @@ def render_editor(api_key, drafts):
     означал бы две подложки, два способа авторизации и две вещи, которые
     ломаются порознь.
     """
-    logout_url = u("/logout")
+    header, two = nav("/editor")
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Конструктор · RadarMap</title><style>{CSS}
 body{{overflow:hidden}}
-#map{{position:absolute;inset:52px 0 0 0;background:#0e1013}}
+#map{{position:absolute;inset:var(--hdr) 0 0 0;background:#0e1013}}
 /* Земля своей карты.
    Красить контейнер бесполезно: ymaps кладёт поверх свою панель со СВОЕЙ
    светлой картинкой-фоном (тот самый «в клеточку»), и наша ночная схема
@@ -1103,8 +1213,8 @@ body{{overflow:hidden}}
    библиотеки в имени класса и меняется вместе с ней. */
 #map ymaps[class*="i-ua_js"], #map ymaps[class$="ground-pane"]
 {{background-image:none;background-color:#0e1013}}
-.tools{{position:absolute;top:64px;left:12px;z-index:4;display:flex;gap:8px;
-flex-direction:column;width:260px;max-height:calc(100vh - 88px);overflow:auto}}
+.tools{{position:absolute;top:calc(var(--hdr) + 12px);left:12px;z-index:4;display:flex;gap:8px;
+flex-direction:column;width:260px;max-height:calc(100vh - var(--hdr) - 36px);overflow:auto}}
 .tool{{display:flex;align-items:center;gap:10px;padding:7px 10px;
 border-radius:10px;border:1px solid #2b3038;background:#12161df2;color:#8ea0bb;
 font-size:13px;cursor:pointer;text-align:left}}
@@ -1130,7 +1240,7 @@ color:#8ea0bb;font-size:13px;cursor:pointer}}
 .view.day{{flex:0 0 auto;padding:8px 12px}}
 .legend{{background:#12161de6;border:1px solid #232a35;border-radius:10px;
 padding:9px 11px;font-size:12px;color:#8ea0bb;line-height:1.5}}
-.card{{position:absolute;top:64px;right:12px;width:300px;z-index:5;
+.card{{position:absolute;top:calc(var(--hdr) + 12px);right:12px;width:300px;z-index:5;
 background:#12161d;border:1px solid #232a35;border-radius:14px;padding:14px}}
 .card[hidden]{{display:none}}
 .card h3{{margin:0 0 4px;font-size:15px}}
@@ -1202,7 +1312,7 @@ font-size:12px;cursor:pointer;line-height:1.35}}
   .todo{{max-height:30vh}}
   /* Свёрнутые списки на телефоне — одна строка вместо шести кнопок. */
   .work summary{{padding:11px}}
-  #map{{inset:52px 0 0 0}}
+  #map{{inset:var(--hdr) 0 0 0}}
   .card{{top:auto;left:0;right:0;bottom:0;width:auto;border-radius:16px 16px 0 0;
          max-height:72vh;overflow:auto;padding:16px}}
   .card input{{padding:12px;font-size:16px}}
@@ -1212,9 +1322,7 @@ font-size:12px;cursor:pointer;line-height:1.35}}
           justify-content:space-between}}
 }}
 </style></head>
-<body><header>{"".join(
-    f'<a href="{esc(u(path))}" class="{"on" if path == "/editor" else ""}">{esc(name)}</a>'
-    for path, name in TABS)}<a href="{logout_url}" class="out">Выход</a></header>
+<body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
 <div class="tools" data-base="{esc(u(''))}" data-drafts="{drafts}">
   <input id="find" class="find" placeholder="Место, «41.31, 69.28» или «#12»"
@@ -1403,7 +1511,7 @@ def render_camera_item(item, override):
   <form method="post" action="{cameras_act}">
     <input type="hidden" name="camera_id" value="{camera_id}">
     <button class="danger" name="action" value="hide"
-      onclick="return confirm('Скрыть камеру у всех пользователей? Она перестанет предупреждать.')"
+      data-confirm="Скрыть камеру у всех пользователей? Она перестанет предупреждать."
       >Скрыть</button>
     <button name="action" value="reject">Не подтверждаю</button>
     <button name="action" value="snooze">Отложить на 30 дн</button>
@@ -1534,7 +1642,12 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     # Обычная политика: панель серверная, скрипты ей не нужны ни свои, ни чужие.
-    CSP_STRICT = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+    # Свои скрипты — только файлами ('self'): подтверждение «Скрыть» и фильтр
+    # «Изменений» были встроенными, и эта же политика молча их отключала —
+    # камера скрывалась одним кликом без вопроса (14.12). Встроенный код
+    # по-прежнему запрещён: внедрить его через данные камеры нельзя.
+    CSP_STRICT = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+                  "form-action 'self'; frame-ancestors 'none'")
     # Послабление РОВНО для страницы переноса и ровно до доменов Яндекса.
     # Свой скрипт лежит файлом ('self'), поэтому 'unsafe-inline' для скриптов
     # не нужен — внедрить код через данные камеры нельзя.
@@ -1593,6 +1706,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", csp or self.CSP_STRICT)
+        if "Cache-Control" not in (extra or {}):
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(payload)
 
@@ -1666,7 +1781,7 @@ class Handler(BaseHTTPRequestHandler):
             # сохранит — человек введёт верный пароль и снова увидит форму.
             https = (self.headers.get("X-Forwarded-Proto") or "").lower() == "https"
             self.send_header("Set-Cookie",
-                             f"{admin_auth.SESSION_COOKIE}={token}; Path=/; "
+                             f"{admin_auth.SESSION_COOKIE}={token}; Path={cookie_path()}; "
                              "HttpOnly; SameSite=Lax"
                              + ("; Secure" if https else "")
                              + f"; Max-Age={admin_auth.SESSION_TTL}")
@@ -1695,9 +1810,11 @@ class Handler(BaseHTTPRequestHandler):
             SESSIONS.drop(token)
         self.send_response(303)
         self.send_header("Location", u("/login"))
-        self.send_header("Set-Cookie",
-                         f"{admin_auth.SESSION_COOKIE}=; Path=/; HttpOnly; "
-                         "SameSite=Lax; Max-Age=0")
+        # Гасим и куку старого вида (Path=/, до 14.12), иначе она переживёт выход.
+        for path in {cookie_path(), "/"}:
+            self.send_header("Set-Cookie",
+                             f"{admin_auth.SESSION_COOKIE}=; Path={path}; HttpOnly; "
+                             "SameSite=Lax; Max-Age=0")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1725,7 +1842,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/usage":
                 return self._send(200, self.usage_page(conn))
             if path == "/health":
-                return self._send(200, self.health_page(conn))
+                return self._redirect(u("/status"))
+            if path == "/search":
+                query = parse_qs(urlparse(self.path).query).get("q", [""])[0]
+                return self._send(200, search_page(query))
             if path == "/traffic":
                 return self._send(200, traffic_page())
             if path == "/turns":
@@ -1737,7 +1857,7 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/geo+json; charset=utf-8",
                                   extra={"Content-Disposition": 'attachment; filename="radarmap-turns.geojson"'})
             if path == "/status":
-                return self._send(200, status_page())
+                return self._send(200, status_page(extra=self.health_block(conn)))
             if path == "/junctions":
                 return self._send(200, junctions_page())
             if path == "/junctions/turns":
@@ -1783,7 +1903,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/edit/") and path.endswith("/history"):
                 return self.edit_history(conn, path)
             if path in ("/static/moderate.js", "/static/editor.js",
-                        "/static/editor_gl.js"):
+                        "/static/editor_gl.js", "/static/panel.js"):
                 return self.static_file(path.rsplit("/", 1)[1],
                                         "application/javascript; charset=utf-8")
             if path == "/static/vendor/maplibre-gl.js":
@@ -1796,8 +1916,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.mvt_tile(path)
             if path.startswith("/glyphs/"):
                 return self.glyph_range(path)
+            # Второй конструктор на MapLibre снят (14.12): тайлов MVT на сервере
+            # нет, пути без префикса панели — он показывал тёмный пустой фон.
+            # Код лежит до сборки тайлов; ссылки ведут в рабочий конструктор.
             if path == "/editor-gl":
-                return self._send(200, render_editor_gl(), csp=self.CSP_GL)
+                return self._redirect(u("/editor"))
             # Старые адреса ведут на карту: два способа делать одно и то же —
             # это рассинхронизация, а ссылки из очереди жалоб должны работать.
             if path == "/positions":
@@ -2014,6 +2137,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         conn.execute("UPDATE feedback SET status = ?, note = ? WHERE id = ?",
                      (status, field("note")[:500], feedback_id))
+        # Камеры и метки писались в журнал с именем, обращения — нет (14.12).
+        log_action(conn, None, "feedback",
+                   f"#{feedback_id}: {FEEDBACK_STATUS.get(status, status)}", who=self.who())
         conn.commit()
 
     # --- страницы ---
@@ -2068,29 +2194,42 @@ class Handler(BaseHTTPRequestHandler):
                             '<div class="muted">До публикации они не действуют ни у кого. '
                             'На своей машине: <code>bash server/publish_overrides.sh &lt;версия&gt;</code>'
                             ' — ключ подписи есть только там.</div></div>')
-        return page("/", "Сводка", f"""
-<h1>Что требует внимания</h1>
-<div class="row">
-  {tile(ready, "камер дозрело до решения", "t-warn" if ready else "")}
-  {tile(disputed, "спорных (есть и «нет», и «на месте»)", "t-bad" if disputed else "")}
-  {tile(new_feedback, "новых обращений")}
-  {tile(live, "живых отметок на карте")}
-</div>
-<h1>Своя карта</h1>
-<div class="row">
-  {tile(map_work["drafts"], "черновиков в конструкторе",
-        "t-warn" if map_work["drafts"] else "")}
-  {tile(map_work["check"], "правок ждут решения",
-        "t-warn" if map_work["check"] else "")}
-  {tile(map_work["accepted"], "принято и ждёт публикации")}
-  {tile(map_work["locks"], "размеченных областей")}
+        candidates = len(candidate_queue(conn)[0])
+        junctions = junction_pending_count(conn)
+        oldest_days = int((now - oldest) // DAY) if oldest else 0
+
+        def inbox(count, title, hint, path, tone=""):
+            """Строка входящих: сколько, что это и куда идти. Пустые очереди
+            бледнее — глаз сразу находит, где работа."""
+            cls = "tile" + ("" if count else " idle")
+            return (f'<a class="{cls}" href="{esc(u(path))}"><div class="k">{esc(title)}</div>'
+                    f'<div class="v {tone if count else ""}">{count}</div>'
+                    f'<div class="s">{esc(hint)}</div></a>')
+
+        rot = ""
+        if oldest_days >= ROT_DAYS:
+            rot = (f'<div class="warn">Очередь жалоб стоит: самая старая ждёт {oldest_days} дн. '
+                   f'Водитель, который пожаловался, давно перестал ждать ответа.'
+                   f' <a href="{esc(u("/cameras"))}">Разобрать →</a></div>')
+        total = (len(queue) + candidates + junctions + new_feedback
+                 + map_work["drafts"] + map_work["check"] + unpublished)
+        return page("/", "Входящие", f"""
+<h1>Входящие{f" · {total}" if total else ""}</h1>
+{rot}
+<div class="tiles">
+  {inbox(len(queue), "Жалобы на камеры",
+         f"дозрело {ready}, спорных {disputed}", "/cameras", "t-warn")}
+  {inbox(junctions, "Перекрёстки без ответа", "можно ли налево и на разворот",
+         "/junctions/turns", "t-warn")}
+  {inbox(candidates, "Кандидаты в базу", "точки OSM и портала, которых нет у нас",
+         "/candidates")}
+  {inbox(new_feedback, "Новые обращения", "от водителей из приложения", "/feedback", "t-warn")}
+  {inbox(live, "Метки водителей", "живые сейчас", "/mobile")}
+  {inbox(map_work["drafts"] + map_work["check"], "Конструктор",
+         f"черновиков {map_work['drafts']}, ждут решения {map_work['check']}", "/editor")}
 </div>
 {publish_hint}
-<div class="card"><div class="muted">Всего в очереди: {len(queue)} камер ·
-самый старый неразобранный репорт: {esc(ago(oldest))}</div></div>
-{'<div class="empty">Пусто — можно закрыть вкладку</div>'
- if not (ready or disputed or new_feedback or unpublished
-         or map_work["drafts"] or map_work["check"]) else ''}""")
+{'<div class="empty">Пусто — можно закрыть вкладку</div>' if not total else ''}""")
 
 
     # --- Положение камеры ---
@@ -2166,7 +2305,7 @@ class Handler(BaseHTTPRequestHandler):
     def static_file(self, name, content_type):
         """Один каталог, имена из белого списка. Отдавать файлы по имени из URL
         нельзя: так наружу уезжает /etc/passwd."""
-        if name not in ("moderate.js", "editor.js", "editor_gl.js",
+        if name not in ("moderate.js", "editor.js", "editor_gl.js", "panel.js",
                         "vendor/maplibre-gl.js", "vendor/maplibre-gl.css"):
             return self._send(404, page("/", "Не найдено", ""))
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -2228,7 +2367,24 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.exists(CANDIDATES_PATH):
                 body += (f' — файла {esc(os.path.basename(CANDIDATES_PATH))} нет; '
                          f'его строит build_camera_candidates.py')
-            return page("/map", "Кандидаты", body + "</div>")
+            return page("/candidates", "Кандидаты", body + "</div>")
+        query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+        sources = sorted({item["source"] for item in items if item["source"]})
+        want = query.get("src", "")
+        if want:
+            items = [item for item in items if item["source"] == want]
+        try:
+            start = max(0, int(query.get("from") or 0))
+        except ValueError:
+            start = 0
+        size = 30
+        options = "".join(f'<option value="{esc(src)}" {"selected" if src == want else ""}>{esc(src)}</option>'
+                          for src in sources)
+        filters = (f'<form method="get" action="{esc(u("/candidates"))}" class="bulk">'
+                   f'<select name="src"><option value="">все источники</option>{options}</select>'
+                   '<button type="submit" class="ghost">Показать</button></form>')
+        total = len(items)
+        items = items[start:start + size]
         rows = []
         for item in items:
             extra = []
@@ -2252,8 +2408,9 @@ class Handler(BaseHTTPRequestHandler):
     <input type="text" name="note" placeholder="почему (необязательно)" maxlength="200">
     <button class="danger" name="action" value="reject">Отклонить</button>
   </form></div>""")
-        return page("/map", "Кандидаты",
-                    f"{intro}<h1>Кандидаты ({len(items)})</h1>{''.join(rows)}")
+        nav_ = pager("/candidates", total, start, size, {"src": want})
+        return page("/candidates", "Кандидаты",
+                    f"{intro}<h1>Кандидаты ({total})</h1>{filters}{''.join(rows)}{nav_}")
 
     def candidate_action(self, conn, field):
         candidate_id = field("candidate_id")[:120]
@@ -3103,7 +3260,7 @@ class Handler(BaseHTTPRequestHandler):
         if overrides:
             rows = "".join(f"""<div class="card"><div class="row">
                 <b>{esc(camera_title(row['camera_id']))}</b>
-                <span class="tag warn">{esc(row['op'])}</span>
+                <span class="tag warn">{esc({"hide": "скрыта", "move": "перенесена", "retype": "тип изменён"}.get(row['op'], row['op']))}</span>
                 <span class="muted">{esc(ago(row['decided_at']))}
                 {'· опубликовано' if row['published_at'] else '· ЖДЁТ ПУБЛИКАЦИИ'}</span></div>
                 <form method="post" action="{cameras_act}" class="inline">
@@ -3231,6 +3388,7 @@ class Handler(BaseHTTPRequestHandler):
         if not rows:
             return page("/feedback", "Обращения", '<div class="empty">Обращений нет</div>')
         tone = {"new": "warn", "open": "", "answered": "ok"}
+
         cards = []
         for row in rows:
             options = "".join(
@@ -3239,7 +3397,7 @@ class Handler(BaseHTTPRequestHandler):
                                      ("answered", "отвечено")))
             cards.append(f"""<div class="card">
   <div class="row">
-    <span class="tag {tone.get(row['status'], '')}">{esc(row['status'])}</span>
+    <span class="tag {tone.get(row['status'], '')}">{esc(FEEDBACK_STATUS.get(row['status'], row['status']))}</span>
     <span class="muted">{esc(ago(row['received']))} · версия {esc(row['app_version'] or '?')}</span>
   </div>
   <div style="margin:8px 0; white-space:pre-wrap">{esc(row['message'])}</div>
@@ -3265,6 +3423,10 @@ class Handler(BaseHTTPRequestHandler):
             "SELECT device, day, app, ios, model, location_auth, onboarded, "
             "trips, km, alerts, passes, reports FROM usage_stats WHERE received > ?",
             (window,)).fetchall()
+        # Симуляторы и эмуляторы разработчика — не люди: «arm64» и
+        # «Google sdk_gphone64_arm64» стояли среди моделей (14.12).
+        simulated = sum(1 for row in rows if is_simulator(row["model"]))
+        rows = [row for row in rows if not is_simulator(row["model"])]
         if not rows:
             return page("/usage", "Люди", '<div class="empty">Отчётов пока нет. '
                         'Они приходят раз в сутки и только с версий, где включена '
@@ -3288,7 +3450,8 @@ class Handler(BaseHTTPRequestHandler):
         versions = {}
         models = {}
         for row in latest.values():
-            auth[row["location_auth"] or "?"] = auth.get(row["location_auth"] or "?", 0) + 1
+            label = AUTH_LABELS.get(row["location_auth"] or "?", row["location_auth"])
+            auth[label] = auth.get(label, 0) + 1
             versions[row["app"] or "?"] = versions.get(row["app"] or "?", 0) + 1
             models[row["model"] or "?"] = models.get(row["model"] or "?", 0) + 1
         drivers = sum(1 for d, r in latest.items() if (r["trips"] or 0) > 0)
@@ -3338,7 +3501,7 @@ class Handler(BaseHTTPRequestHandler):
   <div class="muted" style="margin-top:6px">Модели: {rows_of(models, limit=8)}</div></div>
 <div class="card"><div class="muted">Ни координат, ни маршрутов, ни времени
 событий здесь нет и быть не может — только счётчики за сутки. Идентификатор
-ротируется раз в 30 дней.</div></div>""")
+ротируется раз в 30 дней.{f" Отчётов с симуляторов и эмуляторов не считали: {simulated}." if simulated else ""}</div></div>""")
 
     def journal_page(self, conn):
         """Журнал решений: что делали, когда и кто.
@@ -3381,7 +3544,7 @@ class Handler(BaseHTTPRequestHandler):
                     link = esc(u("/editor")) + f"?edit={number}"
                     place = f' · <a href="{link}">правка #{esc(number)}</a>'
             when = time.strftime("%d.%m.%Y %H:%M", time.localtime(item["at"]))
-            return (f'<div class="chg"><b>{esc(item["action"])}</b>'
+            return (f'<div class="chg"><b>{esc(action_label(item["action"]))}</b>'
                     f'<span class="muted">{esc(when)}{place} · '
                     f'{esc(item["detail"] or "")}</span></div>')
 
@@ -3397,7 +3560,9 @@ class Handler(BaseHTTPRequestHandler):
                  f'<span class="muted">записей: {len(rows)}</span></form>')
         return page("/journal", "Журнал", tools + found)
 
-    def health_page(self, conn):
+    def health_block(self, conn):
+        """Неделя и последние решения — блоком внизу «Пульта»: отдельная
+        вкладка «Здоровье» дублировала его (14.12)."""
         now = time.time()
 
         def count(sql, args=()):
@@ -3420,8 +3585,8 @@ class Handler(BaseHTTPRequestHandler):
             db_size = 0
         base = len(cameras())
         traffic_url = esc(u("/traffic"))
-        return page("/health", "Здоровье", f"""
-<h1>Здоровье за неделю</h1>
+        return f"""
+<h1>Неделя</h1>
 <div class="card"><div class="row">
   <span class="tag {'bad' if crashes else 'ok'}">крэшей: {crashes}</span>
   <span class="tag {'warn' if hangs else 'ok'}">зависаний: {hangs}</span>
@@ -3445,13 +3610,14 @@ class Handler(BaseHTTPRequestHandler):
   (ждут публикации: {count("SELECT COUNT(*) FROM overrides WHERE published_at IS NULL")})
 </div></div>
 <h1>Последние решения</h1>
-{''.join(f'<div class="card"><div class="row"><b>{esc(row["action"])}</b>'
+{''.join(f'<div class="card"><div class="row"><b>{esc(action_label(row["action"]))}</b>'
          f'<span class="muted">{esc(camera_title(row["camera_id"])) if row["camera_id"] else ""}'
          f' · {esc(ago(row["at"]))} {esc(row["detail"])}</span></div></div>'
          for row in conn.execute(
              "SELECT at, camera_id, action, detail FROM moderation_log "
              "ORDER BY id DESC LIMIT 20"))
- or '<div class="empty">Решений ещё не принимали</div>'}""")
+ or '<div class="empty">Решений ещё не принимали</div>'}
+<div class="muted"><a href="{esc(u("/journal"))}">Весь журнал →</a></div>"""
 
 
 # --- Пробки: плотность данных (27.E) ---------------------------------------
@@ -4148,7 +4314,7 @@ def load_card(now):
             f'<th>p95 сервиса</th></tr>{"".join(rows)}</table></div>')
 
 
-def status_page(now=None):
+def status_page(now=None, extra=""):
     now = now or time.time()
     try:
         with open(STATUS_JSON) as f:
@@ -4157,7 +4323,7 @@ def status_page(now=None):
         return page("/status", "Пульт", '''<h1>Пульт состояния</h1>
 <div class="empty">Отчёта ещё нет. На сервере:
 <code>python3 /opt/radarmap/api/status.py</code> и строка в crontab
-(см. docstring status.py).</div>''')
+(см. docstring status.py).</div>''' + extra)
     strips = status_history(now)
     age_min = (now - report.get("at", 0)) / 60
     stale = age_min > 15
@@ -4196,7 +4362,7 @@ def status_page(now=None):
             f'<b>{esc(check.get("title", check.get("id", "")))}</b>'
             f'<span class="muted">{esc(check.get("summary", ""))}</span></div>'
             f'{details}{meaning}{strip(check.get("id", ""))}</div>')
-    return page("/status", "Пульт", head + load_card(now) + "".join(rows))
+    return page("/status", "Пульт", head + load_card(now) + "".join(rows) + extra)
 
 
 def export_route_patches_readonly(path=None):

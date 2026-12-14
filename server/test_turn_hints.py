@@ -406,7 +406,8 @@ class TurnsPanelTest(unittest.TestCase):
         self.assertIn("0 из 60", body)
         self.assertIn("<svg", body)
         self.assertIn("https://www.openstreetmap.org/node/2", body)
-        self.assertNotIn("<script", body, "серверный HTML, без скриптов")
+        # Только общий скрипт-файл панели (подтверждения), встроенного кода нет.
+        self.assertNotRegex(body, r"<script(?![^>]*\bsrc=)", "серверный HTML, без встроенных скриптов")
 
     def test_ban_leaves_the_queue_and_reaches_the_export_and_the_file(self):
         self.suspect()

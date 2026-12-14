@@ -202,6 +202,15 @@
       if (response.status === 401) {
         return { error: 'Сессия кончилась. Откройте панель заново.' };
       }
+      // Слишком частые запросы (лимит nginx) и сбой шлюза — не «правка не
+      // сохранена»: чтение их тоже получает, и текст про правку пугал зря.
+      if (response.status === 429) {
+        return { error: 'Слишком много запросов подряд — подождите секунду.' };
+      }
+      if (response.status >= 500) {
+        return { error: body.error || ('Сервер не ответил (' + response.status +
+                                       '). Если это было сохранение — повторите.') };
+      }
       return { error: body.error || ('Сервер ответил ' + response.status +
                                      '. Правка НЕ сохранена.') };
     });
@@ -3545,15 +3554,30 @@
     //
     // Рамка карты идёт с запросом: «Навои» есть не в одном городе, а модератор
     // ищет ту улицу, над которой сейчас сидит.
-    get('/api/geocode?q=' + encodeURIComponent(query) + '&' + bbox().slice(1))
+    //
+    // Сначала СВОЙ адресный индекс (/api/address): он работает без ключа и без
+    // чужого сервиса. Геокодер Яндекса — запасной: без оплаченного ключа он
+    // отвечает 502, и модератор видел «Правка НЕ сохранена» на обычный поиск
+    // (14.12). Ошибка запасного пути — это «ничего не нашлось», а не авария.
+    const center = map ? map.getCenter() : [41.311, 69.280];
+    function places(data) {
+      return (data && data.places || []).map(function (place) {
+        return { title: place.title, center: [place.lat, place.lon], zoom: 18 };
+      });
+    }
+    get('/api/address?q=' + encodeURIComponent(query) +
+        '&lat=' + center[0].toFixed(5) + '&lon=' + center[1].toFixed(5))
       .then(function (data) {
-        if (data.error) { hint(data.error); return; }
-        const items = (data.places || []).map(function (place) {
-          return { title: place.title, center: [place.lat, place.lon], zoom: 18 };
-        });
+        const own = places(data);
+        if (own.length) { showFound(own); return null; }
+        return get('/api/geocode?q=' + encodeURIComponent(query) + '&' + bbox().slice(1));
+      })
+      .then(function (data) {
+        if (data === null) { return; }
+        const items = data && !data.error ? places(data) : [];
         if (!items.length) { hint('Ничего не нашлось.'); return; }
         showFound(items);
-      }, function () { hint('Поиск недоступен.'); });
+      }, function () { hint('Поиск недоступен — нет связи с сервером.'); });
   }
 
   // --- Место в адресе -----------------------------------------------------

@@ -18,6 +18,7 @@ import shutil
 from collections import Counter, OrderedDict, defaultdict
 
 import mvt
+import build_roads
 from build_roads import (AREA_DIVIDER, AREA_KERB, FLAG_LANES_INFERRED, AREA_FILLET, AREA_HOUSE, AREA_JUNCTION, AREA_JUNCTION_BOX, AREA_MEDIAN, AREA_ROAD,
                          clip_line, clip_ring, polygon_difference, polygon_intersection,
                          FLAG_BRIDGE, FLAG_UNPAVED, MVT_SURFACE_SCALE,
@@ -1688,7 +1689,9 @@ def _marking_specs(road, widths=None, road_meta=None):
             for lane in range(1, marked):
                 always_solid = (lane in solid_set) or (((lane - 1) in bus_set) != (lane in bus_set))
                 specs.append((width * (lane / marked - 0.5), 0, always_solid, False))
-    elif code <= CENTRE_MAX_CLASS and width >= CENTRE_MIN_WIDTH_METERS:
+    elif (code <= CENTRE_MAX_CLASS and width >= CENTRE_MIN_WIDTH_METERS) or meta.get("hand"):
+        # meta["hand"] — полосы заданы модератором (lane_layout): разметка
+        # рисуется и там, где автоматика её бы не стала (двор, узкая улица).
         has_asym = ("fwd" in meta and "bwd" in meta
                     and (meta["fwd"] + meta["bwd"]) >= 2
                     and width / (meta["fwd"] + meta["bwd"]) >= MIN_MARKED_LANE_METERS)
@@ -1698,7 +1701,16 @@ def _marking_specs(road, widths=None, road_meta=None):
             c_off = width * (bwd / total - 0.5)
             wide = total >= 4 and width >= CENTRE_SOLID_WIDTH_METERS
             centre = CENTRE_SOLID if wide else CENTRE_DASHED
-            specs.append((c_off, centre, False, wide))
+            # Осевая от руки: сплошная, прерывистая, двойная или никакой.
+            hand_centre = meta.get("centre")
+            if hand_centre == "double":
+                centre, wide = CENTRE_SOLID, True
+            elif hand_centre == "solid":
+                centre, wide = CENTRE_SOLID, False
+            elif hand_centre == "dashed":
+                centre, wide = CENTRE_DASHED, False
+            if hand_centre != "none":
+                specs.append((c_off, centre, False, wide))
             bus_f = _resolve_lane_set(meta.get("bus_fwd"), fwd, meta.get("bus_fwd_n", 0))
             bus_b = _resolve_lane_set(meta.get("bus_bwd"), bwd, meta.get("bus_bwd_n", 0))
             solid_f = _resolve_divider_set(meta.get("solid_fwd"), fwd, meta.get("solid_fwd_n", 0))
@@ -4323,6 +4335,9 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                             and not _near_crossing_way(point[2][0], drawn_way_spots)]
         zebra_fitter = ZebraFitter(roads, widths)
         fitted_zebras_meta = fit_zebras(drawn_crossings, zebra_fitter, with_meta=True)
+        # Зебры, скрытые модератором (hide_generated): рядом с его точкой.
+        fitted_zebras_meta = [item for item in fitted_zebras_meta
+                              if not build_roads.paint_hidden("crossing", item[0])]
         fitted_zebras = [(line, marked) for line, marked, *_ in fitted_zebras_meta]
         zebra_centres = zebra_centre_grid(fitted_zebras)
         mask.add_zebras([line for line, _marked in fitted_zebras])
@@ -4513,6 +4528,14 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                 else:
                     del stop_lines[index]
             stop_lines[-1] = [(line, 1) for line in extra]
+        # Стоп-линии, скрытые модератором (hide_generated).
+        for index in list(stop_lines):
+            kept = [(line, kind) for line, kind in stop_lines[index]
+                    if not build_roads.paint_hidden("stop_line", line)]
+            if kept:
+                stop_lines[index] = kept
+            else:
+                del stop_lines[index]
         stops = StopIndex(line for lines in stop_lines.values() for line, _code in lines)
         zebra_lines = StopIndex(line for line, _marked in fitted_zebras)
         for zone, lights in light_junctions:

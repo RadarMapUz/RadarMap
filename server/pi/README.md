@@ -110,6 +110,7 @@ Pi стоит в закрытом месте и греется, поэтому �
 | VPS | вс 04:17 | `update_roads.sh`: свежая выгрузка и экстракты (как было) |
 | Pi | каждые 10 мин | `radarmap-pi-poll.timer`: «Выпустить сейчас» из панели → запуск сборки дорог |
 | Pi | вс 05:15 | `radarmap-pi-roads.timer`: сборка дорог и архив в ящик |
+| Pi | каждую ночь 01:40 | `radarmap-pi-nightly.timer`: `pi_build.py nightly` — собирает дороги, только если с прошлой сборки появились принятые правки панели (хэш правок изменился), иначе выходит без работы; утром остаётся нажать «Выкатить» |
 | VPS | каждый час в :40 | `pi_vps.py accept roads` (если ящик пуст — ничего не делает) |
 | Pi | первый пн месяца, 01:30 | `radarmap-pi-osrm.timer`: граф, аудит, архивы |
 | VPS | 02:00–05:59, каждые 20 мин | `pi_vps.py accept osrm` (те же ворота ночи и нагрузки) |
@@ -120,6 +121,18 @@ Pi стоит в закрытом месте и греется, поэтому �
 публикация с мака общего замка не имеют: если они совпадут, публикация
 сорвётся (подпись мусор не пропустит) и её надо повторить. Поэтому публикацию
 лучше передвинуть на понедельник.
+
+## Отчёт по правкам
+
+Сборка дорог пишет `edits_report.json` рядом с тайлами: по строке на каждую
+правку снимка — `[{id, version, applied, reason}]`, причина по-русски («дальше
+25 м от дороги», «контур мал», …). Файл едет внутри кандидата (он в
+SHA256SUMS), а в `build.json` лежат `edits_count` и `edits_lost`. После приёма
+кандидата `pi_vps.py accept roads` вызывает на VPS
+`python3 /opt/radarmap/api/admin.py --ingest-build-report <кандидат>/edits_report.json`
+— панель ставит правкам `built_at` и `build_reason`. Упавший вызов приём не
+ломает: в `/var/log/radarmap-pi.log` пишется строка, в `status.json` —
+`ingest: "не удалась"`.
 
 ## Выкладка
 
@@ -162,7 +175,7 @@ ssh malinka-vpn 'sudo apt-get install -y osmium-tool python3-pyosmium pigz &&
   sudo install -m 644 /tmp/radarmap-pi-*.service /tmp/radarmap-pi-*.timer /etc/systemd/system/ &&
   sudo install -m 644 /tmp/5?-radarmap-*.json /etc/malinka/bot-actions.d/ &&
   sudo install -m 755 /tmp/50-radarmap-advice /etc/malinka/advice.d/ &&
-  sudo systemctl daemon-reload && sudo systemctl enable --now radarmap-pi-roads.timer radarmap-pi-osrm.timer'
+  sudo systemctl daemon-reload && sudo systemctl enable --now radarmap-pi-roads.timer radarmap-pi-osrm.timer radarmap-pi-nightly.timer'
 ```
 
 Подкачка 16 ГБ на NVMe (`/swapfile-radarmap`, prio 10, после zram) уже
@@ -264,7 +277,7 @@ ssh malinka-vpn 'sudo install -m 755 /tmp/radarmap-pi-build /usr/local/sbin/ &&
 
 ## Откат
 
-- Pi: `sudo systemctl disable --now radarmap-pi-roads.timer radarmap-pi-osrm.timer`.
+- Pi: `sudo systemctl disable --now radarmap-pi-roads.timer radarmap-pi-osrm.timer radarmap-pi-nightly.timer`.
 - VPS: убрать три строки крона и вернуть шлюз:
   `cp /usr/local/bin/radarmap-pi-gate.prev /usr/local/bin/radarmap-pi-gate`.
   Ночной бэкап баз на Pi (`db-snapshot`) от этого не зависит.

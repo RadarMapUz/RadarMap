@@ -1193,23 +1193,35 @@ def collect_islands(source_path, tolerance_deg):
     return islands
 
 
+def _hand_ring(edit):
+    """Кольцо правки-контура или (None, причина)."""
+    ring = []
+    for pair in edit.get("geom") or []:
+        try:
+            ring.append((float(pair[0]), float(pair[1])))
+        except (TypeError, ValueError, IndexError):
+            return None, "в контуре есть битая точка"
+    if len(ring) > 3 and ring[0] == ring[-1]:
+        ring = ring[:-1]
+    if len(ring) < 3:
+        return None, "в контуре меньше трёх точек"
+    defect = surface_check.defect(ring)
+    if defect is not None:
+        return None, f"контур не годится: {defect}"
+    return ring, None
+
+
 def drawn_islands(edits):
     """Островки, обведённые в конструкторе, — как из OSM: поверх асфальта с бордюром."""
     out = []
     for edit in edits:
         if edit.get("kind") != "area" or (edit.get("props") or {}).get("area") != AREA_MEDIAN:
             continue
-        ring = []
-        for pair in edit.get("geom") or []:
-            try:
-                ring.append((float(pair[0]), float(pair[1])))
-            except (TypeError, ValueError, IndexError):
-                ring = []
-                break
-        if len(ring) > 3 and ring[0] == ring[-1]:
-            ring = ring[:-1]
-        if len(ring) >= 3 and surface_check.defect(ring) is None:
-            out.append((AREA_MEDIAN, AREA_FLAG_CLOSED | AREA_FLAG_DRAWN, ring))
+        ring, why = _hand_ring(edit)
+        if ring is None:
+            note_edit(edit, False, why)
+            continue
+        out.append((AREA_MEDIAN, AREA_FLAG_CLOSED | AREA_FLAG_DRAWN, ring))
     return out
 
 
@@ -1221,26 +1233,25 @@ def drawn_junctions(edits):
     Ручной контур ставится ВМЕСТО автоматического у всех кластеров, чьи узлы
     лежат внутри него (iter_junctions)."""
     out = []
+    del HAND_JUNCTION_EDITS[:]
+    HAND_JUNCTIONS_USED.clear()
     for edit in edits:
         if edit.get("kind") != "area" or (edit.get("props") or {}).get("area") != AREA_JUNCTION:
             continue
-        ring = []
-        for pair in edit.get("geom") or []:
-            try:
-                ring.append((float(pair[0]), float(pair[1])))
-            except (TypeError, ValueError, IndexError):
-                ring = []
-                break
-        if len(ring) > 3 and ring[0] == ring[-1]:
-            ring = ring[:-1]
-        if len(ring) >= 3 and surface_check.defect(ring) is None:
-            out.append(ring)
+        ring, why = _hand_ring(edit)
+        if ring is None:
+            note_edit(edit, False, why)
+            continue
+        out.append(ring)
+        HAND_JUNCTION_EDITS.append(edit)
     return out
 
 
 # Ручные контуры текущей сборки (main кладёт их сюда до записи тайлов) и узлы,
 # которые сборка обвела только оболочкой или по узлам, — очередь конструктора.
 HAND_JUNCTIONS = []
+HAND_JUNCTION_EDITS = []   # правка каждого ручного контура, по номеру в HAND_JUNCTIONS
+HAND_JUNCTIONS_USED = set()
 JUNCTION_REVIEW = []
 JUNCTION_REVIEW_FILE = "junction_review.json"
 
@@ -1848,19 +1859,27 @@ def addresses_by_cell(rows):
     дома, а улиц в городе тысячи против десятков тысяч домов. Координаты —
     целыми 1e-5° и дельтами вдоль улицы, ровно как в тайлах: второй способ
     паковать координаты в одном проекте — это второй способ ошибиться.
+
+    Пятый элемент строки (вход) необязателен: точка входа дома из правок
+    панели. Он едет разреженным списком `"e": [[номер дома в h, lat, lon], …]`
+    рядом с `n/h/p` — старый клиент читает только эти три ключа и лишнего не
+    видит (AddressBook.decode берёт n, h, p, a, o), новый подставит вход
+    вместо середины крыши.
     """
     cells = {}
-    for street, number, lon, lat in rows:
+    for row in rows:
+        street, number, lon, lat = row[:4]
+        entrance = row[4] if len(row) > 4 else None
         key = address_key(lat, lon)
-        cells.setdefault(key, {}).setdefault(street, []).append((number, lon, lat))
+        cells.setdefault(key, {}).setdefault(street, []).append((number, lon, lat, entrance))
     out = {}
     for key, streets in cells.items():
         packed = []
         for street in sorted(streets):
-            houses = sorted(streets[street], key=lambda h: (h[2], h[1]))
-            numbers, points = [], []
+            houses = sorted(streets[street], key=lambda h: (h[2], h[1], h[0]))
+            numbers, points, entrances = [], [], []
             previous_lat = previous_lon = None
-            for number, lon, lat in houses:
+            for index, (number, lon, lat, entrance) in enumerate(houses):
                 ilat, ilon = round(lat * SCALE), round(lon * SCALE)
                 if previous_lat is None:
                     points.extend((ilat, ilon))
@@ -1868,7 +1887,12 @@ def addresses_by_cell(rows):
                     points.extend((ilat - previous_lat, ilon - previous_lon))
                 previous_lat, previous_lon = ilat, ilon
                 numbers.append(number)
-            packed.append({"n": street, "h": numbers, "p": points})
+                if entrance:
+                    entrances.append([index, round(entrance[1] * SCALE), round(entrance[0] * SCALE)])
+            record = {"n": street, "h": numbers, "p": points}
+            if entrances:
+                record["e"] = entrances
+            packed.append(record)
         out[key] = {"version": 1, "streets": packed}
     return out
 
@@ -1944,6 +1968,8 @@ def stream_houses(source_path, target_dir, degrees, tolerance_deg=None,
                         continue
                     points = simplify(points, tolerance_deg)
                     if len(points) < 4 or extent_meters(points) < floor:
+                        continue
+                    if area_hidden("building", points):
                         continue
                     record = [AREA_HOUSE, flags, encode(points)]
                     row = json.dumps(record, separators=(",", ":"))
@@ -2598,6 +2624,390 @@ def generalise(roads, tolerance_deg):
             for code, flags, points, name in solid]
 
 
+# --- Отчёт сборки по правкам панели ----------------------------------------
+#
+# Правка, которая не легла на карту, раньше пропадала молча: об этом знал
+# только лог сборки. Теперь у КАЖДОЙ правки из снимка есть строка отчёта —
+# `edits_report.json` рядом с тайлами: {id, version, applied, reason}. Панель
+# при приёме кандидата ставит правкам статусы по этому файлу. Причина — одна
+# короткая фраза по-русски, её читает модератор.
+#
+# Правка по умолчанию «легла»; каждое место сборки, которое её теряет, зовёт
+# note_edit(..., False, причина). Первая причина остаётся: позднее «легла»
+# первую потерю не отменяет.
+EDITS_REPORT_FILE = "edits_report.json"
+EDITS_REPORT = {}
+# Виды, которые сборка умеет: всё остальное в снимке — устаревший или чужой вид.
+KNOWN_EDIT_KINDS = frozenset({
+    "lanes", "turn_lanes", "u_turn", "geometry", "point", "remove", "lock", "name",
+    "area", "point_hide", "road_attrs", "lane_layout", "hide_generated", "area_hide",
+    "address", "venue", "street_alias"})
+
+
+def report_start(edits):
+    """Начать отчёт нового прогона: по строке на каждую правку снимка."""
+    EDITS_REPORT.clear()
+    for edit in edits:
+        row = [edit, True, ""]
+        if edit.get("kind") not in KNOWN_EDIT_KINDS:
+            row[1], row[2] = False, "сборка не знает такого вида правки"
+        EDITS_REPORT[id(edit)] = row
+
+
+def note_edit(edit, applied, reason=""):
+    """Записать исход правки. Потеря фиксируется один раз — первая причина."""
+    row = EDITS_REPORT.get(id(edit))
+    if row is None or applied or not row[1]:
+        return
+    row[1], row[2] = False, reason
+
+
+def edits_report():
+    """Отчёт → [{id, version, applied, reason}], порядок по id."""
+    out = [{"id": edit.get("id"), "version": edit.get("version"),
+            "applied": bool(applied), "reason": "" if applied else reason}
+           for edit, applied, reason in EDITS_REPORT.values()]
+    out.sort(key=lambda row: (not isinstance(row["id"], int),
+                              row["id"] if isinstance(row["id"], int) else 0, str(row["id"])))
+    return out
+
+
+def write_edits_report(target_dir):
+    """edits_report.json рядом с тайлами. Пишется всегда, даже пустой: панель
+    отличает «правок не было» от «файла нет — сборка старая»."""
+    path = os.path.join(target_dir, EDITS_REPORT_FILE)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(edits_report(), handle, ensure_ascii=False, indent=1, sort_keys=True)
+        handle.write("\n")
+    return path
+
+
+def _report_counts():
+    rows = edits_report()
+    return len(rows), sum(1 for row in rows if not row["applied"])
+
+
+# --- Правки свойств дороги и разметки полос ---------------------------------
+#
+# road_attrs и lane_layout задаются копией куска дороги (линия) или точкой на
+# ней. Копия снята с тайла, а тайл после generalise другой (куски склеены и
+# упрощены), поэтому дорога ищется не по id и не по одной точке, а по
+# отпечатку: под правкой лежат те куски, чьи точки в пределах HAND_MATCH_METERS
+# от линии и идут вдоль неё.
+HAND_MATCH_METERS = 8.0
+HAND_MATCH_SHARE = 0.6          # доля линии правки, лежащая на дороге
+HAND_ROAD_SHARE = 0.5           # или доля дороги, лежащая под линией правки
+HAND_MATCH_TURN = 30.0          # градусов: вдоль, а не поперёк
+HAND_MAX_ROADS = 60
+
+# Что из разметки OSM рука стирает целиком, когда задаёт полосы сама.
+OSM_LANE_META_KEYS = ("fwd", "bwd", "bus_fwd", "bus_fwd_n", "bus_bwd", "bus_bwd_n",
+                      "solid_fwd", "solid_fwd_n", "solid_bwd", "solid_bwd_n", "centre")
+TURN_TOKENS = frozenset({"through", "left", "right", "slight_left", "slight_right",
+                         "reverse", "merge_to_left", "merge_to_right", "none"})
+LINE_WORDS = ("solid", "dashed", "double")
+# Радиус, в котором ряд стрелок руки вытесняет стрелки OSM того же подхода.
+HAND_ARROW_CLEAR_METERS = 25.0
+HAND_ARROW_CLEAR_DEGREES = 45.0
+
+# Состояние текущего прогона: apply_edits пишет, main и сборка читают.
+HAND_META = {}          # индекс дороги → разметка полос от руки
+HAND_ARROWS = []        # (точка, [коды направлений], азимут) — ряды стрелок руки
+HAND_ARROW_CLEAR = []   # (точка, азимут) — где стрелки OSM заменены рукой
+RENAMES = []            # {edit, old, new, point} — переименования для поиска
+
+
+def _road_cells(roads):
+    """Дороги по ячейкам сетки точек: поиск рядом с точкой без обхода всей сети."""
+    cells = defaultdict(list)
+    for index, road in enumerate(roads):
+        for key in _cells_of(road[2], POINT_GRID_DEGREES):
+            cells[key].append(index)
+    return cells
+
+
+def _near_indexes(cells, spot):
+    found = set()
+    for key in _neighbourhood(spot, POINT_GRID_DEGREES):
+        found.update(cells.get(key, ()))
+    return sorted(found)
+
+
+def reset_hand_state():
+    del HAND_GAPS[:]
+    HAND_META.clear()
+    del HAND_ARROWS[:]
+    del HAND_ARROW_CLEAR[:]
+    del RENAMES[:]
+
+
+def _geom_points(edit):
+    """Геометрия правки → ([(lon, lat), …], это_точка). Пусто — геометрии нет."""
+    geom = edit.get("geom") or []
+    if len(geom) >= 2 and not isinstance(geom[0], (list, tuple)):
+        try:
+            return [(float(geom[0]), float(geom[1]))], True
+        except (TypeError, ValueError):
+            return [], True
+    line = []
+    for pair in geom:
+        try:
+            line.append((float(pair[0]), float(pair[1])))
+        except (TypeError, ValueError, IndexError):
+            return [], False
+    return line, False
+
+
+def _samples(points, step=10.0, limit=48):
+    """Равномерные точки вдоль ломаной (концы включены)."""
+    if len(points) < 2:
+        return list(points)
+    total = polyline_meters(points)
+    if total <= 0:
+        return [points[0]]
+    count = max(2, min(limit, int(total // step) + 1))
+    return [_point_along(points, total * k / (count - 1)) for k in range(count)]
+
+
+def roads_under(line, roads, cells):
+    """Дороги, лежащие под линией правки → [(индекс, развёрнута ли против линии)].
+
+    Развёрнута — потому что склейка кусков (merge_ways) могла перевернуть
+    двустороннюю дорогу, и «вперёд» правки стало «назад» дороги.
+    """
+    samples = _samples(line)
+    if not samples:
+        return []
+    near = set()
+    for spot in samples:
+        for key in _neighbourhood(spot, POINT_GRID_DEGREES):
+            near.update(cells.get(key, ()))
+    tangents = []
+    for i in range(len(samples)):
+        before, after = samples[max(i - 1, 0)], samples[min(i + 1, len(samples) - 1)]
+        tangents.append(_heading(before, after) if before != after else None)
+    found = []
+    for index in sorted(near):
+        points = roads[index][2]
+        if len(points) < 2:
+            continue
+        aligned = flips = 0
+        for spot, tangent in zip(samples, tangents):
+            candidate, bearing = _nearest_segment_on(spot, points)
+            if meters_between(spot, candidate) > HAND_MATCH_METERS:
+                continue
+            if tangent is not None:
+                diff = _angle_between(bearing, tangent)
+                if min(diff, 180.0 - diff) > HAND_MATCH_TURN:
+                    continue
+                flips += diff > 90.0
+            aligned += 1
+        if not aligned:
+            continue
+        road_samples = _samples(points)
+        under = sum(1 for spot in road_samples
+                    if _point_to_polyline(spot, line) <= HAND_MATCH_METERS)
+        if (aligned / len(samples) >= HAND_MATCH_SHARE
+                or under / len(road_samples) >= HAND_ROAD_SHARE):
+            found.append((index, flips * 2 > aligned))
+    return found[:HAND_MAX_ROADS]
+
+
+def _int_oneway(value):
+    """oneway из props → 1 / -1 / 0 или None, если значение не наше."""
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, (int, float)) and int(value) == value and int(value) in (1, -1, 0):
+        return int(value)
+    if isinstance(value, str) and value.strip() in ("1", "-1", "0", "yes", "no", "true", "false"):
+        return {"1": 1, "-1": -1, "0": 0, "yes": 1, "true": 1, "no": 0, "false": 0}[value.strip()]
+    return None
+
+
+def attrs_problem(props):
+    """Что не так со свойствами road_attrs; None — годны."""
+    if not isinstance(props, dict):
+        return "свойства правки не заданы"
+    given = False
+    if "cls" in props:
+        given = True
+        if props["cls"] not in set(CLASS_CODES.values()):
+            return "класс дороги не из списка 1–7"
+    if "oneway" in props:
+        given = True
+        if _int_oneway(props["oneway"]) is None:
+            return "односторонность: 1, -1 или 0"
+    for key in ("bridge", "tunnel"):
+        if key in props:
+            given = True
+            if not isinstance(props[key], (bool, int)) and props[key] is not None:
+                return f"{key}: да или нет"
+    if "surface" in props:
+        given = True
+        if props["surface"] not in ("paved", "unpaved"):
+            return "покрытие: paved или unpaved"
+    if "name" in props:
+        given = True
+        if not isinstance(props["name"], str):
+            return "название — текст"
+    return None if given else "в правке нет ни одного свойства дороги"
+
+
+def _apply_attrs(code, flags, points, name, props, flipped):
+    """Свойства road_attrs на одну дорогу → (код, флаги, точки, имя, развернули_ли)."""
+    reversed_now = False
+    if "cls" in props:
+        code = props["cls"]
+    if "oneway" in props:
+        value = _int_oneway(props["oneway"])
+        if value in (1, -1):
+            flags |= FLAG_ONEWAY
+            # 1 — по линии правки, -1 — против; линия правки — копия куска.
+            if (value == 1 and flipped) or (value == -1 and not flipped):
+                points = list(reversed(points))
+                reversed_now = True
+        elif value == 0:
+            flags &= ~FLAG_ONEWAY
+    for key, flag in (("bridge", FLAG_BRIDGE), ("tunnel", FLAG_TUNNEL)):
+        if key in props:
+            flags = (flags | flag) if props[key] else (flags & ~flag)
+    if "surface" in props:
+        flags = (flags | FLAG_UNPAVED) if props["surface"] == "unpaved" else (flags & ~FLAG_UNPAVED)
+    if isinstance(props.get("name"), str):
+        name = props["name"].strip()
+    return code, flags, points, name, reversed_now
+
+
+def _lane_list(value, label):
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{label}: ожидается список полос")
+    lanes = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError(f"{label}: полоса — не объект")
+        turns = item.get("turns") or ""
+        if not isinstance(turns, str):
+            raise ValueError(f"{label}: направления полосы — текст")
+        for token in (t.strip() for t in turns.split(";")):
+            if token and token not in TURN_TOKENS:
+                raise ValueError(f"неизвестное направление полосы «{token}»")
+        line = item.get("line_left") or None
+        if line is not None and line not in LINE_WORDS:
+            raise ValueError(f"неизвестная линия слева «{line}»")
+        lanes.append({"turns": turns, "bus": bool(item.get("bus")), "line": line})
+    return lanes
+
+
+def layout_meta(props, code, oneway, flipped):
+    """lane_layout → (разметка, число полос, направления вперёд, назад).
+
+    Разметка — в том же виде, в каком её читает build_mvt от OSM (fwd/bwd,
+    bus_*, solid_*, centre): ручная правка идёт тем же путём, что теги, и
+    побеждает их, потому что стирает OSM-ключи целиком (merge_hand_meta).
+    ValueError с причиной — правка не принимается.
+    """
+    fwd = _lane_list(props.get("fwd"), "вперёд")
+    bwd = _lane_list(props.get("bwd"), "назад")
+    if oneway:
+        if bwd:
+            raise ValueError("у односторонней дороги нет встречных полос")
+    else:
+        if not fwd or not bwd:
+            raise ValueError("у двусторонней дороги полосы нужны в обе стороны")
+        if flipped:
+            fwd, bwd = bwd, fwd
+    total = len(fwd) + len(bwd)
+    if total == 0:
+        raise ValueError("в правке нет ни одной полосы")
+    ceiling = MAX_LANES_BY_CLASS.get(code, 8)
+    if total > ceiling:
+        raise ValueError(f"у дороги такого класса не бывает больше {ceiling} полос")
+    meta = {"hand": True}
+    if not oneway:
+        meta["fwd"], meta["bwd"] = len(fwd), len(bwd)
+    for tag, lanes in (("fwd", fwd), ("bwd", bwd)):
+        if not lanes:
+            continue
+        bus = tuple(i for i, lane in enumerate(lanes) if lane["bus"])
+        if bus:
+            meta[f"bus_{tag}"], meta[f"bus_{tag}_n"] = bus, len(lanes)
+        solid = tuple(i for i, lane in enumerate(lanes)
+                      if i >= 1 and lane["line"] in ("solid", "double"))
+        if solid:
+            meta[f"solid_{tag}"], meta[f"solid_{tag}_n"] = solid, len(lanes)
+    if not oneway:
+        if "centre" in props:
+            centre = props["centre"]
+            if centre is None:
+                meta["centre"] = "none"
+            elif centre in LINE_WORDS:
+                meta["centre"] = centre
+            else:
+                raise ValueError(f"неизвестная осевая «{centre}»")
+        else:
+            first = [fwd[0]["line"], bwd[0]["line"]]
+            if "double" in first or first == ["solid", "solid"]:
+                meta["centre"] = "double"
+            elif "solid" in first:
+                meta["centre"] = "solid"
+            elif "dashed" in first:
+                meta["centre"] = "dashed"
+    if props.get("bus_hours") is not None:
+        meta["bus_hours"] = props["bus_hours"]
+
+    def arrows(lanes):
+        if not any(lane["turns"] for lane in lanes):
+            return None
+        return [turn_code(lane["turns"]) for lane in lanes][:MAX_ARROW_LANES]
+    return meta, total, arrows(fwd), arrows(bwd)
+
+
+def _hand_arrow_rows(points, fwd_turns, bwd_turns):
+    """Ряды стрелок руки для дороги: вперёд — у её конца, назад — у начала."""
+    for turns, line in ((fwd_turns, points), (bwd_turns, list(reversed(points)))):
+        if not turns:
+            continue
+        spot = _step_back(line, ARROW_SETBACK_METERS)
+        if spot is None:
+            continue
+        heading = _approach_heading(line)
+        HAND_ARROWS.append((spot, turns, heading))
+        HAND_ARROW_CLEAR.append((line[-1], heading))
+
+
+def drop_replaced_arrows(arrows):
+    """Стрелки OSM минус те, что на подходе заменены рядом из lane_layout."""
+    if not HAND_ARROW_CLEAR or not arrows:
+        return arrows
+    kept = []
+    for item in arrows:
+        spot, heading = item[0], item[2] if len(item) > 2 and item[2] is not None else None
+        gone = False
+        for at, want in HAND_ARROW_CLEAR:
+            if meters_between(spot, at) > HAND_ARROW_CLEAR_METERS:
+                continue
+            if heading is None or _angle_between(heading, want) <= HAND_ARROW_CLEAR_DEGREES:
+                gone = True
+                break
+        if not gone:
+            kept.append(item)
+    return kept
+
+
+def merge_hand_meta(roads, road_meta):
+    """Разметка от руки поверх разметки OSM; рука стирает OSM-ключи полос."""
+    for index, meta in HAND_META.items():
+        if not 0 <= index < len(roads):
+            continue
+        base = {k: v for k, v in (road_meta.get(id(roads[index])) or {}).items()
+                if k not in OSM_LANE_META_KEYS}
+        base.update(meta)
+        road_meta[id(roads[index])] = base
+    return road_meta
+
+
 def apply_edits(roads, edits, meters=25.0):
     """Наложить правки панели на сеть → (сеть, наложено, промахнулось).
 
@@ -2609,74 +3019,683 @@ def apply_edits(roads, edits, meters=25.0):
     Правка ищет свою дорогу по МЕСТУ, а не по id: id ведёт в OSM и не переживает
     воскресной пересборки — у той же улицы назавтра другой way.
 
-    Промахи возвращаются, а не глотаются. Правка, не нашедшая дороги, — это
-    сигнал для очереди изменений (§9 плана), а не мелочь для лога.
+    Промахи возвращаются, а не глотаются: счётчик — в лог, а причина каждой
+    потерянной правки — в отчёт (note_edit), который видит модератор.
+
+    Виды: lanes и name — по точке; road_attrs и lane_layout — по копии куска
+    дороги (или точке). Порядок применения к одной дороге: свойства → полосы →
+    раскладка полос → имя.
     """
+    reset_hand_state()
     if not edits:
         return roads, 0, 0
-    cells = defaultdict(list)
-    for index, road in enumerate(roads):
-        for key in _cells_of(road[2], POINT_GRID_DEGREES):
-            cells[key].append(index)
+    cells = None
 
     lanes_by_index = {}
     names_by_index = {}
+    attrs_by_index = defaultdict(list)       # индекс → [(свойства, развёрнута)]
+    layouts_by_index = {}                    # индекс → (правка, свойства, развёрнута)
     missed = []
+
+    def lose(edit, reason):
+        missed.append(edit)
+        note_edit(edit, False, reason)
+
     for edit in edits:
         kind = edit.get("kind")
-        if kind not in ("lanes", "name"):
+        if kind not in ("lanes", "name", "road_attrs", "lane_layout"):
             continue
+        if cells is None:
+            cells = _road_cells(roads)
         props = edit.get("props") or {}
-        lanes = props.get("lanes")
-        title = props.get("name")
-        geometry = edit.get("geom") or []
-        if len(geometry) < 2 or isinstance(geometry[0], (list, tuple)):
-            missed.append(edit)
+        points, is_point = _geom_points(edit)
+        if not points:
+            lose(edit, "у правки нет места на карте")
             continue
-        if kind == "lanes" and not isinstance(lanes, int):
-            missed.append(edit)
+        if kind == "lanes" and not isinstance(props.get("lanes"), int):
+            lose(edit, "число полос не задано")
             continue
-        if kind == "name" and not (isinstance(title, str) and title.strip()):
-            missed.append(edit)
+        if kind == "name" and not (isinstance(props.get("name"), str) and props["name"].strip()):
+            lose(edit, "название пустое")
             continue
-        origin = (float(geometry[0]), float(geometry[1]))
-        best, best_distance, seen = None, meters, set()
-        for key in _neighbourhood(origin, POINT_GRID_DEGREES):
-            for index in cells.get(key, ()):
-                if index in seen:
-                    continue
-                seen.add(index)
-                candidate = _nearest_on(origin, roads[index][2])
-                distance = meters_between(origin, candidate)
-                if distance < best_distance:
-                    best, best_distance = index, distance
-        if best is None:
-            missed.append(edit)
+        if kind == "road_attrs":
+            problem = attrs_problem(props)
+            if problem:
+                lose(edit, problem)
+                continue
+        if kind == "lane_layout" and not isinstance(props, dict):
+            lose(edit, "раскладка полос не задана")
             continue
-        if kind == "name":
+        if is_point or len(points) < 2 or kind in ("lanes", "name"):
+            origin = points[0] if (is_point or len(points) < 2) else \
+                _point_along(points, polyline_meters(points) / 2.0)
+            best, best_distance, seen = None, meters, set()
+            for key in _neighbourhood(origin, POINT_GRID_DEGREES):
+                for index in cells.get(key, ()):
+                    if index in seen:
+                        continue
+                    seen.add(index)
+                    distance = meters_between(origin, _nearest_on(origin, roads[index][2]))
+                    if distance < best_distance:
+                        best, best_distance = index, distance
+            if best is None:
+                lose(edit, f"дальше {meters:g} м от дороги")
+                continue
+            hits = [(best, False)]
+        else:
+            hits = roads_under(points, roads, cells)
+            if not hits:
+                lose(edit, f"под линией правки нет дороги (дальше {HAND_MATCH_METERS:g} м)")
+                continue
+        for index, flipped in hits:
+            if kind == "lanes":
+                # Рука старше автоматики — но не старше физики: потолок класса
+                # стоит и здесь. Опечатка модератора не должна залить квартал
+                # асфальтом.
+                lanes_by_index[index] = clamp_lanes(roads[index][0], props["lanes"])
+            elif kind == "name":
+                names_by_index[index] = props["name"].strip()
+            elif kind == "road_attrs":
+                attrs_by_index[index].append((edit, props, flipped))
+            else:
+                layouts_by_index[index] = (edit, props, flipped)
+        if kind in ("name", "road_attrs") and (kind == "name" or "name" in props):
+            title = (props.get("name") or "").strip()
+            first = hits[0][0]
+            if title and roads[first][3] != title:
+                RENAMES.append({"edit": edit, "old": roads[first][3] or "", "new": title,
+                                "point": _midpoint(roads[first][2]), "code": roads[first][0]})
+
+    touched = (set(lanes_by_index) | set(names_by_index) | set(attrs_by_index)
+               | set(layouts_by_index))
+    if not touched:
+        return roads, 0, len(missed)
+    patched = list(roads)
+    for index in sorted(touched):
+        code, flags, points, name = patched[index][:4]
+        extra = tuple(patched[index][4:])
+        turned = False
+        for edit, props, flipped in attrs_by_index.get(index, ()):
+            code, flags, points, name, flip = _apply_attrs(
+                code, flags, points, name, props, flipped ^ turned)
+            turned ^= flip
+        if index in lanes_by_index:
+            # Правка делает дорогу ИЗМЕРЕННОЙ: модератор смотрел на спутник, и в
+            # очереди конструктора ей больше делать нечего.
+            flags = with_lanes(flags, lanes_by_index[index]) | FLAG_LANES_TAGGED
+        if index in layouts_by_index:
+            edit, props, flipped = layouts_by_index[index]
+            try:
+                meta, total, fwd_turns, bwd_turns = layout_meta(
+                    props, code, bool(flags & FLAG_ONEWAY), flipped ^ turned)
+            except ValueError as problem:
+                lose(edit, str(problem))
+            else:
+                flags = with_lanes(flags, total) | FLAG_LANES_TAGGED
+                HAND_META[index] = meta
+                _hand_arrow_rows(points, fwd_turns, bwd_turns)
+        if index in names_by_index:
             # Название — единственное, что человек знает лучше OSM всегда: он
             # там был. Поэтому оно перекрывает пришедшее из экстракта, а не
             # дополняет его.
-            names_by_index[best] = title.strip()
-        else:
-            # Рука старше автоматики — но не старше физики: потолок класса
-            # стоит и здесь. Опечатка модератора не должна залить квартал
-            # асфальтом.
-            lanes_by_index[best] = clamp_lanes(roads[best][0], lanes)
+            name = names_by_index[index]
+        patched[index] = (code, flags, points, name) + extra
+    return patched, len(touched), len(missed)
 
-    if not lanes_by_index and not names_by_index:
-        return roads, 0, len(missed)
-    patched = list(roads)
-    for index, lanes in lanes_by_index.items():
-        code, flags, points, name = patched[index]
-        # Правка делает дорогу ИЗМЕРЕННОЙ: модератор смотрел на спутник, и в
-        # очереди конструктора ей больше делать нечего.
-        patched[index] = (code, with_lanes(flags, lanes) | FLAG_LANES_TAGGED,
-                          points, name)
-    for index, title in names_by_index.items():
-        code, flags, points, _ = patched[index]
-        patched[index] = (code, flags, points, title)
-    return (patched, len(lanes_by_index) + len(names_by_index), len(missed))
+
+# --- Скрыть сгенерированное и убрать лишний контур --------------------------
+#
+# Стоп-линии, зебры-линии и значки светофоров сборка рисует сама — по
+# светофорам, переходам, подходам узла; в OSM их как объектов нет. hide_generated
+# скрывает такую вещь рядом с точкой (светофор — через hide_points: это тот же
+# светофор из точек). area_hide убирает контур OSM, в который попала точка.
+PAINT_HIDE_METERS = 12.0
+PAINT_HIDES = {"stop_line": [], "crossing": []}   # вид → [[точка, правка, сработала]]
+AREA_HIDES = {"island": [], "building": []}       # вид → [[точка, правка, сработала]]
+HIDE_PAINT_WORDS = {"stop_line": "стоп-линии", "crossing": "зебры", "light": "светофора"}
+
+
+def _edit_spot(edit):
+    points, is_point = _geom_points(edit)
+    return points[0] if points and is_point else None
+
+
+def prepare_hides(edits):
+    """Собрать точки hide_generated (стоп-линия, зебра) и area_hide до тайлов."""
+    for rows in list(PAINT_HIDES.values()) + list(AREA_HIDES.values()):
+        del rows[:]
+    for edit in edits:
+        kind = edit.get("kind")
+        if kind not in ("hide_generated", "area_hide"):
+            continue
+        what = (edit.get("props") or {}).get("what")
+        allowed = (("stop_line", "crossing", "light") if kind == "hide_generated"
+                   else ("island", "building"))
+        if what not in allowed:
+            note_edit(edit, False, "неизвестно, что скрывать")
+            continue
+        spot = _edit_spot(edit)
+        if spot is None:
+            note_edit(edit, False, "у правки нет точки")
+            continue
+        if what == "light":
+            continue            # светофор скрывает hide_points
+        (PAINT_HIDES if kind == "hide_generated" else AREA_HIDES)[what].append([spot, edit, False])
+
+
+def paint_hidden(what, line):
+    """Скрыта ли сгенерированная черта: линия рядом с точкой hide_generated."""
+    rows = PAINT_HIDES.get(what)
+    if not rows or len(line) < 1:
+        return False
+    hidden = False
+    for row in rows:
+        spot = row[0]
+        near = (_point_to_polyline(spot, line) if len(line) >= 2
+                else meters_between(spot, line[0]))
+        if near <= PAINT_HIDE_METERS:
+            row[2] = True
+            hidden = True
+    return hidden
+
+
+def area_hidden(what, ring):
+    """Накрывает ли контур точку area_hide."""
+    rows = AREA_HIDES.get(what)
+    if not rows or len(ring) < 3:
+        return False
+    hidden = False
+    for row in rows:
+        if _point_in_ring(row[0], ring):
+            row[2] = True
+            hidden = True
+    return hidden
+
+
+def finish_hides(paint=True, areas=True):
+    """После сборки: правка, ничего не скрывшая, — потерянная."""
+    for kind, groups, on in (("рядом нет такой разметки", PAINT_HIDES, paint),
+                             ("в этой точке нет такого контура", AREA_HIDES, areas)):
+        if not on:
+            continue
+        for rows in groups.values():
+            for _spot, edit, hit in rows:
+                if not hit:
+                    note_edit(edit, False, kind)
+
+
+# --- Разворот в разрыве разделительной ---------------------------------------
+#
+# u_turn: точка на разделительной между двумя встречными проезжими частями.
+# allow=true — разрыв: сборка заливает разделительную асфальтом на gap_m вдоль
+# дороги (то же, что она делает у разрывов из OSM — через median_stops), ставит
+# стрелку разворота в левой полосе перед разрывом и, если указан pocket, рисует
+# полосу-карман вдоль разделительной. allow=false — закрыть разрыв OSM на
+# картинке (убрать поперечную связку). Старая правка u_turn (props: lanes, без
+# allow) — это allow=true с шириной по умолчанию.
+UTURN_GAP_DEFAULT = 14.0
+UTURN_GAP_MIN = 8.0
+UTURN_GAP_MAX = 40.0
+UTURN_FIND_METERS = 30.0         # дальше этого от точки проезжих нет
+UTURN_ARROW_AHEAD_METERS = 8.0   # стрелка — за столько до начала разрыва
+UTURN_POCKET_LENGTH = 45.0
+UTURN_POCKET_WIDTH = 3.0
+UTURN_POCKET_TAPER = 10.0
+UTURN_GAP_SLACK = 0.5            # запас радиуса на дрожь осей, м
+UTURN_CLOSE_END_METERS = 4.0     # концы связки лежат на проезжих не дальше этого
+HAND_GAPS = []                   # [(центр, радиус)] — разрывы, которые рисуем
+
+
+def uturn_props(edit):
+    """(allow, gap_m, pocket) правки; старые правки — allow=true."""
+    props = edit.get("props") or {}
+    allow = props.get("allow")
+    allow = True if allow is None else bool(allow)
+    try:
+        gap = float(props.get("gap_m", UTURN_GAP_DEFAULT))
+    except (TypeError, ValueError):
+        gap = UTURN_GAP_DEFAULT
+    gap = max(UTURN_GAP_MIN, min(UTURN_GAP_MAX, gap))
+    return allow, gap, bool(props.get("pocket"))
+
+
+def _along(points, point):
+    """Путь вдоль ломаной до ближайшей к `point` её точки, метры."""
+    best, best_along, travelled = float("inf"), 0.0, 0.0
+    for before, after in zip(points, points[1:]):
+        piece = meters_between(before, after)
+        if piece > 0:
+            near, _bearing_here = _nearest_segment_on(point, [before, after])
+            distance = meters_between(point, near)
+            if distance < best:
+                best, best_along = distance, travelled + meters_between(before, near)
+        travelled += piece
+    return best_along
+
+
+def _sub_polyline(points, start, end, step=4.0):
+    """Кусок ломаной между путями start и end (метры от начала), с шагом."""
+    total = polyline_meters(points)
+    start, end = max(0.0, start), min(total, end)
+    if end - start < 1.0:
+        return []
+    count = max(2, int((end - start) // step) + 1)
+    return [_point_along(points, start + (end - start) * k / (count - 1)) for k in range(count)]
+
+
+def carriageway_pair(roads, spot, cells=None):
+    """Две встречные односторонние проезжие вокруг точки на разделительной →
+    (индекс A, точка на A, азимут A, индекс B, точка на B) или None.
+
+    A — та, что ближе; B идёт ей навстречу и лежит по другую сторону точки.
+    `cells` — сетка дорог (_road_cells): без неё обходится вся сеть.
+    """
+    cells_found = []
+    for index in (_near_indexes(cells, spot) if cells is not None else range(len(roads))):
+        road = roads[index]
+        code, flags, points = road[0], road[1], road[2]
+        if code > SURFACE_MAX_CLASS or not flags & FLAG_ONEWAY or len(points) < 2:
+            continue
+        if flags & (FLAG_BRIDGE | FLAG_TUNNEL):
+            continue
+        near, bearing = _nearest_segment_on(spot, points)
+        distance = meters_between(spot, near)
+        if distance <= UTURN_FIND_METERS:
+            cells_found.append((distance, index, near, bearing))
+    cells_found.sort()
+    best = None
+    for da, ia, qa, ba in cells_found:
+        for db, ib, qb, bb in cells_found:
+            if ib == ia or _angle_between(ba, bb) < 150.0:
+                continue
+            across = meters_between(qa, qb)
+            if not MEDIAN_MIN_METERS <= across <= MEDIAN_MAX_METERS:
+                continue
+            scale = math.cos(math.radians(spot[1])) or 1.0
+            ax, ay = (qa[0] - spot[0]) * scale, qa[1] - spot[1]
+            bx, by = (qb[0] - spot[0]) * scale, qb[1] - spot[1]
+            if ax * bx + ay * by >= 0:
+                continue        # обе по одну сторону от точки
+            score = da + db
+            if best is None or score < best[0]:
+                best = (score, ia, qa, ba, ib, qb)
+    if best is None:
+        return None
+    _score, ia, qa, ba, ib, qb = best
+    return ia, qa, ba, ib, qb
+
+
+def closed_crossovers(raw, edits):
+    """allow=false: поперечные связки OSM у точки → синтетические «убрать».
+
+    Связка — короткая дорога между двумя встречными проезжими: оба её конца на
+    разных проезжих, середина рядом с точкой. Убираем её до generalise, и
+    разделительная идёт сплошной.
+    """
+    out = []
+    cells = None
+    for edit in edits:
+        if edit.get("kind") != "u_turn":
+            continue
+        allow, _gap, _pocket = uturn_props(edit)
+        if allow:
+            continue
+        spot = _edit_spot(edit)
+        if spot is None:
+            note_edit(edit, False, "у правки нет точки")
+            continue
+        if cells is None:
+            cells = _road_cells(raw)
+        pair = carriageway_pair(raw, spot, cells)
+        if pair is None:
+            note_edit(edit, False, "рядом нет двух встречных проезжих частей")
+            continue
+        ia, _qa, _ba, ib, _qb = pair
+        one, other = raw[ia][2], raw[ib][2]
+        for index in _near_indexes(cells, spot):
+            road = raw[index]
+            points = road[2]
+            if index in (ia, ib) or len(points) < 2:
+                continue
+            if polyline_meters(points) > MEDIAN_CROSSOVER_MAX_METERS:
+                continue
+            if meters_between(spot, _midpoint(points)) > UTURN_FIND_METERS:
+                continue
+            ends = (points[0], points[-1])
+            on_one = [_point_to_polyline(e, one) <= UTURN_CLOSE_END_METERS for e in ends]
+            on_other = [_point_to_polyline(e, other) <= UTURN_CLOSE_END_METERS for e in ends]
+            if (on_one[0] and on_other[1]) or (on_one[1] and on_other[0]):
+                out.append({"kind": "remove", "geom": [list(p) for p in points],
+                            "synthetic": True, "props": {}})
+    return out
+
+
+def _offset_line(points, meters):
+    """Ломаная, сдвинутая влево по ходу на `meters` (вправо — отрицательные)."""
+    out = []
+    for i, point in enumerate(points):
+        before, after = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        heading = math.radians(_heading(before, after))
+        left = (-math.cos(heading), math.sin(heading))        # (восток, север)
+        lat_scale = LAT_METERS
+        lon_scale = LAT_METERS * (math.cos(math.radians(point[1])) or 1.0)
+        out.append((point[0] + left[0] * meters / lon_scale,
+                    point[1] + left[1] * meters / lat_scale))
+    return out
+
+
+def prepare_uturns(roads, edits):
+    """allow=true: разрыв, стрелка, карман → [дороги-карманы] (добавить в сеть).
+
+    Работает по итоговой сети (после generalise), потому что разрыв и карман
+    привязаны к геометрии, которая поедет на телефон.
+    """
+    del HAND_GAPS[:]
+    pockets = []
+    cells = None
+    for edit in edits:
+        if edit.get("kind") != "u_turn":
+            continue
+        allow, gap, pocket = uturn_props(edit)
+        if not allow:
+            continue
+        spot = _edit_spot(edit)
+        if spot is None:
+            note_edit(edit, False, "у правки нет точки")
+            continue
+        if cells is None:
+            cells = _road_cells(roads)
+        pair = carriageway_pair(roads, spot, cells)
+        if pair is None:
+            note_edit(edit, False, "рядом нет двух встречных проезжих частей")
+            continue
+        ia, qa, bearing_a, _ib, qb = pair
+        centre = ((qa[0] + qb[0]) / 2.0, (qa[1] + qb[1]) / 2.0)
+        across = meters_between(qa, qb)
+        # Оба края разрыва ловятся одним узлом: нужен радиус, в котором лежат
+        # и точка на A, и точка на B на краю разрыва (+ запас на упрощение).
+        radius = math.hypot(across / 2.0, gap / 2.0) + UTURN_GAP_SLACK
+        HAND_GAPS.append((centre, radius))
+        code, flags, points = roads[ia][0], roads[ia][1], roads[ia][2]
+        lanes = max(1, min(lanes_of(flags) or 1, MAX_ARROW_LANES))
+        reach = max(0.0, gap / 2.0 + UTURN_ARROW_AHEAD_METERS - ARROW_SETBACK_METERS)
+        here = _along(points, qa)
+        arrow_spot = _point_along(points, max(0.0, here - reach))
+        HAND_ARROWS.append((arrow_spot, [TURN_UTURN] + [TURN_NONE] * (lanes - 1), bearing_a))
+        if pocket:
+            half = road_width_meters(code, lanes_of(flags)) / 2.0
+            tail = here - (gap / 2.0 + 2.0)
+            run = _sub_polyline(points, tail - UTURN_POCKET_LENGTH, tail)
+            if len(run) >= 4:
+                offset = half + UTURN_POCKET_WIDTH / 2.0 + 0.4
+                body = _offset_line(run, offset)
+                # Съезд с проезжей и заезд в карман — клином: начало на оси, потом
+                # на полный отступ за UTURN_POCKET_TAPER метров.
+                taper = max(1, min(len(body) - 2, int(UTURN_POCKET_TAPER // 4)))
+                shaped = [run[0]]
+                for k in range(1, taper + 1):
+                    share = k / (taper + 1)
+                    shaped.append((run[k][0] + (body[k][0] - run[k][0]) * share,
+                                   run[k][1] + (body[k][1] - run[k][1]) * share))
+                shaped += body[taper + 1:]
+                link_flags = (FLAG_LINK | FLAG_ONEWAY | FLAG_HAND_DRAWN | FLAG_LANES_TAGGED
+                              | (1 << FLAG_LANES_SHIFT))
+                pockets.append((SURFACE_MAX_CLASS, link_flags, shaped, ""))
+    return pockets
+
+
+# --- Адреса и места из правок панели ----------------------------------------
+#
+# address, venue и street_alias — правки поиска, а не тайлов: они попадают в
+# файлы клеток `a` (адреса), `v` (места), `u` (улицы) и справочник страны. Всё
+# это идёт тем же путём, что данные из OSM: телефон не знает, откуда взялась
+# запись.
+
+# Своя запись адреса вытесняет адрес OSM того же дома: ближайшую строку OSM в
+# этом радиусе. Середина рамки дома и точка модератора на нём — в пределах
+# нескольких метров, поэтому радиус небольшой: соседний дом вытеснять нельзя.
+ADDRESS_REPLACE_METERS = 15.0
+ADDRESS_MAX_STREET_CHARS = 80
+ADDRESS_MAX_NUMBER_CHARS = 20
+# Точка входа дальше этого от дома — ошибка, а не вход.
+ENTRANCE_MAX_METERS = 150.0
+
+VENUE_EDIT_OPS = ("add", "move", "rename", "remove", "kind")
+VENUE_EDIT_KINDS = frozenset(range(1, 24))
+# Отпечаток места (ref) находит запись по виду и месту: ref стоит от точки,
+# которую видели панель или телефон, а выгрузка с тех пор могла сдвинуть её.
+VENUE_REF_METERS = 40.0
+VENUES_WITHOUT_NAME = frozenset({2})      # парковки чаще всего безымянны
+
+
+def venue_ref(code, lat, lon):
+    """Отпечаток места: «вид:широта:долгота» целыми 1e-5° — ровно те числа,
+    что лежат в файле `v` клетки ([код, имя, lat, lon]). Панель и приложение
+    считают его так же: round(lat * 1e5), round(lon * 1e5)."""
+    return f"{int(code)}:{round(lat * SCALE)}:{round(lon * SCALE)}"
+
+
+def parse_venue_ref(ref):
+    """«вид:lat:lon» → (вид, lon, lat) в градусах или None."""
+    try:
+        code, lat, lon = str(ref).split(":")
+        return int(code), int(lon) / SCALE, int(lat) / SCALE
+    except (TypeError, ValueError):
+        return None
+
+
+def _entrance_of(value, house):
+    """entrance из props → (lon, lat) или None. Порядок осей не угадываем по
+    контракту ([lat, lon]), но страна лежит в 37–46° с.ш. и 55–74° в.д., и
+    перепутанные оси узнаются сразу."""
+    if not (isinstance(value, (list, tuple)) and len(value) == 2):
+        return None
+    try:
+        one, two = float(value[0]), float(value[1])
+    except (TypeError, ValueError):
+        return None
+    lat, lon = (one, two) if abs(one) <= abs(two) else (two, one)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    if meters_between((lon, lat), house) > ENTRANCE_MAX_METERS:
+        return None
+    return (lon, lat)
+
+
+def apply_address_edits(rows, edits):
+    """Адреса OSM + правки `address` → строки (улица, номер, lon, lat[, вход]).
+
+    Правка ставит адрес дому в точке (street, number, entrance): строка OSM того
+    же дома (ближайшая в ADDRESS_REPLACE_METERS) заменяется, а не дублируется.
+    Дом нарисованный руками (area с адресом) приходит в `rows` уже готовой строкой.
+    """
+    mine = [edit for edit in edits if edit.get("kind") == "address"]
+    if not mine:
+        return rows
+    out = list(rows)
+    grid = defaultdict(list)
+    for index, row in enumerate(out):
+        grid[(int(row[3] / 0.0005), int(row[2] / 0.0005))].append(index)
+    gone = set()
+    for edit in mine:
+        props = edit.get("props") or {}
+        street = str(props.get("street") or "").strip()
+        number = str(props.get("number") or "").strip()
+        spot = _edit_spot(edit)
+        if spot is None:
+            note_edit(edit, False, "у правки нет точки на доме")
+            continue
+        if not street:
+            note_edit(edit, False, "улица не указана")
+            continue
+        if not number:
+            note_edit(edit, False, "номер дома не указан")
+            continue
+        if len(street) > ADDRESS_MAX_STREET_CHARS or len(number) > ADDRESS_MAX_NUMBER_CHARS:
+            note_edit(edit, False, "улица или номер слишком длинные")
+            continue
+        entrance = None
+        if props.get("entrance") is not None:
+            entrance = _entrance_of(props["entrance"], spot)
+            if entrance is None:
+                note_edit(edit, False, f"точка входа дальше {ENTRANCE_MAX_METERS:g} м от дома или не координата")
+                continue
+        best, best_distance = None, ADDRESS_REPLACE_METERS
+        gy, gx = int(spot[1] / 0.0005), int(spot[0] / 0.0005)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for index in grid.get((gy + dy, gx + dx), ()):
+                    if index in gone:
+                        continue
+                    distance = meters_between(spot, (out[index][2], out[index][3]))
+                    if distance < best_distance:
+                        best, best_distance = index, distance
+        if best is not None:
+            gone.add(best)
+        row = (street, number, spot[0], spot[1]) + ((entrance,) if entrance else ())
+        out.append(row)
+        grid[(gy, gx)].append(len(out) - 1)
+    return [row for index, row in enumerate(out) if index not in gone]
+
+
+def _venue_index(rows):
+    grid = defaultdict(list)
+    for index, row in enumerate(rows):
+        grid[(row[0], int(row[3] / 0.001), int(row[2] / 0.001))].append(index)
+    return grid
+
+
+def _find_by_ref(rows, grid, ref):
+    parsed = parse_venue_ref(ref)
+    if parsed is None:
+        return None, "отпечаток места не разобран (ждём «вид:широта:долгота»)"
+    code, lon, lat = parsed
+    best, best_distance = None, VENUE_REF_METERS
+    gy, gx = int(lat / 0.001), int(lon / 0.001)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            for index in grid.get((code, gy + dy, gx + dx), ()):
+                row = rows[index]
+                if row is None:
+                    continue
+                distance = meters_between((lon, lat), (row[2], row[3]))
+                if distance < best_distance:
+                    best, best_distance = index, distance
+    if best is None:
+        return None, "место с таким отпечатком не найдено — возможно, выгрузка OSM обновилась"
+    return best, None
+
+
+def _clean_names(value):
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if isinstance(item, (str, int)) and str(item).strip()]
+
+
+def apply_venue_edits(rows, edits, final=True):
+    """Места из выгрузки + правки `venue` → (строки, отложенные правки).
+
+    Операции: add — новое место; move — сдвинуть; rename — имя (прежнее уходит в
+    «бывш.»); remove — убрать; kind — другой вид. Место находится по ref
+    (venue_ref). `final=False` — не «потерял», а «не нашёл здесь»: отложенные
+    правки пробуют на другом наборе (например, на местах-населённых пунктах).
+    """
+    mine = [edit for edit in edits if edit.get("kind") == "venue"]
+    if not mine:
+        return rows, []
+    work = list(rows)
+    grid = _venue_index(work)
+    pending = []
+    for edit in mine:
+        props = edit.get("props") or {}
+        op = props.get("op")
+        if op not in VENUE_EDIT_OPS:
+            note_edit(edit, False, "неизвестная операция с местом")
+            continue
+        kind = props.get("kind")
+        if kind is not None and kind not in VENUE_EDIT_KINDS:
+            note_edit(edit, False, "вид места — число от 1 до 23")
+            continue
+        spot = _edit_spot(edit)
+        name = props.get("name")
+        name = name.strip() if isinstance(name, str) else None
+        alts, olds = _clean_names(props.get("alts")), _clean_names(props.get("olds"))
+        if op == "add":
+            if spot is None:
+                note_edit(edit, False, "у правки нет точки")
+            elif kind is None:
+                note_edit(edit, False, "у нового места нет вида")
+            elif not name and kind not in VENUES_WITHOUT_NAME:
+                note_edit(edit, False, "у нового места нет названия")
+            else:
+                alts, olds = search_names.dedup(alts, olds, name or "")
+                work.append(search_names.venue_row(kind, name or "", spot[0], spot[1], alts, olds))
+                grid[(kind, int(spot[1] / 0.001), int(spot[0] / 0.001))].append(len(work) - 1)
+            continue
+        index, why = _find_by_ref(work, grid, props.get("ref"))
+        if index is None:
+            if final or why.startswith("отпечаток места не разобран"):
+                note_edit(edit, False, why)
+            else:
+                pending.append(edit)
+            continue
+        code, old_name, lon, lat = work[index][:4]
+        old_alts = list(work[index][4]) if len(work[index]) > 4 else []
+        old_olds = list(work[index][5]) if len(work[index]) > 5 else []
+        if op == "remove":
+            work[index] = None
+            continue
+        if op == "move":
+            if spot is None:
+                note_edit(edit, False, "у правки нет новой точки")
+                continue
+            lon, lat = spot
+        elif op == "kind":
+            if kind is None:
+                note_edit(edit, False, "новый вид не задан")
+                continue
+            code = kind
+        else:
+            if not name:
+                note_edit(edit, False, "новое название пустое")
+                continue
+            if old_name and search_names.fold(old_name) != search_names.fold(name):
+                old_olds = old_olds + [old_name]
+            old_name = name
+        if props.get("alts") is not None:
+            old_alts = alts
+        if props.get("olds") is not None:
+            old_olds = olds
+        old_alts, old_olds = search_names.dedup(old_alts, old_olds, old_name)
+        work[index] = search_names.venue_row(code, old_name, lon, lat, old_alts, old_olds)
+        grid[(code, int(lat / 0.001), int(lon / 0.001))].append(index)
+    return [row for row in work if row is not None], pending
+
+
+def street_edit_rows(edits):
+    """street_alias и переименования дорог → строки для search_names.apply_street_edits."""
+    rows = []
+    for edit in edits:
+        if edit.get("kind") != "street_alias":
+            continue
+        props = edit.get("props") or {}
+        street = str(props.get("street") or "").strip()
+        alias = str(props.get("alias") or "").strip()
+        points, _is_point = _geom_points(edit)
+        if not street or not alias:
+            note_edit(edit, False, "нужны улица и другое название")
+            continue
+        if not points:
+            note_edit(edit, False, "у правки нет места на улице")
+            continue
+        point = _midpoint(points) if len(points) >= 2 else points[0]
+        rows.append({"edit": edit, "street": street, "alias": alias,
+                     "old": bool(props.get("old")), "point": point, "create": False})
+    for rename in RENAMES:
+        rows.append({"edit": rename["edit"], "street": rename["old"], "alias": rename["new"],
+                     "old": False, "point": rename["point"], "create": True,
+                     "code": rename.get("code", 6)})
+    return rows
 
 
 def drawn(edits):
@@ -2697,6 +3716,7 @@ def drawn(edits):
             continue
         line = edit.get("geom") or []
         if len(line) < 2 or not isinstance(line[0], (list, tuple)):
+            note_edit(edit, False, "линия короче двух точек")
             continue
         points = []
         for pair in line:
@@ -2706,8 +3726,11 @@ def drawn(edits):
                 points = []
                 break
         if len(points) < 2:
+            note_edit(edit, False, "в линии есть битая точка")
             continue
-        props = edit.get("props") or {}
+        # Перерисовка ничего не стирает из знаний о дороге: чего модератор не
+        # задал, то остаётся от заменённой линии OSM.
+        props = dict(inherited_props(edit), **(edit.get("props") or {}))
         code = props.get("cls")
         if code not in CLASS_CODES.values():
             code = 6
@@ -2783,6 +3806,30 @@ def graft(roads, hand):
     return out
 
 
+# Какие дороги OSM заменила каждая перерисовка: id(правки) → [дороги]. Нужно,
+# чтобы нарисованная заново улица не потеряла имя и число полос заменённой (Д10).
+REPLACED_BY = {}
+
+
+def inherited_props(edit):
+    """Свойства заменённой дороги, которых нет в правке: имя, класс, полосы,
+    одностороннее, мост, тоннель. Берётся самая длинная заменённая дорога."""
+    roads = REPLACED_BY.get(id(edit))
+    if not roads:
+        return {}
+    road = max(roads, key=lambda r: polyline_meters(r[2]))
+    code, flags, name = road[0], road[1], (road[3] if len(road) > 3 else "")
+    out = {"cls": code}
+    if name:
+        out["name"] = name
+    if flags & FLAG_LANES_TAGGED and lanes_of(flags):
+        out["lanes"] = lanes_of(flags)
+    for key, flag in (("oneway", FLAG_ONEWAY), ("bridge", FLAG_BRIDGE), ("tunnel", FLAG_TUNNEL)):
+        if flags & flag:
+            out[key] = True
+    return out
+
+
 def suppress(roads, hand_edits):
     """Убрать чужие дороги, которые перерисовали руками → (сеть, сколько убрано).
 
@@ -2817,27 +3864,38 @@ def suppress(roads, hand_edits):
                 points = []
                 break
         if len(points) >= 2:
-            shapes.append(points)
+            shapes.append((edit, points))
+        else:
+            note_edit(edit, False, "линия короче двух точек")
     if not shapes:
         return roads, 0
 
     kept, dropped = [], 0
+    hit = set()
+    REPLACED_BY.clear()
     for road in roads:
         points = road[2]
         if not points:
             kept.append(road)
             continue
         replaced = False
-        for shape in shapes:
+        for edit, shape in shapes:
             near = sum(1 for point in points
                        if _point_to_polyline(point, shape) <= REPLACE_METERS)
             if near >= max(2, len(points) * REPLACE_SHARE):
                 replaced = True
+                hit.add(id(edit))
+                REPLACED_BY.setdefault(id(edit), []).append(road)
                 break
         if replaced:
             dropped += 1
         else:
             kept.append(road)
+    for edit, _shape in shapes:
+        # Перерисовка (replace) может лечь на пустое место — это новая дорога;
+        # а «убрать» ничего не убравшая — потерянная правка.
+        if edit.get("kind") == "remove" and id(edit) not in hit:
+            note_edit(edit, False, "под линией нет дороги, убирать нечего")
     return kept, dropped
 
 
@@ -3195,9 +4253,13 @@ def drawn_areas(edits):
         props = edit.get("props") or {}
         kind = props.get("area")
         if kind not in DRAWN_AREA_KINDS:
+            # Островки и контуры перекрёстков идут своими путями ниже.
+            if kind not in (AREA_MEDIAN, AREA_JUNCTION):
+                note_edit(edit, False, "неизвестный вид местности")
             continue
         ring = edit.get("geom") or []
         if len(ring) < 3 or not isinstance(ring[0], (list, tuple)):
+            note_edit(edit, False, "в контуре меньше трёх точек")
             continue
         points = []
         for pair in ring:
@@ -3207,10 +4269,12 @@ def drawn_areas(edits):
                 points = []
                 break
         if len(points) < 3:
+            note_edit(edit, False, "в контуре есть битая точка")
             continue
         floor = (MIN_DRAWN_HOUSE_METERS if kind == AREA_HOUSE
                  else MIN_DRAWN_AREA_METERS)
         if polyline_meters(points) < floor:
+            note_edit(edit, False, f"контур мал: периметр меньше {floor:g} м")
             continue
         # Замкнутый контур заливается, разомкнутый — лента. Обведённое руками
         # всегда полигон: ленты (рельсы вдоль насыпи) в панели не рисуют.
@@ -3813,24 +4877,39 @@ def hide_points(points, edits):
     новом; новая приходит через drawn_points и сюда не попадает."""
     hidden = []
     for edit in edits:
-        if edit.get("kind") != "point_hide":
+        kind = edit.get("kind")
+        if kind == "hide_generated" and (edit.get("props") or {}).get("what") == "light":
+            # Значок светофора — тот же светофор из точек: скрыть его значит
+            # убрать точку, и подходы перекрёстка пересчитаются сами.
+            want = POINT_TRAFFIC_LIGHT
+        elif kind == "point_hide":
+            want = (edit.get("props") or {}).get("point")
+            want = want if isinstance(want, int) else None
+        else:
             continue
         geom = edit.get("geom") or []
         try:
             spot = (float(geom[0]), float(geom[1]))
         except (TypeError, ValueError, IndexError):
+            note_edit(edit, False, "у правки нет точки")
             continue
-        code = (edit.get("props") or {}).get("point")
-        hidden.append((spot, code if isinstance(code, int) else None))
+        hidden.append((spot, want, edit))
     if not hidden:
         return points
     kept = []
+    seen = set()
     for point in points:
         code, spot = point[0], point[2][0]
-        if any((want is None or want == code)
-               and meters_between(spot, at) <= HIDE_POINT_METERS for at, want in hidden):
-            continue
-        kept.append(point)
+        gone = False
+        for at, want, edit in hidden:
+            if (want is None or want == code) and meters_between(spot, at) <= HIDE_POINT_METERS:
+                seen.add(id(edit))
+                gone = True
+        if not gone:
+            kept.append(point)
+    for _at, _want, edit in hidden:
+        if id(edit) not in seen:
+            note_edit(edit, False, "в этом месте нет точки OSM, которую можно скрыть")
     return kept
 
 
@@ -3844,25 +4923,34 @@ def drawn_points(edits):
         if edit.get("kind") == "turn_lanes":
             turns = parse_turn_lanes((edit.get("props") or {}).get("turns"))
             geom = edit.get("geom") or []
-            if turns and any(turns) and len(geom) >= 2 and not isinstance(geom[0], (list, tuple)):
-                try:
-                    spot = (float(geom[0]), float(geom[1]))
-                except (TypeError, ValueError):
-                    continue
-                out.append((POINT_LANE_ARROWS, pack_turns(0, turns) | PFLAG_CONFIRMED, [spot]))
+            if not (turns and any(turns)):
+                note_edit(edit, False, "направления полос не заданы")
+                continue
+            if len(geom) < 2 or isinstance(geom[0], (list, tuple)):
+                note_edit(edit, False, "у правки нет точки")
+                continue
+            try:
+                spot = (float(geom[0]), float(geom[1]))
+            except (TypeError, ValueError):
+                note_edit(edit, False, "у правки нет точки")
+                continue
+            out.append((POINT_LANE_ARROWS, pack_turns(0, turns) | PFLAG_CONFIRMED, [spot]))
             continue
         if edit.get("kind") != "point":
             continue
         props = edit.get("props") or {}
         kind = props.get("point")
         if kind not in DRAWN_POINT_KINDS:
+            note_edit(edit, False, "неизвестный вид обстановки")
             continue
         geom = edit.get("geom") or []
         if len(geom) < 2 or isinstance(geom[0], (list, tuple)):
+            note_edit(edit, False, "у правки нет точки")
             continue
         try:
             spot = (float(geom[0]), float(geom[1]))
         except (TypeError, ValueError):
+            note_edit(edit, False, "у правки нет точки")
             continue
         # В ручном редакторе эти виды означают именно нарисованную разметку.
         flags = PFLAG_PAINTED if kind in (POINT_STOP_LINE, POINT_CROSSING) else 0
@@ -3871,6 +4959,82 @@ def drawn_points(edits):
             flags = pack_turns(0, [t for t in turns if isinstance(t, int)])
         out.append((kind, flags | PFLAG_CONFIRMED, [spot]))
     return out
+
+
+def check_hand_points(roads, edits):
+    """Точки правок, которым не нашлось улицы: snap_points их отбросит молча.
+
+    Тот же критерий, что у snap_points (улица класса не выше POINT_MAX_CLASS в
+    POINT_SNAP_METERS), но по каждой правке отдельно — чтобы причина дошла до
+    модератора, а не растворилась в счётчике «вне дорог».
+    """
+    wanted = [edit for edit in edits
+              if edit.get("kind") in ("point", "turn_lanes")
+              and EDITS_REPORT.get(id(edit), (None, False))[1]]
+    if not wanted:
+        return 0
+    streets = [road for road in roads if road[0] <= POINT_MAX_CLASS]
+    cells = defaultdict(list)
+    for road in streets:
+        for key in _cells_of(road[2], POINT_GRID_DEGREES):
+            cells[key].append(road)
+    lost = 0
+    for edit in wanted:
+        points, is_point = _geom_points(edit)
+        if not points or not is_point:
+            continue
+        origin = points[0]
+        near = False
+        for key in _neighbourhood(origin, POINT_GRID_DEGREES):
+            for road in cells.get(key, ()):
+                if meters_between(origin, _nearest_on(origin, road[2])) < POINT_SNAP_METERS:
+                    near = True
+                    break
+            if near:
+                break
+        if not near:
+            note_edit(edit, False, f"дальше {POINT_SNAP_METERS:g} м от улицы")
+            lost += 1
+    return lost
+
+
+def check_hand_roads(roads, edits):
+    """Нарисованные руками дороги, не дожившие до сети после generalise.
+
+    drop_stubs убирает обрубок короче STUB_METERS, у которого конец ни к чему не
+    примыкает; упрощение и склейка могут растворить и более длинную линию.
+    Свою дорогу ищем по отпечатку: её точки лежат на дорогах сети.
+    """
+    lines = [edit for edit in edits if edit.get("kind") == "geometry"
+             and EDITS_REPORT.get(id(edit), (None, False))[1]]
+    if not lines:
+        return 0
+    cells = defaultdict(list)
+    for index, road in enumerate(roads):
+        for key in _cells_of(road[2], POINT_GRID_DEGREES):
+            cells[key].append(index)
+    lost = 0
+    for edit in lines:
+        points, _is_point = _geom_points(edit)
+        if len(points) < 2:
+            continue
+        samples = _samples(points, step=6.0)
+        present = 0
+        for spot in samples:
+            if any(meters_between(spot, _nearest_on(spot, roads[i][2])) <= HAND_PRESENT_METERS
+                   for key in _neighbourhood(spot, POINT_GRID_DEGREES) for i in cells.get(key, ())):
+                present += 1
+        if present / len(samples) >= 0.5:
+            continue
+        if polyline_meters(points) < STUB_METERS:
+            note_edit(edit, False, f"короче {STUB_METERS:g} м и ни к чему не примыкает — отсеяна")
+        else:
+            note_edit(edit, False, "после склейки и упрощения линия не сохранилась")
+        lost += 1
+    return lost
+
+
+HAND_PRESENT_METERS = 3.0
 
 
 def collect_places(source_path):
@@ -5494,6 +6658,7 @@ def iter_junctions(arms, outlined=None, colours=None, hand=None):
                 outlined.update(_node_key(leg[0]) for leg in legs)
             if mine not in used:
                 used.add(mine)
+                HAND_JUNCTIONS_USED.add(mine)
                 ring = list(hand[mine])
                 merger.add((AREA_JUNCTION, with_junction_class(AREA_FLAG_CLOSED, colour), ring),
                            _names_inside(ring, legs), cluster)
@@ -7683,6 +8848,8 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
         for figure in build_islands(roads):
             if islands and _covered_by_drawn(figure[2], islands):
                 continue
+            if area_hidden("island", figure[2]):
+                continue
             if _at_junction(_centroid(figure[2]), inner):
                 for piece in placed.outside(figure[2]):
                     put((AREA_JUNCTION_BOX, figure[1], piece))
@@ -8481,7 +9648,9 @@ def median_stops(arms, chains=(), outlined=None):
         for key, point in zip(ends, (points[0], points[-1])):
             if key not in spots or radius < spots[key][1]:
                 spots[key] = (spots[key][0] if key in spots else point, radius)
-    return [spots[key] for key in sorted(spots)]
+    # Разрывы, нарисованные рукой (u_turn): разделительная в них прерывается,
+    # и промежуток между лентами заливается асфальтом, как у разрывов из OSM.
+    return [spots[key] for key in sorted(spots)] + list(HAND_GAPS)
 
 
 def _nearest_with_gap(point, line):
@@ -9152,19 +10321,30 @@ def main():
     (raw, classes, flag_counts, read, skipped,
      lanes_tagged, raw_sidewalks, raw_arrows, identities) = collect(args.source)
     edits = load_edits(args.edits)
+    # У каждой правки снимка будет строка в edits_report.json: легла или нет и
+    # почему. Начинаем отчёт до всего остального.
+    report_start(edits)
+    prepare_hides(edits)
     # Нарисованное руками добавляется ДО генерализации: своя дорога обязана
     # пройти ту же разрезку на узлах и склейку, что и всё остальное, иначе она
     # ляжет поверх сети, а не внутрь неё, и узлов на стыках не появится.
-    hand = drawn(edits)
     # Сначала убираем то, что перерисовали руками: иначе на схеме останутся две
-    # дороги — старая из OSM и новая поверх неё в нескольких метрах.
-    raw, replaced = suppress(raw, edits)
+    # дороги — старая из OSM и новая поверх неё в нескольких метрах. Туда же —
+    # поперечные связки в разделительной, которые модератор закрыл (u_turn).
+    raw, replaced = suppress(raw, list(edits) + closed_crossovers(raw, edits))
+    # После suppress: нарисованная заново дорога наследует имя и полосы заменённой.
+    hand = drawn(edits)
     # Врезаем концы своих дорог в чужие линии ДО генерализации: разрезка на
     # перекрёстках работает по общим вершинам, а без врезки её там нет.
     roads = generalise(graft(raw, hand) + hand, args.tolerance / 111_320.0)
+    check_hand_roads(roads, edits)
+    check_hand_points(roads, edits)
     # А правки СВОЙСТВ накладываются ПОСЛЕ: они посажены на ту геометрию,
     # которая поедет на телефон, а не на сырую.
     roads, edits_applied, edits_missed = apply_edits(roads, edits)
+    # Развороты в разрыве: карманы — новыми дорогами в конец списка, чтобы
+    # индексы правок раскладки полос не сдвинулись.
+    roads = roads + prepare_uturns(roads, edits)
     # Полосы там, где OSM молчит, — по соседям той же улицы. До ширины полотна
     # и разметки: и то и другое должно видеть одно и то же число полос.
     roads, healed_names = heal_gap_names(roads)
@@ -9179,6 +10359,9 @@ def main():
                      for old_id, new_r in zip(old_ids, roads) if old_id in road_meta}
         explicit_widths = {rid: m["width"] for rid, m in road_meta.items() if "width" in m}
     del old_ids
+    # Раскладка полос от руки — поверх разметки OSM, уже по итоговым дорогам.
+    if HAND_META:
+        road_meta = merge_hand_meta(roads, road_meta)
     print(f"имена улиц восстановлены у кусков: {healed_names}")
     print(f"полосы угаданы по соседям: {inferred_count} кусков")
     # Сырьё дальше не нужно, и держать его — не мелочь.
@@ -9217,7 +10400,8 @@ def main():
     overlay_arrows = collect_lane_overlay(args.lane_overlay)
     if overlay_arrows:
         print(f"ряды полос из --lane-overlay: {len(overlay_arrows)}")
-    all_arrows = merge_overlay_arrows(raw_arrows, overlay_arrows)
+    all_arrows = list(drop_replaced_arrows(merge_overlay_arrows(raw_arrows, overlay_arrows)))
+    all_arrows += HAND_ARROWS
     raw_points = raw_points + [
         (POINT_LANE_ARROWS,
          pack_turns((point_flags(item[2], 0) | PFLAG_BEARING_HINT)
@@ -9247,7 +10431,8 @@ def main():
     far_points, far_dropped = snap_points(
         cluster_points(lights, POINT_FAR_CLUSTER_METERS), far)
     del lights, raw_points
-    address_rows = collect_addresses(args.addresses) + drawn_addresses(edits)
+    address_rows = apply_address_edits(
+        collect_addresses(args.addresses) + drawn_addresses(edits), edits)
     addresses = addresses_by_cell(address_rows)
     # Все имена улицы — с самих дорог (name:ru, old_name…): адрес знает улицу
     # одной строкой addr:street.
@@ -9259,8 +10444,17 @@ def main():
     search_streets_cells, street_stats = search_streets.build(args.source, addresses, address_key)
     print(f"улицы поиска: {street_stats['streets']}, уже в адресах {street_stats['covered']}, "
           f"записано {street_stats['written']}, перекрёстков {street_stats['crossings']}")
+    # Другие названия улиц из правок: после attach_street_names, который
+    # переписывает `a`/`o`, иначе правка потерялась бы под ним.
+    street_rows = street_edit_rows(edits)
+    if street_rows:
+        done, lost = search_names.apply_street_edits(addresses, search_streets_cells,
+                                                     street_rows, address_key)
+        for row, why in lost:
+            note_edit(row["edit"], False, why)
+        print(f"названия улиц из правок: приклеено {done}, не легло {len(lost)}")
     address_count = len(address_rows)
-    address_streets = len({street for street, _, _, _ in address_rows})
+    address_streets = len({row[0] for row in address_rows})
     del address_rows
     # Опора правок пишется ДО тайлов, а не после: это 604 522 записи, и после
     # записи файла они памяти уже не занимают.
@@ -9273,6 +10467,7 @@ def main():
     places = collect_places(args.places)
     # Островки — точнее дорожного допуска не упрощаем: в них 5–10 м.
     islands = collect_islands(args.areas, args.tolerance / 111_320.0) + drawn_islands(edits)
+    islands = [island for island in islands if not area_hidden("island", island[2])]
     HAND_JUNCTIONS[:] = drawn_junctions(edits)
     if HAND_JUNCTIONS:
         print(f"контуров перекрёстков из конструктора: {len(HAND_JUNCTIONS)}")
@@ -9287,7 +10482,10 @@ def main():
         print(f"заведения из {os.path.basename(extra_path)}: {len(extra_rows)}, "
               f"новых {len(venue_rows) - before}")
     check_metro(venue_rows, args.allow_no_metro)
+    # Правки мест — до справочника страны: аэропорт, вокзал и ТЦ едут в него.
+    venue_rows, venue_pending = apply_venue_edits(venue_rows, edits, final=False)
     place_rows = collect_venues([args.places, args.localities], places=True)
+    place_rows, _unfound = apply_venue_edits(place_rows, venue_pending, final=True)
     country = country_directory(args.places, venue_rows)
     print(f"справочник страны: {len(country['venues'])} записей")
     venue_rows += place_rows
@@ -9374,6 +10572,19 @@ def main():
         finally:
             if hires_surface_path and os.path.exists(hires_surface_path):
                 os.remove(hires_surface_path)
+
+    # Контур перекрёстка, у которого не нашлось узла, рисовать было нечему.
+    for index, edit in enumerate(HAND_JUNCTION_EDITS):
+        if index not in HAND_JUNCTIONS_USED:
+            note_edit(edit, False, "внутри контура нет узла перекрёстка")
+    finish_hides(paint=args.mvt)
+    write_edits_report(args.tiles_dir)
+    total_edits, lost_edits = _report_counts()
+    if total_edits:
+        print(f"отчёт по правкам: {total_edits}, не легло {lost_edits} ({EDITS_REPORT_FILE})")
+        for row in edits_report():
+            if not row["applied"]:
+                print(f"        не легла: правка {row['id']} — {row['reason']}")
 
     if identity_count:
         print(f"опора правок: {identity_count} дорог с id из OSM, "

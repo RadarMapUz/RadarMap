@@ -351,6 +351,143 @@ class TurnBan(unittest.TestCase):
             layer.close()
 
 
+def dual_map(crossover=True, gap=24):
+    """Проспект с разделительной: восточная проезжая A (1→2→3) и западная B
+    (4→5→6) в `gap` м друг от друга, посередине (узлы 2 и 5) — разрыв со
+    связкой 7, если crossover."""
+    nodes = {1: (0, 0, {}), 2: (200, 0, {}), 3: (400, 0, {}),
+             4: (400, gap, {}), 5: (200, gap, {}), 6: (0, gap, {})}
+    ways = [(10, [1, 2, 3], {"highway": "primary", "name": "Проспект", "oneway": "yes"}),
+            (11, [4, 5, 6], {"highway": "primary", "name": "Проспект", "oneway": "yes"})]
+    if crossover:
+        ways.append((12, [2, 5], {"highway": "residential"}))
+    return osm_xml(nodes, ways)
+
+
+def uturn_item(item_id, x, y, **props):
+    lat, lon = ll(x, y)
+    return {"id": item_id, "kind": "u_turn", "raw": [lon, lat], "props": props}
+
+
+@unittest.skipUnless(HAVE_OSMIUM, "нет pyosmium")
+class UTurn(unittest.TestCase):
+    """Разворот в разрыве разделительной: маршрут разрешает или запрещает его
+    тем же решением, что рисует сборка карты."""
+
+    def restrictions(self, layer):
+        return [r for r in layer.rels.values() if r["tags"].get("restriction") == "no_u_turn"]
+
+    def test_ban_through_an_existing_crossover_goes_both_ways(self):
+        layer = Layer(dual_map(), panel=[uturn_item(21, 200, 12, allow=False)])
+        try:
+            self.assertEqual(layer.verdict("panel-21"), rp.APPLIED, layer.by_id["panel-21"])
+            self.assertEqual(sorted(map(tuple, layer.by_id["panel-21"]["paths"])),
+                             [(1, 2, 5, 6), (4, 5, 2, 3)])
+            self.assertEqual(len(self.restrictions(layer)), 2)
+            self.assertEqual(layer.by_id["panel-21"]["check"]["ban_paths"],
+                             layer.by_id["panel-21"]["paths"])
+        finally:
+            layer.close()
+
+    def test_ban_without_a_crossover_is_already_so(self):
+        layer = Layer(dual_map(crossover=False), panel=[uturn_item(22, 200, 12, allow=False)])
+        try:
+            self.assertEqual(layer.verdict("panel-22"), rp.CAUGHT_UP)
+            self.assertIn("нет разворота", layer.by_id["panel-22"]["reason"])
+            self.assertEqual(self.restrictions(layer), [])
+        finally:
+            layer.close()
+
+    def test_allow_with_an_existing_crossover_is_caught_up(self):
+        layer = Layer(dual_map(), panel=[uturn_item(23, 200, 12, allow=True)])
+        try:
+            self.assertEqual(layer.verdict("panel-23"), rp.CAUGHT_UP)
+            self.assertIn("уже есть", layer.by_id["panel-23"]["reason"])
+        finally:
+            layer.close()
+
+    def test_old_edit_without_allow_means_allowed(self):
+        layer = Layer(dual_map(), panel=[uturn_item(24, 200, 12, lanes=2)])
+        try:
+            self.assertEqual(layer.verdict("panel-24"), rp.CAUGHT_UP)
+            self.assertEqual(self.restrictions(layer), [])
+        finally:
+            layer.close()
+
+    def test_allow_without_a_crossover_adds_a_link_between_the_carriageways(self):
+        layer = Layer(dual_map(crossover=False), panel=[uturn_item(25, 100, 12, allow=True, gap_m=16)])
+        try:
+            self.assertEqual(layer.verdict("panel-25"), rp.APPLIED, layer.by_id["panel-25"])
+            links = [(wid, w) for wid, w in layer.ways.items() if w["tags"].get("radarmap:patch") == "panel-25"]
+            self.assertEqual(len(links), 1)
+            link = links[0][1]
+            self.assertEqual(link["tags"]["highway"], "service")
+            self.assertNotIn("oneway", link["tags"], "связка проезжая в обе стороны")
+            one, other = link["nodes"]
+            self.assertGreater(one, rp.NEW_ID)
+            self.assertGreater(other, rp.NEW_ID)
+            self.assertIn(one, layer.ways[10]["nodes"], "узел вставлен в проезжую A")
+            self.assertIn(other, layer.ways[11]["nodes"], "узел вставлен в проезжую B")
+            a_nodes = layer.ways[10]["nodes"]
+            self.assertEqual(a_nodes[a_nodes.index(one) - 1], 1, "между узлами 1 и 2")
+            self.assertEqual(a_nodes[a_nodes.index(one) + 1], 2)
+            self.assertEqual(layer.ways[10]["version"], 3)
+            self.assertIn("-1", layer.text("osm_josm.osm"), "для OSM новые объекты с отрицательными id")
+        finally:
+            layer.close()
+
+    def test_allow_reuses_a_node_that_is_already_at_the_spot(self):
+        layer = Layer(dual_map(crossover=False), panel=[uturn_item(26, 200, 12, allow=True)])
+        try:
+            self.assertEqual(layer.verdict("panel-26"), rp.APPLIED)
+            link = [w for w in layer.ways.values() if w["tags"].get("radarmap:patch") == "panel-26"][0]
+            self.assertEqual(link["nodes"], [2, 5], "узлы 2 и 5 на месте — новых не заводим")
+            self.assertEqual(layer.ways[10]["nodes"], [1, 2, 3])
+        finally:
+            layer.close()
+
+    def test_no_carriageway_nearby_goes_to_the_queue(self):
+        layer = Layer(dual_map(), panel=[uturn_item(27, 200, 400, allow=True)])
+        try:
+            self.assertEqual(layer.verdict("panel-27"), rp.CHECK)
+            self.assertIn("нет односторонней", layer.by_id["panel-27"]["reason"])
+        finally:
+            layer.close()
+
+    def test_carriageways_too_far_apart_are_not_a_median_gap(self):
+        layer = Layer(dual_map(crossover=False, gap=60), panel=[uturn_item(28, 100, 30, allow=True)])
+        try:
+            self.assertEqual(layer.verdict("panel-28"), rp.CHECK)
+            self.assertIn("не разрыв", layer.by_id["panel-28"]["reason"])
+        finally:
+            layer.close()
+
+    def test_one_carriageway_only_goes_to_the_queue(self):
+        xml = osm_xml({1: (0, 0, {}), 2: (200, 0, {}), 3: (400, 0, {})},
+                      [(10, [1, 2, 3], {"highway": "primary", "oneway": "yes"})])
+        layer = Layer(xml, panel=[uturn_item(29, 100, 12, allow=True)])
+        try:
+            self.assertEqual(layer.verdict("panel-29"), rp.CHECK)
+            self.assertIn("встречной", layer.by_id["panel-29"]["reason"])
+        finally:
+            layer.close()
+
+    def test_normalize_validates_u_turn(self):
+        patch, why = rp.normalize({"id": "u", "kind": "u_turn", "allow": False,
+                                   "intent": {"at": [41.3, 69.25]}}, "repo")
+        self.assertIsNone(why)
+        self.assertFalse(patch["allow"])
+        self.assertIsNotNone(rp.normalize({"id": "u", "kind": "u_turn"}, "repo")[1])
+        self.assertIsNotNone(rp.normalize({"id": "u", "kind": "u_turn", "allow": "да",
+                                           "intent": {"at": [41.3, 69.25]}}, "repo")[1])
+
+    def test_from_panel_defaults_to_allowed_and_keeps_gap(self):
+        row = rp.from_panel({"id": 5, "kind": "u_turn", "raw": [69.25, 41.3], "props": {"gap_m": 20}})
+        self.assertTrue(row["allow"])
+        self.assertEqual(row["gap_m"], 20)
+        self.assertEqual(row["intent"]["at"], [41.3, 69.25])
+
+
 @unittest.skipUnless(HAVE_OSMIUM, "нет pyosmium")
 class OnewayAndEntry(unittest.TestCase):
     def test_no_entry_makes_block_oneway_out(self):

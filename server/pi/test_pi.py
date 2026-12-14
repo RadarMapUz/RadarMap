@@ -67,6 +67,7 @@ echo '{"tiles":{"a":{"sha256":"x","bytes":1}}}' > $C/index_payload_v2.json
 echo '{"roads":[]}' > $C/road2_a.json
 printf 'mvt' > $C/mvt/14/1.mvt
 echo "{\"built_at\": \"$(date -Iseconds)\", \"changed\": 1}" > $C/roads_report.json
+echo '[{"id": 1, "version": 1, "applied": true, "reason": ""}, {"id": 2, "version": 3, "applied": false, "reason": "дальше 25 м от дороги"}]' > $C/edits_report.json
 echo '{"items":[]}' > junction_worklist.json
 echo "=== кандидат готов ==="
 """
@@ -288,6 +289,57 @@ class AcceptRoadsTest(Base):
         self.assertIsNone(st["rejected"])
         leftovers = [n for n in os.listdir(os.path.join(self.vps, "work")) if n.startswith("roads_tiles_candidate.")]
         self.assertEqual(leftovers, [])
+
+    def fake_panel(self, rc=0):
+        """admin.py панели: пишет в журнал, с чем его позвали, и отвечает кодом rc."""
+        self.ingest_log = os.path.join(self.tmp, "ingest.log")
+        write(os.path.join(self.vps, "api", "admin.py"),
+              "import sys\nopen(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+              "if sys.argv[1:2] == ['--ingest-build-report']:\n    print('принято правок: 2')\n"
+              "    sys.exit(%d)\n" % (self.ingest_log, rc))
+
+    def test_edits_report_is_handed_to_the_panel_after_accept(self):
+        self.fake_panel()
+        files = {"index_payload.json": b"{}", "index_payload_v2.json": b'{"tiles":{}}',
+                 "road2_a.json": b"[]", "mvt/14/1.mvt": b"m",
+                 "roads_report.json": json.dumps({"built_at": FRESH}).encode(),
+                 "edits_report.json": b'[{"id": 1, "version": 1, "applied": true, "reason": ""}]'}
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0515.tgz"), FRESH, files=files)
+        self.assertEqual(self.accept(), 0)
+        with open(self.ingest_log) as f:
+            calls = [line.split() for line in f if "--ingest-build-report" in line]
+        self.assertEqual(calls, [["--ingest-build-report", os.path.join(self.cand, "edits_report.json")]])
+        self.assertEqual(self.v.load_status()["roads"]["ingest"], "принято правок: 2")
+        self.assertTrue(os.path.exists(os.path.join(self.cand, "edits_report.json")))
+
+    def test_failed_ingest_does_not_break_accept(self):
+        self.fake_panel(rc=1)
+        files = {"index_payload.json": b"{}", "index_payload_v2.json": b'{"tiles":{}}',
+                 "road2_a.json": b"[]", "roads_report.json": json.dumps({"built_at": FRESH}).encode(),
+                 "edits_report.json": b"[]"}
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0515.tgz"), FRESH, files=files)
+        lines = []
+        with mock.patch.object(self.v, "log", lambda *a: lines.append(" ".join(map(str, a)))):
+            self.assertEqual(self.accept(), 0)
+        self.assertEqual(self.v.load_status()["roads"]["ingest"], "не удалась")
+        self.assertTrue(any("не передан панели" in line for line in lines), lines)
+        self.assertEqual(os.listdir(self.inbox), [])
+
+    def test_candidate_without_a_report_is_accepted_quietly(self):
+        self.fake_panel()
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0515.tgz"), FRESH)
+        self.assertEqual(self.accept(), 0)
+        self.assertEqual(self.v.load_status()["roads"]["ingest"], "нет отчёта")
+        with open(self.ingest_log) as f:
+            self.assertFalse([line for line in f if "--ingest-build-report" in line])
+
+    def test_panel_missing_is_not_an_error(self):
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0515.tgz"), FRESH,
+                      files={"index_payload.json": b"{}", "index_payload_v2.json": b'{"tiles":{}}',
+                             "road2_a.json": b"[]", "roads_report.json": json.dumps({"built_at": FRESH}).encode(),
+                             "edits_report.json": b"[]"})
+        self.assertEqual(self.accept(), 0)
+        self.assertEqual(self.v.load_status()["roads"]["ingest"], "панели нет")
 
     def test_tampered_or_foreign_archive_keeps_old_candidate(self):
         for kw in ({"tamper": True}, {"extra_member": "../../etc/passwd"}, {"extra_member": "other/x"}):
@@ -544,6 +596,51 @@ class EndToEndTest(Base):
             item = json.loads(line)
             self.assertTrue({"id", "level", "text", "action"} <= set(item))
         self.assertEqual(os.listdir(os.path.join(self.vps, "pi", "inbox")), [])
+
+    def add_edit(self, edit_id_note="правка"):
+        import map_edits
+        conn = sqlite3.connect(os.path.join(self.vps, "api", "reports.db"))
+        conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(conn)
+        made = map_edits.create(conn, "lanes", [69.25, 41.3], [69.25, 41.3], None, {"lanes": 3},
+                                note=edit_id_note, author="t")
+        edit_id = made if isinstance(made, int) else made["id"]
+        map_edits.update(conn, edit_id, 1, status=map_edits.ACCEPTED)
+        conn.commit()
+        conn.close()
+
+    def test_nightly_does_nothing_without_accepted_edits(self):
+        r = self.launch("nightly")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("принятых правок нет", r.stdout)
+        self.assertFalse(os.path.isdir(os.path.join(self.pi, "roads", "out")))
+
+    def test_nightly_builds_once_per_new_edits(self):
+        self.add_edit()
+        r = self.launch("nightly")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("правки изменились", r.stdout)
+        self.assertEqual(len(os.listdir(os.path.join(self.vps, "pi", "inbox"))), 1)
+        r = self.launch("nightly")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("новых правок нет", r.stdout)
+        self.assertEqual(len(os.listdir(os.path.join(self.pi, "roads", "out"))), 1, "второй сборки нет")
+        self.add_edit("ещё")
+        r = self.launch("nightly")
+        self.assertIn("правки изменились", r.stdout, r.stdout + r.stderr)
+
+    def test_build_log_names_lost_edits_and_build_json_counts_them(self):
+        self.add_edit()
+        r = self.launch("roads")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("правка 2 не легла: дальше 25 м от дороги", r.stdout)
+        out = os.path.join(self.pi, "roads", "out")
+        archive = os.path.join(out, os.listdir(out)[0])
+        with tarfile.open(archive) as tar:
+            names = tar.getnames()
+            build = json.load(tar.extractfile("meta/build.json"))
+        self.assertIn("candidate/edits_report.json", names)
+        self.assertEqual(build["edits_lost"], 1)
 
     def test_failed_build_uploads_nothing(self):
         write(os.path.join(self.vps, "update_roads.sh"), "#!/bin/bash\necho СТОП: метрики; exit 1\n")

@@ -1,0 +1,12 @@
+[Unit]
+Description=RadarMap: ночная сборка дорог на Pi (если за день были правки панели)
+
+[Timer]
+# Каждую ночь, но pi_build.py nightly сам выходит без работы, если принятых
+# правок с прошлой сборки нет. Утром остаётся нажать «Выкатить» в панели.
+OnCalendar=*-*-* 01:40:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

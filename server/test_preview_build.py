@@ -256,7 +256,8 @@ class FakeBuild:
     """Вместо build_roads: пишет фиктивные .mvt в те же пути, что настоящая
     сборка, — все тайлы рамки и один лишний за её пределами."""
 
-    def __init__(self, gate=None, code=0, stderr="", skip=()):
+    def __init__(self, gate=None, code=0, stderr="", skip=(), report=None):
+        self.report = report
         self.gate = gate
         self.code = code
         self.stderr = stderr
@@ -279,6 +280,10 @@ class FakeBuild:
             self.gate.wait(5)
         out = arg(command, "--tiles")
         x, y = TILE
+        if self.report is not None:
+            os.makedirs(out, exist_ok=True)
+            with open(os.path.join(out, "edits_report.json"), "w", encoding="utf-8") as handle:
+                json.dump(self.report, handle, ensure_ascii=False)
         for tx, ty in ((x, y), (x + 1, y), (x + 5, y)):
             if (tx, ty) in self.skip:
                 continue
@@ -342,6 +347,38 @@ class JobsTests(unittest.TestCase):
         # Вырезанные входы после сборки не нужны.
         self.assertFalse(os.path.exists(os.path.join(self.root, token, "input")))
         self.assertTrue(os.path.isfile(os.path.join(self.root, token, "build.log")))
+
+    def test_report_keeps_only_edits_inside_the_box(self):
+        inside = {"id": 1, "version": 2, "kind": "lanes", "geom": [LON, LAT], "props": {}}
+        line_inside = {"id": 2, "version": 1, "kind": "road_attrs",
+                       "geom": [[LON, LAT], [LON + 0.0005, LAT]], "props": {}}
+        outside = {"id": 3, "version": 1, "kind": "lanes", "geom": [LON + 1.0, LAT + 1.0], "props": {}}
+        report = [{"id": 1, "version": 2, "applied": True, "reason": ""},
+                  {"id": 2, "version": 1, "applied": False, "reason": "под линией правки нет дороги"},
+                  {"id": 3, "version": 1, "applied": False, "reason": "дальше 25 м от дороги"}]
+        jobs, token = self.run_job(FakeBuild(report=report), [inside, line_inside, outside])
+        status = jobs.status(token)
+        self.assertEqual([row["id"] for row in status["report"]], [1, 2])
+        self.assertEqual(status["report"][1]["reason"], "под линией правки нет дороги")
+
+    def test_search_only_edits_are_not_in_the_preview_report(self):
+        venue = {"id": 4, "version": 1, "kind": "venue", "geom": [LON, LAT], "props": {}}
+        lanes = {"id": 5, "version": 1, "kind": "lanes", "geom": [LON, LAT], "props": {}}
+        report = [{"id": 4, "version": 1, "applied": False, "reason": "место не найдено"},
+                  {"id": 5, "version": 1, "applied": True, "reason": ""}]
+        jobs, token = self.run_job(FakeBuild(report=report), [venue, lanes])
+        self.assertEqual([row["id"] for row in jobs.status(token)["report"]], [5])
+
+    def test_report_works_with_an_edits_file_too(self):
+        report = [{"id": 1, "version": 1, "applied": True, "reason": ""}]
+        with open(self.edits, "w", encoding="utf-8") as handle:
+            json.dump({"items": [{"id": 1, "kind": "lanes", "geom": [LON, LAT]}]}, handle)
+        jobs, token = self.run_job(FakeBuild(report=report))
+        self.assertEqual(jobs.status(token)["report"], report)
+
+    def test_no_report_file_means_empty_report(self):
+        jobs, token = self.run_job(FakeBuild())
+        self.assertEqual(jobs.status(token)["report"], [])
 
     def test_status_passes_through_building(self):
         fake = FakeBuild()

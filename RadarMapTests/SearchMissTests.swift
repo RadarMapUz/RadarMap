@@ -79,4 +79,14 @@ final class SearchMissTests: XCTestCase {
         XCTAssertEqual(stats.searchEmpty, 0)
         XCTAssertEqual(stats.trips, 2)
     }
+
+    func testPhoneAndCardLookingQueriesAreNotSent() {
+        XCTAssertNil(SearchMiss.cleaned("+998 90 123 45 67"), "телефон: цифр больше половины")
+        XCTAssertNil(SearchMiss.cleaned("карта 8600 1234 5678 9012"), "серия цифр с пробелами")
+        XCTAssertNil(SearchMiss.cleaned("тел 123-456 дом"), "серия через дефис")
+        XCTAssertNil(SearchMiss.cleaned("а 12345 6"), "цифр больше половины")
+        XCTAssertEqual(SearchMiss.cleaned("Навои 12"), "Навои 12")
+        XCTAssertEqual(SearchMiss.cleaned("улица Амира Темура дом 105 кв 12"), "улица Амира Темура дом 105 кв 12",
+                       "числа, разорванные словами, остаются адресом")
+    }
 }

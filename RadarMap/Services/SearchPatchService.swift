@@ -8,10 +8,11 @@
 //  проверяется подписью при каждой загрузке.
 //
 //  Fail closed, как всё, что применяется без участия пользователя: нет
-//  подписи, чужой ключ, битый JSON, абсурдный размер — живём на своих
-//  файлах поиска, без заплатки. Заплатка не касается оповещений о камерах.
+//  подписи, чужой ключ, битый JSON, абсурдный размер, версия ниже действующей —
+//  новое не применяем, остаётся прежняя проверенная заплатка (или своих файлов поиска). Заплатка не касается оповещений о камерах.
 //
 
+import CryptoKit
 import Foundation
 import Observation
 import os
@@ -27,7 +28,15 @@ final class SearchPatchService {
     private(set) var patch: SearchPatch?
 
     /// Версия для ключа индекса поиска: другая заплатка — индекс пересобрать.
-    var version: String { patch.map { "p\($0.version)" } ?? "p-" }
+    /// Ключ — хеш полезной нагрузки конверта, а не номер версии: другое содержимое
+    /// под тем же номером тоже пересоберёт индекс.
+    var version: String { digest.map { "p" + $0 } ?? "p-" }
+
+    @ObservationIgnored private var digest: String?
+
+    nonisolated static func digest(of envelope: SignedPayload<SearchPatch>) -> String {
+        SHA256.hash(data: Data(envelope.payload.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
 
     @ObservationIgnored private let api = APIClient(timeout: 10)
     @ObservationIgnored private var isRefreshing = false
@@ -46,6 +55,7 @@ final class SearchPatchService {
         if let envelope = JSONFile.load(SignedPayload<SearchPatch>.self, from: Self.cacheURL, log: Log.network),
            let payload = envelope.verified(), payload.isUsable {
             patch = payload
+            digest = Self.digest(of: envelope)
             etag = Storage.string(.searchPatchETag)
         } else if FileManager.default.fileExists(atPath: Self.cacheURL.path) {
             JSONFile.remove(at: Self.cacheURL, log: Log.network)
@@ -78,16 +88,17 @@ final class SearchPatchService {
             }
             Storage.set(Date().timeIntervalSince1970, for: .searchPatchLastCheck)
             guard let payload = answer.value.verified(), payload.isUsable else {
-                // Подпись или контракт не сошлись: заплатку гасим целиком —
-                // половина правок хуже прежних файлов.
-                Log.network.error("заплатка поиска: подпись или контракт не сошлись — без заплатки")
-                patch = nil
-                etag = nil
-                Storage.remove(.searchPatchETag)
-                JSONFile.remove(at: Self.cacheURL, log: Log.network)
+                // Новое не применяем, но прежнюю проверенную заплатку не выбрасываем
+                // (как RemoteSyncService с правками); ETag не запоминаем — спросим снова.
+                Log.network.error("заплатка поиска: подпись или контракт не сошлись — оставляю прежнюю")
+                return
+            }
+            if let current = patch, payload.version < current.version {
+                Log.network.error("заплатка поиска: версия \(payload.version, privacy: .public) ниже действующей \(current.version, privacy: .public) — оставляю текущую")
                 return
             }
             if payload != patch { patch = payload }
+            digest = Self.digest(of: answer.value)
             etag = answer.etag
             if let tag = answer.etag { Storage.set(tag, for: .searchPatchETag) } else { Storage.remove(.searchPatchETag) }
             JSONFile.save(answer.value, to: Self.cacheURL, log: Log.network)

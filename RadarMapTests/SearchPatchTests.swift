@@ -283,4 +283,12 @@ final class SearchPatchTests: XCTestCase {
         XCTAssertNil(RoadNetworkService.storedETag(for: "roads_index_v2.json"))
         XCTAssertEqual(AppConfig.roadsIndexRecheckSeconds, 24 * 3600)
     }
+
+    func testIndexKeyFollowsPayloadNotVersion() {
+        let a = SignedPayload<SearchPatch>(payload: "eyJ2ZXJzaW9uIjoxfQ==", sig: nil)
+        let b = SignedPayload<SearchPatch>(payload: "eyJ2ZXJzaW9uIjoxLCJ4IjoxfQ==", sig: nil)
+        XCTAssertNotEqual(SearchPatchService.digest(of: a), SearchPatchService.digest(of: b),
+                          "другое содержимое под той же версией — другой ключ")
+        XCTAssertEqual(SearchPatchService.digest(of: a), SearchPatchService.digest(of: a))
+    }
 }

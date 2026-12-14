@@ -218,4 +218,18 @@ final class CameraOverrideTests: XCTestCase {
                 .verified(publicKeyB64: key),
             "неподписанный файл умеет гасить камеры — верить ему нельзя никогда")
     }
+
+    func testRetypeKeepsChecksWithinStationaryFamilyAndDropsThemOtherwise() {
+        let base = Camera(id: 1, region: "Ташкент", city: "Ташкент", location: "Тест",
+                          lat: 41.31, lon: 69.25, type: "Стационар камера",
+                          violations: [], needsReview: nil,
+                          covers: nil, checks: [.red], zone: [[41.31, 69.25]], hours: nil)
+        let same = base.retyped(to: "Стационар радар")
+        XCTAssertEqual(same.checks, [.red], "решение модератора не возвращает камере «скорость»")
+        XCTAssertEqual(same.zone?.count, 1)
+        let tripod = base.retyped(to: "Тренога")
+        XCTAssertNil(tripod.checks)
+        XCTAssertNil(tripod.zone)
+        XCTAssertNil(tripod.hours)
+    }
 }

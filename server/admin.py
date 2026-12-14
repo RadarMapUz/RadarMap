@@ -1652,7 +1652,9 @@ class Handler(BaseHTTPRequestHandler):
             SESSIONS.note_success(address)
             token = SESSIONS.issue(name=who)
             self.send_response(303)
-            self.send_header("Location", "/")
+            # Внешний адрес панели (u): за nginx она живёт под /radarmap/admin,
+            # и «/» уводил после входа на главную сайта (14.12.2026).
+            self.send_header("Location", u("/"))
             # SameSite=Lax, а не Strict: со Strict часть браузеров не
             # прикладывает куку к переходу СРАЗУ после входа — человек вводит
             # верный пароль и снова видит форму. Lax блокирует то же, ради чего
@@ -1692,7 +1694,7 @@ class Handler(BaseHTTPRequestHandler):
         if SESSIONS.valid(token):
             SESSIONS.drop(token)
         self.send_response(303)
-        self.send_header("Location", "/login")
+        self.send_header("Location", u("/login"))
         self.send_header("Set-Cookie",
                          f"{admin_auth.SESSION_COOKIE}=; Path=/; HttpOnly; "
                          "SameSite=Lax; Max-Age=0")

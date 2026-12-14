@@ -1338,33 +1338,43 @@ def render_editor_ml(drafts):
     """
     header, two = nav("/editor")
 
-    def ri(tool, icon, title, key, menu=""):
+    # Каждый инструмент подписан словами: значок без подписи заставлял
+    # угадывать (владелец, 14.12: «не понятно, что это такое»). Подсказка
+    # при наведении говорит, ЧТО сделает щелчок по карте.
+    def ri(tool, icon, label, key, title, menu=""):
         chip = f'<span class="rk">{esc(key)}</span>' if key else ""
         data = f' data-menu="{menu}"' if menu else f' data-tool="{tool}"'
-        return (f'<button class="ri"{data} title="{esc(title)}{" (" + key + ")" if key else ""}">'
-                f'<span class="ico">{icon}</span>{chip}</button>')
+        more = '<span class="more">›</span>' if menu else ""
+        return (f'<button class="ri"{data} title="{esc(title)}">'
+                f'<span class="ico">{icon}</span><span class="lbl">{esc(label)}</span>{more}{chip}</button>')
+
+    def rh(text):
+        return f'<div class="rh">{esc(text)}</div>'
 
     rail = "".join([
-        ri("select", SELECT_ICON, "Выбрать, двигать, скрыть", "V"),
-        ri("box", BOX_ICON, "Выделить рамкой (или Shift + потянуть)", "X"),
-        '<div class="sep"></div>',
-        ri("point:1", POINT_ICONS[1], "Светофор", "A"),
-        ri("point:5", POINT_ICONS[5], "Пешеходный переход", "S"),
-        ri("point:3", POINT_ICONS[3], "Стоп-линия", "D"),
-        ri("point:2", POINT_ICONS[2], "Лежачий полицейский", "G"),
-        ri("point:4", POINT_ICONS[4], "Разворот", "F"),
-        ri("point:7", GATE_ICON, "Шлагбаум", "B"),
-        '<div class="sep"></div>',
-        ri("", ROAD_ICONS[4], "Нарисовать дорогу", "W", menu="road"),
-        ri("lanes", PROP_ICONS["lanes"], "Полосы", "1"),
-        ri("turn_lanes", PROP_ICONS["turn_lanes"], "Направления полос", "2"),
-        ri("u_turn", PROP_ICONS["u_turn"], "Разворот на дороге", "3"),
-        '<div class="sep"></div>',
-        ri("maxspeed", LIMIT_ICON, "Ограничение скорости", "L"),
-        ri("area:8", AREA_ICONS[8], "Контур перекрёстка", "J"),
-        ri("", AREA_ICONS[6], "Обвести дом и местность", "H", menu="area"),
-        ri("", ROUTE_ICONS["turn_ban"], "Запреты для маршрута", "", menu="route"),
-        ri("lock", LOCK_ICON, "Разметить область «руками»", "Z"),
+        ri("select", SELECT_ICON, "Выбрать", "V",
+           "Щелчок — открыть объект. Значок можно потянуть мышью, стрелки двигают по 1 м."),
+        ri("box", BOX_ICON, "Рамкой", "X", "Выделить много объектов сразу и убрать или принять их пачкой."),
+        rh("Поставить на дорогу"),
+        ri("point:1", POINT_ICONS[1], "Светофор", "A", "Щелчок по перекрёстку — поставить светофор."),
+        ri("point:5", POINT_ICONS[5], "Переход", "S", "Щелчок по дороге — пешеходный переход (зебра)."),
+        ri("point:3", POINT_ICONS[3], "Стоп-линия", "D", "Щелчок перед перекрёстком — стоп-линия."),
+        ri("point:2", POINT_ICONS[2], "Лежачий", "G", "Щелчок по дороге — лежачий полицейский."),
+        ri("point:4", POINT_ICONS[4], "Разворот", "F", "Щелчок — место, где можно развернуться."),
+        ri("point:7", GATE_ICON, "Шлагбаум", "B", "Щелчок по въезду — шлагбаум: навигатор не поведёт сквозь него."),
+        ri("maxspeed", LIMIT_ICON, "Знак скорости", "L", "Щелчок по дороге — показать и поменять ограничение скорости."),
+        rh("Полосы"),
+        ri("lanes", PROP_ICONS["lanes"], "Число полос", "1", "Щелчок по дороге — сколько полос в одну сторону."),
+        ri("turn_lanes", PROP_ICONS["turn_lanes"], "Стрелки полос", "2",
+           "Щелчок по подъезду к перекрёстку — куда можно ехать из каждой полосы."),
+        ri("u_turn", PROP_ICONS["u_turn"], "Разворот в разрыве", "3", "Щелчок по разделителю — здесь можно развернуться."),
+        rh("Нарисовать"),
+        ri("", ROAD_ICONS[4], "Дорогу", "W", "Новая дорога, которой нет на карте: щелчки по точкам, Enter — готово.", menu="road"),
+        ri("area:8", AREA_ICONS[8], "Перекрёсток", "J", "Обвести асфальт перекрёстка, если сборка нарисовала его криво."),
+        ri("", AREA_ICONS[6], "Дом и местность", "H", "Обвести дом, газон, воду или квартал.", menu="area"),
+        rh("Для маршрута"),
+        ri("", ROUTE_ICONS["turn_ban"], "Запреты", "", "Запрет поворота, «кирпич», одностороннее, убрать барьер.", menu="route"),
+        ri("lock", LOCK_ICON, "Не трогать сборке", "Z", "Обвести место, которое автоматическая сборка не должна менять."),
     ])
     menus = {
         "road": [("road:3", ROAD_ICONS[3], "Проспект", "Q"), ("road:4", ROAD_ICONS[4], "Улица", "W"),
@@ -1392,7 +1402,7 @@ def render_editor_ml(drafts):
 body{{overflow:hidden;padding:0}}
 #map{{position:absolute;inset:var(--hdr) 340px 0 0;background:#e9ebee}}
 /* Инструменты — узкой колонкой: карта и есть рабочее место. */
-.rail{{position:absolute;left:12px;top:calc(var(--hdr) + 64px);z-index:4;width:52px;
+.rail{{position:absolute;left:12px;top:calc(var(--hdr) + 64px);z-index:4;width:214px;
   background:var(--surface);border:1px solid var(--stroke);border-radius:14px;
   box-shadow:var(--shadow);padding:5px;display:flex;flex-direction:column;gap:3px;
   max-height:calc(100vh - var(--hdr) - 84px);overflow:auto;scrollbar-width:none}}
@@ -1402,8 +1412,14 @@ body{{overflow:hidden;padding:0}}
 .ri:hover,.mi:hover{{background:var(--hover)}}
 .ri.on{{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}}
 .ri .ico svg{{width:32px;height:19px;display:block}}
-.ri .rk{{position:absolute;right:2px;bottom:1px;font-size:9px;color:var(--text-3);font-weight:600}}
-.menu{{position:absolute;z-index:6;left:70px;background:var(--surface);border:1px solid var(--stroke);
+.ri{{display:flex;align-items:center;gap:8px;width:100%;padding:2px 6px;height:30px;justify-content:flex-start;
+  text-align:left;font-weight:500;font-size:13px;color:var(--text)}}
+.ri .ico{{flex:none;width:32px}}
+.ri .lbl{{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.ri .more{{color:var(--text-3);font-size:15px}}
+.ri .rk{{font-size:10px;color:var(--text-3);font-weight:600;min-width:12px;text-align:right}}
+.rail .rh{{font-size:11px;font-weight:700;color:var(--text-3);text-transform:none;margin:8px 6px 2px}}
+.menu{{position:absolute;z-index:6;left:234px;background:var(--surface);border:1px solid var(--stroke);
   border-radius:12px;box-shadow:var(--shadow);padding:5px;min-width:200px}}
 .mi{{width:100%;justify-content:flex-start;gap:10px;padding:6px 8px;height:auto;font-weight:500}}
 .mi .ico svg{{width:36px;height:21px;display:block}}
@@ -1413,7 +1429,7 @@ body{{overflow:hidden;padding:0}}
 .topbar{{position:absolute;left:12px;right:352px;top:calc(var(--hdr) + 12px);z-index:5;
   display:flex;gap:8px;align-items:center;pointer-events:none}}
 .topbar > *{{pointer-events:auto}}
-.topbar .find{{width:280px;padding:9px 12px;border-radius:10px;box-shadow:var(--shadow)}}
+.topbar .find{{width:250px;padding:9px 12px;border-radius:10px;box-shadow:var(--shadow)}}
 .found{{position:absolute;top:44px;left:0;width:280px;background:var(--surface);
   border:1px solid var(--stroke);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}}
 .found button{{display:block;width:100%;margin:0;border:0;border-radius:0;text-align:left;
@@ -1424,6 +1440,13 @@ body{{overflow:hidden;padding:0}}
   border-radius:7px;cursor:pointer;color:var(--text-2);white-space:nowrap}}
 .chips label:hover{{background:var(--hover)}}
 .chips input{{margin:0;accent-color:var(--accent)}}
+.chips-ttl{{font-size:12px;color:var(--text-3);padding-left:6px;white-space:nowrap}}
+.chips label,.chips button{{white-space:nowrap}}
+/* Вид карты — отдельной группой в правом углу, чтобы не наезжать на поиск и «Сохранить». */
+.topbar{{flex-wrap:wrap}}
+.layers{{display:flex;flex-direction:column;gap:2px;margin:6px 0 12px}}
+.layers label{{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);cursor:pointer}}
+.layers input{{margin:0;accent-color:var(--accent)}}
 .chips button{{margin:0;min-height:0;padding:5px 9px;border:0;font-weight:500;color:var(--text-2)}}
 /* Сохранение — наверху правой колонки, всегда на виду. */
 .savebar{{position:sticky;top:-14px;z-index:2;margin:-14px -14px 12px;padding:12px 14px 10px;
@@ -1463,7 +1486,7 @@ body{{overflow:hidden;padding:0}}
 .mine-row button.act{{margin:0 0 6px;padding:5px 9px;min-height:0;font-size:12px}}
 .legend-line{{font-size:12px;color:var(--text-3);margin-top:12px;line-height:1.5}}
 .dot{{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 8px;vertical-align:middle}}
-.hintbar{{position:absolute;left:76px;right:352px;bottom:12px;z-index:4;pointer-events:none;
+.hintbar{{position:absolute;left:240px;right:352px;bottom:12px;z-index:4;pointer-events:none;
   display:flex;justify-content:center}}
 .hintbar span{{background:rgba(28,28,30,.82);color:#fff;font-size:13px;padding:7px 12px;
   border-radius:9px;max-width:720px}}
@@ -1473,6 +1496,41 @@ body{{overflow:hidden;padding:0}}
   font-size:13px;box-shadow:var(--shadow)}}
 .toast.on{{display:flex}}
 .toast button{{margin:0;min-height:30px;background:transparent;color:#fff;border-color:#ffffff55}}
+/* Меню правой кнопкой: что можно сделать с этим объектом или в этом месте. */
+.ctx{{position:absolute;z-index:8;min-width:230px;max-width:300px;background:var(--surface);
+  border:1px solid var(--stroke);border-radius:12px;box-shadow:0 8px 28px rgba(20,24,30,.18);padding:6px}}
+.ctx .ttl{{font-size:12px;font-weight:700;color:var(--text-2);padding:6px 10px 4px}}
+.ctx .sep{{height:1px;background:var(--stroke);margin:5px 4px}}
+.ctx button{{display:flex;width:100%;margin:0;border:0;border-radius:8px;justify-content:flex-start;
+  gap:8px;font-weight:500;min-height:32px;padding:6px 10px;background:transparent}}
+.ctx button:hover{{background:var(--hover)}}
+.ctx button.danger{{color:var(--bad)}}
+.ctx button .k{{margin-left:auto;font-size:11px;color:var(--text-3)}}
+.ctx .sub{{padding-left:14px}}
+.movetag{{position:absolute;z-index:7;pointer-events:none;background:#0b62d0;color:#fff;font-size:12px;
+  font-weight:600;padding:5px 9px;border-radius:8px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2)}}
+.movetag.bad{{background:#d93025}}
+.hovertag{{position:absolute;z-index:6;pointer-events:none;background:var(--surface);color:var(--text);
+  border:1px solid var(--stroke);border-radius:9px;padding:6px 9px;font-size:12px;line-height:1.35;
+  box-shadow:0 4px 14px rgba(20,24,30,.14);max-width:260px}}
+.hovertag b{{display:block;font-weight:700}}
+.hovertag span{{color:var(--text-2)}}
+.todo-lead{{margin-bottom:8px}}
+.todo-group{{margin:0 0 14px}}
+.todo-head{{font-weight:700;font-size:13px;margin:2px 0 3px}}
+.todo-group .muted{{font-size:12px;margin-bottom:6px;line-height:1.4}}
+.todo-row b{{display:block;font-weight:600}}
+.todo-row span{{display:block;font-size:12px;color:var(--text-2);font-weight:400;margin-top:1px}}
+.legend-line div{{margin-top:4px}}
+.ttl-stage{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 4px}}
+/* Путь правки до водителя — четыре шага, текущий выделен. */
+.pipe{{display:flex;gap:4px;margin:10px 0 4px}}
+.pipe span{{flex:1;font-size:11px;text-align:center;padding:5px 2px;border-radius:7px;
+  background:var(--surface-2);color:var(--text-3);line-height:1.2}}
+.pipe span.done{{background:var(--ok-soft);color:var(--ok)}}
+.pipe span.now{{background:var(--accent);color:#fff;font-weight:700}}
+.pipe-note{{font-size:12px;color:var(--text-2);margin-bottom:6px}}
+.stage-tag{{font-size:11px;padding:1px 7px;border-radius:999px;margin-left:6px;white-space:nowrap}}
 .boxsel{{position:absolute;z-index:3;border:2px dashed var(--accent);background:rgba(11,98,208,.08);
   pointer-events:none}}
 .selrow{{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--stroke)}}
@@ -1493,6 +1551,8 @@ body{{overflow:hidden;padding:0}}
   .rail{{top:auto;bottom:calc(36vh + 8px);left:8px;right:8px;width:auto;flex-direction:row;
     overflow-x:auto;max-height:none}}
   .rail .sep{{width:1px;height:auto;margin:4px 3px}}
+  .rail .rh,.ri .lbl,.ri .more,.ri .rk{{display:none}}
+  .ri{{width:auto;height:auto;padding:4px}}
   .menu{{left:8px;bottom:calc(36vh + 62px);top:auto!important}}
   .topbar{{right:12px;flex-wrap:wrap}}
   .topbar .find{{width:100%}}
@@ -1503,19 +1563,16 @@ body{{overflow:hidden;padding:0}}
 </style></head>
 <body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
-<div class="topbar" data-base="{esc(u(''))}" data-drafts="{drafts}">
+<div class="topbar" data-base="{esc(u(''))}" data-drafts="{drafts}" data-next-build="{int(next_roads_build())}">
   <div style="position:relative">
     <input id="find" class="find" placeholder="Адрес, «41.31, 69.28», «#12» или камера"
            autocomplete="off" enterkeyhint="search">
     <div class="found" id="found" hidden></div>
   </div>
-  <div class="chips">
-    <label title="Камеры с жалобами и решениями"><input type="checkbox" id="lyr-cams" checked>Камеры</label>
-    <label title="Свои правки поверх карты"><input type="checkbox" id="lyr-mine" checked>Своё</label>
-    <label title="Дома от нейросети, которых нет в OSM (C)"><input type="checkbox" id="lyr-cand">Кандидаты</label>
-    <button id="preview" title="Собрать видимый квартал с принятыми правками — как увидит водитель после сборки">Как у водителя</button>
-    <button id="viewday" title="Дневная и ночная карта (Y)">Ночь</button>
-    <button id="viewsat" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
+  <div class="chips viewbar">
+    <button id="preview" title="Собрать этот квартал с сохранёнными изменениями и показать так, как увидит водитель после выпуска (1–2 мин)">Проверить как у водителя</button>
+    <button id="viewday" title="Переключить дневную и ночную карту (Y)">Ночная карта</button>
+    <button id="viewsat" title="Открыть это место на спутниковом снимке в редакторе iD (\\)">Спутник</button>
   </div>
 </div>
 <div class="rail" id="rail">{rail}</div>
@@ -1525,19 +1582,27 @@ body{{overflow:hidden;padding:0}}
     <span class="txt" id="pendingtext">Всё сохранено</span>
     <button id="save" class="primary" disabled title="Сохранить (Ctrl+S)">Сохранить</button>
     <div class="links"><button id="discard" class="link" hidden>Отменить всё</button>
-      <a id="publink" href="{esc(u("/publish"))}" title="Что уйдёт водителям со следующей публикацией">Что ждёт публикации →</a></div>
+      <a id="publink" href="{esc(u("/publish"))}" title="Что уже сохранено и когда дойдёт до водителей">Выпуск к водителям →</a></div>
   </div>
   <div id="card" hidden></div>
   <div id="side">
-    <div class="tabs"><button data-tab="work" class="on" id="worksum">Здесь работать</button>
+    <div class="tabs"><button data-tab="work" class="on" id="worksum">Что поправить</button>
       <button data-tab="mine" id="minesum">Мои правки</button></div>
     <div id="todo"></div>
     <div id="mine" hidden></div>
-    <div class="legend-line">Цвет своего на карте:<br>
-      <span class="dot" style="background:#3b82f6"></span>не сохранено
-      <span class="dot" style="background:#ffb020"></span>ждёт публикации
-      <span class="dot" style="background:#2fb36b"></span>у водителей<br>
-      Карта — та же, что в приложении. <a href="{esc(u("/editor/old"))}" id="viewold">Старый конструктор</a></div>
+    <div class="legend-line"><b>Что показывать на карте</b>
+      <div class="layers">
+    <label title="Камеры из базы — их можно двигать и скрывать"><input type="checkbox" id="lyr-cams" checked>Камеры</label>
+    <label title="Ваши изменения и изменения других модераторов поверх карты"><input type="checkbox" id="lyr-mine" checked>Изменения</label>
+    <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
+      </div>
+      <b>Как читать карту</b>
+      <div><span class="dot" style="background:#3b82f6"></span>ваше изменение, ещё не сохранено</div>
+      <div><span class="dot" style="background:#ffb020"></span>сохранено, ждёт выпуска к водителям</div>
+      <div><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
+      <div><span class="dot" style="background:#fff;border:2px solid #c62828"></span>убрано вами с карты</div>
+      <div class="muted">Наведите на любой значок — подпись скажет, что это и что с ним можно сделать.
+        Правая кнопка мыши — все действия.</div></div>
   </div>
 </aside>
 <div class="hintbar"><span id="hint"></span></div>

@@ -19,13 +19,18 @@ def envelope(version):
     return json.dumps({"payload": base64.b64encode(payload).decode(), "sig": "x"})
 
 
+def hotspots_file(spots):
+    payload = json.dumps({"version": 1, "spots": spots}).encode()
+    return json.dumps({"payload": base64.b64encode(payload).decode(), "sig": "x"})
+
+
 class World(unittest.TestCase):
     """Фальшивый сервер и мак: всё, что уходит наружу, записывается."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.saved = {name: getattr(rr, name) for name in
-                      ("ssh", "run", "sleep", "CAMERAS", "ARCHIVE_DIR", "LOCK", "HOME", "OVERRIDES_LAST", "POLL_SECONDS")}
+                      ("ssh", "run", "upload", "sleep", "CAMERAS", "ARCHIVE_DIR", "LOCK", "HOME", "OVERRIDES_LAST", "POLL_SECONDS")}
         rr.CAMERAS = os.path.join(self.tmp, "cameras.json")
         rr.ARCHIVE_DIR = os.path.join(self.tmp, "releases")
         rr.HOME = self.tmp
@@ -41,7 +46,17 @@ class World(unittest.TestCase):
         self.progress = [{"stage": "building", "eta_minutes": 130}, {"stage": "accepted"}]
         self.run_fail = {}            # подстрока команды → (код, строки)
         self.add_output = ["вписано новых 1", "дальше: bash server/deploy_db.sh 11"]
+        self.hotspots = hotspots_file([{"lat": 41.3, "lon": 69.2}])
+        self.uploaded = []
         rr.ssh, rr.run = self.fake_ssh, self.fake_run
+        rr.upload = self.fake_upload
+
+    def fake_upload(self, local, remote):
+        with open(local) as f:
+            self.uploaded.append((remote, f.read()))
+        if remote.endswith("hotspots.json"):
+            self.hotspots = self.uploaded[-1][1]
+        return ""
 
     def tearDown(self):
         for name, value in self.saved.items():
@@ -59,6 +74,8 @@ class World(unittest.TestCase):
         if command.endswith("--release-finish"):
             self.finished.append(json.loads(data))
             return done('{"ok": true}\n')
+        if command.endswith("hotspots.json"):
+            return done(self.hotspots) if self.hotspots else done("", 1)
         if command.endswith("overrides.json"):
             return done(envelope(self.overrides_version))
         if command.endswith("version.json"):
@@ -86,6 +103,8 @@ class World(unittest.TestCase):
             with open(rr.OVERRIDES_LAST, "w") as f:
                 f.write(envelope(self.overrides_version))
             self.published_file = envelope(self.overrides_version)
+        if "publish_hotspots" in text:
+            self.hotspots = hotspots_file([{"lat": 41.3, "lon": 69.2}, {"lat": 41.4, "lon": 69.3, "mod": 1}])
         if "deploy_db" in text:
             self.db_version = int(cmd[2])
         if "publish_roads" in text:
@@ -225,6 +244,47 @@ class ReleaseTests(World):
             raise rr.SshDown("нет связи")
         rr.ssh = down
         self.assertEqual(rr.main(), 75)
+
+
+class HotspotsTests(World):
+    def test_release_archives_publishes_and_reports_counts(self):
+        old = self.hotspots
+        self.make(channels=("hotspots",))
+        rr.main()
+        self.assertEqual(len(self.cmds("publish_hotspots")), 1)
+        last = self.last("hotspots")
+        self.assertEqual(last["state"], "done")
+        self.assertIn("модератором: 1", last["message"])
+        with open(last["before"]["archive"]) as f:
+            self.assertEqual(f.read(), old, "прежний файл сохранён для отката")
+
+    def test_publish_failure_is_reported(self):
+        self.run_fail["publish_hotspots"] = (1, ["точка вне Узбекистана"])
+        self.make(channels=("hotspots",))
+        rr.main()
+        self.assertEqual(self.last("hotspots")["state"], "failed")
+        self.assertIn("вне Узбекистана", self.last("hotspots")["error"])
+
+    def test_hotspots_go_before_the_long_map_build(self):
+        self.make(channels=("map", "hotspots"))
+        rr.main()
+        order = [r["channel"] for r in self.reports if r["state"] == "running"]
+        self.assertLess(order.index("hotspots"), order.index("map"))
+
+    def test_rollback_uploads_archive_and_checks_it(self):
+        archive = os.path.join(self.tmp, "hotspots-old.json")
+        with open(archive, "w") as f:
+            f.write(hotspots_file([]))
+        self.make(kind="rollback", channels=("hotspots",),
+                  hotspots={"rollback": {"before": {"archive": archive}}})
+        rr.main()
+        self.assertEqual(self.uploaded[-1][0], rr.WEBROOT + "/hotspots.json")
+        self.assertEqual(self.last("hotspots")["state"], "done")
+
+    def test_rollback_without_archive_fails(self):
+        self.make(kind="rollback", channels=("hotspots",), hotspots={"rollback": {"before": {}}})
+        rr.main()
+        self.assertEqual(self.last("hotspots")["state"], "failed")
 
 
 class RollbackTests(World):

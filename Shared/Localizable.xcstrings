@@ -24429,6 +24429,22 @@
         }
       }
     },
+    "Модератор RadarMap отметил: здесь ставят треногу в разные дни." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модератор RadarMap отметил: здесь ставят треногу в разные дни."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RadarMap moderatori belgilagan: bu yerga turli kunlarda uchoyoq qoʻyiladi."
+          }
+        }
+      }
+    },
     "Маршрут считает наш сервер, поэтому без интернета новый маршрут не построить." : {
       "localizations" : {
         "ru" : {
@@ -32643,6 +32659,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yoʻldagi toʻxtashlar — doʻkon, yoqilgʻi quyish — hisoblanmaydi."
+          }
+        }
+      }
+    },
+    "Отметил модератор" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отметил модератор"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moderator belgilagan"
           }
         }
       }

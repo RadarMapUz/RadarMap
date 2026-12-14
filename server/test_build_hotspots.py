@@ -157,6 +157,56 @@ class HabitTests(unittest.TestCase):
             self.assertEqual((bh.day_key(moment), bh.quarter(moment)), (day, q))
 
 
+class ModeratorTests(unittest.TestCase):
+    """Места модератора на месяц: за них ручается человек, а не счёт отметок."""
+
+    def test_moderator_spot_without_reports_is_published_honestly(self):
+        payload = bh.build([], now=NOW, moderator=[(41.3111, 69.2811)])
+        self.assertEqual(payload["spots"], [{"lat": 41.3111, "lon": 69.2811, "n": 1, "days": 1, "peak": -1,
+                                             "src": 0, "pdays": 0, "mod": 1}],
+                         "без отметок водителей — одна отметка (модератора) и без «обычно вечером»")
+
+    def test_moderator_spot_takes_counts_of_reports_below_threshold(self):
+        rows = [report(days_ago=1, device="a", ip="1.1.1.1"), report(days_ago=4, device="a", ip="1.1.1.1")]
+        spot = bh.build(rows, now=NOW, moderator=[(41.3101, 69.2801)])["spots"][0]
+        self.assertEqual((spot["n"], spot["days"], spot["src"], spot["mod"]), (2, 2, 1, 1))
+        self.assertEqual((spot["lat"], spot["lon"]), (41.3101, 69.2801), "точка — модератора, не центр отметок")
+
+    def test_moderator_next_to_existing_spot_only_marks_it(self):
+        rows = [report(days_ago=d, device=f"d{d}", ip=f"{d}.0.0.1") for d in range(1, 4)]
+        result = bh.build(rows, now=NOW, moderator=[(41.3105, 69.2805)])["spots"]
+        self.assertEqual(len(result), 1, "две зоны на одном участке — водитель прочтёт как два места")
+        self.assertEqual((result[0]["n"], result[0]["mod"]), (3, 1))
+
+    def test_far_moderator_spot_is_separate(self):
+        rows = [report(days_ago=d, device=f"d{d}", ip=f"{d}.0.0.1") for d in range(1, 4)]
+        result = bh.build(rows, now=NOW, moderator=[(41.35, 69.35)])["spots"]
+        self.assertEqual(len(result), 2)
+        self.assertNotIn("mod", result[0])
+
+    def test_load_moderator_takes_only_live_spots(self):
+        handle, path = tempfile.mkstemp(suffix=".db")
+        os.close(handle)
+        try:
+            self.assertEqual(bh.load_moderator(path, now=NOW), [], "база до мест модератора — пусто, не ошибка")
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE tripod_spots(id INTEGER PRIMARY KEY, lat REAL, lon REAL, "
+                         "expires REAL, state TEXT)")
+            conn.execute("INSERT INTO tripod_spots VALUES(1, 41.3, 69.2, ?, 'active')", (NOW + DAY,))
+            conn.execute("INSERT INTO tripod_spots VALUES(2, 41.4, 69.3, ?, 'active')", (NOW - 1,))
+            conn.execute("INSERT INTO tripod_spots VALUES(3, 41.5, 69.4, ?, 'removed')", (NOW + DAY,))
+            conn.commit()
+            conn.close()
+            self.assertEqual(bh.load_moderator(path, now=NOW), [(41.3, 69.2)])
+        finally:
+            os.unlink(path)
+
+    def test_moderator_payload_has_no_identifiers(self):
+        raw = json.dumps(bh.build([], now=NOW, moderator=[(41.31, 69.28)]))
+        for leak in ("device", '"ip"', "created", "author"):
+            self.assertNotIn(leak, raw)
+
+
 class LoadTests(unittest.TestCase):
     """Источник наблюдений: живые отметки, их «Стоит» и история погасших."""
 

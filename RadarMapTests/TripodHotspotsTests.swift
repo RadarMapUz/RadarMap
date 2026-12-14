@@ -144,6 +144,21 @@ final class TripodHotspotsTests: XCTestCase {
         XCTAssertEqual(decoded.spots[0].peak, 1)
     }
 
+    func testModeratorSpotDecodesAndReachesTheMapPlace() throws {
+        // Место модератора из build_hotspots.with_moderator: mod=1, счётчики честные.
+        let json = """
+        {"version":1,"spots":[{"lat":41.31,"lon":69.28,"n":1,"days":1,"peak":-1,"src":0,"pdays":0,"mod":1},\
+        {"lat":41.4,"lon":69.3,"n":5,"days":4,"peak":3,"src":3,"pdays":3}]}
+        """
+        let decoded = try JSONDecoder().decode(TripodHotspots.self, from: Data(json.utf8))
+        XCTAssertTrue(decoded.spots[0].isModerator)
+        XCTAssertFalse(decoded.spots[1].isModerator, "без поля — обычная точка водителей")
+        let place = TripodPlace(spot: decoded.spots[0])
+        XCTAssertTrue(place.moderator)
+        XCTAssertFalse(place.detail.contains("1"), "у места модератора не «Отметок за 90 дней: 1»")
+        XCTAssertFalse(TripodPlace(spot: decoded.spots[1]).moderator)
+    }
+
     func testForeignContractVersionIsNotUsable() {
         let payload = TripodHotspots(version: 2, spots: [spot(ahead: 100)])
         XCTAssertFalse(payload.isUsable, "чужой формат честнее счесть пустым")

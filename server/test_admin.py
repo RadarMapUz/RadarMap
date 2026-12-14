@@ -2523,6 +2523,58 @@ class ReleaseCenterTests(unittest.TestCase):
         admin.meta_set(self.conn, "runner_seen", time.time() - 120)
         self.assertLess(admin.runner_seen(self.conn), 200)
 
+class TripodSpotTests(unittest.TestCase):
+    """Места треног на месяц: копятся в панели, к телефонам — через «Выкатку»."""
+
+    def setUp(self):
+        self.saved = admin.DB_PATH
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        admin.DB_PATH = self.db
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+
+    def tearDown(self):
+        self.conn.close()
+        admin.DB_PATH = self.saved
+        os.unlink(self.db)
+
+    def test_spot_lives_a_month(self):
+        result = admin.place_spot(self.conn, "owner", 41.322, 69.244, "ул. Навои", now=1000)
+        row = self.conn.execute("SELECT * FROM tripod_spots WHERE id = ?", (result["id"],)).fetchone()
+        self.assertEqual((row["state"], row["expires"], row["street"]), ("active", 1000 + 30 * 86400, "ул. Навои"))
+        self.assertEqual(admin.spot_rows(self.conn, now=1000)[0]["days"], 30)
+        self.assertEqual(admin.spot_rows(self.conn, now=1000 + 31 * 86400), [], "истёкшее место не показываем")
+
+    def test_second_spot_nearby_extends_the_first(self):
+        first = admin.place_spot(self.conn, "owner", 41.322, 69.244, now=1000)
+        again = admin.place_spot(self.conn, "owner", 41.3225, 69.2445, now=5000)
+        self.assertEqual((again["id"], again["merged"]), (first["id"], True))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM tripod_spots").fetchone()[0], 1)
+
+    def test_outside_uzbekistan_is_refused(self):
+        with self.assertRaises(ValueError):
+            admin.place_spot(self.conn, "owner", 55.75, 37.62)
+
+    def test_ready_for_release_and_remove(self):
+        result = admin.place_spot(self.conn, "owner", 41.322, 69.244, "ул. Навои", now=1000)
+        self.assertEqual(admin.ready_items(self.conn)["hotspots"], ["место треноги: ул. Навои"])
+        admin.spot_act(self.conn, "owner", result["id"], "remove", now=2000)
+        self.assertEqual(admin.ready_items(self.conn)["hotspots"], ["убрать место: ул. Навои"])
+        self.assertEqual(admin.spot_rows(self.conn, now=2000), [])
+        with self.assertRaises(ValueError):
+            admin.spot_act(self.conn, "owner", result["id"], "extend")
+
+    def test_release_takes_the_hotspots_channel(self):
+        admin.place_spot(self.conn, "owner", 41.322, 69.244, now=1000)
+        release_id = admin.create_release(self.conn, "owner", ["hotspots"])
+        channels = [row["channel"] for row in
+                    self.conn.execute("SELECT channel FROM release_channels WHERE release_id = ?", (release_id,))]
+        self.assertEqual(channels, ["hotspots"])
+
+
 class PlaceMarkTests(unittest.TestCase):
     """«Тренога на сегодня» из конструктора: метка водителям, сразу подтверждённая."""
 

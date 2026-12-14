@@ -32,6 +32,8 @@ struct TripodPlaceSheet: View {
     private var phrase: String {
         var parts = [place.own
             ? String(localized: "Вы не раз отмечали здесь треногу — это хранится только на телефоне.")
+            : place.moderator
+            ? String(localized: "Модератор RadarMap отметил: здесь ставят треногу в разные дни.")
             : String(localized: "Разные водители в разные дни отмечали здесь треногу.")]
         if let peak = TripodHabit.mapLabel(peak: place.peak) {
             parts.append(peak.prefix(1).uppercased() + peak.dropFirst() + ".")

@@ -31,23 +31,28 @@ nonisolated struct TripodPlace: Identifiable, Hashable, Sendable {
     let peak: Int
     /// Место только из своей памяти, без сервера.
     let own: Bool
+    /// Место отметил модератор (TripodHotspots.Spot.mod).
+    let moderator: Bool
 
     var id: Int64 { key }
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     var key: Int64 { Int64((lat * 100_000).rounded()) << 24 ^ Int64((lon * 100_000).rounded()) }
 
-    init(lat: Double, lon: Double, marks: Int, days: Int, peak: Int, own: Bool) {
+    init(lat: Double, lon: Double, marks: Int, days: Int, peak: Int, own: Bool, moderator: Bool = false) {
         self.lat = lat; self.lon = lon; self.marks = marks; self.days = days; self.peak = peak; self.own = own
+        self.moderator = moderator
     }
 
     init(spot: TripodHotspots.Spot) {
-        self.init(lat: spot.lat, lon: spot.lon, marks: spot.n, days: spot.days, peak: spot.peak, own: false)
+        self.init(lat: spot.lat, lon: spot.lon, marks: spot.n, days: spot.days, peak: spot.peak, own: false,
+                  moderator: spot.isModerator)
     }
 
     /// Строка под заголовком всплывашки: «7 отметок за 90 дней · чаще вечером».
     var detail: String {
         let count = own
             ? String(format: String(localized: "Ваших отметок: %lld"), marks)
+            : moderator ? String(localized: "Отметил модератор")
             : String(format: String(localized: "Отметок за 90 дней: %lld"), marks)
         guard let peak = TripodHabit.mapLabel(peak: peak) else { return count }
         return count + " · " + peak

@@ -47,13 +47,16 @@ spots = data.get("spots")
 if data.get("version") != 1 or not isinstance(spots, list):
     sys.exit("не тот контракт: ожидался version=1 и список spots")
 for spot in spots:
-    if sorted(spot) != ["days", "lat", "lon", "n", "pdays", "peak", "src"]:
+    keys = sorted(k for k in spot if k != "mod")
+    if keys != ["days", "lat", "lon", "n", "pdays", "peak", "src"] or spot.get("mod", 1) != 1:
         sys.exit(f"лишние или недостающие поля в точке: {sorted(spot)}")
     if not (0 <= spot["src"] <= 9 and 0 <= spot["pdays"] <= spot["days"]):
         sys.exit(f"src/pdays вне пределов: {spot}")
     if not (37.0 <= spot["lat"] <= 46.0 and 55.0 <= spot["lon"] <= 74.0):
         sys.exit(f"точка вне Узбекистана: {spot['lat']}, {spot['lon']}")
-    if spot["n"] < 3 or spot["days"] < 2:
+    # Место модератора (mod=1) порогу водителей не подчиняется: за него
+    # ручается человек в панели, а не счёт отметок.
+    if not spot.get("mod") and (spot["n"] < 3 or spot["days"] < 2):
         sys.exit(f"точка ниже порога доверия просочилась: {spot}")
 raw = open(sys.argv[1], encoding="utf-8").read()
 for leak in ("device", '"ip"', "created"):

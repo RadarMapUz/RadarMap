@@ -38,6 +38,12 @@ nonisolated struct TripodHotspots: Decodable, Sendable {
         var src: Int? = nil
         /// Разных дней именно в четверть `peak`; nil — файл до пункта 82.
         var pdays: Int? = nil
+        /// 1 — место отметил модератор в панели (14.12): он знает, что здесь
+        /// ставят треногу в разные дни, даже если водители ещё не набрали
+        /// порога. nil — обычная точка из отметок водителей.
+        var mod: Int? = nil
+
+        var isModerator: Bool { mod == 1 }
 
         var coordinate: CLLocationCoordinate2D {
             CLLocationCoordinate2D(latitude: lat, longitude: lon)

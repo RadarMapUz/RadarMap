@@ -173,11 +173,47 @@ def load(db_path, *, now, window_days=WINDOW_DAYS):
         conn.close()
 
 
-def build(rows, *, now):
+def with_moderator(found, clusters, moderator, *, radius=CLUSTER_METERS):
+    """Места модератора (панель, tripod_spots): он знает, что здесь ставят
+    треногу в разные дни, даже если водители ещё не набрали порога. Рядом
+    с готовой точкой — только помечаем её; иначе — своя точка с честными
+    счётчиками отметок, что есть (не меньше одной — его собственной), и без
+    «обычно вечером»: о времени модератор ничего не говорил. mod=1 приложение
+    показывает как «отметил модератор»; старые сборки поле не знают и молчат."""
+    result = [dict(spot) for spot in found]
+    for lat, lon in moderator:
+        near = [spot for spot in result if distance(spot["lat"], spot["lon"], lat, lon) <= radius]
+        if near:
+            near[0]["mod"] = 1
+            continue
+        raw = [c for c in clusters if distance(c["lat"], c["lon"], lat, lon) <= radius]
+        best = max(raw, key=lambda c: c["n"]) if raw else None
+        result.append({"lat": round(lat, 5), "lon": round(lon, 5),
+                       "n": max(1, best["n"] if best else 0), "days": max(1, len(best["days"]) if best else 0),
+                       "peak": -1, "src": min(SOURCES_CAP, len(best["ips"])) if best else 0,
+                       "pdays": 0, "mod": 1})
+    result.sort(key=lambda s: (-s["n"], s["lat"], s["lon"]))
+    return result
+
+
+def load_moderator(db_path, *, now):
+    """Живые места модератора: [(lat, lon)]. Нет таблицы — база до 14.12."""
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute("SELECT lat, lon FROM tripod_spots WHERE state = 'active' AND expires > ? "
+                            "ORDER BY id", (now,)).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+
+
+def build(rows, *, now, moderator=()):
+    clusters = cluster(rows)
     return {"version": 1,
             "generated": time.strftime("%Y-%m-%d", time.gmtime(now)),
             "window_days": WINDOW_DAYS,
-            "spots": spots(cluster(rows))}
+            "spots": with_moderator(spots(clusters), clusters, moderator)}
 
 
 def main():
@@ -189,10 +225,11 @@ def main():
     now = args.now if args.now is not None else time.time()
     try:
         rows = load(args.db, now=now)
+        moderator = load_moderator(args.db, now=now)
     except sqlite3.Error as error:
         print(f"не читается база отметок: {error}", file=sys.stderr)
         return 1
-    payload = build(rows, now=now)
+    payload = build(rows, now=now, moderator=moderator)
     json.dump(payload, sys.stdout, ensure_ascii=False, separators=(",", ":"))
     print(f"\nточек: {len(payload['spots'])} из {len(rows)} отметок", file=sys.stderr)
     return 0

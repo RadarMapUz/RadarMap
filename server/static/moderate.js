@@ -592,7 +592,7 @@
     map.on('mousemove', function (e) {
       const want = marking || (adding && !(draft && draft.point));
       if (want) {
-        setData('q-ghost', [{ type: 'Feature', properties: { icon: marking ? 'q-mark-' + marking + '-p' : 'q-cam-r' },
+        setData('q-ghost', [{ type: 'Feature', properties: { icon: marking ? 'q-mark-' + (marking === 'spot' ? 'tripod' : marking) + '-p' : 'q-cam-r' },
                               geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }]);
       } else if (ghostOn) {
         setData('q-ghost', []);
@@ -624,6 +624,26 @@
   let marks = [];
 
   function addMarkLayers() {
+    // Места на месяц — пунктирный круг 200 м, как зона у водителя.
+    map.addSource('q-spots', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'q-spots-fill', type: 'fill', source: 'q-spots', minzoom: 11,
+                   paint: { 'fill-color': '#3D4652', 'fill-opacity': 0.1 } });
+    map.addLayer({ id: 'q-spots-line', type: 'line', source: 'q-spots', minzoom: 11,
+                   paint: { 'line-color': ['case', ['get', 'published'], '#3D4652', '#d39a00'],
+                            'line-width': 2, 'line-dasharray': [2, 1.5] } });
+    map.addLayer({ id: 'q-spots-label', type: 'symbol', source: 'q-spots', minzoom: 13,
+                   layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 11,
+                             'symbol-placement': 'point', 'text-allow-overlap': false },
+                   paint: { 'text-color': '#3D4652', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
+    map.on('click', 'q-spots-fill', function (e) {
+      const f = e.features && e.features[0];
+      if (!f || adding || marking) { return; }
+      // Метка и камера внутри зоны важнее самой зоны.
+      if (map.queryRenderedFeatures(e.point, { layers: ['q-marks-icon', 'q-all-icon', 'q-all-dot'].filter(function (l) {
+        return map.getLayer(l); }) }).length) { return; }
+      const spot = spots.filter(function (x) { return x.id === f.properties.id; })[0];
+      if (spot) { spotCard(spot); }
+    });
     map.addSource('q-marks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'q-marks-icon', type: 'symbol', source: 'q-marks', minzoom: 11,
                    layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
@@ -641,6 +661,56 @@
     map.on('mouseleave', 'q-marks-icon', function () { if (!adding && !marking) { map.getCanvas().style.cursor = ''; } });
     map.on('moveend', loadMarks);
     loadMarks();
+    loadSpots();
+  }
+
+  let spots = [];
+  function circle(point, meters) {
+    const ring = [];
+    for (let a = 0; a <= 360; a += 10) { ring.push(offsetPoint(point, a, meters)); }
+    return ring;
+  }
+  function daysWords(days) {
+    return days >= 1 ? 'ещё ' + days + ' дн.' : 'меньше суток';
+  }
+  function loadSpots() {
+    return getJson('/api/spots').then(function (data) {
+      spots = (data && data.spots) || [];
+      setData('q-spots', spots.map(function (spot) {
+        return { type: 'Feature',
+                 properties: { id: spot.id, published: !!spot.published,
+                               label: 'место треноги · ' + (spot.published ? daysWords(spot.days) : 'ждёт выкатки') },
+                 geometry: { type: 'Polygon', coordinates: [circle(spot.point, 200)] } };
+      }));
+    });
+  }
+  function spotCard(spot) {
+    if (popup) { popup.remove(); }
+    const state = spot.published
+      ? 'У водителей: пунктирная зона «здесь часто ставят треногу». Голосом — только тем, кто превышает. ' + daysWords(spot.days) + '.'
+      : 'Ждёт выкатки — водители увидят зону после «Выкатки» (канал «Места треног»).';
+    const extend = el('button', 'Продлить на месяц', 'primary');
+    const remove = el('button', 'Убрать', 'ghost');
+    [extend, remove].forEach(function (b) { b.type = 'button'; });
+    function act(action, done) {
+      post('/api/spot/act', { id: spot.id, action: action }).then(function (r) {
+        if (r && r.error) { window.alert('Не получилось: ' + r.error); return; }
+        showPanel(done, [el('div', 'Уйдёт к водителям со следующей выкаткой (канал «Места треног»).', 'muted'), releaseLink()]);
+        hideLater(6000);
+        loadSpots();
+      });
+    }
+    extend.addEventListener('click', function () { act('extend', 'Место продлено на месяц'); });
+    remove.addEventListener('click', function () { act('remove', 'Место убрано'); });
+    const row = el('div', '', 'popacts');
+    row.appendChild(extend);
+    row.appendChild(remove);
+    showPanel('Место треноги' + (spot.street ? ' · ' + spot.street : ''), [el('div', state, 'muted'), row]);
+  }
+  function releaseLink() {
+    const a = el('a', 'Открыть «Выкатку» →', '');
+    a.href = BASE + '/release';
+    return a;
   }
 
   function leftWords(minutes) {
@@ -689,18 +759,34 @@
     marking = type;
     if (popup) { popup.remove(); }
     map.getCanvas().style.cursor = 'crosshair';
-    const picker = el('div', '', 'seg');
-    Object.keys(MARK_NAMES).forEach(function (t) {
-      const b = el('button', MARK_NAMES[t], t === type ? 'on' : '');
+    const month = type === 'spot';
+    const mode = el('div', '', 'seg');
+    [['tripod', 'Стоит сейчас', 'метка на 3 ч'], ['spot', 'Ставят часто', 'место на месяц']].forEach(function (m) {
+      const b = el('button', m[1], (m[0] === 'spot') === month ? 'on' : '');
       b.type = 'button';
-      b.addEventListener('click', function () { startMarking(t); });
-      picker.appendChild(b);
+      b.appendChild(el('span', m[2]));
+      b.addEventListener('click', function () { startMarking(m[0]); });
+      mode.appendChild(b);
     });
+    const nodes = [mode];
+    if (!month) {
+      const picker = el('div', '', 'seg');
+      Object.keys(MARK_NAMES).forEach(function (t) {
+        const b = el('button', MARK_NAMES[t], t === type ? 'on' : '');
+        b.type = 'button';
+        b.addEventListener('click', function () { startMarking(t); });
+        picker.appendChild(b);
+      });
+      nodes.push(picker);
+    }
+    nodes.push(el('div', month
+      ? 'Щёлкните у дороги, где треногу ставят в разные дни. Водители увидят пунктирную зону «здесь часто ставят треногу» на месяц, после «Выкатки»; голосом — только тем, кто превышает.'
+      : 'Щёлкните у дороги, где стоит. Водители увидят её через 1–2 мин, без «?», на 3 часа.', 'muted'));
     const cancel = el('button', 'Отмена', 'ghost');
     cancel.type = 'button';
     cancel.addEventListener('click', stopMarking);
-    showPanel('Метка на сегодня', [picker,
-      el('div', 'Щёлкните у дороги, где стоит. Водители увидят её через 1–2 мин, без «?», на 3 часа.', 'muted'), cancel]);
+    nodes.push(cancel);
+    showPanel('Тренога', nodes);
   }
 
   function stopMarking() {
@@ -719,6 +805,24 @@
         showPanel('Метка на сегодня', [el('div', 'Далеко от дороги — щёлкните ближе к проезжей части.', 'warnline'),
                                        (function () { const b = el('button', 'Ещё раз', 'ghost'); b.type = 'button';
                                          b.addEventListener('click', function () { startMarking(type); }); return b; })()]);
+        return;
+      }
+      if (type === 'spot') {
+        const named = (snap.candidates || []).filter(function (r) { return r.name; })[0];
+        post('/api/spot/place', { lat: ll[1], lon: ll[0], street: (named && named.name) || '' }).then(function (r) {
+          marking = null;
+          setData('q-ghost', []);
+          map.getCanvas().style.cursor = '';
+          if (r && r.error) { showPanel('Не получилось', [el('div', r.error, 'warnline')]); return; }
+          const more = el('button', 'Отметить ещё', 'ghost');
+          more.type = 'button';
+          more.addEventListener('click', function () { startMarking('spot'); });
+          const row = el('div', '', 'popacts');
+          row.appendChild(more);
+          showPanel(r.merged ? 'Место уже было рядом — продлено на месяц' : 'Место треноги отмечено на месяц',
+                    [el('div', 'Водители увидят зону после «Выкатки» (канал «Места треног»).', 'muted'), row, releaseLink()]);
+          loadSpots();
+        });
         return;
       }
       post('/api/mobile/place', { lat: ll[1], lon: ll[0], type: type, hours: 3 }).then(function (r) {

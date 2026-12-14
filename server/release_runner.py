@@ -4,7 +4,7 @@
 Ключ подписи (~/.radarmap/ota_signing.pem) есть только здесь, поэтому панель
 лишь создаёт выпуск с каналами, а исполняет его этот скрипт (launchd, раз в
 5 минут, uz.radarmap.publish.plist). Пока выпуск идёт, скрипт не выходит:
-ведёт каналы по очереди cameras → camdb → map и докладывает панели шаги.
+ведёт каналы по очереди cameras → camdb → hotspots → map и докладывает панели шаги.
 Упавший канал не останавливает следующие — камеры не ждут карту.
 
 Панель зовётся по ssh: `python3 /opt/radarmap/api/admin.py <флаг>`, JSON — в
@@ -37,7 +37,7 @@ LOCK = os.path.join(HOME, "release_runner.lock")
 ARCHIVE_DIR = os.path.join(HOME, "releases")
 OVERRIDES_LAST = os.environ.get("RADARMAP_OVERRIDES_LAST", os.path.join(HOME, "overrides_published.json"))
 
-ORDER = ("cameras", "camdb", "map")
+ORDER = ("cameras", "camdb", "hotspots", "map")
 STEP = re.compile(r"^=== (\d)(?:[а-я])?/(\d):")
 DEPLOY = re.compile(r"deploy_db\.sh (\d+)")
 POLL_SECONDS = 180
@@ -97,6 +97,15 @@ def panel(flag, payload=None):
     if not lines:
         raise RuntimeError(f"панель {flag} ответила пусто")
     return json.loads(lines[-1])
+
+
+def upload(local, remote):
+    """Файл на сервер атомарно (через .tmp). → текст ошибки или ''."""
+    done = subprocess.run(["scp", "-q", local, f"{HOST}:{remote}.tmp"], capture_output=True, text=True, timeout=120)
+    if done.returncode != 0:
+        return (done.stderr or "scp не удался").strip()[-200:]
+    moved = ssh(f"mv {remote}.tmp {remote}")
+    return "" if moved.returncode == 0 else (moved.stderr or "mv не удался").strip()[-200:]
 
 
 def remote_text(path):
@@ -294,6 +303,40 @@ def release_map(ctx):
     return {"before": before, "after": {"index_sha": live}}
 
 
+def hotspots_state():
+    """(sha файла, мест всего, из них модератора); (None, 0, 0) — файла нет."""
+    text = remote_text(f"{WEBROOT}/hotspots.json")
+    if not text:
+        return None, 0, 0
+    try:
+        spots = json.loads(base64.b64decode(json.loads(text)["payload"]))["spots"]
+    except Exception:
+        return sha_of(text), 0, 0
+    return sha_of(text), len(spots), sum(1 for spot in spots if spot.get("mod"))
+
+
+def release_hotspots(ctx):
+    ctx.step(1, 3, "Сохраняю текущие места треног")
+    text = remote_text(f"{WEBROOT}/hotspots.json")
+    before = {"sha256": sha_of(text) if text else None}
+    if text:
+        os.makedirs(ARCHIVE_DIR, exist_ok=True)
+        archive = os.path.join(ARCHIVE_DIR, time.strftime("hotspots-%Y%m%d-%H%M%S.json"))
+        with open(archive, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        before["archive"] = archive
+    ctx.step(2, 3, "Собираю места на сервере и подписываю")
+    code, lines = run(["bash", os.path.join(HERE, "publish_hotspots.sh")])
+    if code != 0:
+        raise ChannelFailed("Места не опубликованы: " + tail(lines), before=before)
+    ctx.step(3, 3, "Проверяю, что сервер раздаёт новое")
+    sha, total, moderator = hotspots_state()
+    if not sha:
+        raise ChannelFailed("На сервере нет файла мест после публикации", before=before)
+    return {"before": before, "after": {"sha256": sha},
+            "message": f"Мест треног: {total}, из них отмечено модератором: {moderator}"}
+
+
 # ---------- откат ----------
 
 def rollback_cameras(ctx):
@@ -329,6 +372,24 @@ def rollback_camdb(ctx):
     return {"before": before, "after": {"version": new, "archive": archive}}
 
 
+def rollback_hotspots(ctx):
+    archive = before_of(ctx.rollback).get("archive")
+    if not archive or not os.path.exists(archive):
+        raise ChannelFailed("Архив прежних мест не найден: " + str(archive))
+    before = {"sha256": hotspots_state()[0]}
+    ctx.step(1, 2, "Возвращаю прежние места треног")
+    error = upload(archive, f"{WEBROOT}/hotspots.json")
+    if error:
+        raise ChannelFailed("Не залил прежний файл мест: " + error, before=before)
+    ctx.step(2, 2, "Проверяю, что сервер раздаёт прежнее")
+    with open(archive, encoding="utf-8") as handle:
+        wanted = sha_of(handle.read())
+    got = hotspots_state()[0]
+    if got != wanted:
+        raise ChannelFailed("После отката сервер раздаёт не прежние места", before=before)
+    return {"before": before, "after": {"sha256": got, "archive": archive}}
+
+
 def rollback_map(ctx):
     wanted = before_of(ctx.rollback).get("index_sha")
     before = {"index_sha": roads_hashes()["live"]}
@@ -343,8 +404,9 @@ def rollback_map(ctx):
     return {"before": before, "after": {"index_sha": live}}
 
 
-RELEASE = {"cameras": release_cameras, "camdb": release_camdb, "map": release_map}
-ROLLBACK = {"cameras": rollback_cameras, "camdb": rollback_camdb, "map": rollback_map}
+RELEASE = {"cameras": release_cameras, "camdb": release_camdb, "hotspots": release_hotspots, "map": release_map}
+ROLLBACK = {"cameras": rollback_cameras, "camdb": rollback_camdb, "hotspots": rollback_hotspots,
+            "map": rollback_map}
 
 
 class Context:

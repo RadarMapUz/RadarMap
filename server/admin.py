@@ -171,6 +171,15 @@ def init_db():
         author TEXT DEFAULT '', updated REAL NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',   -- pending | released
         base_version INTEGER)""")
+    # Места треног на месяц (14.12): модератор знает, что здесь ставят треногу
+    # в разные дни. К телефонам идут в подписанном hotspots.json как зона
+    # «здесь часто ставят треногу» (build_hotspots.py), не как живая метка.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tripod_spots(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lat REAL NOT NULL, lon REAL NOT NULL,
+        street TEXT DEFAULT '', author TEXT DEFAULT '',
+        created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL,
+        state TEXT NOT NULL DEFAULT 'active')""")   # active | removed
     # Выпуски к водителям (14.12): что вошло, кто нажал, как идёт. Исполняет
     # служба на маке владельца (release_runner.py) — ключ подписи только там;
     # панель хранит состав, шаги и то, что было до, — для отката.
@@ -868,6 +877,8 @@ RELEASE_CHANNELS = (
      "минуты · телефоны берут в течение суток"),
     ("map", "Карта", "точки, дороги, полосы, перекрёстки",
      "сборка на офисном компьютере ~4 ч · телефоны берут в течение 3 суток"),
+    ("hotspots", "Места треног", "где часто ставят треногу — зона на месяц",
+     "минуты · телефоны берут в течение суток"),
 )
 CHANNEL_TITLES = {key: title for key, title, _what, _when in RELEASE_CHANNELS}
 RUNNER_STALE = 20 * 60      # мак молчит дольше — «не на связи»
@@ -922,6 +933,11 @@ def ready_items(conn):
                         "AND kind != 'maxspeed' GROUP BY kind ORDER BY n DESC",
                         (map_edits.ACCEPTED, since)).fetchall()
     out["map"] = [f'{map_edits.kind_name(row["kind"])}: {row["n"]}' for row in rows]
+    since = last_channel_done(conn, "hotspots")
+    out["hotspots"] = [("место треноги: " if row["state"] == "active" else "убрать место: ")
+                       + (row["street"] or f'{row["lat"]:.5f}, {row["lon"]:.5f}')
+                       for row in conn.execute("SELECT * FROM tripod_spots WHERE updated > ? ORDER BY id",
+                                               (since,))]
     return out
 
 
@@ -1630,6 +1646,58 @@ def live_marks(conn, south, west, north, east, now=None):
     return [{"id": row["id"], "point": [row["lon"], row["lat"]], "type": row["type"],
              "confirmed": bool(row["confirmed"]), "panel": (row["device"] or "").startswith("panel:"),
              "minutes": max(0, int((row["expires"] - now) // 60))} for row in rows]
+
+
+SPOT_DAYS = 30
+SPOT_MERGE_METERS = 200.0     # build_hotspots.CLUSTER_METERS: ближе — то же место
+
+
+def spot_rows(conn, now=None):
+    now = now or time.time()
+    return [{"id": row["id"], "point": [row["lon"], row["lat"]], "street": row["street"],
+             "days": max(0, int((row["expires"] - now) // 86400)),
+             "published": last_channel_done(conn, "hotspots") >= row["updated"]}
+            for row in conn.execute("SELECT * FROM tripod_spots WHERE state = 'active' AND expires > ? "
+                                    "ORDER BY id", (now,))]
+
+
+def place_spot(conn, who, lat, lon, street="", now=None):
+    """Место треноги на месяц. Рядом уже есть — продлеваем его, второе место
+    на том же участке телефон нарисовал бы двумя зонами."""
+    now = now or time.time()
+    if not (37.0 <= lat <= 45.7 and 55.9 <= lon <= 73.2):
+        raise ValueError("точка вне Узбекистана")
+    expires = now + SPOT_DAYS * 86400
+    for row in conn.execute("SELECT * FROM tripod_spots WHERE state = 'active' AND expires > ?", (now,)):
+        if map_edits.meters_between((row["lon"], row["lat"]), (lon, lat)) <= SPOT_MERGE_METERS:
+            conn.execute("UPDATE tripod_spots SET expires = ?, updated = ? WHERE id = ?", (expires, now, row["id"]))
+            log_action(conn, None, "spot_extend", f"место треноги №{row['id']} продлено на {SPOT_DAYS} дн.", who=who)
+            conn.commit()
+            return {"id": row["id"], "merged": True}
+    cur = conn.execute("INSERT INTO tripod_spots(lat, lon, street, author, created, updated, expires) "
+                       "VALUES(?,?,?,?,?,?,?)", (lat, lon, street[:120], who or "", now, now, expires))
+    log_action(conn, None, "spot_place", f"место треноги №{cur.lastrowid} {lat:.5f},{lon:.5f} на {SPOT_DAYS} дн.",
+               who=who)
+    conn.commit()
+    return {"id": cur.lastrowid, "merged": False}
+
+
+def spot_act(conn, who, spot_id, action, now=None):
+    now = now or time.time()
+    row = conn.execute("SELECT * FROM tripod_spots WHERE id = ? AND state = 'active'", (spot_id,)).fetchone()
+    if not row:
+        raise ValueError("места нет — обновите страницу")
+    if action == "extend":
+        conn.execute("UPDATE tripod_spots SET expires = ?, updated = ? WHERE id = ?",
+                     (now + SPOT_DAYS * 86400, now, spot_id))
+        log_action(conn, None, "spot_extend", f"место треноги №{spot_id} продлено на {SPOT_DAYS} дн.", who=who)
+    elif action == "remove":
+        conn.execute("UPDATE tripod_spots SET state = 'removed', updated = ? WHERE id = ?", (now, spot_id))
+        log_action(conn, None, "spot_remove", f"место треноги №{spot_id} убрано", who=who)
+    else:
+        raise ValueError("неизвестное действие")
+    conn.commit()
+    return {"ok": True}
 
 
 def place_mark(conn, who, lat, lon, rtype, hours=3, now=None):
@@ -3583,6 +3651,8 @@ class Handler(BaseHTTPRequestHandler):
                 except (KeyError, ValueError):
                     return self._json({"error": "нужна рамка"}, 400)
                 return self._json({"additions": camera_additions(conn, *box)})
+            if path == "/api/spots":
+                return self._json({"spots": spot_rows(conn)})
             if path == "/api/marks":
                 q = parse_qs(urlparse(self.path).query)
                 try:
@@ -3799,6 +3869,17 @@ class Handler(BaseHTTPRequestHandler):
                 log_action(conn, None, "camera_add_" + action, f"новая камера №{add_id}", who=self.who())
                 conn.commit()
                 return self._json({"ok": True})
+            if path in ("/api/spot/place", "/api/spot/act"):
+                body = self._json_body(raw)
+                try:
+                    if path == "/api/spot/place":
+                        result = place_spot(conn, self.who(), float(body.get("lat")), float(body.get("lon")),
+                                            str(body.get("street") or ""))
+                    else:
+                        result = spot_act(conn, self.who(), int(body.get("id")), str(body.get("action") or ""))
+                except (TypeError, ValueError) as error:
+                    return self._json({"error": str(error)}, 400)
+                return self._json(result)
             if path == "/api/mobile/place":
                 body = self._json_body(raw)
                 try:
@@ -5350,7 +5431,7 @@ class Handler(BaseHTTPRequestHandler):
             body = "".join(cards) or '<div class="empty">Нерешённых жалоб нет</div>'
         add = ('<div class="addrow"><a class="btn primary" id="addcamera" href="'
                + esc(u("/editor")) + '#41.31100,69.27900,17.0,add">＋ Поставить камеру</a>'
-               '<a class="btn" id="addmark" href="' + esc(u("/editor")) + '">Тренога на сегодня</a>'
+               '<a class="btn" id="addmark" href="' + esc(u("/editor")) + '">Тренога</a>'
                '<span class="muted">На карте — все камеры базы и живые метки. Щелчок по камере или метке — изменить.</span></div>')
         return split_page("/cameras", "Камеры", add + tabs_html + body, json.dumps(items))
 

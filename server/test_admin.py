@@ -2537,3 +2537,73 @@ class ReleaseBlockTests(unittest.TestCase):
         now = 1797152400  # 2026-12-14 07:00 UTC
         nxt = admin.next_roads_build(now) + admin.TASHKENT_OFFSET
         self.assertEqual(time.strftime("%a %d.%m %H:%M", time.gmtime(nxt)), "Sun 20.12 05:18")
+
+
+class PlaceMarkTests(unittest.TestCase):
+    """«Тренога на сегодня» из конструктора: метка водителям, сразу подтверждённая."""
+
+    def setUp(self):
+        self.saved = (api.DB_PATH, admin.DB_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+
+    def tearDown(self):
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH = self.saved
+        os.unlink(self.db)
+
+    def confirmed_for_phones(self, report_id):
+        # Тот же признак, по которому сервер приложения рисует метку проверенной.
+        return self.conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM votes v WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0 AND "
+            + api.INDEPENDENT_APP_VOTE_SQL + ") FROM reports r WHERE r.id = ?", (report_id,)).fetchone()[0]
+
+    def test_moderator_tripod_is_confirmed_at_once(self):
+        result = admin.place_mark(self.conn, "owner", 41.322, 69.244, "tripod", 3, now=1000)
+        self.assertFalse(result["merged"])
+        row = self.conn.execute("SELECT * FROM reports WHERE id = ?", (result["id"],)).fetchone()
+        self.assertEqual((row["type"], row["active"], row["expires"]), ("tripod", 1, 1000 + 3 * 3600))
+        self.assertTrue(self.confirmed_for_phones(result["id"]))
+
+    def test_second_tap_nearby_does_not_make_a_twin(self):
+        first = admin.place_mark(self.conn, "owner", 41.322, 69.244, "tripod", 3, now=1000)
+        again = admin.place_mark(self.conn, "owner", 41.3221, 69.2441, "tripod", 5, now=1100)
+        self.assertTrue(again["merged"])
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 1)
+        expires = self.conn.execute("SELECT expires FROM reports").fetchone()[0]
+        self.assertEqual(expires, 1100 + 5 * 3600)
+
+    def test_drivers_unconfirmed_mark_gets_confirmed_not_duplicated(self):
+        self.conn.execute("INSERT INTO reports(lat, lon, created, expires, device, type, ip, active) "
+                          "VALUES(41.322, 69.244, 900, 900 + 4500, 'phone-1', 'tripod', '1.2.3.4', 1)")
+        rid = self.conn.execute("SELECT id FROM reports").fetchone()[0]
+        self.assertFalse(self.confirmed_for_phones(rid))
+        result = admin.place_mark(self.conn, "owner", 41.3220, 69.2440, "tripod", now=1000)
+        self.assertEqual(result["id"], rid)
+        self.assertTrue(self.confirmed_for_phones(rid))
+
+    def test_hours_are_clamped_and_type_checked(self):
+        result = admin.place_mark(self.conn, "owner", 41.3, 69.2, "radar", 99, now=0)
+        self.assertEqual(result["hours"], admin.MARK_HOURS[1])
+        with self.assertRaises(ValueError):
+            admin.place_mark(self.conn, "owner", 41.3, 69.2, "closure", now=0)
+        with self.assertRaises(ValueError):
+            admin.place_mark(self.conn, "owner", 55.7, 37.6, "tripod", now=0)   # Москва
+
+    def test_live_marks_in_frame(self):
+        admin.place_mark(self.conn, "owner", 41.322, 69.244, "tripod", now=time.time())
+        marks = admin.live_marks(self.conn, 41.31, 69.23, 41.33, 69.25)
+        self.assertEqual(len(marks), 1)
+        self.assertTrue(marks[0]["confirmed"] and marks[0]["panel"])
+        self.assertEqual(admin.live_marks(self.conn, 40.0, 70.0, 40.1, 70.1), [])
+
+    def test_cameras_carry_their_type(self):
+        self.assertEqual(admin.CAMERA_TYPE_CODES["Стационар радар"], "r")
+        self.assertEqual(admin.CAMERA_TYPE_CODES["Интеллектуал + радар"], "i")

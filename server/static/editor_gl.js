@@ -108,11 +108,40 @@
   }
   const SLASH = '<path d="M5 23L23 5" stroke="#c62828" stroke-width="3" stroke-linecap="round"/>';
 
+  // Тип камеры — как в приложении: стационарные красные (#D93025), тренога и
+  // передвижной радар — графитовый ромб (#3D4652), пост — фиолетовый. Внутри —
+  // свой рисунок, чтобы радар не путали с камерой.
+  const CAM_RED = '#D93025', CAM_GRAPHITE = '#3D4652', CAM_POST = '#7A2FB0';
+  const GLYPH = {
+    c: '<rect x="7.5" y="10" width="10" height="8" rx="1.6" fill="#fff"/><path d="M17.5 12.5l4-2.2v7.4l-4-2.2z" fill="#fff"/>',
+    r: '<circle cx="9.5" cy="14" r="2" fill="#fff"/><path d="M13 10.2a5.4 5.4 0 0 1 0 7.6M16.2 7.6a9.2 9.2 0 0 1 0 12.8" ' +
+       'fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
+    i: '<rect x="6.5" y="11.5" width="9" height="7" rx="1.4" fill="#fff"/><path d="M15.5 13.6l3.4-1.9v6.4l-3.4-1.9z" fill="#fff"/>' +
+       '<path d="M9 8.8a5 5 0 0 1 6 0M10.8 6.4a8.4 8.4 0 0 1 2.4 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
+    t: '<path d="M14 8.5v5M14 13.5l-4.2 6.5M14 13.5l4.2 6.5M14 13.5v6.5" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>' +
+       '<rect x="11" y="6.2" width="6" height="3.8" rx="1" fill="#fff"/>',
+    post: '<path d="M14 7l5.5 2.2v4.3c0 3.6-2.3 6-5.5 7.3-3.2-1.3-5.5-3.7-5.5-7.3V9.2z" fill="#fff"/>',
+  };
+  function discSvg(fill, glyph, opacity) {
+    return '<g opacity="' + (opacity || 1) + '"><circle cx="14" cy="14" r="12" fill="' + fill +
+           '" stroke="#fff" stroke-width="2"/>' + glyph + '</g>';
+  }
+  function diamondSvg(fill, glyph, opacity) {
+    return '<g opacity="' + (opacity || 1) + '"><rect x="5" y="5" width="18" height="18" rx="3.5" transform="rotate(45 14 14)" ' +
+           'fill="' + fill + '" stroke="#fff" stroke-width="2"/>' + glyph + '</g>';
+  }
+
   function registerIcons() {
-    Object.keys(CAMERA_STATE).forEach(function (k) { ICON_SVG['cam-' + k] = cameraSvg(CAMERA_STATE[k][1]); });
-    ICON_SVG['cam-p'] = cameraSvg(PENDING_COLOUR);
+    ['c', 'r', 'i'].forEach(function (k) { ICON_SVG['cam-' + k] = discSvg(CAM_RED, GLYPH[k]); });
+    ICON_SVG['cam-t'] = diamondSvg(CAM_GRAPHITE, GLYPH.t);
     ICON_SVG['cam-ghost'] = cameraSvg('#9aa0a6', '', 0.45);
     ICON_SVG['cam-x'] = cameraSvg('#9aa0a6', SLASH, 0.8);
+    ICON_SVG['mark-tripod'] = diamondSvg(CAM_GRAPHITE, GLYPH.t);
+    ICON_SVG['mark-radar'] = diamondSvg(CAM_GRAPHITE, GLYPH.r);
+    ICON_SVG['mark-post'] = discSvg(CAM_POST, GLYPH.post);
+    ICON_SVG['mark-tripod-p'] = diamondSvg(PENDING_COLOUR, GLYPH.t);
+    ICON_SVG['mark-radar-p'] = diamondSvg(PENDING_COLOUR, GLYPH.r);
+    ICON_SVG['mark-post-p'] = discSvg(PENDING_COLOUR, GLYPH.post);
     Object.keys(ICON_SVG).forEach(function (key) {
       const id = 'rm-pt-' + key;
       if (map.hasImage(id)) { return; }
@@ -469,6 +498,7 @@
     return {
       label: label, at: steps[0].at,
       trace: [].concat.apply([], steps.map(function (s) { return s.trace || []; })),
+      marks: [].concat.apply([], steps.map(function (s) { return s.marks || []; })),
       cams: [].concat.apply([], steps.map(function (s) { return s.cams || []; })),
       camera: steps.some(function (s) { return s.camera; }),
       preview: steps.map(function (s) { return s.preview; }).filter(Boolean),
@@ -511,6 +541,7 @@
     els.savebar.classList.toggle('dirty', !!n);
     renderEdits();
     renderCameras();
+    renderMarks();
     renderTraces();
     if (sideTab === 'mine') { reloadMine(); }
   }
@@ -824,7 +855,7 @@
     registerIcons();
     const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
     ['rm-locks', 'rm-areas', 'rm-lines', 'rm-handles', 'rm-cands', 'rm-picks', 'rm-cams',
-     'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg', 'rm-move', 'rm-trace', 'rm-ghost'].forEach(function (id) {
+     'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg', 'rm-move', 'rm-trace', 'rm-ghost', 'rm-live'].forEach(function (id) {
       if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); }
     });
     const font = ['Noto Sans Regular'];
@@ -891,15 +922,25 @@
       { id: 'rm-draft-dash', type: 'line', source: 'rm-draft',
         filter: ['==', ['geometry-type'], 'LineString'],
         paint: { 'line-color': PENDING_COLOUR, 'line-width': 2, 'line-dasharray': [3, 2] } },
+      // Издали — точка цвета типа; вблизи — значок, а под ним ореол состояния
+      // (жалоба, под вопросом, решение, перенос в черновике). Обычная камера
+      // ореола не имеет: ей нечего сообщать.
       { id: 'rm-cams', type: 'circle', source: 'rm-cams', minzoom: 11,
-        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 15, 6, 18, 14],
-                 'circle-color': ['get', 'colour'],
-                 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14, 1, 15, 0.01],
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 15, 9, 18, 19],
+                 'circle-color': ['step', ['zoom'], ['get', 'colour'], 15, ['get', 'halo']],
+                 'circle-opacity': ['step', ['zoom'], 1, 15, ['case', ['get', 'haloOn'], 0.45, 0.01]],
                  'circle-stroke-color': '#ffffff',
                  'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 15, 0] } },
       { id: 'rm-cams-icon', type: 'symbol', source: 'rm-cams', minzoom: 15,
         layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
                   'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 0.95] } },
+      { id: 'rm-live-icon', type: 'symbol', source: 'rm-live', minzoom: 12,
+        layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+                  'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 18, 1],
+                  'text-field': ['get', 'left'], 'text-font': font, 'text-size': 10,
+                  'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-optional': true },
+        paint: { 'icon-opacity': ['case', ['get', 'confirmed'], 1, 0.55],
+                 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.5 } },
       { id: 'rm-trace-line', type: 'line', source: 'rm-trace', filter: ['==', ['geometry-type'], 'LineString'],
         paint: { 'line-color': '#5f6670', 'line-width': 1.6, 'line-dasharray': [2, 2] } },
       { id: 'rm-trace-label', type: 'symbol', source: 'rm-trace', filter: ['==', ['geometry-type'], 'LineString'],
@@ -994,7 +1035,7 @@
     if (!map) { return; }
     const camsOn = !els.lyrCams || els.lyrCams.checked;
     const mineOn = !els.lyrMine || els.lyrMine.checked;
-    ['rm-cams', 'rm-cams-label'].forEach(function (id) {
+    ['rm-cams', 'rm-cams-icon', 'rm-cams-label', 'rm-live-icon'].forEach(function (id) {
       if (map.getLayer(id)) { map.setLayoutProperty(id, 'visibility', camsOn ? 'visible' : 'none'); }
     });
     ['rm-locks-fill', 'rm-locks-line', 'rm-areas-fill', 'rm-areas-line', 'rm-lines-case',
@@ -1098,6 +1139,7 @@
       return Promise.resolve();
     }
     const box = frameBox(0.3);
+    loadMarks(box, signal);
     const edits = get('/api/edits' + boxQuery(box), signal).then(function (data) {
       if (!data || data.aborted) { return; }
       editsInFrame = data.edits || [];
@@ -1118,6 +1160,72 @@
 
   // --- Камеры -------------------------------------------------------------
 
+  const CAMERA_KIND = { c: 'Камера', r: 'Радар', i: 'Интеллектуальная камера', t: 'Тренога (в базе)' };
+  const MARK_NAMES = { tripod: 'Тренога', radar: 'Передвижной радар', post: 'Пост ДПС' };
+  let marksInFrame = [];
+
+  // Живые метки: водителей и модераторов. Несохранённая метка из черновика —
+  // синим ромбом на своём месте.
+  function renderMarks() {
+    const out = marksInFrame.map(function (m) {
+      const h = Math.floor(m.minutes / 60), min = m.minutes % 60;
+      return { type: 'Feature',
+               properties: { id: m.id, mtype: m.type, icon: 'rm-pt-mark-' + m.type, confirmed: !!m.confirmed,
+                             left: 'ещё ' + (h ? h + ' ч ' : '') + (min ? min + ' мин' : '') },
+               geometry: { type: 'Point', coordinates: m.point } };
+    });
+    pending.forEach(function (step) {
+      [].concat(step.marks || []).forEach(function (m) {
+        out.push({ type: 'Feature',
+                   properties: { id: 0, mtype: m.type, icon: 'rm-pt-mark-' + m.type + '-p', confirmed: true,
+                                 left: 'не сохранено' },
+                   geometry: { type: 'Point', coordinates: m.point } });
+      });
+    });
+    setSource('rm-live', out);
+  }
+
+  function loadMarks(box, signal) {
+    return get('/api/marks' + boxQuery(box), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      marksInFrame = data.marks || [];
+      renderMarks();
+    });
+  }
+
+  // Поставить метку на сегодня. Тренога стоит у дороги: точка должна быть
+  // рядом с проезжей частью, иначе говорим почему — у курсора.
+  function placeMark(ll, type) {
+    snapAt(ll).then(function (snap) {
+      if (snap.error) { problem(snap.error, ll, function () { placeMark(ll, type); }); return; }
+      // Треноге не нужна одна ось: на проспекте с двумя проезжими частями
+      // сервер не выбирает между ними (ambiguous), но дорога рядом — этого и
+      // достаточно. Отказ — только когда дорог поблизости нет вовсе.
+      if (!snap.onRoad && !(snap.candidates || []).length) {
+        hint(MARK_NAMES[type] + ' ставится у дороги — щёлкните ближе к проезжей части.');
+        cursorNote('Далеко от дороги — щёлкните ближе к проезжей части', true);
+        return;
+      }
+      const at = ll;
+      stage({ label: MARK_NAMES[type] + ' на сегодня (3 ч)', at: at, preview: null,
+              marks: [{ point: at, type: type }],
+              run: function () { return post('/api/mobile/place', { lat: at[1], lon: at[0], type: type, hours: 3 }); },
+              revert: function (result) {
+                return result && result.id && !result.merged
+                  ? post('/api/mobile/act', { id: result.id, action: 'kill' }) : Promise.resolve({});
+              } });
+      cursorNote(MARK_NAMES[type] + ' поставлена — сохраните, и водители увидят её через 1–2 мин');
+    });
+  }
+
+  function markAction(id, action, text) {
+    post('/api/mobile/act', { id: id, action: action }).then(function (r) {
+      if (r && r.error) { hint(r.error); return; }
+      hint(text);
+      loadMarks(frameBox(0.3));
+    });
+  }
+
   function loadCameras() {
     return get('/api/cameras').then(function (data) {
       camerasAll = (data && data.cameras) || [];
@@ -1137,10 +1245,13 @@
     setSource('rm-cams', camerasAll.map(function (c) {
       const look = CAMERA_STATE[c[3]] || CAMERA_STATE[0];
       const to = moved[c[0]];
+      const kind = c[4] || 'c';
       return { type: 'Feature',
-               properties: { id: c[0], colour: to ? PENDING_COLOUR : look[1],
-                             icon: hidden[c[0]] ? 'rm-pt-cam-x' : (to ? 'rm-pt-cam-p' : 'rm-pt-cam-' + (c[3] || 0)),
-                             label: 'камера #' + c[0] + (to ? ' · сдвинута' : hidden[c[0]] ? ' · скрыта' : '') },
+               properties: { id: c[0], kind: kind,
+                             colour: kind === 't' ? CAM_GRAPHITE : CAM_RED,
+                             halo: to ? PENDING_COLOUR : look[1], haloOn: !!to || (c[3] || 0) > 0,
+                             icon: hidden[c[0]] ? 'rm-pt-cam-x' : 'rm-pt-cam-' + kind,
+                             label: CAMERA_KIND[kind] + ' #' + c[0] + (to ? ' · сдвинута' : hidden[c[0]] ? ' · скрыта' : '') },
                geometry: { type: 'Point', coordinates: to || [c[2], c[1]] } };
     }));
   }
@@ -1691,8 +1802,10 @@
       if (snap.error) { problem(snap.error, ll, function () { placePoint(ll, code); }); return; }
       // Шлагбаум стоит и на въезде во двор, где дороги в сети может не быть.
       if (!snap.onRoad && code !== 7) {
-        hint('Вне дороги. ' + POINTS[code] + ' ставится на проезжей части.');
-        cursorNote('Вне дороги — щёлкните по проезжей части', true);
+        const two = (snap.candidates || []).length > 1;
+        hint(two ? 'Здесь рядом две дороги — щёлкните точнее по нужной проезжей части.'
+                 : 'Вне дороги. ' + POINTS[code] + ' ставится на проезжей части.');
+        cursorNote(two ? 'Две дороги рядом — щёлкните точнее' : 'Вне дороги — щёлкните по проезжей части', true);
         return;
       }
       const step = editStep(POINTS[code], {
@@ -2556,6 +2669,7 @@
     }
     if (tool === 'box') { return; }
     if (tool === 'maxspeed') { placeLimit(ll, null); return; }
+    if (tool.indexOf('mark:') === 0) { placeMark(ll, tool.slice(5)); return; }
     if (tool === 'lock') { markArea(ll); return; }
     if (tool.indexOf('point:') === 0) { placePoint(ll, parseInt(tool.slice(6), 10)); return; }
     if (ROUTE[tool]) { placeRoute(ll); return; }
@@ -2745,9 +2859,17 @@
                 edit.kind === 'point' ? 'тяните — сдвинуть · правая кнопка — ещё' : 'щелчок — открыть · правая кнопка — ещё');
       return;
     }
+    const mark = featureAt(e.point, ['rm-live-icon'], 9);
+    if (mark && mark.properties.id) {
+      const m = marksInFrame.filter(function (x) { return x.id === mark.properties.id; })[0] || {};
+      showHover(e.point, (MARK_NAMES[m.type] || 'Метка') + ' · ' + (m.panel ? 'поставил модератор' : 'метка водителей') +
+                ' · ' + (m.confirmed ? 'подтверждена' : 'не подтверждена'),
+                mark.properties.left + ' · правая кнопка — снять или продлить');
+      return;
+    }
     const cam = featureAt(e.point, ['rm-cams'], 9);
     if (cam) {
-      showHover(e.point, 'Камера #' + cam.properties.id + ' · из базы',
+      showHover(e.point, (CAMERA_KIND[cam.properties.kind] || 'Камера') + ' #' + cam.properties.id + ' · из базы',
                 'тяните — сдвинуть · щелчок — карточка · правая кнопка — ещё');
       return;
     }
@@ -2796,15 +2918,24 @@
 
   let suppressClick = false;
 
-  function ghostAt(e) {
-    if (tool.indexOf('point:') === 0 && !moving && !drawing) {
+  function ghostIcon() {
+    if (tool.indexOf('point:') === 0) {
       const code = parseInt(tool.slice(6), 10);
-      setSource('rm-ghost', ICON_SVG[code] ? [{ type: 'Feature', properties: { icon: 'rm-pt-' + code },
-                                                geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }] : []);
+      return ICON_SVG[code] ? 'rm-pt-' + code : null;
+    }
+    if (tool.indexOf('mark:') === 0) { return 'rm-pt-mark-' + tool.slice(5) + '-p'; }
+    return null;
+  }
+
+  function ghostAt(e) {
+    const icon = !moving && !drawing ? ghostIcon() : null;
+    if (icon) {
+      setSource('rm-ghost', [{ type: 'Feature', properties: { icon: icon },
+                               geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }]);
     } else if (ghostShown && !moving) {
       setSource('rm-ghost', []);
     }
-    ghostShown = tool.indexOf('point:') === 0;
+    ghostShown = !!icon;
   }
   let ghostShown = false;
 
@@ -2848,6 +2979,11 @@
     return [{ head: 'Поставить сюда' }].concat(SWAPPABLE.map(function (code) {
       return { text: POINTS[code], cls: 'sub', run: function () { placePoint(ll, code); } };
     })).concat([
+      { head: 'Метка на сегодня (3 ч)' },
+      { text: 'Тренога', cls: 'sub', run: function () { placeMark(ll, 'tripod'); } },
+      { text: 'Передвижной радар', cls: 'sub', run: function () { placeMark(ll, 'radar'); } },
+      { text: 'Пост ДПС', cls: 'sub', run: function () { placeMark(ll, 'post'); } },
+      { head: 'Ещё' },
       { text: 'Ограничение скорости', cls: 'sub', run: function () { placeLimit(ll, null); } },
       { text: 'Полосы и стрелки', cls: 'sub', run: function () { place(ll, null); } },
     ]);
@@ -2881,11 +3017,20 @@
               [acts, swaps, where]);
       return;
     }
+    const mark = featureAt(e.point, ['rm-live-icon'], 9);
+    if (mark && mark.properties.id) {
+      const mid = mark.properties.id;
+      ctxMenu(e.point, (MARK_NAMES[mark.properties.mtype] || 'Метка') + ' · ' + mark.properties.left, [[
+        { text: 'Подтвердить и продлить на 3 ч', run: function () { markAction(mid, 'extend', 'Продлена на 3 ч.'); } },
+        { text: 'Снять с карты', cls: 'danger', run: function () { markAction(mid, 'kill', 'Метка снята — у водителей пропадёт за 1–2 мин.'); } },
+      ], where]);
+      return;
+    }
     const cam = featureAt(e.point, ['rm-cams'], 9);
     if (cam) {
       const id = cam.properties.id;
       const at = cam.geometry.coordinates;
-      ctxMenu(e.point, 'Камера #' + id, [[
+      ctxMenu(e.point, (CAMERA_KIND[cam.properties.kind] || 'Камера') + ' #' + id, [[
         { text: 'Открыть карточку', run: function () { showCamera(id); } },
         { text: 'Сдвинуть', key: 'или тяните', run: function () {
           get('/api/camera/' + id).then(function (data) { if (data && data.id) { beginMove(cameraMove(data), false); } });
@@ -3112,6 +3257,9 @@
     u_turn: 'Щелчок по дороге — разворот.',
     lock: 'Щелчок — разметить область: автоматика здесь перестанет двигать.',
     maxspeed: 'Щелчок по дороге — ограничение скорости на этом участке.',
+    'mark:tripod': 'Щелчок у дороги — тренога на сегодня: водители увидят её подтверждённой через 1–2 мин после сохранения, живёт 3 ч.',
+    'mark:radar': 'Щелчок у дороги — передвижной радар на сегодня, 3 ч.',
+    'mark:post': 'Щелчок у дороги — пост ДПС на сегодня, 3 ч.',
     turn_ban: 'Щелчок в центр перекрёстка — откуда и куда нельзя.',
     no_entry: 'Щелчок по улице у знака «въезд запрещён».',
     oneway: 'Щелчок по кварталу одностороннего движения.',
@@ -3160,7 +3308,7 @@
     setTool('select');
   }
 
-  const KEYS = { v: 'select', м: 'select', a: 'point:1', ф: 'point:1', s: 'point:5', ы: 'point:5',
+  const KEYS = { v: 'select', м: 'select', t: 'mark:tripod', е: 'mark:tripod', a: 'point:1', ф: 'point:1', s: 'point:5', ы: 'point:5',
                  d: 'point:3', в: 'point:3', g: 'point:2', п: 'point:2', f: 'point:4', а: 'point:4',
                  b: 'point:7', и: 'point:7', q: 'road:3', й: 'road:3', w: 'road:4', ц: 'road:4',
                  e: 'road:6', у: 'road:6', r: 'road:7', к: 'road:7', h: 'area:6', р: 'area:6',
@@ -3358,7 +3506,7 @@
     map.on('movestart', function () { if (!moving) { hideContext(); } });
     map.on('dblclick', function (e) { if (drawing) { e.preventDefault(); finishDrawing(); } });
     map.on('moveend', function () { writeHash(); scheduleLoad(); });
-    ['rm-handles', 'rm-icons', 'rm-lines-body', 'rm-areas-fill', 'rm-cands-fill', 'rm-picks-line', 'rm-cams']
+    ['rm-handles', 'rm-icons', 'rm-lines-body', 'rm-areas-fill', 'rm-cands-fill', 'rm-picks-line', 'rm-cams', 'rm-live-icon']
       .concat(Object.keys(BASE_POINT_LAYERS)).forEach(function (id) {
         const grab = id === 'rm-handles' || id === 'rm-cams' || BASE_POINT_LAYERS[id];
         map.on('mouseenter', id, function () {

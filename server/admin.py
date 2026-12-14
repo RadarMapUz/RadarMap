@@ -269,7 +269,7 @@ ACTION_LABELS = {
     "hide": "камера скрыта", "move": "камера перенесена", "restore": "камера возвращена",
     "reject": "жалоба отклонена", "resolve": "жалоба разобрана", "snooze": "отложено на 30 дней",
     "undo": "перенос отменён", "publish": "публикация решений",
-    "release_request": "запрошена сборка карты", "release_approve": "выпуск разрешён",
+    "release_request": "запрошена сборка карты", "mobile_place": "метка поставлена из конструктора", "release_approve": "выпуск разрешён",
     "release_cancel": "выпуск отменён",
     "mobile_kill": "метка снята", "mobile_extend": "метка продлена",
     "mobile_block": "источник заблокирован", "mobile_unblock": "источник разблокирован",
@@ -1164,8 +1164,16 @@ def pending_overrides(conn):
         "SELECT camera_id, op, lat, lon FROM overrides")}
 
 
+CAMERA_TYPE_CODES = {"Стационар радар": "r", "Statsionar radar": "r", "Стационар камера": "c",
+                     "Интеллектуал + радар": "i", "Intellektual + radar": "i", "Тренога": "t",
+                     "Передвижной радар": "t"}
+
+
 def cameras_payload(conn):
-    """Компактная выдача для карты: [id, lat, lon, состояние].
+    """Компактная выдача для карты: [id, lat, lon, состояние, тип].
+
+    Тип — буква (r радар, c камера, i интеллектуальная, t тренога): по ней
+    конструктор рисует значок, как в приложении.
 
     Массивами, а не объектами: 3467 камер с именами полей — это лишние 200 КБ
     на каждом открытии панели, и через ssh-туннель это заметно.
@@ -1178,8 +1186,79 @@ def cameras_payload(conn):
         lat = row["lat"] if row and row["op"] == "move" and row["lat"] else camera["lat"]
         lon = row["lon"] if row and row["op"] == "move" and row["lon"] else camera["lon"]
         items.append([camera_id, round(lat, 6), round(lon, 6),
-                      camera_state(camera_id, camera, reported, overrides)])
+                      camera_state(camera_id, camera, reported, overrides),
+                      CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")])
     return items
+
+
+# --- Метка на сегодня из конструктора ---------------------------------------
+#
+# Треногу переставляют каждый день, поэтому модератор ставит не камеру в базу,
+# а живую метку — ту же, что водитель ставит кнопкой «Радар!». Метка
+# модератора сразу подтверждена: к ней пишется голос модератора, и телефоны
+# рисуют её как проверенную, а не полупрозрачным «?». Живые метки — данные
+# сервера, не базы: подпись им не нужна, снять можно в ту же секунду.
+MARK_TYPES = {"tripod": "Тренога", "radar": "Передвижной радар", "post": "Пост ДПС"}
+MARK_HOURS = (1, 8)
+MARK_MERGE_METERS = 150
+
+
+def live_marks(conn, south, west, north, east, now=None):
+    """Живые метки водителей и модераторов в рамке — для карты конструктора."""
+    now = now or time.time()
+    rows = conn.execute(
+        "SELECT r.id, r.lat, r.lon, r.type, r.expires, r.device, "
+        "EXISTS(SELECT 1 FROM votes v WHERE v.report_id = r.id AND v.value = 1 AND v.device != r.device "
+        "AND v.ip != '' AND v.ip != r.ip) AS confirmed "
+        "FROM reports r WHERE r.active = 1 AND r.expires > ? AND r.type IN ('tripod', 'radar', 'post') "
+        "AND r.lat BETWEEN ? AND ? AND r.lon BETWEEN ? AND ?",
+        (now, south, north, west, east)).fetchall()
+    return [{"id": row["id"], "point": [row["lon"], row["lat"]], "type": row["type"],
+             "confirmed": bool(row["confirmed"]), "panel": (row["device"] or "").startswith("panel:"),
+             "minutes": max(0, int((row["expires"] - now) // 60))} for row in rows]
+
+
+def place_mark(conn, who, lat, lon, rtype, hours=3, now=None):
+    """Поставить метку модератора. Рядом уже есть такая же живая — подтвердить
+    и продлить её, а не плодить вторую: два значка на одной треноге водитель
+    прочтёт как две треноги."""
+    now = now or time.time()
+    if rtype not in MARK_TYPES:
+        raise ValueError("неизвестный тип метки")
+    if not (37.0 <= lat <= 45.7 and 55.9 <= lon <= 73.2):
+        raise ValueError("точка вне Узбекистана")
+    hours = max(MARK_HOURS[0], min(MARK_HOURS[1], int(hours or 3)))
+    expires = now + hours * 3600
+    pad = MARK_MERGE_METERS / 111320.0
+    near = conn.execute(
+        "SELECT id, lat, lon, expires FROM reports WHERE active = 1 AND expires > ? AND type = ? "
+        "AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        (now, rtype, lat - pad, lat + pad, lon - pad * 1.4, lon + pad * 1.4)).fetchall()
+    near = [row for row in near if map_edits.meters_between((row["lon"], row["lat"]), (lon, lat)) <= MARK_MERGE_METERS]
+    device = "panel:" + (who or "owner")
+    if near:
+        report_id = near[0]["id"]
+        conn.execute("UPDATE reports SET expires = MAX(expires, ?), last_confirmed = ? WHERE id = ?",
+                     (expires, now, report_id))
+        merged = True
+    else:
+        cur = conn.execute(
+            "INSERT INTO reports(lat, lon, created, expires, device, type, ip, cls, active, closed, "
+            "course, observed, last_confirmed) VALUES(?,?,?,?,?,?,?,?,1,'',-1,0,?)",
+            (lat, lon, now, expires, device, rtype, device, "", now))
+        report_id = cur.lastrowid
+        merged = False
+    # Голос модератора — это и есть подтверждение: другое «устройство» и
+    # другой «адрес», чем у самой метки, поэтому сервер приложения засчитывает
+    # его как независимый.
+    conn.execute("INSERT OR REPLACE INTO votes(report_id, device, value, ts, ip, kind) "
+                 "VALUES(?, ?, 1, ?, ?, 'moderator')",
+                 (report_id, "moderator:" + (who or "owner"), now, "moderator:" + (who or "owner")))
+    log_action(conn, None, "mobile_place",
+               f"{MARK_TYPES[rtype]} {lat:.5f},{lon:.5f} на {hours} ч" + (" (подтвердил чужую)" if merged else ""),
+               who=who)
+    conn.commit()
+    return {"id": report_id, "merged": merged, "hours": hours}
 
 
 def camera_details(conn, camera_id):
@@ -1564,6 +1643,11 @@ fill="#3a4250"/><rect x="11" y="9" width="32" height="5" rx="2.5" fill="#fff" st
 stroke-width="1.2"/><path d="M17 9v5M25 9v5M33 9v5" stroke="#c62828" stroke-width="3"/></svg>"""
 
 
+TRIPOD_ICON = """<svg viewBox="0 0 48 28"><rect x="16" y="6" width="16" height="16" rx="3"
+transform="rotate(45 24 14)" fill="#3D4652" stroke="#fff" stroke-width="1.6"/>
+<path d="M24 9.5v4M24 13.5l-3.6 5.5M24 13.5l3.6 5.5M24 13.5v5.5" stroke="#fff" stroke-width="1.6"
+stroke-linecap="round"/><rect x="21.6" y="7.6" width="4.8" height="3" rx=".8" fill="#fff"/></svg>"""
+
 SELECT_ICON = """<svg viewBox="0 0 48 28"><path d="M20 5l11 16h-6l-2 5z"
 fill="#cfd6e3" stroke="#0b0e13" stroke-width="1.2"
 stroke-linejoin="round"/></svg>"""
@@ -1643,6 +1727,8 @@ def render_editor_ml(drafts):
         ri("point:4", POINT_ICONS[4], "Разворот", "F", "Щелчок — место, где можно развернуться."),
         ri("point:7", GATE_ICON, "Шлагбаум", "B", "Щелчок по въезду — шлагбаум: навигатор не поведёт сквозь него."),
         ri("maxspeed", LIMIT_ICON, "Знак скорости", "L", "Щелчок по дороге — показать и поменять ограничение скорости."),
+        ri("mark:tripod", TRIPOD_ICON, "Тренога на сегодня", "T",
+           "Щелчок у дороги — тренога на 3 часа: водители увидят её подтверждённой через 1–2 минуты после сохранения."),
         rh("Полосы"),
         ri("lanes", PROP_ICONS["lanes"], "Число полос", "1", "Щелчок по дороге — сколько полос в одну сторону."),
         ri("turn_lanes", PROP_ICONS["turn_lanes"], "Стрелки полос", "2",
@@ -2964,6 +3050,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
                 return self._json({"cameras": cameras_payload(conn)})
+            if path == "/api/marks":
+                q = parse_qs(urlparse(self.path).query)
+                try:
+                    box = [float(q[k][0]) for k in ("south", "west", "north", "east")]
+                except (KeyError, ValueError):
+                    return self._json({"error": "нужна рамка"}, 400)
+                return self._json({"marks": live_marks(conn, *box)})
             if path.startswith("/api/camera/") and path.endswith("/snap"):
                 try:
                     camera_id = int(path.split("/")[3])
@@ -3112,6 +3205,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "неизвестное действие"}, 400)
                 self.candidate_action(conn, lambda name: values.get(name, ""))
                 return self._json({"ok": True})
+            if path == "/api/mobile/place":
+                body = self._json_body(raw)
+                try:
+                    result = place_mark(conn, self.who(), float(body.get("lat")), float(body.get("lon")),
+                                        str(body.get("type") or "tripod"), body.get("hours") or 3)
+                except (TypeError, ValueError) as error:
+                    return self._json({"error": str(error)}, 400)
+                return self._json(result)
             if path == "/api/mobile/act":
                 body = self._json_body(raw)
                 values = {"id": str(body.get("id") or "0"), "action": str(body.get("action") or "")}

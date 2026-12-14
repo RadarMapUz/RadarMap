@@ -2100,7 +2100,14 @@ def preview_jobs():
     """Менеджер сборок предпросмотра — один на процесс панели."""
     if _PREVIEW["jobs"] is None:
         import preview_build
-        _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR)
+        import shutil
+        # Под systemd панель ограничена 256 МБ, а сборка куска берёт до 250:
+        # сборку уводим в свой scope со своим потолком, чтобы она не уронила
+        # панель. Вне systemd (разработка на маке) запускаем как есть.
+        wrap = None
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):
+            wrap = ["systemd-run", "--scope", "--quiet", "--collect", "-p", "MemoryMax=800M"]
+        _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR, wrap=wrap)
     return _PREVIEW["jobs"]
 
 

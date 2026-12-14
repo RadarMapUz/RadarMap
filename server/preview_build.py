@@ -233,9 +233,14 @@ def cut_inputs(work_dir, out_dir, box_with_margin, wide_box=None):
     return result
 
 
-def build_command(build_roads_py, cut_dir, edits_path, out_dir, python=None):
-    """Аргументы сборки куска: флаги крона, но только вырезанные входы."""
-    command = ["nice", "-n", "15", python or sys.executable, build_roads_py]
+def build_command(build_roads_py, cut_dir, edits_path, out_dir, python=None, wrap=None):
+    """Аргументы сборки куска: флаги крона, но только вырезанные входы.
+
+    wrap — приставка запуска. На сервере панель живёт в юните с потолком
+    памяти 256 МБ, а сборка куска берёт до 250 МБ: запущенная прямо из
+    панели, она уронила бы панель вместе с собой. Поэтому там сборка уходит
+    в собственный scope systemd со своим потолком (см. admin.preview_jobs)."""
+    command = list(wrap or []) + ["nice", "-n", "15", python or sys.executable, build_roads_py]
     for name in INPUTS:
         path = os.path.join(cut_dir, name + ".geojsonl")
         if name == "roads" or os.path.isfile(path):
@@ -303,8 +308,9 @@ class PreviewJobs:
 
     def __init__(self, root, clock=time.time, runner=run_command,
                  timeout=BUILD_TIMEOUT, margin_meters=MARGIN_METERS,
-                 wide_margin_meters=WIDE_MARGIN_METERS, python=None):
+                 wide_margin_meters=WIDE_MARGIN_METERS, python=None, wrap=None):
         self.root = root
+        self._wrap = wrap
         self._clock = clock
         self._runner = runner
         self._timeout = timeout
@@ -381,7 +387,7 @@ class PreviewJobs:
                 return
             self._set(token, state="building")
             command = build_command(build_roads_py, cut_dir, edits_file, out_dir,
-                                    python=self._python)
+                                    python=self._python, wrap=self._wrap)
             code, stdout, stderr = self._runner(command, job_dir, self._timeout)
             with open(os.path.join(job_dir, "build.log"), "w", encoding="utf-8") as log:
                 log.write(stdout or "")

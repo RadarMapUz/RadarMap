@@ -233,8 +233,8 @@ final class SearchPatchTests: XCTestCase {
 
     func testAddIsIdempotentByRef() throws {
         let p = try patch("""
-        {"venues":[{"op":"add","ref":"1:4000000:6000000","kind":1,"name":"А","lat":41.3,"lon":69.2},
-                   {"op":"add","ref":"1:4000000:6000000","kind":1,"name":"А","lat":41.3,"lon":69.2}]}
+        {"venues":[{"op":"add","ref":"1:4130000:6920000","kind":1,"name":"А","lat":41.3,"lon":69.2},
+                   {"op":"add","ref":"1:4130000:6920000","kind":1,"name":"А","lat":41.3,"lon":69.2}]}
         """)
         XCTAssertEqual(venues().patched(p.venues).venues.count, 3, "второй add с тем же отпечатком не дублирует")
     }

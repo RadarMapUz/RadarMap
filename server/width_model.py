@@ -50,6 +50,15 @@ MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "width_mod
 # Нижняя и верхняя границы ширины, которые вообще имеет смысл возвращать.
 MIN_WIDTH_METERS = 2.5
 MAX_WIDTH_METERS = 45.0
+# Тротуар и отступ до дома с каждой стороны: полотно не шире 2 × просвет − 2 × 1,5 м.
+SIDEWALK_METERS = 3.0
+# Потолок ширины по классу, где правило систематически шире жизни. Двусторонняя
+# жилая улица считается двумя полосами по 3,5 м = 7 м, а у 109 размеченных
+# (38 районов) медиана тега width — 4 м, 75-й процентиль — 5,75 (даже при
+# теге lanes=2 — 4 м: у домов полоса занята парковкой). 5,5 м — потолок, не
+# норма: узкую улицу он не расширяет. Откалибровано на малой выборке, смотри
+# train_width_model.py: пересчитать, когда размеченных станет больше.
+CLASS_CAP_METERS = {6: 5.5}
 
 
 def rule_width(code, lanes):
@@ -251,25 +260,39 @@ def predict(model, row):
     return total
 
 
-def width_for(row, model=None):
-    """(ширина, м; уверенность 0…1) куска по строке признаков.
-
-    Без модели — правило с уверенностью 0: вызывающий видит, что это не новое
-    знание. С моделью уверенность тем выше, чем меньше ошибка модели на
-    проверке в этом классе дорог (report.error_by_code в файле) относительно
-    самой ширины. Ширина не шире просвета между домами минус полтора метра
-    тротуара с каждой стороны и не у́же MIN_WIDTH_METERS.
-    """
-    model = model or load_model()
-    code = int(row[0])
-    ruled = row[FEATURES.index("rule_width")]
-    if model is None:
-        return ruled, 0.0
-    value = predict(model, row)
+def clamp_by_gap(value, row, sidewalk=SIDEWALK_METERS):
+    """Не шире просвета между домами минус тротуары; просвета нет (>REACH) — как есть."""
     gap = row[FEATURES.index("clear_min")]
     if gap < CLEARANCE_REACH_METERS:
-        value = min(value, 2.0 * gap - model.get("sidewalk_meters", 3.0))
-    value = max(MIN_WIDTH_METERS, min(MAX_WIDTH_METERS, value))
+        return max(MIN_WIDTH_METERS, min(value, 2.0 * gap - sidewalk))
+    return value
+
+
+def calibrated(row):
+    """Правило с двумя поправками: потолок класса и просвет между домами. Без весов."""
+    value = min(row[FEATURES.index("rule_width")], CLASS_CAP_METERS.get(int(row[0]), MAX_WIDTH_METERS))
+    return clamp_by_gap(value, row)
+
+
+def width_for(row, model=None):
+    """(ширина, м; уверенность 0…1) куска по строке признаков (features()).
+
+    Без модели — правило с поправками (calibrated). Уверенность 0 — ответ
+    совпал с правилом, ничего нового; 0,5 — поправка сработала (потолок класса
+    или просвет между домами): это геометрическое ограничение, проверенное на
+    размеченных дорогах без роста ошибки, но не оценка модели.
+
+    С моделью (файл весов есть, только если она обогнала правило — иначе
+    load_model() вернёт None) — её ответ, подрезанный просветом, и только для
+    классов из model["proven_codes"]; уверенность 1 − ошибка_класса / ширина.
+    """
+    ruled = row[FEATURES.index("rule_width")]
+    code = int(row[0])
+    if model is None or code not in model.get("proven_codes", ()):
+        value = calibrated(row)
+        return round(value, 2), (0.5 if value < ruled - 0.01 else 0.0)
+    value = max(MIN_WIDTH_METERS, min(MAX_WIDTH_METERS,
+                                      clamp_by_gap(predict(model, row), row, model.get("sidewalk_meters", SIDEWALK_METERS))))
     error = (model.get("error_by_code") or {}).get(str(code))
     confidence = 0.0 if error is None else max(0.0, min(1.0, 1.0 - error / max(value, 1.0)))
     return round(value, 2), round(confidence, 2)

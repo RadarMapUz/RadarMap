@@ -17,9 +17,11 @@
   const ACT_URL = { cameras: '/api/camera/act', candidates: '/api/candidate/act', mobile: '/api/mobile/act' };
   const DONE = { hide: 'Скрыта — ждёт публикации', restore: 'Возвращена как в базе', reject: 'Жалобы отклонены',
                  resolve: 'Разобрано', snooze: 'Отложено на 30 дней', kill: 'Метка снята',
-                 extend: 'Метка продлена', block: 'Источник заблокирован', unblock: 'Источник разблокирован' };
+                 extend: 'Метка продлена', block: 'Источник заблокирован', unblock: 'Источник разблокирован',
+                 snap: 'Посажена на дорогу — ждёт публикации' };
   let map = null;
   let selected = null;
+  const moves = {};   // id камеры → подсказка «куда посадить»
 
   function absolute(url) {
     return typeof url === 'string' && url.charAt(0) === '/' ? window.location.origin + url : url;
@@ -63,12 +65,14 @@
 
   function addLayers() {
     const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
-    ['q-items', 'q-sel', 'q-points'].forEach(function (id) {
+    ['q-items', 'q-sel', 'q-points', 'q-moves'].forEach(function (id) {
       if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); }
     });
     map.addLayer({ id: 'q-points', type: 'circle', source: 'q-points',
                    paint: { 'circle-radius': 4, 'circle-color': '#5b616b', 'circle-opacity': 0.7,
                             'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } });
+    map.addLayer({ id: 'q-moves', type: 'line', source: 'q-moves',
+                   paint: { 'line-color': '#0b62d0', 'line-width': 2, 'line-dasharray': [2, 1.5] } });
     map.addLayer({ id: 'q-sel', type: 'circle', source: 'q-sel',
                    paint: { 'circle-radius': 15, 'circle-color': '#0b62d0', 'circle-opacity': 0.18,
                             'circle-stroke-color': '#0b62d0', 'circle-stroke-width': 2 } });
@@ -77,7 +81,73 @@
                             'circle-color': ['get', 'colour'],
                             'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
     setData('q-items', features());
+    renderMoves();
     if (selected) { select(selected, false); }
+  }
+
+  function renderMoves() {
+    setData('q-moves', Object.keys(moves).filter(function (id) { return !moves[id].done; }).map(function (id) {
+      return { type: 'Feature', properties: {},
+               geometry: { type: 'LineString', coordinates: [moves[id].from, moves[id].point] } };
+    }));
+  }
+
+  // «Под вопросом»: для каждой камеры сервер подбирает место на оси улицы с
+  // тем же именем. Подбираем по очереди, а не пачкой: сотня запросов разом
+  // упёрлась бы в ограничение частоты.
+  function loadSuggestions() {
+    const notes = Array.prototype.slice.call(document.querySelectorAll('.snapnote'));
+    let named = 0;
+    const allButton = document.getElementById('snapall');
+    function next(index) {
+      if (index >= notes.length) {
+        if (allButton) {
+          allButton.disabled = !named;
+          allButton.textContent = named ? 'Посадить все совпадения по имени · ' + named
+                                        : 'Совпадений по имени нет';
+        }
+        return;
+      }
+      const note = notes[index];
+      const holder = note.closest('.card[data-id]');
+      const id = holder.getAttribute('data-id');
+      fetch(BASE + '/api/camera/' + id + '/snap', { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (found) {
+          if (!found || found.error) {
+            note.textContent = 'Дороги рядом не нашлось — поставьте руками в конструкторе.';
+            return;
+          }
+          moves[id] = found;
+          if (found.byName) { named += 1; }
+          note.textContent = (found.name ? 'На ось «' + found.name + '»' : 'На ближайшую проезжую часть') +
+            ' · ' + found.meters + ' м' + (found.byName ? ' · совпало по имени' : ' · имя не совпало, проверьте');
+          const acts = holder.querySelector('.acts');
+          const go = document.createElement('button');
+          go.className = found.byName ? 'primary' : '';
+          go.setAttribute('data-act', 'snap');
+          go.textContent = found.meters < 3 ? 'Пересчитать профиль' : 'Посадить';
+          go.title = found.meters < 3 ? 'Камера уже на оси: перенос на месте отдаст её на пересъёмку профиля дороги'
+                                      : 'Перенести на ось улицы';
+          acts.insertBefore(go, acts.firstChild);
+          renderMoves();
+        }, function () { note.textContent = 'Подсказка не загрузилась.'; })
+        .then(function () { next(index + 1); });
+    }
+    next(0);
+    if (allButton) {
+      allButton.addEventListener('click', function () {
+        const ids = Object.keys(moves).filter(function (id) { return moves[id].byName && !moves[id].done; });
+        if (!ids.length || !window.confirm('Посадить на свои улицы камер: ' + ids.length + '?')) { return; }
+        allButton.disabled = true;
+        (function go(i) {
+          if (i >= ids.length) { allButton.textContent = 'Готово'; return; }
+          const button = document.querySelector('.card[data-id="' + ids[i] + '"] button[data-act="snap"]');
+          if (button) { button.click(); }
+          setTimeout(function () { go(i + 1); }, 250);
+        })(0);
+      });
+    }
   }
 
   function bounds() {
@@ -123,6 +193,8 @@
         '<div class="empty">Карта не загрузилась: ' + String(error.message || error) + '</div>';
     });
 
+  if (document.querySelector('.snapnote')) { loadSuggestions(); }
+
   // Щелчок по карточке — показать на карте; по кнопке — решение.
   document.getElementById('qlist').addEventListener('click', function (e) {
     const target = e.target.closest('button[data-act]');
@@ -138,9 +210,10 @@
     const action = target.getAttribute('data-act');
     const id = holder.getAttribute('data-id');
     target.disabled = true;
-    fetch(BASE + (ACT_URL[kind] || ACT_URL.cameras), {
+    const move = action === 'snap' ? moves[id] : null;
+    fetch(BASE + (move ? '/api/move' : (ACT_URL[kind] || ACT_URL.cameras)), {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: id, action: action }),
+      body: JSON.stringify(move ? { id: id, lat: move.point[1], lon: move.point[0] } : { id: id, action: action }),
     }).then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
       .then(function (answer) {
         if (!answer.ok || answer.body.error) {
@@ -150,9 +223,11 @@
         }
         const it = itemOf(id);
         if (it) { it.gone = true; }
+        if (move) { move.done = true; renderMoves(); }
         setData('q-items', features());
         const acts = holder.querySelector('.acts');
-        if (acts) { acts.innerHTML = '<span class="tag ok">' + (DONE[action] || 'Готово') + '</span>'; }
+        const text = answer.body.approval ? 'Ждёт подтверждения второго модератора' : (DONE[action] || 'Готово');
+        if (acts) { acts.innerHTML = '<span class="tag ' + (answer.body.approval ? 'warn' : 'ok') + '">' + text + '</span>'; }
         holder.classList.add('done');
         holder.style.opacity = '0.55';
       }, function () {

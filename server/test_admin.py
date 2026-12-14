@@ -1409,6 +1409,57 @@ class EditorApiTests(AdminTest):
         finally:
             conn.close()
 
+    def test_two_hands_for_hiding_a_camera(self):
+        """Два человека в панели — скрыть камеру предлагает один, подтверждает
+        другой; свою заявку автор подтвердить не может."""
+        admin_auth.write_account("второй", "пароль-второго-1", self.conf.name)
+        try:
+            code, body = _post_json(self.port, "/api/camera/act", {"id": 7, "action": "hide"})
+            self.assertEqual(code, 200)
+            self.assertTrue(json.loads(body)["approval"])
+            conn = admin.db()
+            try:
+                self.assertIsNone(conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone())
+                approval = conn.execute("SELECT * FROM approvals WHERE decision IS NULL").fetchone()
+            finally:
+                conn.close()
+            self.assertEqual(approval["kind"], "camera_hide")
+            # Автор — владелец; его подтверждение не считается.
+            _post(self.port, "/approvals/act", {"id": approval["id"], "decision": "approve"})
+            conn = admin.db()
+            try:
+                self.assertIsNone(conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone())
+            finally:
+                conn.close()
+            body = _get(self.port, "/approvals")[1]
+            self.assertIn("Подтвердить может только другой модератор", body)
+            self.assertIn("Скрыть камеру #7", body)
+        finally:
+            admin_auth.drop_account("второй", self.conf.name)
+            conn = admin.db()
+            try:
+                conn.execute("DELETE FROM approvals")
+                conn.execute("DELETE FROM overrides")
+                conn.commit()
+            finally:
+                conn.close()
+
+    def test_single_moderator_hides_at_once(self):
+        code, body = _post_json(self.port, "/api/camera/act", {"id": 7, "action": "hide"})
+        self.assertFalse(json.loads(body)["approval"])
+        conn = admin.db()
+        try:
+            self.assertEqual(conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone()["op"], "hide")
+            conn.execute("DELETE FROM overrides")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_snap_suggestion_needs_a_camera(self):
+        self.assertEqual(_get(self.port, "/api/camera/999999/snap")[0], 404)
+        self.assertEqual(admin.address_words("Shaxrisabz Ko‘chalari kesishmasi"),
+                         admin.address_words("Shahrisabz ko'chasi"))
+
     def test_publish_page_shows_what_waits(self):
         _post_json(self.port, "/api/edit", {"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
                                             "props": {"point": 7}, "status": 1})

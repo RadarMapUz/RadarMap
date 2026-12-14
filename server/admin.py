@@ -160,6 +160,18 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         at REAL NOT NULL, camera_id INTEGER,
         action TEXT NOT NULL, detail TEXT DEFAULT '')""")
+    # Правило двух рук (14.12): опасное — скрыть камеру, убрать дорогу — один
+    # модератор предлагает, другой подтверждает. Скрытая по ошибке камера —
+    # это тишина там, где стоит радар.
+    conn.execute("""CREATE TABLE IF NOT EXISTS approvals(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,                -- camera_hide | edit_accept
+        target TEXT NOT NULL,
+        note TEXT DEFAULT '',
+        author TEXT DEFAULT '',
+        created REAL NOT NULL,
+        decision TEXT,                     -- NULL = ждёт; approve | reject
+        decided_by TEXT, decided_at REAL)""")
     # Решения по кандидатам «не в базе» (build_camera_candidates.py). Ключ —
     # id кандидата из файла («osm:123», «egov-buxoro:…»): файл пересобирается,
     # а отклонённое в нём не должно всплывать заново. Ничего не публикует —
@@ -263,6 +275,8 @@ ACTION_LABELS = {
     "edit-create": "правка карты создана", "edit-save": "правка карты сохранена",
     "edit-withdraw": "правка карты снята",
     "junction-ok": "перекрёсток проверен",
+    "approval_request": "заявка на подтверждение", "approval_approve": "подтверждено вторым",
+    "approval_reject": "заявка отклонена",
     "turn_undo": "ответ по повороту отменён", "junction_undo": "ответ по перекрёстку отменён",
     "feedback": "обращение",
 }
@@ -505,7 +519,7 @@ form.inline button { margin:0; padding:6px 12px; }
 # работы с камерами; «Здоровье» влито в «Пульт»; пустые «Повороты» — в
 # «Перекрёстки»; «Люди» и «Пробки» — не модерация, а аналитика.
 SECTIONS = (
-    ("Входящие", (("/", "Входящие"),)),
+    ("Входящие", (("/", "Входящие"), ("/approvals", "На подтверждение"))),
     ("Камеры", (("/cameras", "Камеры"), ("/candidates", "Кандидаты"),
                 ("/mobile", "Метки водителей"))),
     ("Карта", (("/editor", "Конструктор"), ("/junctions", "Перекрёстки"),
@@ -554,6 +568,8 @@ def pending_counts(conn):
             "/cameras": conn.execute(
                 "SELECT COUNT(DISTINCT camera_id) FROM camera_reports "
                 "WHERE resolved = 0").fetchone()[0],
+            "/approvals": conn.execute(
+                "SELECT COUNT(*) FROM approvals WHERE decision IS NULL").fetchone()[0],
             "/feedback": conn.execute(
                 "SELECT COUNT(*) FROM feedback "
                 "WHERE COALESCE(status,'new') = 'new'").fetchone()[0],
@@ -840,7 +856,8 @@ def camera_state(camera_id, camera, reported, overrides):
     if reported.get(camera_id):
         return STATE_COMPLAINT
     road_class = camera.get("cls") or ""
-    if (road_class and road_class not in VEHICLE_ROAD_CLASSES) or not camera.get("road"):
+    if (road_class and road_class not in VEHICLE_ROAD_CLASSES
+            and not road_class.endswith("_link")) or not camera.get("road"):
         return STATE_SUSPECT
     return STATE_PLAIN
 
@@ -1257,6 +1274,8 @@ stroke-width="3" stroke-linecap="round"/></svg>""",
 }
 
 
+BOX_ICON = """<svg viewBox="0 0 48 28"><rect x="10" y="4" width="28" height="20" rx="2" fill="#e6effb"
+stroke="#0b62d0" stroke-width="1.6" stroke-dasharray="4 3"/></svg>"""
 GATE_ICON = """<svg viewBox="0 0 48 28"><rect x="7" y="6" width="5" height="18" rx="1.5"
 fill="#3a4250"/><rect x="11" y="9" width="32" height="5" rx="2.5" fill="#fff" stroke="#c62828"
 stroke-width="1.2"/><path d="M17 9v5M25 9v5M33 9v5" stroke="#c62828" stroke-width="3"/></svg>"""
@@ -1324,6 +1343,7 @@ def render_editor_ml(drafts):
 
     rail = "".join([
         ri("select", SELECT_ICON, "Выбрать, двигать, скрыть", "V"),
+        ri("box", BOX_ICON, "Выделить рамкой (или Shift + потянуть)", "X"),
         '<div class="sep"></div>',
         ri("point:1", POINT_ICONS[1], "Светофор", "A"),
         ri("point:5", POINT_ICONS[5], "Пешеходный переход", "S"),
@@ -1449,6 +1469,11 @@ body{{overflow:hidden;padding:0}}
   font-size:13px;box-shadow:var(--shadow)}}
 .toast.on{{display:flex}}
 .toast button{{margin:0;min-height:30px;background:transparent;color:#fff;border-color:#ffffff55}}
+.boxsel{{position:absolute;z-index:3;border:2px dashed var(--accent);background:rgba(11,98,208,.08);
+  pointer-events:none}}
+.selrow{{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--stroke)}}
+.selrow span{{flex:1}}
+.selrow button{{margin:0;min-height:30px;padding:5px 10px}}
 .handle{{width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:#ffb020;
   box-shadow:0 0 0 1px #0006;cursor:grab}}
 .handle.node{{background:#9b7bff}}
@@ -1991,6 +2016,142 @@ def complaint_card(item, override, lat, lon):
     return camera_card(camera_id, " ".join(tags), extra, actions)
 
 
+# Слова адреса, которые ничего не говорят об улице: тип улицы, район, «возле».
+ADDRESS_NOISE = {"ko'chasi", "kochasi", "ko'cha", "shoh", "ko'chalari", "kochalari", "ulitsa", "ulica",
+                 "prospekti", "prospekt", "shossesi", "yo'li", "yoli", "tumani", "shahri", "mfy", "oldi",
+                 "oldida", "kesishmasi", "kesishgan", "chorrahasi", "chorraha", "stacionar", "kamera",
+                 "radar", "massivi", "mavzesi", "ko‘chasi", "yo‘li", "halqa", "ko'prigi"}
+# Улица с тем же именем — дальше этого уже не «та же точка», а другая камера.
+SNAP_SUGGEST_METERS = 300.0
+# Без совпадения по имени — только совсем рядом: иначе сядет на параллельную.
+SNAP_NEAREST_METERS = 60.0
+
+
+def address_words(text):
+    """Значимые слова адреса или имени улицы — основами: «Shaxrisabz» в реестре
+    и «Shahrisabz» в OSM одна улица, разница только в латинице (x/h, o'/o)."""
+    clean = (str(text or "").lower().replace("ʻ", "'").replace("’", "'").replace("‘", "'")
+             .replace("`", "'").replace("ʼ", "'"))
+    out = set()
+    for word in re.findall(r"[a-zа-яёўқғҳ']+", clean):
+        if word in ADDRESS_NOISE or len(word.strip("'")) < 4:
+            continue
+        stem = word.replace("'", "").replace("x", "h").replace("q", "k")
+        out.add(stem[:5])
+    return out
+
+
+def camera_snap_suggestion(camera_id):
+    """Куда посадить подозрительную камеру: на ось своей улицы.
+
+    Тот же принцип, что у snap_cameras.py: сначала дорога С ТЕМ ЖЕ ИМЕНЕМ, что в
+    адресе камеры (иначе камера уедет на параллельный дублёр), в пределах 300 м;
+    имени нет — ближайшая проезжая часть, но не дальше 60 м. Решает человек:
+    панель только предлагает точку и показывает её на карте."""
+    camera = cameras().get(camera_id)
+    if not camera:
+        return None
+    lat, lon = float(camera["lat"]), float(camera["lon"])
+    span = 0.004
+    roads = [road for road in map_edits.load_roads(edits_tiles_dir(), lat - span, lon - span,
+                                                   lat + span, lon + span)
+             if road.get("cls", 9) <= 6]
+    words = address_words(camera.get("location"))
+    best = None
+    for item in map_edits.candidates((lon, lat), roads, SNAP_SUGGEST_METERS):
+        name = item["road"].get("name") or ""
+        if words and words & address_words(name):
+            best = (item, True)
+            break
+    if best is None:
+        near = map_edits.candidates((lon, lat), roads, SNAP_NEAREST_METERS)
+        if near:
+            best = (near[0], False)
+    if best is None:
+        return None
+    item, by_name = best
+    return {"id": camera_id, "point": [round(item["point"][0], 6), round(item["point"][1], 6)],
+            "from": [lon, lat], "meters": round(item["distance"]),
+            "name": item["road"].get("name") or "", "cls": item["road"].get("cls"),
+            "byName": by_name}
+
+
+# Учётки не людей (помощник по работе с картой): вторым модератором они не
+# считаются — подтверждать опасное за человека должен человек.
+SERVICE_ACCOUNTS = {"claude"}
+
+
+def two_hands():
+    """Правило двух рук действует, когда в панели больше одного человека: один
+    — некому подтверждать, и правило выродилось бы в «никто не может скрыть»."""
+    people = [name for name in admin_auth.accounts() if name not in SERVICE_ACCOUNTS]
+    return len(people) >= 2
+
+
+def request_approval(conn, kind, target, author, note=""):
+    """Заявка на опасное действие. Повтор той же заявки не плодит дублей."""
+    row = conn.execute("SELECT id FROM approvals WHERE kind = ? AND target = ? AND decision IS NULL",
+                       (kind, str(target))).fetchone()
+    if row:
+        return row["id"]
+    cursor = conn.execute("INSERT INTO approvals(kind, target, note, author, created) VALUES(?,?,?,?,?)",
+                          (kind, str(target), note, author, time.time()))
+    log_action(conn, int(target) if kind == "camera_hide" else None, "approval_request",
+               f"{APPROVAL_NAMES.get(kind, kind)} {target}", who=author)
+    return cursor.lastrowid
+
+
+APPROVAL_NAMES = {"camera_hide": "скрыть камеру", "edit_accept": "убрать дорогу"}
+
+
+def hide_camera_now(conn, camera_id, who):
+    conn.execute("INSERT OR REPLACE INTO overrides"
+                 "(camera_id, op, lat, lon, type, note, decided_at, published_at) "
+                 "VALUES(?,'hide',NULL,NULL,NULL,'',?,NULL)", (camera_id, time.time()))
+    log_action(conn, camera_id, "hide", who=who)
+
+
+def approvals_page(conn, who):
+    rows = conn.execute("SELECT * FROM approvals WHERE decision IS NULL ORDER BY created").fetchall()
+    done = conn.execute("SELECT * FROM approvals WHERE decision IS NOT NULL "
+                        "ORDER BY decided_at DESC LIMIT 15").fetchall()
+    act = esc(u("/approvals/act"))
+    cards = []
+    for row in rows:
+        if row["kind"] == "camera_hide":
+            camera_id = int(row["target"])
+            lat, lon = camera_point(camera_id)
+            what = f"Скрыть камеру #{camera_id}: {esc(camera_title(camera_id))}"
+            link = editor_link(camera_id, lat, lon) if lat is not None else ""
+        else:
+            edit = map_edits.by_id(conn, int(row["target"]))
+            point = ((edit or {}).get("draw") or {}).get("point")
+            what = f"Убрать дорогу · правка #{row['target']}"
+            link = (f'<a class="btn" href="{esc(u("/editor"))}#{point[1]:.5f},{point[0]:.5f},18">На карте</a>'
+                    if point else "")
+        own = row["author"] == who
+        buttons = ('<span class="muted">Подтвердить может только другой модератор.</span>' if own else
+                   f'<button class="primary" name="decision" value="approve">Подтвердить</button>')
+        cards.append(f'<div class="card"><div class="row"><b>{what}</b></div>'
+                     f'<div class="muted">предложил {esc(row["author"] or "—")} · {esc(ago(row["created"]))}'
+                     f'{(" · " + esc(row["note"])) if row["note"] else ""}</div>'
+                     f'<form method="post" action="{act}" class="acts" style="display:flex;gap:6px;margin-top:8px">'
+                     f'<input type="hidden" name="id" value="{row["id"]}">{buttons}'
+                     f'<button class="ghost" name="decision" value="reject">Отклонить</button>{link}</form></div>')
+    history = "".join(
+        f'<div class="muted">{esc(APPROVAL_NAMES.get(r["kind"], r["kind"]))} {esc(r["target"])} — '
+        f'{"подтверждено" if r["decision"] == "approve" else "отклонено"} ({esc(r["decided_by"] or "")}, '
+        f'{esc(ago(r["decided_at"]))})</div>' for r in done)
+    intro = ('<div class="muted" style="margin-bottom:10px">Опасное — скрыть камеру и убрать дорогу — '
+             'один модератор предлагает, другой подтверждает. '
+             + ("Правило включено: в панели несколько человек." if two_hands() else
+                "Сейчас в панели один человек, и такие действия применяются сразу.") + '</div>')
+    body = (f"<h1>На подтверждение · {len(rows)}</h1>{intro}"
+            + ("".join(cards) or '<div class="empty">Ничего не ждёт</div>')
+            + (f"<h2>Недавние решения</h2>{history}" if history else ""))
+    return page("/approvals", "На подтверждение", body)
+
+
 def suspect_cameras(overrides):
     """Камеры, чьи данные вызывают сомнение, — бывшая очередь «Карты
     положения»: снап на не-проезжей части, затем без куска дороги."""
@@ -1999,7 +2160,8 @@ def suspect_cameras(overrides):
         if camera_id in overrides:
             continue
         cls = camera.get("cls") or ""
-        if cls and cls not in VEHICLE_ROAD_CLASSES:
+        # Съезд (*_link) — проезжая часть: камера на съезде с моста законна.
+        if cls and cls not in VEHICLE_ROAD_CLASSES and not cls.endswith("_link"):
             out.append((0, camera_id, f"снап на «{cls}» — не проезжая часть"))
         elif not camera.get("road"):
             out.append((1, camera_id, "нет куска дороги"))
@@ -2361,6 +2523,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
                 return self._json({"cameras": cameras_payload(conn)})
+            if path.startswith("/api/camera/") and path.endswith("/snap"):
+                try:
+                    camera_id = int(path.split("/")[3])
+                except (IndexError, ValueError):
+                    return self._json({"error": "номер не число"}, 400)
+                found = camera_snap_suggestion(camera_id)
+                return self._json(found or {"error": "дороги рядом не нашлось"}, 200 if found else 404)
             if path.startswith("/api/camera/"):
                 return self.camera_json(conn, path)
             if path == "/api/search":
@@ -2386,6 +2555,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.roads_json()
             if path == "/publish":
                 return self._send(200, publish_page(conn))
+            if path == "/approvals":
+                return self._send(200, approvals_page(conn, self.who()))
             if path == "/journal":
                 return self._send(200, self.journal_page(conn))
             if path == "/changes":
@@ -2508,6 +2679,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/cameras/act":
                 self.camera_action(conn, field)
                 return self._redirect(u("/cameras"))
+            if path == "/approvals/act":
+                self.approval_action(conn, field)
+                return self._redirect(u("/approvals"))
             if path == "/candidates/act":
                 self.candidate_action(conn, field)
                 return self._redirect(u("/candidates"))
@@ -2538,11 +2712,11 @@ class Handler(BaseHTTPRequestHandler):
         now = time.time()
 
         if action == "hide":
-            conn.execute("INSERT OR REPLACE INTO overrides"
-                         "(camera_id, op, lat, lon, type, note, decided_at, published_at) "
-                         "VALUES(?,'hide',NULL,NULL,NULL,'',?,NULL)", (camera_id, now))
-            log_action(conn, camera_id, "hide", who=self.who())
-            self.resolve_reports(conn, camera_id, RESOLVED_DONE)
+            if two_hands():
+                request_approval(conn, "camera_hide", camera_id, self.who())
+            else:
+                hide_camera_now(conn, camera_id, self.who())
+                self.resolve_reports(conn, camera_id, RESOLVED_DONE)
 
         elif action == "move":
             try:
@@ -2735,12 +2909,16 @@ class Handler(BaseHTTPRequestHandler):
             rot = (f'<div class="warn">Очередь жалоб стоит: самая старая ждёт {oldest_days} дн. '
                    f'Водитель, который пожаловался, давно перестал ждать ответа.'
                    f' <a href="{esc(u("/cameras"))}">Разобрать →</a></div>')
-        total = (len(queue) + candidates + junctions + new_feedback
+        waiting_second = conn.execute(
+            "SELECT COUNT(*) FROM approvals WHERE decision IS NULL").fetchone()[0]
+        total = (len(queue) + candidates + junctions + new_feedback + waiting_second
                  + map_work["drafts"] + map_work["check"] + unpublished)
         return page("/", "Входящие", f"""
 <h1>Входящие{f" · {total}" if total else ""}</h1>
 {rot}
 <div class="tiles">
+  {inbox(waiting_second, "На подтверждение", "опасное ждёт второго модератора", "/approvals", "t-bad")
+   if waiting_second else ""}
   {inbox(len(queue), "Жалобы на камеры",
          f"дозрело {ready}, спорных {disputed}", "/cameras", "t-warn")}
   {inbox(junctions, "Перекрёстки без ответа", "можно ли налево и на разворот",
@@ -3451,6 +3629,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": problem}, 400)
 
         edit_id, version = field.get("id"), field.get("version")
+        needs_second = kind == "remove" and status == map_edits.ACCEPTED and two_hands()
+        if needs_second:
+            status = map_edits.DRAFT
         if edit_id is None:
             new_id = map_edits.create(
                 conn, kind, raw=raw_point, snapped=geom,
@@ -3462,8 +3643,10 @@ class Handler(BaseHTTPRequestHandler):
                 author=self.who(),
                 fingerprint_value=field.get("fingerprint"), status=status)
             log_action(conn, None, "edit-create", f"{kind} #{new_id}", who=self.who())
+            if needs_second:
+                request_approval(conn, "edit_accept", new_id, self.who())
             conn.commit()
-            return self._json({"id": new_id, "version": 1})
+            return self._json({"id": new_id, "version": 1, "approval": needs_second})
         if not isinstance(version, int):
             return self._json({"error": "нужна версия"}, 409)
         ok = map_edits.update(conn, int(edit_id), version, status=status,
@@ -3476,6 +3659,43 @@ class Handler(BaseHTTPRequestHandler):
         log_action(conn, None, "edit-save", f"{kind} #{edit_id}", who=self.who())
         conn.commit()
         self._json({"id": int(edit_id), "version": version + 1})
+
+    def approval_action(self, conn, field):
+        """Второй модератор подтверждает или отклоняет. Автор своё подтвердить
+        не может — иначе правило двух рук было бы одной рукой."""
+        try:
+            approval_id = int(field("id"))
+        except ValueError:
+            return
+        decision = field("decision")
+        row = conn.execute("SELECT * FROM approvals WHERE id = ? AND decision IS NULL",
+                           (approval_id,)).fetchone()
+        if not row or decision not in ("approve", "reject"):
+            return
+        who = self.who()
+        if decision == "approve" and row["author"] == who:
+            return
+        if decision == "approve":
+            if row["kind"] == "camera_hide":
+                camera_id = int(row["target"])
+                hide_camera_now(conn, camera_id, who)
+                self.resolve_reports(conn, camera_id, RESOLVED_DONE)
+            elif row["kind"] == "edit_accept":
+                edit = map_edits.by_id(conn, int(row["target"]))
+                if edit and edit["status"] == map_edits.DRAFT:
+                    map_edits.update(conn, edit["id"], edit["version"], status=map_edits.ACCEPTED,
+                                     geom=edit["geom"], raw=edit["raw"], anchor=edit["anchor"],
+                                     props=edit["props"], note=edit["note"] or "")
+        elif row["kind"] == "edit_accept":
+            edit = map_edits.by_id(conn, int(row["target"]))
+            if edit and edit["status"] == map_edits.DRAFT:
+                map_edits.withdraw(conn, edit["id"], edit["version"])
+        conn.execute("UPDATE approvals SET decision = ?, decided_by = ?, decided_at = ? WHERE id = ?",
+                     (decision, who, time.time(), approval_id))
+        log_action(conn, int(row["target"]) if row["kind"] == "camera_hide" else None,
+                   "approval_" + decision, f"{APPROVAL_NAMES.get(row['kind'], row['kind'])} {row['target']}",
+                   who=who)
+        conn.commit()
 
     def camera_act_json(self, conn, data):
         """Решение по камере без перезагрузки страницы — для списка с картой и
@@ -3491,7 +3711,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "нет такой камеры"}, 404)
         values = {"camera_id": str(camera_id), "action": action}
         self.camera_action(conn, lambda name: values.get(name, ""))
-        self._json({"ok": True, "pending": self.pending_count(conn)})
+        self._json({"ok": True, "pending": self.pending_count(conn),
+                    "approval": action == "hide" and two_hands()})
 
     def junction_review_json(self, conn, field):
         """«Перекрёсток нормальный» — узел уходит из очереди кривых."""
@@ -3842,11 +4063,16 @@ class Handler(BaseHTTPRequestHandler):
             for camera_id, why in suspects[:80]:
                 lat, lon = camera_point(camera_id)
                 items.append({"id": camera_id, "lat": lat, "lon": lon, "tone": "warn"})
-                cards.append(camera_card(camera_id, f'<span class="tag warn">{esc(why)}</span>', "",
-                                         [editor_link(camera_id, lat, lon, primary=True)]))
+                cards.append(camera_card(camera_id, f'<span class="tag warn">{esc(why)}</span>',
+                                         '<div class="muted snapnote" data-snap="1">Подбираю место на дороге…</div>',
+                                         [editor_link(camera_id, lat, lon)]))
             intro = ('<div class="muted" style="margin-bottom:10px">Камеры, у которых данные '
                      'вызывают сомнение: снап лёг не на проезжую часть или куска дороги нет. '
-                     'Откройте в конструкторе и поставьте на свою дорогу.</div>')
+                     'Для каждой подбирается место на оси улицы с тем же именем — проверьте '
+                     'на карте и нажмите «Посадить». После публикации владелец пересоберёт '
+                     'профиль дороги у перенесённых.</div>'
+                     '<div class="acts" style="margin-bottom:10px"><button class="primary" id="snapall" '
+                     'disabled>Посадить все совпадения по имени</button></div>')
             body = intro + ("".join(cards) or '<div class="empty">Подозрительных нет</div>')
         elif tab == "decided":
             for camera_id, row in overrides.items():

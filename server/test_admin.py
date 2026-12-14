@@ -929,6 +929,75 @@ class AdminTest(unittest.TestCase):
         self.assertIn("Под вопросом", text)
         self.assertIn('id="qmap"', text)
 
+    def test_camera_card_over_http_roundtrip(self):
+        """Вид камеры целиком по HTTP: правка с covers/checks, то, что видит карточка, слова в «Выкатке»."""
+        conn = sqlite3.connect(admin.DB_PATH)
+        conn.execute("DELETE FROM camera_edits")
+        conn.execute("DELETE FROM camera_check_decisions")
+        conn.commit()
+        conn.close()
+        code, body = _post_json(self.port, "/api/camera/edit",
+                                {"id": 7, "type": "c", "covers": "both", "dir": 90, "checks": ["red", "speed"],
+                                 "speedLimit": 60, "zone": [], "hours": {}})
+        self.assertEqual(code, 200, body)
+        details = json.loads(_get(self.port, "/api/camera/7")[1])
+        self.assertEqual(details["edit"]["covers"], "both")
+        self.assertEqual((details["edit"]["dir"], details["edit"]["checks"]), (90, ["speed", "red"]))
+        items = [r for r in json.loads(_get(self.port, "/api/cameras")[1])["cameras"] if r[0] == 7][0]
+        self.assertEqual((items[5], items[6]), (90, "both"))
+        code, body = _post_json(self.port, "/api/camera/edit/cancel", {"id": 7})
+        self.assertEqual(code, 200)
+
+    def test_camera_edit_refuses_a_bad_card_with_words(self):
+        code, body = _post_json(self.port, "/api/camera/edit",
+                                {"id": 7, "type": "c", "covers": "own", "dir": None})
+        self.assertEqual(code, 400)
+        self.assertIn("направление", json.loads(body)["error"])
+        code, body = _post_json(self.port, "/api/camera/edit",
+                                {"id": 7, "type": "c", "covers": "both", "dir": 90, "checks": ["red"],
+                                 "zone": [[41.3100, 69.2500], [41.3102, 69.2500]]})
+        self.assertEqual(code, 400)
+        self.assertIn("зона", json.loads(body)["error"])
+
+    def test_addition_update_carries_the_card(self):
+        code, body = _post_json(self.port, "/api/camera/add",
+                                {"lat": 41.32, "lon": 69.24, "type": "c", "covers": "own", "dir": 100})
+        add_id = json.loads(body)["id"]
+        code, body = _post_json(self.port, "/api/camera/addition/act",
+                                {"id": add_id, "action": "update", "covers": "both", "dir": 100,
+                                 "checks": ["stop"], "zone": [[41.3200, 69.2400], [41.3202, 69.2400]],
+                                 "hours": {"from": "07:00", "to": "20:00", "days": [1, 2, 3, 4, 5]}})
+        self.assertEqual(code, 200, body)
+        listed = json.loads(_get(self.port, "/api/camera/additions?south=41&west=69&north=42&east=70")[1])["additions"]
+        row = [a for a in listed if a["id"] == add_id][0]
+        self.assertEqual((row["covers"], row["dir"], row["checks"]), ("both", 100, ["stop"]))
+        self.assertEqual(row["hours"]["days"], [1, 2, 3, 4, 5])
+        _post_json(self.port, "/api/camera/addition/act", {"id": add_id, "action": "withdraw"})
+
+    def test_suggest_endpoint_answers_without_writing(self):
+        before = sqlite3.connect(admin.DB_PATH).execute("SELECT COUNT(*) FROM camera_check_decisions").fetchone()[0]
+        code, body = _get(self.port, "/api/camera/suggest?lat=41.31&lon=69.25&type=r&limit=60")
+        self.assertEqual(code, 200)
+        answer = json.loads(body)
+        self.assertIn("chips", answer)
+        self.assertEqual(answer["chips"][0]["check"], "speed")
+        self.assertEqual(answer["source"], "rules")
+        self.assertIn("busLane", answer)
+        self.assertEqual(sqlite3.connect(admin.DB_PATH).execute("SELECT COUNT(*) FROM camera_check_decisions").fetchone()[0], before)
+        self.assertEqual(_get(self.port, "/api/camera/suggest?lat=x&lon=1")[0], 400)
+
+    def test_refine_queue_pages_and_shared_script(self):
+        for tab in ("unclear", "lens"):
+            code, body = _get(self.port, f"/cameras?tab={tab}")
+            self.assertEqual(code, 200)
+            self.assertIn("Тип не уточнён", body)
+            self.assertIn('data-act="refine"', body)
+            self.assertIn("camera_form.js", body)
+        code, body, headers = _get_full(self.port, "/static/camera_form.js")
+        self.assertEqual(code, 200)
+        self.assertIn("RMCamForm", body.decode())
+        self.assertIn("camera_form.js", _get(self.port, "/editor")[1])
+
     def test_map_csp_allows_its_own_data(self):
         """Карта берёт камеры и сохраняет правки со своего же сервера. Без
         'self' в connect-src страница открывается, но остаётся ПУСТОЙ: запросы
@@ -3027,12 +3096,23 @@ class CameraEditTests(unittest.TestCase):
         self.assertEqual((record["type"], record["dir"], record["twin"], record["speedLimit"]),
                          ("Стационар радар", 90, True, 70))
 
-    def test_both_sides_drops_direction(self):
+    def test_both_sides_keeps_the_lens_but_drops_the_proof(self):
+        # Этап 3: «обе стороны» больше не стирает направление объектива — это и был
+        # дефект. Доказательство стороны (twin) уходит: приложение предупреждает обе.
         admin.edit_camera(self.conn, "owner", {"id": 7, "type": "c", "dir": None, "speedLimit": 50}, now=1)
         edit = dict(self.conn.execute("SELECT * FROM camera_edits WHERE camera_id = 7").fetchone())
         record = admin.apply_camera_edit({"id": 7, "type": "Стационар камера", "dir": 270, "twin": True}, edit)
+        self.assertEqual(record["dir"], 270)
+        self.assertEqual(record["covers"], "both")
+        self.assertNotIn("twin", record)
+
+    def test_old_edit_row_without_covers_still_drops_direction(self):
+        # Строка правки, записанная до этапа 3: covers нет — прежнее поведение.
+        record = admin.apply_camera_edit({"id": 7, "type": "Стационар камера", "dir": 270, "twin": True},
+                                         {"camera_id": 7, "type": "c", "dir": None, "speed_limit": 50})
         self.assertNotIn("dir", record)
         self.assertNotIn("twin", record)
+        self.assertNotIn("covers", record)
 
     def test_same_as_base_removes_the_edit(self):
         admin.edit_camera(self.conn, "owner", {"id": 7, "type": "r", "dir": None, "speedLimit": 60}, now=1)
@@ -3052,6 +3132,303 @@ class CameraEditTests(unittest.TestCase):
             {"camera_id": 8, "type": "r", "dir": None, "speed_limit": None}])
         self.assertEqual((out[0]["id"], out[0]["type"], out[0]["dir"]), (7, "Интеллектуал + радар", 10))
         self.assertEqual((done, skipped[0][0]), ([7], 8))
+
+
+class CameraCardFixture(unittest.TestCase):
+    """База из трёх камер и временные таблицы — для вида камеры (этап 3)."""
+
+    CAMERAS = [
+        {"id": 7, "lat": 41.31, "lon": 69.25, "type": "Стационар камера", "axis": 90, "dir": 270,
+         "split": True, "speedLimit": 60, "region": "Toshkent shahar", "city": "Yunusobod tumani"},
+        {"id": 8, "lat": 41.32, "lon": 69.26, "type": "Стационар радар", "axis": 0, "dir": 0, "twin": True,
+         "region": "Toshkent shahar", "city": "Yunusobod tumani"},
+        {"id": 9, "lat": 40.10, "lon": 67.80, "type": "Стационар камера",
+         "region": "Samarqand viloyati", "city": "Samarqand shahri"},
+        {"id": 10, "lat": 40.11, "lon": 67.81, "type": "Стационар камера", "checks": ["red"], "covers": "both",
+         "dir": 90, "region": "Samarqand viloyati", "city": "Samarqand shahri"},
+    ]
+
+    def setUp(self):
+        self.saved = (api.DB_PATH, admin.DB_PATH, admin.CAMERAS_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        cams = tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w")
+        json.dump(self.CAMERAS, cams, ensure_ascii=False)
+        cams.close()
+        self.cams = cams.name
+        admin.CAMERAS_PATH = cams.name
+        admin._cameras_mtime = None
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+
+    def tearDown(self):
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH, admin.CAMERAS_PATH = self.saved
+        admin._cameras_mtime = None
+        os.unlink(self.db)
+        os.unlink(self.cams)
+
+    def add(self, **fields):
+        body = dict({"lat": 41.32, "lon": 69.24, "type": "c", "cls": 3, "axis": 92.4,
+                     "street": "Navoiy", "lanes": 3}, **fields)
+        return admin.add_camera(self.conn, "owner", body, now=1000)
+
+    def row(self, add_id):
+        return self.conn.execute("SELECT * FROM camera_additions WHERE id = ?", (add_id,)).fetchone()
+
+    def record(self, **fields):
+        return admin.camera_record(self.row(self.add(**fields)["id"]), 4000)
+
+    def edit(self, **fields):
+        body = dict({"id": 7, "type": "c"}, **fields)
+        return admin.edit_camera(self.conn, "owner", body, now=5)
+
+    def applied(self, base_id=7, **fields):
+        self.edit(id=base_id, **fields)
+        row = dict(self.conn.execute("SELECT * FROM camera_edits WHERE camera_id = ?", (base_id,)).fetchone())
+        return admin.apply_camera_edit(dict(admin.cameras()[base_id]), row)
+
+
+class CameraCardModelTests(CameraCardFixture):
+    """covers / dir / checks / zone / hours: хранение и запись в базу по контракту."""
+
+    ZONE = [[41.3200, 69.2400], [41.3202, 69.2400]]      # ~22 м вдоль бордюра у новой камеры (41.32, 69.24)
+    ZONE7 = [[41.3100, 69.2500], [41.3102, 69.2500]]     # то же у камеры #7
+
+    def test_both_sides_with_lens_keeps_dir_and_writes_no_twin(self):
+        record = self.record(covers="both", dir=272)
+        self.assertEqual((record["covers"], record["dir"]), ("both", 272))
+        self.assertNotIn("twin", record)
+
+    def test_one_side_writes_dir_covers_and_twin(self):
+        record = self.record(covers="own", dir=272)
+        self.assertEqual((record["covers"], record["dir"], record["twin"]), ("own", 272, True))
+
+    def test_one_side_needs_a_direction(self):
+        with self.assertRaises(ValueError):
+            self.add(covers="own", dir=None)
+
+    def test_legacy_body_without_covers_means_dir_is_one_side(self):
+        # Старый клиент: dir — «одна сторона», его нет — «обе».
+        one = self.record(dir=100)
+        self.assertEqual((one["covers"], one["dir"], one["twin"]), ("own", 100, True))
+        both = self.record(dir=None)
+        self.assertEqual(both["covers"], "both")
+        self.assertNotIn("dir", both)
+        self.assertNotIn("twin", both)
+
+    def test_row_from_before_the_migration_keeps_the_old_record(self):
+        add_id = self.add(dir=100)["id"]
+        self.conn.execute("UPDATE camera_additions SET covers = NULL WHERE id = ?", (add_id,))
+        record = admin.camera_record(self.row(add_id), 4000)
+        self.assertNotIn("covers", record)
+        self.assertEqual((record["dir"], record["twin"]), (100, True))
+
+    def test_type_is_never_changed_by_checks(self):
+        record = self.record(checks=["red"], covers="both", dir=10)
+        self.assertEqual(record["type"], "Стационар камера")
+        self.assertEqual(record["checks"], ["red"])
+
+    def test_checks_come_in_canonical_order_without_repeats(self):
+        record = self.record(checks=["red", "speed", "red"], covers="both", dir=10)
+        self.assertEqual(record["checks"], ["speed", "red"])
+
+    def test_unknown_check_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.add(checks=["laser"])
+
+    def test_limit_is_dropped_when_speed_is_not_checked(self):
+        record = self.record(checks=["red"], speedLimit=60, covers="both", dir=10)
+        self.assertNotIn("speedLimit", record)
+        kept = self.record(checks=["speed", "red"], speedLimit=60, covers="both", dir=10)
+        self.assertEqual(kept["speedLimit"], 60)
+
+    def test_zone_and_hours_go_to_the_record(self):
+        hours = {"from": "07:00", "to": "20:00", "days": [1, 2, 3, 4, 5]}
+        record = self.record(checks=["stop"], zone=self.ZONE, hours=hours, covers="both", dir=10)
+        self.assertEqual(record["zone"], self.ZONE)
+        self.assertEqual(record["hours"], hours)
+
+    def test_zone_only_for_stop_or_bus(self):
+        with self.assertRaises(ValueError):
+            self.add(checks=["red"], zone=self.ZONE)
+        with self.assertRaises(ValueError):
+            self.add(zone=self.ZONE)
+
+    def test_zone_shape_is_checked(self):
+        for bad in ([[41.32, 69.24]],                                  # одна точка
+                    [[41.3200, 69.2400], [41.3200, 69.2400]],           # нулевая длина
+                    [[41.3200, 69.2400], [41.3300, 69.2400]],           # километр — длиннее зоны
+                    [[41.3200, 69.2400], [55.0, 37.0]],                 # вне страны
+                    [[41.32, 69.24]] * 25,                              # слишком много точек
+                    [[41.3200, 69.2400], ["x", 1]]):
+            with self.assertRaises(ValueError, msg=str(bad)[:40]):
+                self.add(checks=["stop"], zone=bad)
+
+    def test_zone_far_from_the_camera_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.add(checks=["stop"], zone=[[41.3400, 69.2400], [41.3402, 69.2400]])
+
+    def test_hours_shape_is_checked(self):
+        for bad in ({"from": "25:00", "to": "20:00"}, {"from": "07:00", "to": "07:00"},
+                    {"from": "07:00", "to": "20:00", "days": [0, 8]}, {"from": "7", "to": "20:00"}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                self.add(checks=["bus"], hours=bad)
+
+    def test_hours_need_a_place_check(self):
+        with self.assertRaises(ValueError):
+            self.add(checks=["speed"], hours={"from": "07:00", "to": "20:00", "days": [1]})
+
+    def test_switching_to_a_non_place_check_clears_zone_and_hours(self):
+        self.edit(checks=["stop"], zone=self.ZONE7, covers="both", dir=270)
+        record = self.applied(checks=["red"], covers="both", dir=270)
+        self.assertNotIn("zone", record)
+        self.assertNotIn("hours", record)
+
+    def test_camera_without_new_fields_is_unchanged(self):
+        base = dict(admin.cameras()[8])
+        out = admin.apply_camera_edit(base, {"camera_id": 8, "type": None, "dir": None, "speed_limit": None,
+                                             "clear_limit": 0})
+        # Правка без covers (старая строка) трогает только то, что умела раньше.
+        self.assertNotIn("checks", out)
+        self.assertNotIn("zone", out)
+
+
+class CameraEditCardTests(CameraCardFixture):
+    """Правка камеры базы: стороны, что фиксирует, быстрый и медленный путь."""
+
+    def test_both_with_lens_keeps_the_lens_in_the_database_record(self):
+        record = self.applied(covers="both", dir=270)
+        self.assertEqual((record["covers"], record["dir"]), ("both", 270))
+        self.assertNotIn("twin", record)
+
+    def test_own_adds_twin_for_old_builds(self):
+        record = self.applied(covers="own", dir=90)
+        self.assertEqual((record["covers"], record["dir"], record["twin"]), ("own", 90, True))
+
+    def test_both_without_direction_does_not_erase_what_the_base_knows(self):
+        record = self.applied(covers="both", dir=None)
+        self.assertEqual(record["dir"], 270)
+        self.assertNotIn("twin", record)
+
+    def test_checks_only_edit_goes_with_the_database_not_a_decision(self):
+        self.edit(covers="both", dir=270, checks=["red"], speedLimit=None, clearLimit=True)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM overrides").fetchone()[0], 0)
+        self.assertEqual(admin.pending_camera_edits(self.conn)[7]["checks"], ["red"])
+
+    def test_type_change_still_goes_as_a_fast_decision(self):
+        self.edit(type="r", covers="both", dir=270, speedLimit=60)
+        self.assertEqual(self.conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone()[0], "retype")
+
+    def test_same_as_base_is_unchanged_including_checks(self):
+        answer = self.edit(covers="both", dir=270, speedLimit=60, checks=[])
+        self.assertTrue(answer["unchanged"])
+        self.assertEqual(admin.pending_camera_edits(self.conn), {})
+
+    def test_changing_only_the_zone_is_a_change(self):
+        self.edit(covers="both", dir=270, speedLimit=60, checks=["stop"], zone=[[41.3100, 69.2500], [41.3102, 69.2500]])
+        self.assertEqual(len(admin.pending_camera_edits(self.conn)[7]["zone"]), 2)
+
+    def test_no_speed_check_clears_the_limit(self):
+        self.edit(covers="both", dir=270, checks=["red"], speedLimit=60)
+        pending = admin.pending_camera_edits(self.conn)[7]
+        self.assertTrue(pending["clearLimit"])
+        self.assertIsNone(pending["speedLimit"])
+
+    def test_zone_is_checked_against_the_resulting_checks_of_a_base_camera(self):
+        with self.assertRaises(ValueError):
+            self.edit(covers="both", dir=270, zone=[[41.3100, 69.2500], [41.3102, 69.2500]])
+
+    def test_existing_checks_allow_a_zone_without_resending_them(self):
+        # У камеры 10 в базе уже стоит red — но зона нужна stop/bus: отказ верный.
+        with self.assertRaises(ValueError):
+            admin.edit_camera(self.conn, "owner", {"id": 10, "type": "c", "covers": "both", "dir": 90,
+                                                   "zone": [[40.1100, 67.8100], [40.1102, 67.8100]]}, now=1)
+
+    def test_empty_checks_clear_them_in_the_record(self):
+        record = self.applied(base_id=10, covers="both", dir=90, checks=[])
+        self.assertNotIn("checks", record)
+
+    def test_decision_is_recorded_for_suggestions(self):
+        self.edit(covers="both", dir=270, checks=["red"], speedLimit=None, clearLimit=True)
+        row = self.conn.execute("SELECT * FROM camera_check_decisions WHERE ref = 'cam:7'").fetchone()
+        self.assertEqual(json.loads(row["accepted"]), ["red"])
+        self.assertNotIn("lat", row["features"])
+
+
+class CameraCardViewTests(CameraCardFixture):
+    """Что панель показывает: выдача для карты, карточка, «Выкатка»."""
+
+    def test_payload_carries_the_lens_of_an_explicit_both(self):
+        rows = {r[0]: r for r in admin.cameras_payload(self.conn)}
+        self.assertEqual(rows[10][5], 90)                  # covers: both + dir — сектор рисуется
+        self.assertEqual(rows[10][6], "both")
+        self.assertEqual(rows[10][7], ["red"])
+        self.assertEqual(len(rows[9]), 6)                  # без вида — короткая строка
+        self.assertIsNone(rows[7][5])                      # dir есть, но стороны не доказаны
+
+    def test_payload_shows_a_pending_edit_lens(self):
+        self.edit(covers="both", dir=270, checks=["red"], speedLimit=None, clearLimit=True)
+        row = {r[0]: r for r in admin.cameras_payload(self.conn)}[7]
+        self.assertEqual((row[5], row[6], row[7]), (270, "both", ["red"]))
+
+    def test_details_say_covers_and_lens(self):
+        details = admin.camera_details(self.conn, 7)
+        self.assertEqual((details["covers"], details["lens"], details["lensSure"]), ("both", 270, False))
+        own = admin.camera_details(self.conn, 8)
+        self.assertEqual((own["covers"], own["lens"], own["lensSure"]), ("own", 0, True))
+        explicit = admin.camera_details(self.conn, 10)
+        self.assertEqual((explicit["covers"], explicit["checks"], explicit["lensSure"]), ("both", ["red"], True))
+
+    def test_release_says_it_in_words(self):
+        self.edit(id=10, covers="both", dir=90, checks=["red", "stop"],
+                  zone=[[40.1100, 67.8100], [40.1102, 67.8100]],
+                  hours={"from": "07:00", "to": "20:00", "days": [1, 2, 3, 4, 5]}, speedLimit=None)
+        self.add(covers="both", dir=10, checks=["bus"])
+        items = admin.ready_items(self.conn)["camdb"]
+        self.assertTrue(any(t.startswith("новая: автобусная полоса, обе стороны") for t in items), items)
+        word = [t for t in items if t.startswith("#10:")][0]
+        self.assertIn("камера на светофоре + остановка запрещена", word)
+        self.assertIn("обе стороны", word)
+        self.assertIn("зона 22 м", word)
+        self.assertIn("07:00–20:00 по будням", word)
+
+    def test_release_words_for_a_plain_side_edit_keep_the_type(self):
+        self.edit(covers="own", dir=90, speedLimit=60)
+        item = [t for t in admin.ready_items(self.conn)["camdb"] if t.startswith("#7:")][0]
+        self.assertIn("в одну сторону", item)
+        self.assertIn("лимит 60", item)
+
+    def test_unclear_queue_is_cameras_without_checks_first(self):
+        self.assertEqual(sorted(admin.unclear_cameras(self.conn)), [7, 9])
+        self.assertEqual(sorted(admin.unclear_cameras(self.conn, True)), [7, 8, 9])
+
+    def test_unclear_queue_drops_a_camera_once_checks_are_pending(self):
+        self.edit(covers="both", dir=270, checks=["red"], speedLimit=None, clearLimit=True)
+        self.assertEqual(admin.unclear_cameras(self.conn), [9])
+
+    def test_unclear_queue_drops_hidden_cameras(self):
+        self.conn.execute("INSERT INTO overrides(camera_id, op, decided_at) VALUES(9, 'hide', 1)")
+        self.assertEqual(admin.unclear_cameras(self.conn), [7])
+
+    def test_lens_queue_is_both_without_direction(self):
+        # 9 — обе стороны без направления; 7 — направление есть (по оси); 10 — объектив отмечен.
+        self.assertEqual(admin.lens_unknown_cameras(self.conn), [9])
+
+    def test_lens_queue_empties_after_the_lens_is_set(self):
+        self.edit(id=9, covers="both", dir=45)
+        self.assertEqual(admin.lens_unknown_cameras(self.conn), [])
+
+    def test_refine_queue_groups_by_region(self):
+        html, items, total = admin.refine_queue(self.conn, "unclear", {})
+        self.assertEqual(total, 2)
+        self.assertIn("Toshkent shahar · 1", html)
+        self.assertIn("Samarqand viloyati · 1", html)
+        self.assertEqual({item["id"] for item in items}, {9})   # области поровну — первая по алфавиту
 
 
 class SegmentStand(unittest.TestCase):

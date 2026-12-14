@@ -58,6 +58,7 @@ import urllib.request
 from urllib.parse import parse_qs, urlparse
 
 import admin_auth
+import camera_checks
 import map_edits
 import osm_queue
 
@@ -175,6 +176,16 @@ def init_db():
         conn.execute("ALTER TABLE camera_edits ADD COLUMN clear_limit INTEGER DEFAULT 0")
     except sqlite3.OperationalError:
         pass  # колонка уже есть
+    # Вид камеры (этап 3): какие стороны снимает, что фиксирует, зона у бордюра
+    # и часы. covers/checks/zone/hours хранятся JSON-текстом; NULL — «не задано»
+    # (у правки — «не трогаем»), так старые строки читаются как раньше.
+    for table in ("camera_additions", "camera_edits"):
+        for column in ("covers TEXT", "checks TEXT", "zone TEXT", "hours TEXT"):
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # колонка уже есть
+    camera_checks.ensure_table(conn)
     # Места треног на месяц (14.12): модератор знает, что здесь ставят треногу
     # в разные дни. К телефонам идут в подписанном hotspots.json как зона
     # «здесь часто ставят треногу» (build_hotspots.py), не как живая метка.
@@ -913,6 +924,15 @@ def last_channel_done(conn, channel):
     return row[0] or 0
 
 
+def camera_card_words(row, type_name=""):
+    """«камера на светофоре, обе стороны, зона 25 м» — правка камеры словами для «Выкатки»."""
+    covers = row["covers"] or ("one" if row["dir"] is not None else "both")
+    covers = {"own": "own", "one": "own"}.get(covers, covers)
+    words = camera_checks.describe(camera_checks.loads(row["checks"]), covers, type_name,
+                                   camera_checks.loads(row["zone"]), camera_checks.loads(row["hours"]) or None)
+    return words.replace("одна сторона", "в одну сторону") or type_name
+
+
 def ready_items(conn):
     """Что сейчас готово к выкатке, по каналам: [{channel, items: [строки]}]."""
     out = {}
@@ -923,12 +943,10 @@ def ready_items(conn):
     items = []
     try:
         for row in conn.execute("SELECT * FROM camera_additions WHERE status = 'added' ORDER BY id"):
-            side = "в одну сторону" if row["dir"] is not None else "в обе стороны"
-            items.append(f'новая: {NEW_CAMERA_TYPES.get(row["type"], row["type"])}, {side}'
+            items.append("новая: " + camera_card_words(row, NEW_CAMERA_TYPES.get(row["type"], row["type"]))
                          + (f' · {row["street"]}' if row["street"] else ""))
         for row in conn.execute("SELECT * FROM camera_edits WHERE status = 'pending' ORDER BY camera_id"):
-            side = "в одну сторону" if row["dir"] is not None else "в обе стороны"
-            items.append(f'изменить #{row["camera_id"]}: {NEW_CAMERA_TYPES.get(row["type"], "")}, {side}'
+            items.append(f'#{row["camera_id"]}: ' + camera_card_words(row, NEW_CAMERA_TYPES.get(row["type"], ""))
                          + (f', лимит {row["speed_limit"]}' if row["speed_limit"] else "")
                          + (", лимит снят" if row["clear_limit"] else ""))
     except sqlite3.OperationalError:
@@ -1440,6 +1458,10 @@ def split_page(active, title, listing, data_json="[]", counts=None):
 .list .card .acts{{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}}
 .list .card .acts button,.list .card .acts .btn{{margin:0}}
 .list .card.gone{{opacity:.45;pointer-events:none}}
+.list .chips{{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}}
+.list .chip{{padding:4px 10px;border:1px solid var(--stroke);border-radius:999px;font-size:12px;font-weight:600;color:var(--text-2);text-decoration:none}}
+.list .chip.on{{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}}
+.list .groupcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 4px}}
 .addrow{{display:flex;gap:10px;align-items:center;margin:0 0 12px;flex-wrap:wrap}}
 .livecard{{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}}
 .livecard select{{width:100%}}
@@ -1471,6 +1493,7 @@ def split_page(active, title, listing, data_json="[]", counts=None):
 <section class="list" id="qlist">{listing}</section>
 <section class="mapcol"><div id="qmap"></div></section></main>
 <script src="{static_url("vendor/maplibre-gl.js")}"></script>
+<script src="{static_url("camera_form.js")}"></script>
 <script src="{static_url("moderate.js")}"></script>
 </body></html>"""
 
@@ -1629,9 +1652,17 @@ def cameras_payload(conn, box=None):
         edit = edits.get(camera_id)
         kind = (edit or {}).get("type") or CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")
         side = int(camera["dir"]) if proven else None
+        covers = camera.get("covers") if camera.get("covers") in camera_checks.COVERS else None
+        checks = camera.get("checks")
+        if camera.get("covers") in camera_checks.COVERS and camera.get("dir") is not None and not moved:
+            side = int(camera["dir"])    # объектив известен и при «обе стороны»
         if edit:
-            side = edit.get("dir")
-        items.append([camera_id, round(lat, 6), round(lon, 6), state, kind, side])
+            side, covers, checks = edit.get("dir"), edit.get("covers"), edit.get("checks") or checks
+        entry = [camera_id, round(lat, 6), round(lon, 6), state, kind, side]
+        if covers or checks:
+            # Хвост — только у камер с видом: у остальных 3 700 строк он не нужен.
+            entry += [covers, checks]
+        items.append(entry)
     return items
 
 
@@ -1676,30 +1707,88 @@ def camera_addition_problem(body):
     return None
 
 
+def camera_card_fields(body, point=None, base_checks=None):
+    """Вид камеры из тела запроса: covers, dir, checks, zone, hours.
+
+    Возвращает словарь: covers (None | own | both), dir (None | 0–359),
+    checks (None — не задано; список — задано, в том числе пустой у правки),
+    zone (None — не задано; [] — снять), hours (None — не задано; {} — снять).
+    ValueError с человеческой фразой — клиенту, как у остальных проверок.
+
+    base_checks — что уже стоит у камеры базы: зона и часы проверяются по
+    итоговому набору, а не только по присланному."""
+    try:
+        direction = None if body.get("dir") in (None, "") else int(body["dir"]) % 360
+    except (TypeError, ValueError):
+        raise ValueError("направление — число")
+    covers = camera_checks.clean_covers(body.get("covers"))
+    if covers == "own" and direction is None:
+        raise ValueError("«только эту сторону»: нужно направление — поверните сектор на карте")
+    checks = camera_checks.clean_checks(body["checks"]) if "checks" in body else None
+    effective = checks if checks is not None else base_checks
+    zone = body.get("zone") if "zone" in body else None
+    hours = body.get("hours") if "hours" in body else None
+    if checks is not None and not any(c in camera_checks.ZONE_CHECKS for c in checks):
+        # Вид сменили на «не место» — зона и часы не нужны, не держим мусор.
+        if not zone:
+            zone = []
+        if not hours:
+            hours = {}
+    zone = camera_checks.clean_zone(zone, effective, point) if zone not in (None, []) else zone
+    hours = camera_checks.clean_hours(hours, effective) if hours not in (None, {}) else hours
+    if covers is None:
+        # Старый клиент не знает «обе стороны с направлением»: dir значил «одна сторона».
+        covers = "own" if direction is not None else "both"
+    return {"covers": covers, "dir": direction, "checks": checks, "zone": zone, "hours": hours}
+
+
 def add_camera(conn, who, body, now=None):
     problem = camera_addition_problem(body)
     if problem:
         raise ValueError(problem)
+    point = (float(body["lat"]), float(body["lon"]))
+    card = camera_card_fields(body, point)
     now = now or time.time()
-    direction = None if body.get("dir") is None else int(body["dir"]) % 360
+    direction = card["dir"]
     axis = body.get("axis")
     axis = int(round(float(axis))) % 180 if axis not in (None, "") else (
         direction % 180 if direction is not None else None)
     cls = OSM_CLASS.get(int(body.get("cls") or 0), "") if str(body.get("cls") or "").isdigit() else ""
     limit = body.get("speedLimit")
+    checks = card["checks"] or None
+    if checks and "speed" not in checks:
+        limit = None      # лимит нужен только при «скорости»
     cur = conn.execute(
         "INSERT INTO camera_additions(lat, lon, type, dir, axis, cls, lanes, street, speed_limit, "
-        "author, created, updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        (float(body["lat"]), float(body["lon"]), body["type"], direction, axis, cls,
+        "author, created, updated, covers, checks, zone, hours) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (point[0], point[1], body["type"], direction, axis, cls,
          int(body["lanes"]) if str(body.get("lanes") or "").isdigit() else None,
          str(body.get("street") or "")[:120], int(limit) if limit not in (None, "") else None,
-         who, now, now))
-    log_action(conn, None, "camera_add",
-               f"{NEW_CAMERA_TYPES[body['type']]} {float(body['lat']):.5f},{float(body['lon']):.5f}"
-               + (f", снимает в одну сторону ({direction}°)" if direction is not None else ", в обе стороны"),
-               who=who)
+         who, now, now, card["covers"], camera_checks.dumps(checks), camera_checks.dumps(card["zone"] or None),
+         camera_checks.dumps(card["hours"] or None)))
+    what = NEW_CAMERA_TYPES[body["type"]]
+    if card["covers"] or checks:
+        words = camera_checks.describe(checks, card["covers"], zone=card["zone"], hours=card["hours"])
+    else:
+        words = f"снимает в одну сторону ({direction}°)" if direction is not None else "в обе стороны"
+    log_action(conn, None, "camera_add", f"{what} {point[0]:.5f},{point[1]:.5f}, {words}", who=who)
+    record_check_decision(conn, f"add:{cur.lastrowid}", who, point, body["type"], limit, checks, body, now)
     conn.commit()
     return {"id": cur.lastrowid}
+
+
+def record_check_decision(conn, ref, who, point, kind, limit, checks, body, now=None):
+    """Что предложили и что приняли — строка для обучения подсказок (этап 7.2).
+    Сбой подсказок не мешает сохранить камеру: это побочная запись."""
+    if not checks:
+        return
+    try:
+        facts, _lane = camera_checks.facts_at(conn, edits_tiles_dir(), point[0], point[1], kind, limit)
+        shown = camera_checks.suggest(conn, facts)
+        camera_checks.record_decision(conn, ref, shown["vector"], shown["probs"], checks,
+                                      source=shown["source"], author=who, now=now)
+    except Exception as error:  # noqa: BLE001 — запись для обучения не должна ронять сохранение
+        print(f"решение по виду камеры не записано: {error}", file=sys.stderr)
 
 
 def camera_additions(conn, south, west, north, east):
@@ -1708,29 +1797,75 @@ def camera_additions(conn, south, west, north, east):
         "AND lon BETWEEN ? AND ? ORDER BY id", (south, north, west, east)).fetchall()
     return [{"id": r["id"], "point": [r["lon"], r["lat"]], "type": r["type"], "dir": r["dir"], "axis": r["axis"],
              "street": r["street"], "speedLimit": r["speed_limit"], "status": r["status"],
+             "covers": r["covers"] or ("own" if r["dir"] is not None else "both"),
+             "checks": camera_checks.loads(r["checks"]), "zone": camera_checks.loads(r["zone"]),
+             "hours": camera_checks.loads(r["hours"]),
              "baseId": r["base_id"], "baseVersion": r["base_version"], "author": r["author"],
              "updated": r["updated"]} for r in rows]
+
+
+def card_fields_into_record(record, row):
+    """covers / dir / twin / checks / zone / hours → строка базы по контракту.
+
+    covers own  → ещё и twin: true (старая сборка молчит для попутных, как сегодня);
+    covers both → twin не пишем (старая сборка предупреждает обе стороны);
+    без covers (старые строки панели) — как было: dir значит «одна сторона»."""
+    covers = row.get("covers")
+    direction = row.get("dir")
+    if covers is None:
+        if direction is not None:
+            record["dir"] = int(direction) % 360
+            record["twin"] = True
+        else:
+            record.pop("dir", None)
+            record.pop("twin", None)
+    else:
+        record["covers"] = covers
+        if direction is not None:
+            record["dir"] = int(direction) % 360
+        # Без направления «обе стороны» не стирают то, что база уже знает про объектив.
+        if covers == "own":
+            record["twin"] = True
+        else:
+            record.pop("twin", None)
+    checks = camera_checks.loads(row.get("checks"))
+    if checks is not None:
+        if checks:
+            record["checks"] = [c for c in camera_checks.CHECKS if c in checks]
+        else:
+            record.pop("checks", None)
+    zone = camera_checks.loads(row.get("zone"))
+    if zone is not None:
+        if zone:
+            record["zone"] = zone
+        else:
+            record.pop("zone", None)
+    hours = camera_checks.loads(row.get("hours"))
+    if hours is not None:
+        if hours:
+            record["hours"] = hours
+        else:
+            record.pop("hours", None)
+    return record
 
 
 def camera_record(row, base_id):
     """Строка базы cameras.json для новой камеры — в формате, который читает
     приложение (Camera.swift). Профиль дороги — из наших тайлов, как его увидел
     магнит конструктора: ось, класс, полосы."""
+    row = dict(row)
     record = {"id": base_id, "region": "", "city": "", "location": row["street"] or "",
               "lat": round(row["lat"], 6), "lon": round(row["lon"], 6),
               "type": NEW_CAMERA_TYPES[row["type"]], "source": "panel"}
     if row["axis"] is not None:
         record["axis"] = int(row["axis"]) % 180
-    if row["dir"] is not None:
-        # Модератор сказал «одна сторона» — это и есть доказательство, что
-        # стороны поделены (twin), иначе приложение направление не применит.
-        record["dir"] = int(row["dir"]) % 360
-        record["twin"] = True
+    card_fields_into_record(record, row)
     if row["cls"]:
         record["cls"] = row["cls"]
     if row["lanes"]:
         record["lanes"] = int(row["lanes"])
-    if row["speed_limit"]:
+    checks = camera_checks.loads(row.get("checks"))
+    if row["speed_limit"] and not (checks and "speed" not in checks):
         record["speedLimit"] = int(row["speed_limit"])
     return record
 
@@ -1866,13 +2001,33 @@ def proven_dir(camera):
     """Сторона съёмки, которую база доказывает (как Camera.allowsDirectionGate)."""
     if camera.get("dir") is None:
         return None
-    if camera.get("twin") is True or camera.get("split") is False:
+    if camera.get("covers") == "both":
+        return None
+    if camera.get("covers") == "own" or camera.get("twin") is True or camera.get("split") is False:
         return int(camera["dir"])
     return None
 
 
+def effective_covers(camera):
+    """Какие стороны снимает камера базы: своё поле, иначе — что доказывают данные."""
+    if camera.get("covers") in camera_checks.COVERS:
+        return camera["covers"]
+    return "own" if proven_dir(camera) is not None else "both"
+
+
+def lens_dir(camera):
+    """Куда смотрит объектив по данным базы — «на ось дороги» тоже считается,
+    но доказанным его делает только covers/twin (см. proven_dir)."""
+    return int(camera["dir"]) % 360 if camera.get("dir") is not None else None
+
+
+def same_zone(a, b):
+    return [[round(p[0], 5), round(p[1], 5)] for p in (a or [])] == [[round(p[0], 5), round(p[1], 5)] for p in (b or [])]
+
+
 def edit_camera(conn, who, body, now=None):
-    """Правка существующей камеры: тип, сторона, лимит. Копится до выпуска базы."""
+    """Правка существующей камеры: тип, стороны, лимит, что фиксирует, зона, часы.
+    Копится до выпуска базы."""
     try:
         camera_id = int(body.get("id"))
     except (TypeError, ValueError):
@@ -1883,15 +2038,16 @@ def edit_camera(conn, who, body, now=None):
     kind = body.get("type")
     if kind not in NEW_CAMERA_TYPES:
         raise ValueError("выберите тип камеры")
-    direction = body.get("dir")
-    if direction is not None:
-        try:
-            direction = int(direction) % 360
-        except (TypeError, ValueError):
-            raise ValueError("направление — число")
+    card = camera_card_fields(body, (camera["lat"], camera["lon"]), base_checks=camera.get("checks"))
+    direction, covers = card["dir"], card["covers"]
     limit = body.get("speedLimit")
     clear_limit = bool(body.get("clearLimit"))
-    if clear_limit:
+    now_checks = card["checks"] if card["checks"] is not None else camera.get("checks")
+    if now_checks and "speed" not in now_checks:
+        # Лимит нужен только при «скорости»: у камеры без неё он — число, которого на дороге не ждут.
+        limit = None
+        clear_limit = camera.get("speedLimit") is not None
+    elif clear_limit:
         # «Снять лимит»: поле speedLimit убирается из записи базы при выпуске.
         limit = None
         if camera.get("speedLimit") is None:
@@ -1916,8 +2072,13 @@ def edit_camera(conn, who, body, now=None):
         via_decision = True
     elif kind == current_kind and decision is not None and decision["op"] == "retype":
         conn.execute("DELETE FROM overrides WHERE camera_id = ?", (camera_id,))
-    same_but_type = (direction == proven_dir(camera) and limit == camera.get("speedLimit")
-                     and not clear_limit)
+    same_side = covers == effective_covers(camera) and (
+        direction == lens_dir(camera) or (covers == "both" and direction is None))
+    same_checks = card["checks"] is None or card["checks"] == (camera.get("checks") or [])
+    same_zone_ = card["zone"] is None or same_zone(card["zone"], camera.get("zone"))
+    same_hours = card["hours"] is None or (card["hours"] or None) == camera.get("hours")
+    same_but_type = (same_side and limit == camera.get("speedLimit") and not clear_limit
+                     and same_checks and same_zone_ and same_hours)
     same = kind == current_kind and same_but_type
     if same or (via_decision and same_but_type):
         conn.execute("DELETE FROM camera_edits WHERE camera_id = ? AND status = 'pending'", (camera_id,))
@@ -1927,12 +2088,15 @@ def edit_camera(conn, who, body, now=None):
         return {"ok": True, "unchanged": same, "viaDecision": via_decision}
     conn.execute(
         "INSERT OR REPLACE INTO camera_edits(camera_id, type, sides, dir, speed_limit, clear_limit, author, "
-        "updated, status) VALUES(?,?,?,?,?,?,?,?, 'pending')",
-        (camera_id, kind, "both" if direction is None else "one", direction, limit,
-         1 if clear_limit else 0, who, now))
+        "updated, status, covers, checks, zone, hours) VALUES(?,?,?,?,?,?,?,?, 'pending', ?,?,?,?)",
+        (camera_id, kind, "both" if covers == "both" else "one", direction, limit,
+         1 if clear_limit else 0, who, now, covers, camera_checks.dumps(card["checks"]),
+         camera_checks.dumps(card["zone"]), camera_checks.dumps(card["hours"])))
     log_action(conn, camera_id, "camera_edit",
-               f"{NEW_CAMERA_TYPES[kind]}, " + ("в обе стороны" if direction is None else f"в одну сторону ({direction}°)")
+               camera_checks.describe(card["checks"], covers, NEW_CAMERA_TYPES[kind], card["zone"], card["hours"] or None)
                + (f", лимит {limit}" if limit else "") + (", лимит снят" if clear_limit else ""), who=who)
+    record_check_decision(conn, f"cam:{camera_id}", who, (camera["lat"], camera["lon"]), kind, limit,
+                          card["checks"], body, now)
     conn.commit()
     return {"ok": True, "viaDecision": via_decision}
 
@@ -1942,9 +2106,16 @@ def pending_camera_edits(conn):
         rows = conn.execute("SELECT * FROM camera_edits WHERE status = 'pending'").fetchall()
     except sqlite3.OperationalError:
         return {}
-    return {row["camera_id"]: {"type": row["type"], "dir": row["dir"], "speedLimit": row["speed_limit"],
-                               "clearLimit": bool(row["clear_limit"]),
-                               "author": row["author"], "updated": row["updated"]} for row in rows}
+    out = {}
+    for row in rows:
+        covers = row["covers"] or ("both" if row["sides"] == "both" else "own")
+        out[row["camera_id"]] = {"type": row["type"], "dir": row["dir"], "speedLimit": row["speed_limit"],
+                                 "clearLimit": bool(row["clear_limit"]), "covers": covers,
+                                 "checks": camera_checks.loads(row["checks"]),
+                                 "zone": camera_checks.loads(row["zone"]) or None,
+                                 "hours": camera_checks.loads(row["hours"]) or None,
+                                 "author": row["author"], "updated": row["updated"]}
+    return out
 
 
 def apply_camera_edit(record, edit):
@@ -1952,14 +2123,7 @@ def apply_camera_edit(record, edit):
     out = dict(record)
     if edit.get("type"):
         out["type"] = NEW_CAMERA_TYPES[edit["type"]]
-    if edit.get("dir") is not None:
-        out["dir"] = int(edit["dir"]) % 360
-        out["twin"] = True
-    else:
-        # «В обе стороны»: доказательства стороны больше нет — приложение
-        # предупреждает с обеих сторон.
-        out.pop("dir", None)
-        out.pop("twin", None)
+    card_fields_into_record(out, edit)
     if edit.get("speed_limit"):
         out["speedLimit"] = int(edit["speed_limit"])
     elif edit.get("clear_limit"):
@@ -1999,6 +2163,14 @@ def camera_details(conn, camera_id):
         "axis": camera.get("axis"),
         "speedLimit": camera.get("speedLimit"),
         "edit": pending_camera_edits(conn).get(camera_id),
+        # Вид камеры (этап 3): какие стороны снимает, куда смотрит объектив
+        # (сектор рисуется всегда, когда направление известно), что фиксирует.
+        "covers": effective_covers(camera),
+        "lens": lens_dir(camera),
+        "lensSure": camera.get("covers") in camera_checks.COVERS or proven_dir(camera) is not None,
+        "checks": camera.get("checks"),
+        "zone": camera.get("zone"),
+        "hours": camera.get("hours"),
     }
 
 
@@ -2773,6 +2945,7 @@ body{{overflow:hidden;padding:0}}
 <div class="toast" id="toast"></div>
 <div class="netbanner" id="netbanner" role="alert" hidden></div>
 <script src="{static_url("vendor/maplibre-gl.js")}"></script>
+<script src="{static_url("camera_form.js")}"></script>
 <script src="{static_url("editor_gl.js")}"></script>
 </body></html>"""
 
@@ -3205,6 +3378,105 @@ def camera_card(camera_id, tags, extra, actions):
             f'<b>{esc(camera_title(camera_id))}</b></div>'
             f'<div class="row" style="margin-top:4px"><span class="muted">#{camera_id}</span> {tags}</div>'
             f'{extra}<div class="acts">{"".join(a for a in actions if a)}</div></div>')
+
+
+REFINE_PAGE = 40
+
+
+def unclear_cameras(conn, with_radars=False):
+    """Камеры базы без «что фиксирует». Первыми — «Стационар камера»: радару
+    вид известен по названию, а камера может снимать что угодно (1 345 штук).
+    with_radars добавляет и радары — отдельной кнопкой, чтобы очередь не тонула."""
+    edits = pending_camera_edits(conn)
+    hidden = {row["camera_id"] for row in conn.execute("SELECT camera_id FROM overrides WHERE op = 'hide'")}
+    out = []
+    for camera_id, camera in cameras().items():
+        if camera.get("checks") or camera_id in hidden:
+            continue
+        if edits.get(camera_id, {}).get("checks"):
+            continue
+        if camera.get("type") == "Стационар камера" or with_radars:
+            out.append(camera_id)
+    return out
+
+
+def lens_unknown_cameras(conn):
+    """Камеры базы «снимает обе стороны» без направления объектива — их сектор
+    нечем нарисовать (очередь «Уточнить объектив»)."""
+    edits = pending_camera_edits(conn)
+    hidden = {row["camera_id"] for row in conn.execute("SELECT camera_id FROM overrides WHERE op = 'hide'")}
+    out = []
+    for camera_id, camera in cameras().items():
+        if camera_id in hidden or effective_covers(camera) != "both" or lens_dir(camera) is not None:
+            continue
+        edit = edits.get(camera_id)
+        if edit and edit.get("dir") is not None:
+            continue
+        out.append(camera_id)
+    return out
+
+
+def refine_queue(conn, tab, query):
+    """Очереди «Тип не уточнён» и «Уточнить объектив» → (html, точки для карты, число).
+
+    По областям, внутри — по районам; в одной странице 40 камер."""
+    with_radars = tab == "unclear" and query.get("radars", ["0"])[0] == "1"
+    ids = lens_unknown_cameras(conn) if tab == "lens" else unclear_cameras(conn, with_radars)
+    by_region = {}
+    for camera_id in ids:
+        by_region.setdefault(cameras()[camera_id].get("region") or "Без области", []).append(camera_id)
+    total = len(ids)
+    if not by_region:
+        return '<div class="empty">Всё уточнено</div>', [], 0
+    ranked = sorted(by_region, key=lambda r: (-len(by_region[r]), r))
+    chosen = query.get("region", [ranked[0]])[0]
+    if chosen not in by_region:
+        chosen = ranked[0]
+    try:
+        page = max(0, int(query.get("page", ["0"])[0]))
+    except ValueError:
+        page = 0
+    base = f"/cameras?tab={tab}" + ("&radars=1" if with_radars else "")
+    chips = "".join(
+        f'<a class="chip{" on" if r == chosen else ""}" href="{esc(u(base + "&region=" + urllib.parse.quote(r)))}">'
+        f'{esc(r)} · {len(by_region[r])}</a>' for r in ranked)
+    group = sorted(by_region[chosen], key=lambda i: ((cameras()[i].get("city") or ""), i))
+    shown = group[page * REFINE_PAGE:(page + 1) * REFINE_PAGE]
+    intro = {"unclear": ("Камеры, у которых не сказано, что именно они фиксируют: скорость, красный, автобусную полосу, "
+                         "остановку. Откройте камеру на карте и отметьте — приложение перестанет говорить про скорость "
+                         "там, где её нет."),
+             "lens": ("Камеры «снимает обе стороны», у которых не отмечено, куда смотрит объектив. "
+                      "Поверните сектор на карте — это ничего не меняет для водителей, но сектор перестаёт быть "
+                      "догадкой.")}[tab]
+    head = f'<div class="muted" style="margin-bottom:10px">{esc(intro)}</div><div class="chips">{chips}</div>'
+    if tab == "unclear":
+        extra = ("" if with_radars else
+                 f'<div class="muted" style="margin:6px 0"><a href="{esc(u(base + "&radars=1"))}">показать и радары без вида · '
+                 f'{len(unclear_cameras(conn, True)) - len(unclear_cameras(conn))}</a></div>')
+        head += extra
+    cards, items, last_city = [], [], None
+    for camera_id in shown:
+        camera = cameras()[camera_id]
+        city = camera.get("city") or "без района"
+        if city != last_city:
+            cards.append(f'<div class="groupcap">{esc(city)}</div>')
+            last_city = city
+        lat, lon = camera_point(camera_id)
+        items.append({"id": camera_id, "lat": lat, "lon": lon, "tone": "warn"})
+        kind = CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")
+        tag = f'<span class="tag warn">{esc(KIND_WORDS.get(kind, ""))}</span>'
+        cards.append(camera_card(camera_id, tag, "", ['<button class="primary" data-act="refine">Уточнить</button>',
+                                                       editor_link(camera_id, lat, lon)]))
+    pager = []
+    if page > 0:
+        pager.append(f'<a class="btn" href="{esc(u(base + "&region=" + urllib.parse.quote(chosen) + f"&page={page - 1}"))}">← назад</a>')
+    if (page + 1) * REFINE_PAGE < len(group):
+        pager.append(f'<a class="btn" href="{esc(u(base + "&region=" + urllib.parse.quote(chosen) + f"&page={page + 1}"))}">дальше →</a>')
+    pager_html = f'<div class="acts" style="margin-top:10px">{"".join(pager)}</div>' if pager else ""
+    return head + "".join(cards) + pager_html, items, total
+
+
+KIND_WORDS = {"r": "радар", "c": "камера", "i": "радар + камера", "t": "тренога"}
 
 
 def complaint_card(item, override, lat, lon):
@@ -3971,6 +4243,9 @@ class Handler(BaseHTTPRequestHandler):
                 except (KeyError, ValueError):
                     return self._json({"error": "нужна рамка"}, 400)
                 return self._json({"marks": live_marks(conn, *box)})
+            if path == "/api/camera/suggest":
+                return self.camera_suggest_json(conn, {k: v[0] for k, v in
+                                                       parse_qs(urlparse(self.path).query).items()})
             if path.startswith("/api/camera/") and path.endswith("/snap"):
                 try:
                     camera_id = int(path.split("/")[3])
@@ -4049,7 +4324,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.edit_osm(conn, path)
             if path.startswith("/api/edit/") and path.endswith("/history"):
                 return self.edit_history(conn, path)
-            if path in ("/static/moderate.js", "/static/editor.js",
+            if path in ("/static/moderate.js", "/static/editor.js", "/static/camera_form.js",
                         "/static/editor_gl.js", "/static/panel.js", "/static/ui.js",
                         "/static/vendor/htmx.min.js", "/static/vendor/alpine-csp.min.js"):
                 return self.static_file(path[len("/static/"):],
@@ -4174,17 +4449,35 @@ class Handler(BaseHTTPRequestHandler):
                               "type": body.get("type", row["type"]),
                               "dir": body["dir"] if "dir" in body else row["dir"],
                               "speedLimit": body.get("speedLimit", row["speed_limit"])}
+                    for key, column in (("covers", "covers"), ("checks", "checks"), ("zone", "zone"),
+                                        ("hours", "hours")):
+                        if key in body:
+                            merged[key] = body[key]
+                        elif row[column] is not None:
+                            merged[key] = camera_checks.loads(row[column])
                     problem = camera_addition_problem(merged)
                     if problem:
                         return self._json({"error": problem}, 400)
-                    direction = None if merged["dir"] is None else int(merged["dir"]) % 360
+                    try:
+                        card = camera_card_fields(merged, (float(merged["lat"]), float(merged["lon"])))
+                    except ValueError as error:
+                        return self._json({"error": str(error)}, 400)
+                    direction = card["dir"]
+                    checks = card["checks"] or None
+                    limit = merged["speedLimit"]
+                    if checks and "speed" not in checks:
+                        limit = None
                     conn.execute(
                         "UPDATE camera_additions SET lat = ?, lon = ?, type = ?, dir = ?, axis = COALESCE(?, axis), "
-                        "speed_limit = ?, updated = ? WHERE id = ?",
+                        "speed_limit = ?, covers = ?, checks = ?, zone = ?, hours = ?, updated = ? WHERE id = ?",
                         (float(merged["lat"]), float(merged["lon"]), merged["type"], direction,
                          direction % 180 if direction is not None else None,
-                         int(merged["speedLimit"]) if merged["speedLimit"] not in (None, "") else None,
-                         time.time(), add_id))
+                         int(limit) if limit not in (None, "") else None,
+                         card["covers"], camera_checks.dumps(checks), camera_checks.dumps(card["zone"] or None),
+                         camera_checks.dumps(card["hours"] or None), time.time(), add_id))
+                    record_check_decision(conn, f"add:{add_id}", self.who(),
+                                          (float(merged["lat"]), float(merged["lon"])), merged["type"], limit,
+                                          checks, merged)
                 else:
                     return self._json({"error": "неизвестное действие"}, 400)
                 log_action(conn, None, "camera_add_" + action, f"новая камера №{add_id}", who=self.who())
@@ -4557,7 +4850,7 @@ class Handler(BaseHTTPRequestHandler):
     def static_file(self, name, content_type):
         """Один каталог, имена из белого списка. Отдавать файлы по имени из URL
         нельзя: так наружу уезжает /etc/passwd."""
-        if name not in ("moderate.js", "editor.js", "editor_gl.js", "panel.js", "ui.js",
+        if name not in ("moderate.js", "editor.js", "camera_form.js", "editor_gl.js", "panel.js", "ui.js",
                         "vendor/maplibre-gl.js", "vendor/maplibre-gl.css",
                         "vendor/htmx.min.js", "vendor/alpine-csp.min.js"):
             return self._send(404, page("/", "Не найдено", ""))
@@ -5844,6 +6137,23 @@ class Handler(BaseHTTPRequestHandler):
         self._redirect(u("/changes") +
                        f"?done={op}&id={edit_id}&version={version + 1}")
 
+    def camera_suggest_json(self, conn, query):
+        """Подсказка вида камеры по окружению и полоса «А» на куске.
+
+        Подсказка — не данные: ответ ничего не пишет, до базы доходит только
+        то, что модератор принял и сохранил."""
+        try:
+            lat, lon = float(query["lat"]), float(query["lon"])
+        except (KeyError, ValueError):
+            return self._json({"error": "нужны lat и lon"}, 400)
+        kind = query.get("type") if query.get("type") in NEW_CAMERA_TYPES else "c"
+        limit = int(query["limit"]) if str(query.get("limit") or "").isdigit() else None
+        facts, lane = camera_checks.facts_at(conn, edits_tiles_dir(), lat, lon, kind, limit)
+        answer = camera_checks.suggest(conn, facts)
+        return self._json({"chips": answer["chips"], "source": answer["source"], "status": answer["status"],
+                           "busLane": {"found": lane["found"], "known": lane["known"], "source": lane["source"]},
+                           "facts": {k: v for k, v in facts.items() if v is not None}})
+
     def camera_json(self, conn, path):
         try:
             camera_id = int(path.rsplit("/", 1)[1])
@@ -5909,6 +6219,8 @@ class Handler(BaseHTTPRequestHandler):
         overrides = {row["camera_id"]: row for row in conn.execute("SELECT * FROM overrides").fetchall()}
         suspects = suspect_cameras(overrides)
         tabs = (("queue", "Жалобы", len(queue)), ("suspect", "Под вопросом", len(suspects)),
+                ("unclear", "Тип не уточнён", len(unclear_cameras(conn))),
+                ("lens", "Уточнить объектив", len(lens_unknown_cameras(conn))),
                 ("decided", "Решения", len(overrides)))
         tabs_html = '<div class="tabsrow">' + "".join(
             f'<a href="{esc(u("/cameras?tab=" + key))}" class="{"on" if key == tab else ""}">'
@@ -5929,6 +6241,8 @@ class Handler(BaseHTTPRequestHandler):
                      '<div class="acts" style="margin-bottom:10px"><button class="primary" id="snapall" '
                      'disabled>Посадить все совпадения по имени</button></div>')
             body = intro + ("".join(cards) or '<div class="empty">Подозрительных нет</div>')
+        elif tab in ("unclear", "lens"):
+            body, items, _total = refine_queue(conn, tab, query)
         elif tab == "decided":
             for camera_id, row in overrides.items():
                 lat, lon = camera_point(camera_id)

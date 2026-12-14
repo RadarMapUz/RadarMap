@@ -22,6 +22,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import admin  # noqa: E402 — формат строки базы живёт рядом с панелью (camera_record)
+import camera_checks  # noqa: E402 — слова для вывода: что именно у камеры поменялось
 
 HOST = os.environ.get("RADARMAP_HOST", "root@45.130.148.94")
 DB = os.path.join(HERE, "..", "RadarMap", "Resources", "cameras.json")
@@ -83,15 +84,20 @@ def main():
     with open(DB, encoding="utf-8") as handle:
         cameras = json.load(handle)
     cameras, edited, edit_skipped = apply_edits(cameras, edits)
+    words = {edit["camera_id"]: admin.camera_card_words(
+        {k: edit.get(k) for k in ("covers", "dir", "checks", "zone", "hours")}, "") for edit in edits}
     for camera_id in edited:
-        print(f"  ~ #{camera_id} изменена (тип, сторона, лимит)")
+        print(f"  ~ #{camera_id} изменена: {words.get(camera_id) or 'тип, сторона, лимит'}")
     for camera_id, why in edit_skipped:
         print(f"  пропущена правка #{camera_id}: {why}")
     version = json.loads(ssh("cat /opt/radarmap/www/version.json"))["version"] + 1
     records, pairs, skipped = plan(cameras, additions)
     for record in records:
-        side = f"одна сторона {record['dir']}°" if "dir" in record else "обе стороны"
-        print(f"  + #{record['id']} {record['type']} · {record['location'] or 'без улицы'} · {side}")
+        side = ("обе стороны" if record.get("covers") == "both" or "dir" not in record
+                else f"одна сторона {record['dir']}°")
+        what = camera_checks.describe(record.get("checks"), None, zone=record.get("zone"), hours=record.get("hours"))
+        print(f"  + #{record['id']} {record['type']} · {record['location'] or 'без улицы'} · {side}"
+              + (f" · {what}" if what else ""))
     for add_id, why in skipped:
         print(f"  пропущена №{add_id}: {why}")
     if dry or not (records or edited):

@@ -195,6 +195,8 @@
     fetch(BASE + '/api/cameras', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        baseCameras = (data && data.cameras) || [];
+        renderCones();
         setData('q-all', ((data && data.cameras) || []).map(function (c) {
           return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c' },
                    geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
@@ -222,11 +224,23 @@
     const where = document.createElement('div');
     where.className = 'muted';
     where.textContent = 'загружаю адрес…';
+    const row = baseCameras.filter(function (c) { return c[0] === id; })[0] || [];
+    const pendingEdit = baseEdits[String(id)];
+    const side = el('div', pendingEdit ? 'Есть правка, ждёт выпуска базы: ' + (pendingEdit.dir !== null && pendingEdit.dir !== undefined
+                                          ? sideWords(pendingEdit.dir) : 'в обе стороны.')
+                           : row[5] !== null && row[5] !== undefined ? sideWords(row[5])
+                           : 'Сторона неизвестна — приложение предупреждает в обе.', 'muted');
     const link = document.createElement('a');
 
     link.href = BASE + '/editor#' + at[1].toFixed(5) + ',' + at[0].toFixed(5) + ',18.5,c' + id;
     const acts = document.createElement('div');
     acts.className = 'popacts';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'primary';
+    editBtn.textContent = 'Изменить';
+    editBtn.addEventListener('click', function () { editBase(id, at); });
+    acts.appendChild(editBtn);
     const moveBtn = document.createElement('button');
     moveBtn.type = 'button';
     moveBtn.textContent = 'Сдвинуть';
@@ -243,6 +257,7 @@
     acts.appendChild(link);
     box.appendChild(title);
     box.appendChild(where);
+    box.appendChild(side);
     box.appendChild(acts);
     if (popup) { popup.remove(); }
     popup = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' }).setLngLat(at).setDOMContent(box).addTo(map);
@@ -311,18 +326,134 @@
   // Слой «новые камеры» и черновик ставящейся.
   let additions = [];
   let draft = null;
+  // Сектор обзора камеры — как в конструкторе: синий — то, что ставится,
+  // жёлтый — новая ждёт выпуска базы, серый — сторона, известная базе.
+  const CONE_SPREAD = 26;
+  // Длина сектора — постоянная на экране (~110 px), а не в метрах: на крупном
+  // масштабе 55 м уезжали под панель, и ручку было не достать.
+  function coneMeters(scale) {
+    if (!map) { return 55; }
+    const c = map.getCenter();
+    const perPixel = 78271.517 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+    return Math.max(12, Math.min(400, 110 * perPixel * (scale || 1)));
+  }
+  const COMPASS = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад', 'запад', 'северо-запад'];
+  function compass(deg) { return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]; }
+  function offsetPoint(point, bearing, meters) {
+    const rad = bearing * Math.PI / 180;
+    const k = Math.cos(point[1] * Math.PI / 180);
+    return [point[0] + Math.sin(rad) * meters / (111320 * k), point[1] + Math.cos(rad) * meters / 111320];
+  }
+  function bearingOf(a, b) {
+    const k = Math.cos(a[1] * Math.PI / 180);
+    return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360;
+  }
+  function cone(point, facing, colour, live, meters) {
+    const ring = [point];
+    for (let a = -CONE_SPREAD; a <= CONE_SPREAD; a += 6.5) { ring.push(offsetPoint(point, facing + a, meters || coneMeters())); }
+    ring.push(point);
+    return { type: 'Feature', properties: { colour: colour, live: !!live }, geometry: { type: 'Polygon', coordinates: [ring] } };
+  }
+  function facingOf(dir) { return (dir + 180) % 360; }
+  function sideWords(dir) {
+    return 'Смотрит на ' + compass(facingOf(dir)) + ' — снимает машины, которые едут на ' + compass(dir) + '.';
+  }
+  let baseCameras = [];
+  let baseEdits = {};    // id камеры → правка, ждущая выпуска базы
+
+  function loadEdits() {
+    getJson('/api/camera/edits').then(function (data) {
+      baseEdits = (data && data.edits) || {};
+      renderNew();
+    });
+  }
+
+  function renderCones() {
+    const out = [];
+    baseCameras.forEach(function (c) {
+      if (draft && draft.base === c[0]) { return; }
+      const edit = baseEdits[String(c[0])];
+      if (edit) {
+        if (edit.dir !== null && edit.dir !== undefined) { out.push(cone([c[2], c[1]], facingOf(edit.dir), '#d39a00', false)); }
+        return;
+      }
+      if (c[5] !== null && c[5] !== undefined) { out.push(cone([c[2], c[1]], facingOf(c[5]), '#6b7280', false, coneMeters(0.7))); }
+    });
+    additions.forEach(function (a) {
+      if (a.dir !== null && a.dir !== undefined && !(draft && draft.id === a.id)) {
+        out.push(cone(a.point, facingOf(a.dir), '#d39a00', false));
+      }
+    });
+    if (draft && draft.point) {
+      if (draft.dir === null) {
+        out.push(cone(draft.point, draft.bearing, '#0b62d0', true, coneMeters(0.7)));
+        out.push(cone(draft.point, (draft.bearing + 180) % 360, '#0b62d0', true, coneMeters(0.7)));
+      } else {
+        out.push(cone(draft.point, facingOf(draft.dir), '#0b62d0', true));
+      }
+    }
+    setData('q-cones', out);
+  }
+
+  // Ручка на конце сектора: тянут — камера поворачивается; у оси дороги
+  // прилипает к ней.
+  let coneHandle = null;
+  let turning = false;
+  function placeConeHandle() {
+    if (turning) { return; }
+    if (!draft || draft.dir === null || !draft.point) {
+      if (coneHandle) { coneHandle.remove(); coneHandle = null; }
+      return;
+    }
+    const tip = offsetPoint(draft.point, facingOf(draft.dir), coneMeters());
+    if (coneHandle) { coneHandle.setLngLat(tip); return; }
+    const element = el('div', '↻', 'conehandle');
+    element.title = 'Тяните — повернуть камеру. R — развернуть.';
+    coneHandle = new maplibregl.Marker({ element: element, draggable: true }).setLngLat(tip).addTo(map);
+    coneHandle.on('drag', function () {
+      const p = coneHandle.getLngLat();
+      let facing = bearingOf(draft.point, [p.lng, p.lat]);
+      [draft.axis, (draft.axis + 180) % 360].forEach(function (axisDir) {
+        if (Math.abs(((facing - axisDir + 540) % 360) - 180) < 30) { facing = axisDir; }
+      });
+      draft.dir = Math.round(facingOf(facing)) % 360;
+      turning = true;
+      renderCones();
+      turning = false;
+      if (draft.onTurn) { draft.onTurn(); }
+    });
+    coneHandle.on('dragend', placeConeHandle);
+  }
+
+  function flipDraft() {
+    if (!draft || draft.dir === null) { return false; }
+    draft.dir = (draft.dir + 180) % 360;
+    draft.bearing = draft.dir;
+    renderNew();
+    if (draft.onTurn) { draft.onTurn(); }
+    return true;
+  }
+
   function renderNew() {
     const out = additions.map(function (a) {
       const p = { id: a.id, kind: a.type, halo: a.status === 'released' ? '#2fb36b' : '#ffb020' };
-      if (a.dir !== null && a.dir !== undefined) { p.dir = a.dir; }
       return { type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: a.point } };
     });
+    // Изменённые существующие — жёлтый кружок «ждёт выпуска базы».
+    baseCameras.forEach(function (c) {
+      const edit = baseEdits[String(c[0])];
+      if (edit && !(draft && draft.base === c[0])) {
+        out.push({ type: 'Feature', properties: { id: -2, kind: edit.type || c[4] || 'c', halo: '#ffb020' },
+                   geometry: { type: 'Point', coordinates: [c[2], c[1]] } });
+      }
+    });
     if (draft && draft.point) {
-      const p = { id: -1, kind: draft.type, halo: '#3b82f6' };
-      if (draft.dir !== null) { p.dir = draft.dir; }
-      out.push({ type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: draft.point } });
+      out.push({ type: 'Feature', properties: { id: -1, kind: draft.type, halo: '#3b82f6' },
+                 geometry: { type: 'Point', coordinates: draft.point } });
     }
     setData('q-new', out);
+    renderCones();
+    placeConeHandle();
   }
   function loadAdditions() {
     getJson('/api/camera/additions?south=37&west=55.9&north=45.7&east=73.2').then(function (data) {
@@ -331,19 +462,15 @@
     });
   }
   function addNewLayers() {
-    const arrow = new Image(56, 56);
-    arrow.onload = function () { if (!map.hasImage('q-arrow')) { map.addImage('q-arrow', arrow, { pixelRatio: 2 }); } };
-    arrow.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 28 28">' +
-      '<path d="M14 2l8 10h-5v14h-6V12H6z" fill="#0b62d0" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>');
+    map.addSource('q-cones', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'q-cones-fill', type: 'fill', source: 'q-cones', minzoom: 13,
+                   paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': ['case', ['get', 'live'], 0.28, 0.16] } });
+    map.addLayer({ id: 'q-cones-line', type: 'line', source: 'q-cones', minzoom: 13,
+                   paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'live'], 2, 1], 'line-opacity': 0.8 } });
     map.addSource('q-new', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'q-new-halo', type: 'circle', source: 'q-new',
                    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 6, 18, 19],
                             'circle-color': ['get', 'halo'], 'circle-opacity': 0.5 } });
-    map.addLayer({ id: 'q-new-dir', type: 'symbol', source: 'q-new', filter: ['has', 'dir'],
-                   layout: { 'icon-image': 'q-arrow', 'icon-rotate': ['get', 'dir'], 'icon-rotation-alignment': 'map',
-                             'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': [0, -30],
-                             'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 18, 1.1] } });
     map.addLayer({ id: 'q-new-icon', type: 'symbol', source: 'q-new',
                    layout: { 'icon-image': ['concat', 'q-cam-', ['get', 'kind']], 'icon-allow-overlap': true,
                              'icon-ignore-placement': true,
@@ -355,6 +482,7 @@
       if (a) { showAddition(a); }
     });
     loadAdditions();
+    loadEdits();
   }
 
   // Постановка: кнопка → щелчок по дороге → карточка слева.
@@ -396,7 +524,7 @@
       const named = roads.filter(function (r) { return r.name; })[0];
       const street = road.name || (named && named.name) || '';
       const bearing = road.anchor ? road.anchor.bearing : 0;
-      draft = { point: ll, type: 'r', dir: null, bearing: bearing, limit: null };
+      draft = { id: 0, point: ll, type: 'r', dir: null, bearing: bearing, axis: Math.round(bearing) % 360, limit: null };
       renderNew();
       cameraForm(street, road, null);
     });
@@ -407,24 +535,25 @@
     nodes.push(el('div', 'Тип', 'fieldcap'));
     nodes.push(segmented(TYPES, draft.type, function (v) { draft.type = v; renderNew(); }));
     nodes.push(el('div', 'Что снимает', 'fieldcap'));
-    const flip = el('button', '⇄ Развернуть стрелку', 'ghost');
+    const flip = el('button', '⇄ Развернуть (R)', 'ghost');
     flip.type = 'button';
+    const facingLine = el('div', '', 'facing');
     const note = el('div', '', 'muted');
+    draft.onTurn = function () { facingLine.textContent = draft && draft.dir !== null ? sideWords(draft.dir) : ''; };
     function sides(v) {
       draft.dir = v === 'one' ? Math.round(draft.bearing) % 360 : null;
       flip.hidden = v !== 'one';
       note.textContent = v === 'one'
-        ? 'Синяя стрелка на карте — куда едут машины, которых снимает камера. На встречной стороне приложение будет молчать — ставьте, только если уверены.'
+        ? 'Синий сектор на карте — куда смотрит камера. Тяните ↻ на его конце, чтобы повернуть, или нажмите R. ' +
+          'На встречной стороне приложение будет молчать — ставьте, только если уверены.'
         : 'Приложение предупреждает с обеих сторон дороги. Не уверены — оставьте так: лишнее предупреждение лучше пропущенного.';
+      draft.onTurn();
       renderNew();
     }
-    flip.addEventListener('click', function () {
-      draft.dir = (draft.dir + 180) % 360;
-      draft.bearing = draft.dir;
-      renderNew();
-    });
+    flip.addEventListener('click', flipDraft);
     nodes.push(segmented([['both', 'В обе стороны', 'предупреждать всех'], ['one', 'В одну сторону', 'по стрелке на карте']],
                          draft.dir === null ? 'both' : 'one', sides));
+    nodes.push(facingLine);
     nodes.push(flip);
     nodes.push(note);
     const limitCap = el('div', 'Ограничение скорости у камеры', 'fieldcap');
@@ -440,7 +569,7 @@
     nodes.push(limitCap, limit);
     const limitNote = el('div', '', 'muted');
     nodes.push(limitNote);
-    if (!existing) {
+    if (!existing || (existing.base && !draft.limit)) {
       getJson('/api/limit?lat=' + draft.point[1].toFixed(6) + '&lon=' + draft.point[0].toFixed(6) +
               '&bearing=' + Math.round(draft.bearing)).then(function (now) {
         if (now && now.limit && !limit.value) {
@@ -450,7 +579,9 @@
         }
       });
     }
-    nodes.push(el('div', 'Камера попадёт к водителям со следующим выпуском базы камер (его подписывает владелец).', 'muted'));
+    nodes.push(el('div', existing && existing.base
+      ? 'Изменения дойдут до водителей со следующим выпуском базы камер (его подписывает владелец).'
+      : 'Камера попадёт к водителям со следующим выпуском базы камер (его подписывает владелец).', 'muted'));
     const row = el('div', '', 'acts');
     const ok = el('button', existing ? 'Сохранить' : 'Поставить камеру', 'primary');
     ok.type = 'button';
@@ -460,17 +591,21 @@
                      speedLimit: draft.limit, street: street,
                      cls: road ? road.cls : null, lanes: road ? road.lanes : null,
                      axis: road && road.anchor ? Math.round(road.anchor.bearing) % 180 : null };
-      const request = existing ? post('/api/camera/addition/act', Object.assign({ id: existing.id, action: 'update' }, body))
-                               : post('/api/camera/add', body);
+      const request = existing && existing.base
+        ? post('/api/camera/edit', { id: existing.base, type: draft.type, dir: draft.dir, speedLimit: draft.limit })
+        : existing ? post('/api/camera/addition/act', Object.assign({ id: existing.id, action: 'update' }, body))
+                   : post('/api/camera/add', body);
       request.then(function (answer) {
         if (answer.error) { ok.disabled = false; window.alert('Не получилось: ' + answer.error); return; }
         adding = false;
         draft = null;
         map.getCanvas().style.cursor = '';
-        showPanel(existing ? 'Камера изменена' : 'Камера поставлена', [
-          el('div', 'Ждёт выпуска базы камер — на карте она с жёлтым кружком. Владелец увидит её на странице «Выпуск к водителям».', 'muted')]);
+        showPanel(answer.unchanged ? 'Ничего не изменилось' : existing ? 'Камера изменена' : 'Камера поставлена', [
+          el('div', answer.unchanged ? 'Всё как в базе — правка снята.'
+                                     : 'Ждёт выпуска базы камер — на карте она с жёлтым кружком. Владелец увидит её на странице «Выпуск к водителям».', 'muted')]);
         setTimeout(hidePanel, 6000);
         loadAdditions();
+        loadEdits();
       });
     });
     const cancel = el('button', 'Отмена', 'ghost');
@@ -479,7 +614,7 @@
     row.appendChild(ok);
     row.appendChild(cancel);
     nodes.push(row);
-    showPanel(existing ? 'Новая камера · №' + existing.id : 'Новая камера', nodes);
+    showPanel(existing && existing.base ? existing.title : existing ? 'Новая камера · №' + existing.id : 'Новая камера', nodes);
     sides(draft.dir === null ? 'both' : 'one');
   }
 
@@ -489,8 +624,9 @@
                                                   '). Дальше — как с обычной камерой.', 'muted')]);
       return;
     }
-    draft = { point: a.point, type: a.type, dir: a.dir === undefined ? null : a.dir,
-              bearing: a.dir === null || a.dir === undefined ? 0 : a.dir, limit: a.speedLimit };
+    const known = a.dir !== null && a.dir !== undefined ? a.dir : (a.axis || 0);
+    draft = { id: a.id, point: a.point, type: a.type, dir: a.dir === undefined ? null : a.dir,
+              bearing: known, axis: Math.round(known) % 360, limit: a.speedLimit };
     renderNew();
     cameraForm(a.street, null, a);
     const remove = el('button', 'Удалить эту камеру', 'danger');
@@ -551,6 +687,33 @@
     });
   }
 
+  function editBase(id, at) {
+    if (popup) { popup.remove(); }
+    getJson('/api/camera/' + id).then(function (cam) {
+      if (!cam || !cam.id) { window.alert('Камера не загрузилась.'); return; }
+      const edit = cam.edit;
+      const dir = edit ? (edit.dir === undefined ? null : edit.dir) : cam.dir;
+      const known = dir !== null ? dir : (cam.axis !== null && cam.axis !== undefined ? cam.axis : 0);
+      draft = { base: id, point: at, type: (edit && edit.type) || cam.kind || 'c', dir: dir,
+                bearing: known, axis: Math.round(known) % 360, limit: (edit && edit.speedLimit) || cam.speedLimit || null };
+      renderNew();
+      cameraForm(cam.title, null, { base: id, title: 'Камера #' + id });
+      if (edit) {
+        const undo = el('button', 'Отменить правку — оставить как в базе', 'ghost');
+        undo.type = 'button';
+        undo.addEventListener('click', function () {
+          post('/api/camera/edit/cancel', { id: id }).then(function () {
+            draft = null;
+            showPanel('Правка снята', [el('div', 'Камера останется как в базе.', 'muted')]);
+            setTimeout(hidePanel, 3000);
+            loadEdits();
+          });
+        });
+        panel.appendChild(undo);
+      }
+    });
+  }
+
   function hideCamera(id) {
     if (!window.confirm('Скрыть камеру #' + id + ' у всех водителей? Она перестанет предупреждать.')) { return; }
     post('/api/camera/act', { id: id, action: 'hide' }).then(function (answer) {
@@ -568,6 +731,10 @@
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && (adding || draft)) { stopAdding(); }
+    const tag = e.target && e.target.tagName;
+    if ((e.key === 'r' || e.key === 'к') && tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA' && flipDraft()) {
+      e.preventDefault();
+    }
   });
 
   function bounds() {
@@ -602,6 +769,7 @@
           addAllCameras();
           addNewLayers();
           map.on('click', function (e) { if (adding) { placeAt(e.lngLat); } });
+          map.on('zoomend', function () { renderCones(); placeConeHandle(); });
         }
         const b = bounds();
         if (b) { map.fitBounds(b, { padding: 60, maxZoom: 15, duration: 0 }); }

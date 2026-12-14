@@ -861,7 +861,8 @@
     registerIcons();
     const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
     ['rm-locks', 'rm-areas', 'rm-lines', 'rm-handles', 'rm-cands', 'rm-picks', 'rm-cams',
-     'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg', 'rm-move', 'rm-trace', 'rm-ghost', 'rm-live', 'rm-adds'].forEach(function (id) {
+     'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg', 'rm-move', 'rm-trace', 'rm-ghost', 'rm-live', 'rm-adds',
+     'rm-cones'].forEach(function (id) {
       if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); }
     });
     const font = ['Noto Sans Regular'];
@@ -946,10 +947,14 @@
         filter: ['==', ['geometry-type'], 'Point'],
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 7, 18, 19],
                  'circle-color': ['get', 'halo'], 'circle-opacity': 0.45 } },
-      { id: 'rm-adds-dir', type: 'symbol', source: 'rm-adds', minzoom: 14, filter: ['has', 'dir'],
-        layout: { 'icon-image': 'rm-pt-dirarrow', 'icon-rotate': ['get', 'dir'], 'icon-rotation-alignment': 'map',
-                  'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': [0, -30],
-                  'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.55, 18, 0.9] } },
+      // Сектор обзора: куда смотрит камера. Синий — то, что ставится сейчас,
+      // жёлтый — новая камера ждёт выпуска базы, серый — сторона, известная
+      // базе у существующих камер.
+      { id: 'rm-cones-fill', type: 'fill', source: 'rm-cones', minzoom: 13,
+        paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': ['case', ['get', 'live'], 0.28, 0.16] } },
+      { id: 'rm-cones-line', type: 'line', source: 'rm-cones', minzoom: 13,
+        paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'live'], 2, 1],
+                 'line-opacity': 0.8 } },
       { id: 'rm-adds-icon', type: 'symbol', source: 'rm-adds', minzoom: 12,
         layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
                   'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.55, 18, 0.95] } },
@@ -1054,7 +1059,8 @@
     if (!map) { return; }
     const camsOn = !els.lyrCams || els.lyrCams.checked;
     const mineOn = !els.lyrMine || els.lyrMine.checked;
-    ['rm-cams', 'rm-cams-icon', 'rm-cams-label', 'rm-live-icon', 'rm-adds-halo', 'rm-adds-dir', 'rm-adds-icon']
+    ['rm-cams', 'rm-cams-icon', 'rm-cams-label', 'rm-live-icon', 'rm-adds-halo', 'rm-adds-icon', 'rm-cones-fill',
+     'rm-cones-line']
       .forEach(function (id) {
       if (map.getLayer(id)) { map.setLayoutProperty(id, 'visibility', camsOn ? 'visible' : 'none'); }
     });
@@ -1255,7 +1261,118 @@
   const ADD_STATUS = { added: ['#ffb020', 'ждёт выпуска базы'], released: ['#2fb36b', 'в базе'] };
   let addsInFrame = [];
 
+  const CONE_SPREAD = 26;
+  // Длина сектора — постоянная на экране (~110 px), а не в метрах: на крупном
+  // масштабе 55 м уезжали под панель, и ручку было не достать.
+  function coneMeters(scale) {
+    if (!map) { return 55; }
+    const c = map.getCenter();
+    const perPixel = 78271.517 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+    return Math.max(12, Math.min(400, 110 * perPixel * (scale || 1)));
+  }
+
+  function offsetPoint(point, bearing, meters) {
+    const rad = bearing * Math.PI / 180;
+    const k = Math.cos(point[1] * Math.PI / 180);
+    return [point[0] + Math.sin(rad) * meters / (111320 * k), point[1] + Math.cos(rad) * meters / 111320];
+  }
+
+  // Сектор от камеры в сторону, куда она смотрит (навстречу снимаемым машинам).
+  function conePolygon(point, facing, meters) {
+    const ring = [point];
+    for (let a = -CONE_SPREAD; a <= CONE_SPREAD; a += 6.5) { ring.push(offsetPoint(point, facing + a, meters || coneMeters())); }
+    ring.push(point);
+    return ring;
+  }
+
+  function coneFeature(point, facing, colour, live, meters) {
+    return { type: 'Feature', properties: { colour: colour, live: !!live },
+             geometry: { type: 'Polygon', coordinates: [conePolygon(point, facing, meters)] } };
+  }
+
+  // dir в базе — куда едут снимаемые машины; камера смотрит им навстречу.
+  function facingOf(dir) { return (dir + 180) % 360; }
+
+  function sideWords(dir) {
+    return 'Смотрит на ' + compass(facingOf(dir)) + ' — снимает машины, которые едут на ' + compass(dir) + '.';
+  }
+
+  function renderCones() {
+    const out = [];
+    camerasAll.forEach(function (c) {
+      if (camDraft && camDraft.base === c[0]) { return; }
+      if (c[5] !== null && c[5] !== undefined && map && map.getZoom() >= 13) {
+        out.push(coneFeature([c[2], c[1]], facingOf(c[5]), '#6b7280', false, coneMeters(0.7)));
+      }
+    });
+    addsInFrame.forEach(function (a) {
+      if (a.dir !== null && a.dir !== undefined && !(camDraft && camDraft.id === a.id)) {
+        out.push(coneFeature(a.point, facingOf(a.dir), '#d39a00', false));
+      }
+    });
+    pending.forEach(function (step) {
+      [].concat(step.adds || []).forEach(function (a) {
+        if (a.dir !== null && a.dir !== undefined && !a.gone) { out.push(coneFeature(a.point, facingOf(a.dir), PENDING_COLOUR, false)); }
+      });
+    });
+    if (camDraft) {
+      if (camDraft.dir === null) {
+        out.push(coneFeature(camDraft.point, camDraft.bearing, PENDING_COLOUR, true, coneMeters(0.7)));
+        out.push(coneFeature(camDraft.point, (camDraft.bearing + 180) % 360, PENDING_COLOUR, true, coneMeters(0.7)));
+      } else {
+        out.push(coneFeature(camDraft.point, facingOf(camDraft.dir), PENDING_COLOUR, true));
+      }
+    }
+    setSource('rm-cones', out);
+    placeConeHandle();
+  }
+
+  // Ручка на конце сектора: тянут — камера поворачивается, у оси дороги
+  // прилипает к ней (камера снимает вдоль дороги, а не поперёк).
+  let coneHandle = null;
+  function placeConeHandle() {
+    if (draggingCone) { return; }
+    const want = camDraft && camDraft.dir !== null;
+    if (!want) {
+      if (coneHandle) { coneHandle.remove(); coneHandle = null; }
+      return;
+    }
+    const tip = offsetPoint(camDraft.point, facingOf(camDraft.dir), coneMeters());
+    if (!coneHandle) {
+      const element = node('div', '↻', 'conehandle');
+      element.title = 'Тяните — повернуть камеру. R — развернуть.';
+      coneHandle = new maplibregl.Marker({ element: element, draggable: true }).setLngLat(tip).addTo(map);
+      coneHandle.on('drag', function () {
+        const p = coneHandle.getLngLat();
+        let facing = bearingOf(camDraft.point, [p.lng, p.lat]);
+        // Прилипание к оси дороги, если повернули почти вдоль неё.
+        [camDraft.axis, (camDraft.axis + 180) % 360].forEach(function (axisDir) {
+          const diff = Math.abs(((facing - axisDir + 540) % 360) - 180);
+          if (diff < 30) { facing = axisDir; }
+        });
+        camDraft.dir = Math.round(facingOf(facing)) % 360;
+        renderAddsOnly();
+        renderConesOnly();
+        if (camDraft.onTurn) { camDraft.onTurn(); }
+      });
+      coneHandle.on('dragend', function () { placeConeHandle(); });
+    } else {
+      coneHandle.setLngLat(tip);
+    }
+  }
+  let draggingCone = false;
+  function renderConesOnly() {
+    draggingCone = true;
+    renderCones();
+    draggingCone = false;
+  }
+
   function renderAdds() {
+    renderAddsOnly();
+    renderCones();
+  }
+
+  function renderAddsOnly() {
     const out = [];
     function push(point, props) {
       out.push({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: point } });
@@ -1266,20 +1383,15 @@
       if (editing[a.id]) { return; }
       const look = ADD_STATUS[a.status] || ADD_STATUS.added;
       const props = { id: a.id, icon: 'rm-pt-cam-' + a.type, halo: look[0] };
-      if (a.dir !== null && a.dir !== undefined) { props.dir = a.dir; }
       push(a.point, props);
     });
     pending.forEach(function (step) {
       [].concat(step.adds || []).forEach(function (a) {
-        const props = { id: 0, icon: 'rm-pt-cam-' + a.type, halo: PENDING_COLOUR };
-        if (a.dir !== null && a.dir !== undefined) { props.dir = a.dir; }
-        push(a.point, props);
+        push(a.point, { id: 0, icon: 'rm-pt-cam-' + a.type, halo: PENDING_COLOUR });
       });
     });
     if (camDraft) {
-      const props = { id: -1, icon: 'rm-pt-cam-' + camDraft.type, halo: PENDING_COLOUR };
-      if (camDraft.dir !== null) { props.dir = camDraft.dir; }
-      push(camDraft.point, props);
+      push(camDraft.point, { id: -1, icon: 'rm-pt-cam-' + camDraft.type, halo: PENDING_COLOUR });
     }
     setSource('rm-adds', out);
   }
@@ -1293,6 +1405,15 @@
   }
 
   let camDraft = null;   // карточка новой камеры открыта: что выбрано сейчас
+
+  function flipDraft() {
+    if (!camDraft || camDraft.dir === null) { return false; }
+    camDraft.dir = (camDraft.dir + 180) % 360;
+    camDraft.bearing = camDraft.dir;
+    renderAdds();
+    if (camDraft.onTurn) { camDraft.onTurn(); }
+    return true;
+  }
 
   function segmented(options, value, onPick) {
     const row = node('div', '', 'seg');
@@ -1327,16 +1448,22 @@
     });
   }
 
-  function openCameraCard(ll, road, existing) {
+  function openCameraCard(ll, road, existing, base) {
     closeCard();
     const bearing = road && road.anchor ? road.anchor.bearing : (existing && existing.dir) || 0;
-    camDraft = { point: existing ? existing.point : ll, type: existing ? existing.type : 'r',
-                 dir: existing ? existing.dir : null, bearing: bearing,
+    camDraft = { id: existing ? existing.id : 0, point: existing ? existing.point : ll, type: existing ? existing.type : 'r',
+                 dir: existing && existing.dir !== undefined ? existing.dir : null, bearing: bearing,
                  limit: existing ? existing.speedLimit : null };
     if (existing && existing.dir !== null && existing.dir !== undefined) { camDraft.bearing = existing.dir; }
+    if (existing && existing.axis !== null && existing.axis !== undefined) { camDraft.bearing = existing.dir !== null && existing.dir !== undefined ? existing.dir : existing.axis; }
+    if (base) {
+      camDraft = { base: base.id, id: -base.id, point: ll, type: base.type, dir: base.dir, limit: base.limit,
+                   bearing: base.dir !== null ? base.dir : base.axis };
+    }
+    camDraft.axis = Math.round(camDraft.bearing) % 360;
     renderAdds();
-    const street = existing ? existing.street : (road && road.name) || '';
-    openCard(existing ? 'Новая камера · №' + existing.id : 'Новая камера',
+    const street = base ? base.title : existing ? existing.street : (road && road.name) || '';
+    openCard(base ? 'Камера #' + base.id : existing ? 'Новая камера · №' + existing.id : 'Новая камера',
              street ? street + (road && road.cls ? ' · ' + className(road.cls).toLowerCase() : '') : 'улица без названия');
     if (existing) {
       const look = ADD_STATUS[existing.status] || ADD_STATUS.added;
@@ -1346,24 +1473,27 @@
     els.card.appendChild(node('div', 'Тип', 'fieldcap'));
     els.card.appendChild(segmented(NEW_TYPES, camDraft.type, function (value) { camDraft.type = value; renderAdds(); }));
     els.card.appendChild(node('div', 'Что снимает', 'fieldcap'));
-    const flip = button('⇄ Развернуть стрелку', 'ghost', function () {
-      camDraft.dir = (camDraft.dir + 180) % 360;
-      camDraft.bearing = camDraft.dir;
-      renderAdds();
-    });
+    const flip = button('⇄ Развернуть (R)', 'ghost', function () { flipDraft(); });
+    const facingLine = node('div', '', 'facing');
     const sideNote = node('div', '', 'muted');
+    camDraft.onTurn = function () {
+      facingLine.textContent = camDraft.dir === null ? '' : sideWords(camDraft.dir);
+    };
     function sides(value) {
       camDraft.dir = value === 'one' ? Math.round(camDraft.bearing) % 360 : null;
       flip.hidden = value !== 'one';
       sideNote.textContent = value === 'one'
-        ? 'Синяя стрелка — куда едут машины, которых снимает камера. На встречной стороне приложение будет молчать — ставьте, только если уверены.'
+        ? 'Синий сектор на карте — куда смотрит камера. Тяните ↻ на его конце, чтобы повернуть, или нажмите R. ' +
+          'На встречной стороне приложение будет молчать — ставьте, только если уверены.'
         : 'Приложение предупреждает водителей с обеих сторон дороги. Если не уверены — оставьте так: лишнее предупреждение лучше пропущенного.';
+      camDraft.onTurn();
       renderAdds();
     }
     els.card.appendChild(segmented([['both', 'В обе стороны', 'предупреждать всех'],
                                     ['one', 'В одну сторону', 'по стрелке на карте']],
                                    camDraft.dir === null ? 'both' : 'one',
                                    sides));
+    els.card.appendChild(facingLine);
     els.card.appendChild(flip);
     els.card.appendChild(sideNote);
     sides(camDraft.dir === null ? 'both' : 'one');
@@ -1371,7 +1501,7 @@
       return [v, v + ' км/ч'];
     })), camDraft.limit);
     els.card.appendChild(limit.label);
-    if (!existing) {
+    if (!existing && !(base && camDraft.limit)) {
       get('/api/limit?lat=' + camDraft.point[1].toFixed(6) + '&lon=' + camDraft.point[0].toFixed(6) +
           '&bearing=' + Math.round(bearing)).then(function (now) {
         if (now && now.limit && !limit.input.value) {
@@ -1382,13 +1512,23 @@
       });
     }
     limit.input.addEventListener('change', function () { camDraft.limit = limit.input.value ? parseInt(limit.input.value, 10) : null; });
-    els.card.appendChild(node('div', existing
-      ? 'Изменения уйдут вместе с камерой в следующий выпуск базы.'
+    els.card.appendChild(node('div', existing || base
+      ? 'Изменения дойдут до водителей со следующим выпуском базы камер (его подписывает владелец).'
       : 'Камера попадёт к водителям со следующим выпуском базы камер (его подписывает владелец).', 'muted'));
-    current = { addition: existing ? existing.id : 0 };
+    current = base ? { camera: base.id } : { addition: existing ? existing.id : 0 };
     const row = actions();
-    row.appendChild(button(existing ? 'Сохранить изменения' : 'Поставить камеру', 'primary', function () {
+    row.appendChild(button(existing || base ? 'Сохранить изменения' : 'Поставить камеру', 'primary', function () {
       const draft = camDraft;
+      if (base) {
+        const label = 'Камера #' + base.id + ': ' + { r: 'радар', c: 'камера', i: 'интеллектуальная' }[draft.type] + ', ' +
+                      (draft.dir === null ? 'в обе стороны' : 'в одну сторону');
+        stage({ label: label, at: draft.point, camera: true, preview: null,
+                run: function () { return post('/api/camera/edit', { id: base.id, type: draft.type, dir: draft.dir, speedLimit: draft.limit }); },
+                revert: function () { return post('/api/camera/edit/cancel', { id: base.id }); } });
+        camDraft = null;
+        closeCard();
+        return;
+      }
       const typeName = { r: 'радар', c: 'камера', i: 'интеллектуальная' }[draft.type];
       const side = draft.dir === null ? 'в обе стороны' : 'в одну сторону';
       const body = { lat: draft.point[1], lon: draft.point[0], type: draft.type, dir: draft.dir,
@@ -1426,6 +1566,15 @@
         closeCard();
       }));
     }
+    if (base && base.edit) {
+      row.appendChild(button('Как в базе', 'ghost', function () {
+        stage({ label: 'Камера #' + base.id + ': отменить правку', at: ll, camera: true, preview: null,
+                run: function () { return post('/api/camera/edit/cancel', { id: base.id }); },
+                revert: function () { return Promise.resolve({}); } });
+        camDraft = null;
+        closeCard();
+      }));
+    }
     row.appendChild(button('Отмена', 'ghost', function () { camDraft = null; closeCard(); renderAdds(); }));
   }
 
@@ -1433,6 +1582,7 @@
     return get('/api/cameras').then(function (data) {
       camerasAll = (data && data.cameras) || [];
       renderCameras();
+      renderCones();
     });
   }
 
@@ -1513,6 +1663,20 @@
             revert: function () { return post('/api/camera/act', { id: id, action: 'restore' }); } });
   }
 
+  // Объект, с которым работают, должен быть на экране: если он за краем или
+  // под панелью, карта плавно подводит его (с запасом под сектор обзора).
+  function bringIntoView(point) {
+    if (!map) { return; }
+    const p = map.project(point);
+    const canvas = map.getCanvas();
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const margin = 120;
+    if (p.x < 240 + margin || p.x > w - margin || p.y < margin || p.y > h - margin) {
+      map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 17.5), duration: 450,
+                   offset: [120, 0] });
+    }
+  }
+
   function showCamera(id) {
     get('/api/camera/' + id).then(function (cam) {
       if (!cam || !cam.id) { hint('Камеры #' + id + ' нет.'); return; }
@@ -1525,6 +1689,10 @@
       openCard('Камера #' + cam.id, cam.title);
       els.card.appendChild(node('div', 'Состояние: ' + state, 'sub'));
       els.card.appendChild(node('div', 'Профиль дороги: ' + cam.profile, 'muted'));
+      els.card.appendChild(node('div', cam.edit ? 'Есть правка, ждёт выпуска базы: ' +
+                                  (cam.edit.dir !== null && cam.edit.dir !== undefined ? sideWords(cam.edit.dir) : 'в обе стороны.')
+                                : cam.dir !== null && cam.dir !== undefined ? sideWords(cam.dir)
+                                : 'Сторона неизвестна — приложение предупреждает в обе.', 'facing'));
       const note = node('div', 'Сдвинуть: потяните сам значок камеры или нажмите «Сдвинуть» и щёлкните, куда. '
                         + 'До ' + limit + ' м. После переноса камера теряет измеренный профиль дороги '
                         + 'и начнёт предупреждать в обе стороны.', 'muted');
@@ -1532,10 +1700,19 @@
       els.card.appendChild(note);
       current = { camera: cam.id };
       setMovable(cameraMove(cam));
+      bringIntoView(at);
       if (dragger) { dragger.remove(); dragger = null; }
       setSource('rm-sel', [{ type: 'Feature', properties: {},
                              geometry: { type: 'LineString', coordinates: circle(at, 9) } }]);
       const row = actions();
+      row.appendChild(button('Тип, сторона, лимит…', 'primary', function () {
+        const edit = cam.edit;
+        openCameraCard(at, null, null, { id: cam.id, title: cam.title, edit: edit,
+                                         type: (edit && edit.type) || cam.kind || 'c',
+                                         dir: edit ? (edit.dir === undefined ? null : edit.dir) : cam.dir,
+                                         axis: cam.axis !== null && cam.axis !== undefined ? cam.axis : 0,
+                                         limit: (edit && edit.speedLimit) || cam.speedLimit || null });
+      }));
       row.appendChild(button('Сдвинуть', '', function () { beginMove(cameraMove(cam), false); }));
       if (!cam.hidden) {
         row.appendChild(button('Скрыть', 'danger', function () { hideCamera(cam.id, at); closeCard(); }));
@@ -3086,8 +3263,10 @@
     }
     const cam = featureAt(e.point, ['rm-cams'], 9);
     if (cam) {
+      const row = camerasAll.filter(function (r) { return r[0] === cam.properties.id; })[0] || [];
       showHover(e.point, (CAMERA_KIND[cam.properties.kind] || 'Камера') + ' #' + cam.properties.id + ' · из базы',
-                'тяните — сдвинуть · щелчок — карточка · правая кнопка — ещё');
+                (row[5] !== null && row[5] !== undefined ? sideWords(row[5]) + ' ' : 'Сторона неизвестна — предупреждает в обе. ') +
+                'Тяните — сдвинуть · щелчок — карточка.');
       return;
     }
     const base = basePointAt(e.point);
@@ -3572,6 +3751,7 @@
       nudge(d[0], d[1]);
       return;
     }
+    if (!inField && (e.key === 'r' || e.key === 'к') && camDraft && flipDraft()) { e.preventDefault(); return; }
     if (!inField && !drawing && !moving && (e.key === 'Delete' || e.key === 'Backspace') && current) {
       e.preventDefault();
       deleteCurrent();
@@ -3729,6 +3909,7 @@
     map.on('movestart', function () { if (!moving) { hideContext(); } });
     map.on('dblclick', function (e) { if (drawing) { e.preventDefault(); finishDrawing(); } });
     map.on('moveend', function () { writeHash(); scheduleLoad(); });
+    map.on('zoomend', function () { renderCones(); });
     ['rm-handles', 'rm-icons', 'rm-lines-body', 'rm-areas-fill', 'rm-cands-fill', 'rm-picks-line', 'rm-cams', 'rm-live-icon',
      'rm-adds-icon']
       .concat(Object.keys(BASE_POINT_LAYERS)).forEach(function (id) {

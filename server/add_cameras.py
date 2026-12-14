@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Новые камеры из конструктора — в базу cameras.json.
+"""Новые и изменённые камеры из панели — в базу cameras.json.
 
 Модератор ставит камеру в панели; в базу её вносит владелец этим скриптом на
 своём маке, потом публикует базу как обычно (deploy_db.sh). Порядок тот же,
@@ -50,6 +50,21 @@ def plan(cameras, additions):
     return records, pairs, skipped
 
 
+def apply_edits(cameras, edits):
+    """Правки существующих камер — на месте, id не меняются. → (база, применённые id, пропущенные)."""
+    by_id = {camera["id"]: index for index, camera in enumerate(cameras)}
+    out = list(cameras)
+    done, skipped = [], []
+    for edit in edits:
+        index = by_id.get(edit["camera_id"])
+        if index is None:
+            skipped.append((edit["camera_id"], "такой камеры в базе нет"))
+            continue
+        out[index] = admin.apply_camera_edit(out[index], edit)
+        done.append(edit["camera_id"])
+    return out, done, skipped
+
+
 def ssh(command):
     done = subprocess.run(["ssh", "-o", "BatchMode=yes", HOST, command], capture_output=True, text=True,
                           timeout=120)
@@ -61,11 +76,17 @@ def ssh(command):
 def main():
     dry = "--dry-run" in sys.argv
     additions = json.loads(ssh("python3 /opt/radarmap/api/admin.py --export-camera-additions"))["items"]
-    if not additions:
-        print("новых камер из конструктора нет")
+    edits = json.loads(ssh("python3 /opt/radarmap/api/admin.py --export-camera-edits"))["items"]
+    if not additions and not edits:
+        print("новых и изменённых камер из панели нет")
         return 0
     with open(DB, encoding="utf-8") as handle:
         cameras = json.load(handle)
+    cameras, edited, edit_skipped = apply_edits(cameras, edits)
+    for camera_id in edited:
+        print(f"  ~ #{camera_id} изменена (тип, сторона, лимит)")
+    for camera_id, why in edit_skipped:
+        print(f"  пропущена правка #{camera_id}: {why}")
     version = json.loads(ssh("cat /opt/radarmap/www/version.json"))["version"] + 1
     records, pairs, skipped = plan(cameras, additions)
     for record in records:
@@ -73,14 +94,18 @@ def main():
         print(f"  + #{record['id']} {record['type']} · {record['location'] or 'без улицы'} · {side}")
     for add_id, why in skipped:
         print(f"  пропущена №{add_id}: {why}")
-    if dry or not records:
+    if dry or not (records or edited):
         return 0
     with open(DB + ".tmp", "w", encoding="utf-8") as handle:
         json.dump(cameras + records, handle, ensure_ascii=False, separators=(",", ":"))
     os.replace(DB + ".tmp", DB)
-    ssh("python3 /opt/radarmap/api/admin.py --mark-camera-additions " + str(version) + " "
-        + " ".join(f"{a}:{b}" for a, b in pairs))
-    print(f"вписано {len(records)}, всего в базе {len(cameras) + len(records)}.")
+    if pairs:
+        ssh("python3 /opt/radarmap/api/admin.py --mark-camera-additions " + str(version) + " "
+            + " ".join(f"{a}:{b}" for a, b in pairs))
+    if edited:
+        ssh("python3 /opt/radarmap/api/admin.py --mark-camera-edits " + str(version) + " "
+            + " ".join(str(camera_id) for camera_id in edited))
+    print(f"вписано новых {len(records)}, изменено {len(edited)}, всего в базе {len(cameras) + len(records)}.")
     print(f"дальше: bash server/deploy_db.sh {version}")
     print(f"и в приложении AppConfig.bundledDBVersion = {version} — бандл и прод из одного файла")
     return 0

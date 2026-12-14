@@ -159,6 +159,18 @@ def init_db():
         author TEXT DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL,
         status TEXT NOT NULL DEFAULT 'added',   -- added | withdrawn | released
         base_id INTEGER, base_version INTEGER)""")
+    # Правки существующих камер: тип, сторона съёмки, лимит. Телефоны через
+    # «решения» (overrides) принимают только перенос, скрытие и тип, поэтому
+    # эти правки вносятся в саму базу при следующем выпуске (add_cameras.py).
+    conn.execute("""CREATE TABLE IF NOT EXISTS camera_edits(
+        camera_id INTEGER PRIMARY KEY,
+        type TEXT,                         -- r | c | i; NULL — тип не трогаем
+        sides TEXT NOT NULL,               -- one | both
+        dir INTEGER,                       -- куда едут снимаемые машины, при sides = one
+        speed_limit INTEGER,               -- NULL — не трогаем
+        author TEXT DEFAULT '', updated REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',   -- pending | released
+        base_version INTEGER)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS overrides(
         camera_id INTEGER PRIMARY KEY,
         op TEXT NOT NULL,                 -- hide | move | retype
@@ -282,7 +294,7 @@ ACTION_LABELS = {
     "hide": "камера скрыта", "move": "камера перенесена", "restore": "камера возвращена",
     "reject": "жалоба отклонена", "resolve": "жалоба разобрана", "snooze": "отложено на 30 дней",
     "undo": "перенос отменён", "publish": "публикация решений",
-    "camera_add": "поставлена новая камера", "camera_add_withdraw": "новая камера снята",
+    "camera_add": "поставлена новая камера", "camera_edit": "камера изменена (тип, сторона, лимит)", "camera_add_withdraw": "новая камера снята",
     "camera_add_restore": "новая камера возвращена", "camera_add_update": "новая камера изменена",
     "release_request": "запрошена сборка карты", "mobile_place": "метка поставлена из конструктора", "release_approve": "выпуск разрешён",
     "release_cancel": "выпуск отменён",
@@ -550,6 +562,15 @@ form.inline button { margin:0; padding:6px 12px; }
 .relform{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 .relform button{margin:0}
 code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12px}
+/* Кнопки карты MapLibre — не наши кнопки: общий стиль button (рамка, отступ,
+   скругление, минимальная высота) ломал «+/−» (14.12). */
+.maplibregl-ctrl-group{border-radius:10px;overflow:hidden;box-shadow:var(--shadow)}
+.maplibregl-ctrl button{margin:0;padding:0;min-height:0;border:0;border-radius:0;
+  background-color:var(--surface);transform:none}
+.maplibregl-ctrl-group button+button{border-top:1px solid var(--stroke)}
+.maplibregl-ctrl button:hover{background-color:var(--hover)}
+/* «Ещё» в карточке списка открывается влево: справа край колонки его резал. */
+.list details.more[open] > div{left:auto;right:0}
 """
 
 # Разделы панели (14.12): шесть дел вместо четырнадцати вкладок. Внутри раздела
@@ -931,7 +952,7 @@ def owner_commands(edits, cameras, additions=0):
     if cameras:
         lines.append(("Решения по камерам", "bash server/publish_overrides.sh"))
     if additions:
-        lines.append((f"Новые камеры ({additions}) — вписать в базу, затем выпустить базу",
+        lines.append((f"Новые и изменённые камеры ({additions}) — вписать в базу, затем выпустить базу",
                       "python3 server/add_cameras.py"))
     if not lines:
         return ""
@@ -993,12 +1014,14 @@ def publish_page(conn):
     try:
         additions_waiting = conn.execute(
             "SELECT COUNT(*) FROM camera_additions WHERE status = 'added'").fetchone()[0]
+        additions_waiting += conn.execute(
+            "SELECT COUNT(*) FROM camera_edits WHERE status = 'pending'").fetchone()[0]
     except sqlite3.OperationalError:
         additions_waiting = 0
     tiles = [
         ("Правки карты", len(accepted), "войдут в ближайшую сборку карты"),
         ("Решения по камерам", len(cameras_waiting), "уйдут, когда владелец опубликует решения"),
-        ("Новые камеры", additions_waiting, "войдут в следующий выпуск базы камер"),
+        ("Новые и изменённые камеры", additions_waiting, "войдут в следующий выпуск базы камер"),
         ("Сборка по расписанию", time.strftime("%d.%m %H:%M", time.gmtime(nxt + TASHKENT_OFFSET)),
          f"воскресенье, ~{ROADS_BUILD_MINUTES // 60} ч, затем подпись"),
         ("Карта у водителей", release_time(version) if version else "—", "выпуск, который сейчас на телефонах"),
@@ -1073,6 +1096,10 @@ def split_page(active, title, listing, data_json="[]", counts=None):
 .livecard .acts button,.livecard > button{{margin:8px 6px 0 0}}
 .warnline{{color:var(--warn);font-size:13px;margin:6px 0}}
 .fieldcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 5px}}
+.facing{{font-size:14px;font-weight:700;color:var(--accent);margin:8px 0 4px}}
+.facing:empty{{display:none}}
+.conehandle{{width:28px;height:28px;border-radius:50%;background:#0b62d0;color:#fff;font-size:16px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:grab}}
 .seg{{display:flex;gap:6px;flex-wrap:wrap}}
 .seg button{{flex:1 1 0;min-width:0;overflow-wrap:anywhere;margin:0;display:flex;flex-direction:column;
   align-items:flex-start;gap:1px;padding:7px 9px;text-align:left;font-weight:600}}
@@ -1227,9 +1254,16 @@ def cameras_payload(conn):
         row = overrides.get(camera_id)
         lat = row["lat"] if row and row["op"] == "move" and row["lat"] else camera["lat"]
         lon = row["lon"] if row and row["op"] == "move" and row["lon"] else camera["lon"]
+        # Сторона — только когда база её доказывает (как Camera.allowsDirectionGate
+        # в приложении: dir есть и стороны поделены). Перенесённая камера
+        # профиль теряет — стороны у неё нет.
+        moved = bool(row and row["op"] == "move")
+        proven = (camera.get("dir") is not None and not moved
+                  and (camera.get("twin") is True or camera.get("split") is False))
         items.append([camera_id, round(lat, 6), round(lon, 6),
                       camera_state(camera_id, camera, reported, overrides),
-                      CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")])
+                      CAMERA_TYPE_CODES.get(camera.get("type") or "", "c"),
+                      int(camera["dir"]) if proven else None])
     return items
 
 
@@ -1301,7 +1335,7 @@ def camera_additions(conn, south, west, north, east):
     rows = conn.execute(
         "SELECT * FROM camera_additions WHERE status != 'withdrawn' AND lat BETWEEN ? AND ? "
         "AND lon BETWEEN ? AND ? ORDER BY id", (south, north, west, east)).fetchall()
-    return [{"id": r["id"], "point": [r["lon"], r["lat"]], "type": r["type"], "dir": r["dir"],
+    return [{"id": r["id"], "point": [r["lon"], r["lat"]], "type": r["type"], "dir": r["dir"], "axis": r["axis"],
              "street": r["street"], "speedLimit": r["speed_limit"], "status": r["status"],
              "baseId": r["base_id"], "baseVersion": r["base_version"], "author": r["author"],
              "updated": r["updated"]} for r in rows]
@@ -1405,6 +1439,85 @@ def place_mark(conn, who, lat, lon, rtype, hours=3, now=None):
     return {"id": report_id, "merged": merged, "hours": hours}
 
 
+def proven_dir(camera):
+    """Сторона съёмки, которую база доказывает (как Camera.allowsDirectionGate)."""
+    if camera.get("dir") is None:
+        return None
+    if camera.get("twin") is True or camera.get("split") is False:
+        return int(camera["dir"])
+    return None
+
+
+def edit_camera(conn, who, body, now=None):
+    """Правка существующей камеры: тип, сторона, лимит. Копится до выпуска базы."""
+    try:
+        camera_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        raise ValueError("нужен номер камеры")
+    camera = cameras().get(camera_id)
+    if not camera:
+        raise ValueError("камеры с таким номером нет")
+    kind = body.get("type")
+    if kind not in NEW_CAMERA_TYPES:
+        raise ValueError("выберите тип камеры")
+    direction = body.get("dir")
+    if direction is not None:
+        try:
+            direction = int(direction) % 360
+        except (TypeError, ValueError):
+            raise ValueError("направление — число")
+    limit = body.get("speedLimit")
+    if limit not in (None, ""):
+        limit = int(limit)
+        if not (5 <= limit <= 130 and limit % 5 == 0):
+            raise ValueError("лимит 5–130, кратно 5")
+    else:
+        limit = None
+    current_kind = CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")
+    same = (kind == current_kind and direction == proven_dir(camera)
+            and limit == camera.get("speedLimit"))
+    if same:
+        conn.execute("DELETE FROM camera_edits WHERE camera_id = ? AND status = 'pending'", (camera_id,))
+        conn.commit()
+        return {"ok": True, "unchanged": True}
+    conn.execute(
+        "INSERT OR REPLACE INTO camera_edits(camera_id, type, sides, dir, speed_limit, author, updated, status) "
+        "VALUES(?,?,?,?,?,?,?, 'pending')",
+        (camera_id, kind, "both" if direction is None else "one", direction, limit, who, now or time.time()))
+    log_action(conn, camera_id, "camera_edit",
+               f"{NEW_CAMERA_TYPES[kind]}, " + ("в обе стороны" if direction is None else f"в одну сторону ({direction}°)")
+               + (f", лимит {limit}" if limit else ""), who=who)
+    conn.commit()
+    return {"ok": True}
+
+
+def pending_camera_edits(conn):
+    try:
+        rows = conn.execute("SELECT * FROM camera_edits WHERE status = 'pending'").fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {row["camera_id"]: {"type": row["type"], "dir": row["dir"], "speedLimit": row["speed_limit"],
+                               "author": row["author"], "updated": row["updated"]} for row in rows}
+
+
+def apply_camera_edit(record, edit):
+    """Правка модератора поверх строки базы (cameras.json) — для add_cameras.py."""
+    out = dict(record)
+    if edit.get("type"):
+        out["type"] = NEW_CAMERA_TYPES[edit["type"]]
+    if edit.get("dir") is not None:
+        out["dir"] = int(edit["dir"]) % 360
+        out["twin"] = True
+    else:
+        # «В обе стороны»: доказательства стороны больше нет — приложение
+        # предупреждает с обеих сторон.
+        out.pop("dir", None)
+        out.pop("twin", None)
+    if edit.get("speed_limit"):
+        out["speedLimit"] = int(edit["speed_limit"])
+    return out
+
+
 def camera_details(conn, camera_id):
     """Подробности выбранной камеры — грузятся по клику, а не пачкой со всеми."""
     camera = cameras().get(camera_id)
@@ -1431,6 +1544,11 @@ def camera_details(conn, camera_id):
         "profile": " · ".join(profile) or "профиля дороги нет",
         "complaints": reported,
         "maxMeters": MAX_MOVE_METERS,
+        "kind": CAMERA_TYPE_CODES.get(camera.get("type") or "", "c"),
+        "dir": proven_dir(camera),
+        "axis": camera.get("axis"),
+        "speedLimit": camera.get("speedLimit"),
+        "edit": pending_camera_edits(conn).get(camera_id),
     }
 
 
@@ -2033,6 +2151,10 @@ body{{overflow:hidden;padding:0}}
 .hovertag span{{color:var(--text-2)}}
 .todo-lead{{margin-bottom:8px}}
 .fieldcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 5px}}
+.facing{{font-size:14px;font-weight:700;color:var(--accent);margin:8px 0 4px}}
+.facing:empty{{display:none}}
+.conehandle{{width:28px;height:28px;border-radius:50%;background:#0b62d0;color:#fff;font-size:16px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:grab}}
 .seg{{display:flex;gap:6px;flex-wrap:wrap}}
 .seg button{{flex:1 1 0;min-width:0;overflow-wrap:anywhere;margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
   padding:7px 9px;text-align:left;font-weight:600}}
@@ -3206,6 +3328,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
                 return self._json({"cameras": cameras_payload(conn)})
+            if path == "/api/camera/edits":
+                return self._json({"edits": {str(k): v for k, v in pending_camera_edits(conn).items()}})
             if path == "/api/camera/additions":
                 q = parse_qs(urlparse(self.path).query)
                 try:
@@ -3373,6 +3497,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(add_camera(conn, self.who(), self._json_body(raw)))
                 except ValueError as error:
                     return self._json({"error": str(error)}, 400)
+            if path == "/api/camera/edit":
+                try:
+                    return self._json(edit_camera(conn, self.who(), self._json_body(raw)))
+                except ValueError as error:
+                    return self._json({"error": str(error)}, 400)
+            if path == "/api/camera/edit/cancel":
+                body = self._json_body(raw)
+                conn.execute("DELETE FROM camera_edits WHERE camera_id = ? AND status = 'pending'",
+                             (int(body.get("id") or 0),))
+                conn.commit()
+                return self._json({"ok": True})
             if path == "/api/camera/addition/act":
                 body = self._json_body(raw)
                 try:
@@ -6081,6 +6216,28 @@ def main():
         finally:
             conn.close()
         print(json.dumps({"version": 1, "items": items}, ensure_ascii=False))
+        return
+    if "--export-camera-edits" in sys.argv:
+        conn = db()
+        try:
+            init_db()
+            rows = conn.execute("SELECT * FROM camera_edits WHERE status = 'pending' ORDER BY camera_id").fetchall()
+            items = [dict(row) for row in rows]
+        finally:
+            conn.close()
+        print(json.dumps({"version": 1, "items": items}, ensure_ascii=False))
+        return
+    if "--mark-camera-edits" in sys.argv:
+        at = sys.argv.index("--mark-camera-edits")
+        version = int(sys.argv[at + 1])
+        conn = db()
+        try:
+            for value in sys.argv[at + 2:]:
+                conn.execute("UPDATE camera_edits SET status = 'released', base_version = ? "
+                             "WHERE camera_id = ? AND status = 'pending'", (version, int(value)))
+            conn.commit()
+        finally:
+            conn.close()
         return
     if "--mark-camera-additions" in sys.argv:
         # --mark-camera-additions <версия базы> <id>:<id в базе> ...

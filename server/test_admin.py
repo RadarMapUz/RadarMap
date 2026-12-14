@@ -2675,3 +2675,70 @@ class AddCamerasScriptTests(unittest.TestCase):
         self.assertEqual(skipped[0][0], 1)
         self.assertEqual(records[0]["id"], 3774)
         self.assertEqual(records[0]["type"], "Стационар камера")
+
+
+class CameraEditTests(unittest.TestCase):
+    """Правка существующей камеры: тип, сторона, лимит — до выпуска базы."""
+
+    def setUp(self):
+        self.saved = (api.DB_PATH, admin.DB_PATH, admin.CAMERAS_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        cams = tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w")
+        json.dump([{"id": 7, "lat": 41.31, "lon": 69.25, "type": "Стационар камера", "axis": 90, "dir": 270,
+                    "split": True, "speedLimit": 60}], cams, ensure_ascii=False)
+        cams.close()
+        self.cams = cams.name
+        admin.CAMERAS_PATH = cams.name
+        admin._cameras_mtime = None
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+
+    def tearDown(self):
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH, admin.CAMERAS_PATH = self.saved
+        os.unlink(self.db)
+        os.unlink(self.cams)
+
+    def test_unproven_direction_is_not_shown_as_known(self):
+        # dir есть, но стороны не доказаны (split = true, twin нет) — приложение
+        # предупреждает в обе, и панель не должна врать «смотрит на …».
+        self.assertIsNone(admin.proven_dir({"dir": 270, "split": True}))
+        self.assertEqual(admin.proven_dir({"dir": 270, "twin": True}), 270)
+
+    def test_edit_one_side_then_record(self):
+        admin.edit_camera(self.conn, "owner", {"id": 7, "type": "r", "dir": 90, "speedLimit": 70}, now=1)
+        edit = dict(self.conn.execute("SELECT * FROM camera_edits WHERE camera_id = 7").fetchone())
+        record = admin.apply_camera_edit({"id": 7, "type": "Стационар камера", "dir": 270, "split": True}, edit)
+        self.assertEqual((record["type"], record["dir"], record["twin"], record["speedLimit"]),
+                         ("Стационар радар", 90, True, 70))
+
+    def test_both_sides_drops_direction(self):
+        admin.edit_camera(self.conn, "owner", {"id": 7, "type": "c", "dir": None, "speedLimit": 50}, now=1)
+        edit = dict(self.conn.execute("SELECT * FROM camera_edits WHERE camera_id = 7").fetchone())
+        record = admin.apply_camera_edit({"id": 7, "type": "Стационар камера", "dir": 270, "twin": True}, edit)
+        self.assertNotIn("dir", record)
+        self.assertNotIn("twin", record)
+
+    def test_same_as_base_removes_the_edit(self):
+        admin.edit_camera(self.conn, "owner", {"id": 7, "type": "r", "dir": None, "speedLimit": 60}, now=1)
+        answer = admin.edit_camera(self.conn, "owner", {"id": 7, "type": "c", "dir": None, "speedLimit": 60}, now=2)
+        self.assertTrue(answer.get("unchanged"))
+        self.assertEqual(admin.pending_camera_edits(self.conn), {})
+
+    def test_unknown_camera_is_refused(self):
+        with self.assertRaises(ValueError):
+            admin.edit_camera(self.conn, "owner", {"id": 999, "type": "r"}, now=1)
+
+    def test_script_applies_edits_in_place(self):
+        import add_cameras
+        base = [{"id": 7, "type": "Стационар камера", "lat": 41.31, "lon": 69.25}]
+        out, done, skipped = add_cameras.apply_edits(base, [
+            {"camera_id": 7, "type": "i", "dir": 10, "speed_limit": None},
+            {"camera_id": 8, "type": "r", "dir": None, "speed_limit": None}])
+        self.assertEqual((out[0]["id"], out[0]["type"], out[0]["dir"]), (7, "Интеллектуал + радар", 10))
+        self.assertEqual((done, skipped[0][0]), ([7], 8))

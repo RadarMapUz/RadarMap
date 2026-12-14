@@ -50,4 +50,15 @@ nonisolated struct TripCameraScope: Equatable, Sendable {
     func visible(_ cameras: [Camera], keep: Set<Int>) -> [Camera] {
         cameras.filter { keep.contains($0.id) || shows(latitude: $0.lat, longitude: $0.lon) }
     }
+
+    /// Маршрут построен — только камеры маршрута (владелец, 14.12: «по всей
+    /// карте при постройке маршрута не нужно, только по своему маршруту»).
+    /// `route` — камеры показанных вариантов: при выборе всех, в пути выбранного;
+    /// `keep` (путь, тревога) остаётся всегда — тревожная камера видна и вне
+    /// маршрута. nil — маршрута нет, решает `scope`.
+    static func drawn(_ cameras: [Camera], route: Set<Int>?, scope: TripCameraScope?,
+                      keep: Set<Int>) -> [Camera] {
+        if let route { return cameras.filter { keep.contains($0.id) || route.contains($0.id) } }
+        return scope?.visible(cameras, keep: keep) ?? cameras
+    }
 }

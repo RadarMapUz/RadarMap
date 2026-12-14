@@ -204,6 +204,7 @@ struct CarPlayEngineLayer: View {
             // подпись «400 м» там же (27.B).
             pathCameraIDs: cameraLine.pathIDs,
             tripCameraScope: env.tripCameraScope,
+            routeCameraIDs: env.routeCameraIDsShown,
             cameraPoints: cameraLine.points,
             cameraZone: env.cameraZone(line: cameraLine),
             tripodZone: env.tripodZone(),

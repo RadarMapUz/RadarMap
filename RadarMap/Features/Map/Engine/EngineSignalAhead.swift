@@ -6,6 +6,11 @@
 //  Светофоры — те, что карта нарисовала в кадре; спрашиваем раз в секунду,
 //  пишем источник только на смене округлённого расстояния или светофора.
 //
+//  В поездке с маршрутом светофоры тайлов гаснут (прозрачность 0 — движок их
+//  по-прежнему расставляет, и запрос их находит), а свой значок стоит только
+//  у этого одного: на перекрёстке их по одному на подход, четыре на узел, а
+//  водителю нужен свой (владелец, 14.12).
+//
 
 #if canImport(MapLibre)
 import CoreLocation
@@ -16,11 +21,13 @@ import UIKit
 final class EngineSignalAhead {
     static let sourceID = "signal-ahead"
     static let layerID = "signal-ahead"
+    static let lightLayerID = "signal-ahead-light"
 
     private var cumulative: [Double] = []
     private var routeID: ObjectIdentifier?
     private var queriedAt: TimeInterval = 0
     private var written: Written?
+    private var dimmed = false
 
     private struct Written: Equatable {
         var meters: Int?
@@ -29,13 +36,17 @@ final class EngineSignalAhead {
         var daylight: Bool
     }
 
-    func styleLoaded() { written = nil }
+    func styleLoaded() {
+        written = nil
+        dimmed = false
+    }
 
     /// `active` — поездка с маршрутом; иначе подпись снимается.
     func update(route: [CLLocationCoordinate2D], routeObject: AnyObject?, progress: Double, active: Bool,
                 daylight: Bool, in view: MLNMapView) {
         guard let style = view.style else { return }
         install(in: style)
+        dim(active && route.count >= 2, in: style)
         guard active, route.count >= 2 else {
             clear(style)
             return
@@ -73,7 +84,9 @@ final class EngineSignalAhead {
         }
         let mark = MLNPointFeature()
         mark.coordinate = hit.coordinate
-        mark.attributes = ["icon": image]
+        mark.attributes = ["icon": image,
+                           "light": daylight ? EngineModernStyle.trafficLightImage
+                                             : EngineModernStyle.trafficLightNightImage]
         source.shape = mark
     }
 
@@ -83,10 +96,35 @@ final class EngineSignalAhead {
         (style.source(withIdentifier: Self.sourceID) as? MLNShapeSource)?.shape = nil
     }
 
+    /// Светофоры тайлов: прозрачны в поездке с маршрутом, обычны иначе.
+    private func dim(_ on: Bool, in style: MLNStyle) {
+        guard on != dimmed else { return }
+        dimmed = on
+        for id in EngineModernStyle.signalLayers {
+            (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconOpacity =
+                NSExpression(forConstantValue: on ? 0 : 1)
+        }
+    }
+
     private func install(in style: MLNStyle) {
         guard style.source(withIdentifier: Self.sourceID) == nil else { return }
         let source = MLNShapeSource(identifier: Self.sourceID, shape: nil)
         style.addSource(source)
+        // Свой светофор — тем же значком и размером, что у тайлов, на их месте
+        // в порядке слоёв: камеры и подписи остаются поверх.
+        let light = MLNSymbolStyleLayer(identifier: Self.lightLayerID, source: source)
+        light.iconImageName = NSExpression(mglJSONObject: ["get", "light"])
+        light.iconScale = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
+                                                       AppConfig.signalGrowFromZoom, 1.0,
+                                                       AppConfig.signalGrowToZoom, AppConfig.signalGrowScale])
+        light.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        light.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        light.minimumZoomLevel = 14
+        if let base = EngineModernStyle.signalLayers.compactMap({ style.layer(withIdentifier: $0) }).last {
+            style.insertLayer(light, above: base)
+        } else {
+            style.addLayer(light)
+        }
         let layer = MLNSymbolStyleLayer(identifier: Self.layerID, source: source)
         layer.iconImageName = NSExpression(mglJSONObject: ["get", "icon"])
         layer.iconAnchor = NSExpression(forConstantValue: "left")

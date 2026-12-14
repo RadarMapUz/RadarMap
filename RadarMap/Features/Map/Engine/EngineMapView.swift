@@ -77,6 +77,8 @@ struct EngineMapView: UIViewRepresentable {
     /// Поездка: какие ещё камеры рисовать кроме пути и тревожной (TripCameraScope);
     /// nil — вне поездки, все.
     var tripCameraScope: TripCameraScope? = nil
+    /// Маршрут построен — рисуются только его камеры (TripCameraScope.drawn); nil — нет маршрута.
+    var routeCameraIDs: Set<Int>? = nil
     /// Камеры не на своей координате — на линии маршрута или на оси нашей
     /// дороги (CameraOnLine, 27.B). Только картинка; подпись — там же.
     var cameraPoints: [Int: CameraOnLine.Point] = [:]
@@ -390,6 +392,7 @@ struct EngineMapView: UIViewRepresentable {
         private var lastAlertID: Int?
         private var lastPathIDs: Set<Int> = []
         private var lastTripScope: TripCameraScope?
+        private var lastRouteCameraIDs: Set<Int>?
         private var lastCameraPoints: [Int: CameraOnLine.Point] = [:]
         private var lastFamiliarIDs: Set<Int> = []
         private var lastOwnReportIDs: Set<Int> = []
@@ -2280,7 +2283,7 @@ struct EngineMapView: UIViewRepresentable {
             }
             guard cachedCameras != lastCameras || model.alertCameraID != lastAlertID || cachedLimits != lastLimits
                     || model.pathCameraIDs != lastPathIDs || model.familiarCameraIDs != lastFamiliarIDs
-                    || model.tripCameraScope != lastTripScope
+                    || model.tripCameraScope != lastTripScope || model.routeCameraIDs != lastRouteCameraIDs
                     || model.ownReportIDs != lastOwnReportIDs || model.newCameraIDs != lastNewIDs
                     || model.cameraPoints != lastCameraPoints
                     || model.cameraRevision != drawnCameraRevision || model.liveLookRevision != drawnLiveLook
@@ -2292,6 +2295,7 @@ struct EngineMapView: UIViewRepresentable {
             lastLimits = cachedLimits
             lastPathIDs = model.pathCameraIDs
             lastTripScope = model.tripCameraScope
+            lastRouteCameraIDs = model.routeCameraIDs
             lastCameraPoints = model.cameraPoints
             lastFamiliarIDs = model.familiarCameraIDs
             lastOwnReportIDs = model.ownReportIDs
@@ -2300,7 +2304,8 @@ struct EngineMapView: UIViewRepresentable {
             let now = Date()
             var keep = model.pathCameraIDs
             if let alert = model.alertCameraID { keep.insert(alert) }
-            let drawn = model.tripCameraScope?.visible(cachedCameras, keep: keep) ?? cachedCameras
+            let drawn = TripCameraScope.drawn(cachedCameras, route: model.routeCameraIDs,
+                                              scope: model.tripCameraScope, keep: keep)
             let points = drawn.map { camera in
                 let point = MLNPointFeature()
                 // Камера на пути — на линии маршрута (27.B); остальные — где стоят.

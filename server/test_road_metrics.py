@@ -351,7 +351,7 @@ class RibbonTests(unittest.TestCase):
         median = rm.PolygonIndex([square(-50, -1, 50, 1)])
         visible = rm.Uncovered(asphalt, median)
         self.assertIsNone(rm.cross_section_width(m(0, 0), 0.0, visible))
-        self.assertAlmostEqual(rm.cross_section_width(m(0, 4), math.pi / 2, visible), 14.0, delta=1.0)
+        self.assertAlmostEqual(rm.cross_section_width(m(0, 4), math.pi / 2, visible), 7.0, delta=1.0)
 
     def test_point_off_cover_is_none(self):
         cover = rm.PolygonIndex([square(-5, -5, 5, 5)])

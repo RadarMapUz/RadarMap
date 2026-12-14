@@ -225,13 +225,13 @@ struct SearchView: View {
                             forgetRecent(place)
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.footnote.weight(.semibold))
+                                .font(.ui(12, .bold))
                                 .foregroundStyle(Theme.textTertiary)
                                 .frame(width: Theme.controlSize, height: Theme.controlSize)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(PressableStyle())
-                        .padding(.trailing, -12)
+                        .padding(.trailing, -Theme.Space.inset)
                         .accessibilityLabel(Text("Удалить из недавних"))
                     }
                 }

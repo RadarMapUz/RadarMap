@@ -20,6 +20,9 @@ struct SearchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var env
     @State private var model = SearchModel()
+    /// Состояние «Сообщить, что адреса нет» по тексту запроса.
+    private enum MissState { case sending, sent, failed }
+    @State private var missState: [String: MissState] = [:]
     /// Открыть сразу с видом места: «АЗС рядом» из меню «Ещё» (этап 45).
     var initialCategory: Venue.Kind? = nil
     /// Выбор места: точка и её название (показать на карте; для «Избранного»
@@ -345,11 +348,53 @@ struct SearchView: View {
             // Пустой список без единого слова читается как зависшее
             // приложение: человек ждёт результата, которого уже не будет.
             Section {
-                EmptyState(symbol: "magnifyingglass", title: String(localized: "Ничего не найдено"),
-                           message: String(localized: "Проверьте номер дома или выберите точку на карте"),
-                           actionTitle: "Выбрать на карте", action: { openMap() }, card: false)
+                VStack(spacing: Theme.Space.inset) {
+                    EmptyState(symbol: "magnifyingglass", title: String(localized: "Ничего не найдено"),
+                               message: String(localized: "Проверьте номер дома или выберите точку на карте"),
+                               actionTitle: "Выбрать на карте", action: { openMap() }, card: false)
+                    missRow
+                }
+                // Задержался на пустой выдаче — считаем её; пролистанные при
+                // наборе буквы не в счёт (задача отменяется со сменой запроса).
+                .task(id: model.query) {
+                    guard (try? await Task.sleep(for: .seconds(AppConfig.searchEmptyDwellSeconds))) != nil else { return }
+                    env.usage.noteSearchEmpty()
+                }
             }
             .listRowBackground(Color.clear)
+        }
+    }
+
+    /// «Сообщить, что адреса нет»: по нажатию уходит текст запроса и клетка
+    /// поиска 0,5° (SearchMiss), больше ничего. Запрос, который отправлять
+    /// нельзя (короткий, длинный, одни цифры), кнопки не получает.
+    @ViewBuilder private var missRow: some View {
+        if let body = SearchMiss.body(query: model.query, coordinate: model.missCoordinate) {
+            switch missState[body.q] {
+            case .sent:
+                Label(String(localized: "Спасибо, передали на проверку"), systemImage: "checkmark.circle.fill")
+                    .font(.ui(15, .semibold))
+                    .foregroundStyle(Theme.success)
+            case .failed:
+                VStack(spacing: Theme.Space.tight) {
+                    Text("Не отправилось — попробуйте позже")
+                        .font(.ui(12))
+                        .foregroundStyle(Theme.textSecondary)
+                    SecondaryButton(title: "Сообщить, что адреса нет") { sendMiss(body) }
+                }
+            case .sending:
+                ProgressView()
+            case nil:
+                SecondaryButton(title: "Сообщить, что адреса нет") { sendMiss(body) }
+            }
+        }
+    }
+
+    private func sendMiss(_ body: SearchMiss.Body) {
+        missState[body.q] = .sending
+        Task {
+            let ok = await SearchMissService.send(body)
+            missState[body.q] = ok ? .sent : .failed
         }
     }
 

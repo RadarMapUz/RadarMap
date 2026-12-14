@@ -25,8 +25,14 @@ nonisolated enum CameraFilter: String, CaseIterable, Identifiable {
         // «Интеллектуал + радар» фиксирует и нарушения, и скорость — попадает в оба фильтра.
         switch self {
         case .all:     return true
-        case .cameras: return camera.kind == .stationaryCamera || camera.kind == .intelligentRadar
-        case .radars:  return camera.kind == .stationaryRadar || camera.kind == .intelligentRadar
+        // Есть `checks` (панель, этап 3) — считаем по ним: радар = меряет скорость,
+        // камера = фиксирует что-то кроме скорости. Нет — по типу, как раньше.
+        case .cameras:
+            if let checks = camera.checks { return checks.contains { $0 != .speed } }
+            return camera.kind == .stationaryCamera || camera.kind == .intelligentRadar
+        case .radars:
+            if camera.checks != nil { return camera.measuresSpeed }
+            return camera.kind == .stationaryRadar || camera.kind == .intelligentRadar
         }
     }
 }
@@ -301,6 +307,7 @@ enum BackgroundAlertMode: String, CaseIterable, Identifiable {
         case .all: return true
         case .radarsOnly:
             // Радары меряют скорость — самое важное; «обычные» камеры не будят.
+            if camera.checks != nil { return camera.measuresSpeed }
             return camera.kind == .stationaryRadar || camera.kind == .intelligentRadar
                 || camera.kind == .mobileRadar || camera.kind == .tripod
         case .off: return false

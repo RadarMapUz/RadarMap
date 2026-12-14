@@ -326,8 +326,9 @@ extension LocationService {
             // а ближайшая камера на дороге без maxspeed появляется ровно на тике
             // первого оповещения о ней: когда лимит считался после оповещения,
             // первая фраза на 100 в зоне 70 не бывала срочной (прогон 13.3).
+            // Камера без скорости (красный, остановка…) порог не ужесточает.
             let cameraAhead = (distanceToNearest ?? .greatestFiniteMagnitude)
-                <= effectiveAlertRadius
+                <= effectiveAlertRadius && nearestCamera?.measuresSpeed != false
             speedLimits?.update(
                 coordinate: coordinate, course: course, speedKmh: speedKmh,
                 fallbackClass: nearestCamera?.roadClass ?? .unknown,
@@ -338,7 +339,7 @@ extension LocationService {
                 // штрафного, а подтверждение короче: предупреждение обязано
                 // успеть раньше фиксации.
                 cameraAhead: cameraAhead,
-                cameraLimit: nearestCamera?.speedLimit)
+                cameraLimit: nearestCamera?.measuresSpeed == false ? nil : nearestCamera?.speedLimit)
             // Геометрия проверяется в точке сближения, а не при захвате:
             // коридор оповещений на подходе широк намеренно (о камере за
             // поворотом молчать нельзя), и камера соседней улицы, попав под
@@ -398,7 +399,10 @@ extension LocationService {
             announceHotspotIfNeeded(from: coordinate)
             // Перекрытие и ремонт впереди — спокойно, раз за поездку, и
             // только когда о камере сказать нечего: камера — выше.
-            if !willSpeakAboutCameraAhead { announceRoadEventIfNeeded(from: coordinate) }
+            if !willSpeakAboutCameraAhead {
+                announceRoadEventIfNeeded(from: coordinate)
+                announceCurbZoneIfNeeded(from: coordinate)
+            }
             // Погода на перевале впереди (19.2) — тем же правилом: камера
             // первой, погода ждёт, пока её проедем.
             announceRoadWeatherIfNeeded(from: coordinate)

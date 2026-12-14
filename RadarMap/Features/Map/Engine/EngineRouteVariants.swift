@@ -209,7 +209,7 @@ final class EngineRouteVariants {
 
     /// Нижний слой меток приложения (EngineMapStyle.markerLayers): над всеми
     /// подписями основы и под камерами.
-    static let markerLayerIDs = ["hotspot-zone", "hotspot-edge", "cng-status", "road-events",
+    static let markerLayerIDs = ["curb-zone-glow", "curb-zone-casing", "curb-zone", "hotspot-zone", "hotspot-edge", "cng-status", "road-events",
                                  "camera-halo", "camera-dot"]
 
     private static func firstMarkerLayer(in style: MLNStyle) -> MLNStyleLayer? {

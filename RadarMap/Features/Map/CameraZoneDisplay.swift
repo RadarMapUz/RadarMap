@@ -56,7 +56,7 @@ final class CameraZoneRoutes {
         count = list.count
         value = CameraZone.routeZones(list.map {
             CameraZone.RouteCameraInput(id: $0.id, along: $0.distanceAlong,
-                                        recordsPasses: $0.camera.kind.recordsPasses, oncoming: $0.provenOncoming)
+                                        recordsPasses: $0.camera.recordsPasses, oncoming: $0.provenOncoming)
         }, spots: spots())
         return value
     }

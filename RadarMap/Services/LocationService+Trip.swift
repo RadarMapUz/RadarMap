@@ -111,6 +111,9 @@ extension LocationService {
         voicedInGroup.removeAll()
         voicedHotspots.removeAll()
         voicedRoadEvents.removeAll()
+        voicedCurb.removeAll()
+        curbStandWatch.reset()
+        curbRouteEndKey = nil
         postponedVoice = nil
         // Заезд по пути — не новая поездка: если пауза похожа на «забежал в
         // магазин», поднимаем прошлую запись обратно в живую сессию.
@@ -296,10 +299,11 @@ extension LocationService {
     }
 
     func register(passes: [PassTracking.Pass]) {
-        // Пишутся проезды камер, которые меряют скорость (не «Пост», не «ДТП»),
+        // Пишутся проезды камер, которые меряют скорость (не «Пост», не «ДТП»,
+        // не красный/автобусная полоса/остановка по `checks`),
         // и не неподтверждённых отметок: подброшенная фальшивка на проспекте
         // стоила бы баллов и «штрафа» каждому, кто мимо проехал (ревью S6).
-        for pass in passes where pass.camera.kind.recordsPasses && !pass.camera.isUnconfirmedMobile {
+        for pass in passes where pass.camera.recordsPasses && !pass.camera.isUnconfirmedMobile {
             Log.trips.notice("проезд камеры \(pass.camera.id, privacy: .public): \(Int(pass.speedKmh), privacy: .public) км/ч, лимит \(pass.limitKmh ?? 0, privacy: .public), предупреждали \(self.alertRecall.wasAlerted(cameraID: pass.camera.id), privacy: .public)")
             guard trip.registerPass(camera: pass.camera, speedKmh: pass.speedKmh,
                                     limitKmh: pass.limitKmh, roadLimitKmh: pass.roadLimitKmh,

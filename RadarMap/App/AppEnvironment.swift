@@ -101,6 +101,8 @@ final class AppEnvironment {
     /// радар снова и снова. Не камеры и не отметки — память, поэтому и живут
     /// отдельным сервисом с недельным обновлением и своим тихим тоном.
     let hotspots = HotspotService()
+    let searchPatch = SearchPatchService()
+    let curbZones = CurbZoneCache()
     /// Своя память мест треног: где водитель сам дважды в разные дни видел треногу.
     let tripodMemory = TripodMemoryStore()
     /// Обезличенная статистика использования: без неё неизвестно даже, сколько
@@ -473,6 +475,10 @@ final class AppEnvironment {
             return true
         }, isDue: { [weak laneOverlay] in laneOverlay?.isDue() ?? false },
            whenDisabled: { [weak laneOverlay] in laneOverlay?.dropIfDisallowed() }))
+        scheduler.register(.searchPatch, .init(run: { [weak searchPatch] in
+            await searchPatch?.refreshIfDue()
+            return true
+        }, isDue: { [weak searchPatch] in searchPatch?.isCheckDue ?? false }))
         scheduler.register(.offlineGraph, .init(run: { [weak offlineRoutes] in
             await offlineRoutes?.refreshIfDue()
             return true
@@ -629,6 +635,7 @@ final class AppEnvironment {
         self.location.hotspots = hotspots
         // Свои места треног (видел сам в 2+ дня) — голосом при превышении.
         hotspots.memory = tripodMemory
+        searchIndexes.patches = searchPatch
         self.location.roadWeather = roadWeather
         self.location.weatherToday = weatherToday
         self.location.watchBridge = watchBridge
@@ -1416,7 +1423,7 @@ final class AppEnvironment {
         // Дослать репорты/фидбек, не ушедшие в прошлый раз (офлайн-очередь).
         Task { await feedback.flushPending() }
         speedLimits.start()   // база лимитов: локально сразу, сервер раз в неделю
-        roads.start()         // дорожные тайлы: индекс локально сразу, сервер раз в трое суток
+        roads.start()         // дорожные тайлы: индекс локально сразу, сервер раз в сутки (условный запрос)
         // Горячие точки треног: кэш поднят в init. Настройка выключена — не
         // тянем вовсе и чистим то, что уже лежит.
         if !settings.tripodHints { hotspots.clear(); tripodMemory.clear() }

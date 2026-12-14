@@ -77,7 +77,7 @@ final class UsageStatsTests: XCTestCase {
         "day", "onboarded", "locationAuth", "notificationsAllowed",
         "trips", "kilometres", "alerts", "passes", "reports", "screens",
         "limitSource", "maneuvers", "tripsDropped", "alertRecall", "voiced",
-        "memoryWarnings",
+        "memoryWarnings", "searchEmpty",
     ]
 
     nonisolated private static func allKeys(of value: Any) -> [String] {

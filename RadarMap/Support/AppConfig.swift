@@ -1674,7 +1674,11 @@ nonisolated enum AppConfig {
     /// Как часто перечитывать список горячих точек с сервера. Раз в сутки
     /// (14.12): место модератора живёт месяц, и неделя ожидания съедала бы
     /// его четверть; файл — пара килобайт, запрос — один в сутки.
+    /// Индекс дорог перепроверяется раз в сутки условным запросом (было — трое суток).
+    static let roadsIndexRecheckSeconds: TimeInterval = 24 * 60 * 60
     static let hotspotRefreshInterval: TimeInterval = 24 * 60 * 60
+    /// Заплатка поиска (search_patch.json): адреса и места из панели — раз в сутки.
+    static let searchPatchRefreshInterval: TimeInterval = 24 * 60 * 60
 
     // MARK: - Место треноги: серый ромб и своя память (план 03.12, этап 4)
 
@@ -3571,6 +3575,8 @@ nonisolated enum AppConfig {
     /// Регион поиска Apple вокруг машины: без него Apple ищет по всему миру.
     static let searchRegionMeters = 60_000.0
     /// Клетка адресов без GPS и без «Дома» — Ташкент.
+    /// Столько держится пустая выдача, чтобы считаться «Ничего не найдено» в статистике.
+    static let searchEmptyDwellSeconds: Double = 1.5
     static let searchFallbackCenter = CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797)
     /// Поиск в машине: строк всего. Длинный список за рулём не листают —
     /// первые строки обязаны быть лучшими.
@@ -5225,4 +5231,23 @@ nonisolated enum AppConfig {
     static let carSceneStepMeters: Double = 60
     /// Камера сцены `alert` — не дальше от места.
     static let carSceneCameraSearchMeters: Double = 3000
+
+    // MARK: - Зоны «остановка запрещена» (этап 3 плана панели, 14.12)
+
+    /// Машина стоит у зоны дольше — подсказка «здесь не останавливаться».
+    static let curbStandSeconds: TimeInterval = 60
+    /// Стоим — это скорость ниже этой, км/ч.
+    static let curbStandMaxKmh: Double = 3
+    /// Расстояние до линии зоны, при котором машина «в зоне»: GPS и ширина
+    /// полосы вместе дают метров десять.
+    static let curbZoneToleranceMeters: Double = 15
+    /// Цель маршрута в этих пределах от линии зоны — «у цели остановка запрещена».
+    static let curbRouteEndMeters: Double = 40
+    /// Фраза про цель — когда до неё осталось не больше этого.
+    static let curbRouteEndApproachMeters: Double = 400
+    /// Линия зоны на карте: ширина тела и каймы, пункты.
+    static let curbLineWidth: Double = 4
+    static let curbLineCasingWidth: Double = 7
+    /// Масштаб, с которого зона видна.
+    static let curbZoneMinZoom: Double = 15
 }

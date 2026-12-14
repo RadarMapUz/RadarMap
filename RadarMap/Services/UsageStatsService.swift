@@ -140,6 +140,8 @@ final class UsageStatsService {
 
     func noteTripDropped(_ reason: String) { note { $0.tripsDropped[reason, default: 0] += 1 } }
     func noteReport() { note { $0.reports += 1 } }
+    /// Поиск показал пустую выдачу (счётчик, без текста запроса).
+    func noteSearchEmpty() { note { $0.searchEmpty += 1 } }
     func noteScreen(_ name: String) { note { $0.screens[name, default: 0] += 1 } }
 
     /// Сутки сменились — вчерашний день уезжает в очередь на отправку.
@@ -254,6 +256,8 @@ final class UsageStatsService {
             "voiced": stats.voiced,
             // Экран машины: сессии, минуты и фризы главного потока.
             "carPlay": stats.carPlay ?? [:],
+            // Пустые выдачи поиска за сутки — число, без текста запроса.
+            "searchEmpty": stats.searchEmpty,
         ]
         return await api.postAccepted("api/stat", json: payload)
     }

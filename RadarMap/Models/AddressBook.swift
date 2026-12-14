@@ -265,6 +265,16 @@ nonisolated struct AddressBook: Sendable {
             // означает, что адреса разъедутся по чужим домам, — молча брать
             // сколько влезет здесь нельзя.
             guard flat.count == houses.count * 2 else { continue }
+            // Входы домов (необязательный `e`): разреженный список
+            // [[индекс в h, lat, lon], …], координаты абсолютные, 1e-5°. Дом со
+            // входом ведёт маршрут ко входу; битая запись — как будто входа нет.
+            var entrances: [Int: CLLocationCoordinate2D] = [:]
+            for row in street["e"] as? [[NSNumber]] ?? [] where row.count == 3 {
+                let at = row[0].intValue
+                guard houses.indices.contains(at),
+                      let entrance = decodePoint([row[1], row[2]]) else { continue }
+                entrances[at] = entrance
+            }
             var lat = 0, lon = 0
             for (index, house) in houses.enumerated() {
                 let i = index * 2
@@ -277,7 +287,7 @@ nonisolated struct AddressBook: Sendable {
                 }
                 out.append(Address(
                     street: name, house: house,
-                    point: CLLocationCoordinate2D(
+                    point: entrances[index] ?? CLLocationCoordinate2D(
                         latitude: Double(lat) / RoadTiles.scale,
                         longitude: Double(lon) / RoadTiles.scale)))
             }
@@ -547,5 +557,68 @@ nonisolated struct AddressBook: Sendable {
             if out.count >= limit { break }
         }
         return out
+    }
+}
+
+// MARK: - Заплатка поиска (SearchPatch)
+
+nonisolated extension AddressBook {
+
+    /// Книга с домами и синонимами заплатки. Существующий дом (тот же номер
+    /// на той же улице) получает новую точку; новый дом уходит записью в
+    /// конец — как книги соседних клеток, существующие диапазоны не сдвигаются.
+    func patched(houses: [SearchPatch.House], aliases: [SearchPatch.Alias]) -> AddressBook {
+        guard !houses.isEmpty || !aliases.isEmpty else { return self }
+        var addresses = self.addresses
+        var streets = self.streets
+        var byName: [String: Int] = [:]
+        for (index, street) in streets.enumerated() where street.kind == .houses {
+            byName[Self.fold(street.name)] = byName[Self.fold(street.name)] ?? index
+        }
+        // Новые дома по улицам, порядок — по первому появлению; номер — один раз.
+        var order: [String] = []
+        var fresh: [String: (name: String, houses: [(key: String, address: Address)])] = [:]
+        for house in houses {
+            let nameKey = Self.fold(house.street)
+            let numberKey = Self.houseKey(house.number)
+            if let index = byName[nameKey] {
+                let street = streets[index]
+                if let at = street.houseKeys.firstIndex(of: numberKey) {
+                    let slot = street.houses.lowerBound + at
+                    addresses[slot] = Address(street: addresses[slot].street, house: addresses[slot].house,
+                                              point: house.target)
+                    continue
+                }
+            }
+            let shown = byName[nameKey].map { streets[$0].name } ?? house.street
+            let address = Address(street: shown, house: house.number, point: house.target)
+            if fresh[nameKey] == nil { order.append(nameKey); fresh[nameKey] = (shown, []) }
+            if let again = fresh[nameKey]?.houses.firstIndex(where: { $0.key == numberKey }) {
+                fresh[nameKey]?.houses[again] = (numberKey, address)
+            } else {
+                fresh[nameKey]?.houses.append((numberKey, address))
+            }
+        }
+        for nameKey in order {
+            guard let group = fresh[nameKey] else { continue }
+            let start = addresses.count
+            addresses.append(contentsOf: group.houses.map(\.address))
+            let template = byName[nameKey].map { streets[$0] }
+            streets.append(Street(name: group.name, tokens: template?.tokens ?? Self.streetTokens(group.name),
+                                  houses: start..<addresses.count, houseKeys: group.houses.map(\.key),
+                                  aliases: template?.aliases ?? [], oldNames: template?.oldNames ?? [],
+                                  kind: .houses, roadClass: template?.roadClass))
+        }
+        for alias in aliases {
+            let nameKey = Self.fold(alias.street)
+            for index in streets.indices where Self.fold(streets[index].name) == nameKey {
+                if alias.old {
+                    if !streets[index].oldNames.contains(alias.alias) { streets[index].oldNames.append(alias.alias) }
+                } else if !streets[index].aliases.contains(alias.alias) {
+                    streets[index].aliases.append(alias.alias)
+                }
+            }
+        }
+        return AddressBook(addresses: addresses, streets: streets)
     }
 }

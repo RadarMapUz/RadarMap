@@ -684,6 +684,30 @@ nonisolated enum EngineMapStyle {
         // Память о треногах — НЕ камеры и рисуются не как камеры: мягкая зона
         // без значка и без клина. Только на близком зуме: на обзорном это шум
         // поверх настоящих точек, а решение сбросить скорость принимают вблизи.
+        // Зоны камер «остановка запрещена» и автобусной полосы (этап 3 плана
+        // панели): жёлтая линия у бордюра с тёмной каймой; у автобусной
+        // полосы — ещё широкая бледная подсветка. Только картинка.
+        out.append([
+            "id": "curb-zone-glow", "type": "line", "source": "curb-zones",
+            "minzoom": AppConfig.curbZoneMinZoom, "filter": ["==", ["get", "bus"], true],
+            "layout": ["line-cap": "round", "line-join": "round"],
+            "paint": ["line-color": RouteColors.hex(RouteColors.curb), "line-opacity": 0.28,
+                      "line-width": AppConfig.curbLineCasingWidth * 3],
+        ])
+        out.append([
+            "id": "curb-zone-casing", "type": "line", "source": "curb-zones",
+            "minzoom": AppConfig.curbZoneMinZoom,
+            "layout": ["line-cap": "round", "line-join": "round"],
+            "paint": ["line-color": RouteColors.hex(RouteColors.curbCasing),
+                      "line-width": AppConfig.curbLineCasingWidth],
+        ])
+        out.append([
+            "id": "curb-zone", "type": "line", "source": "curb-zones",
+            "minzoom": AppConfig.curbZoneMinZoom,
+            "layout": ["line-cap": "round", "line-join": "round"],
+            "paint": ["line-color": RouteColors.hex(RouteColors.curb),
+                      "line-width": AppConfig.curbLineWidth],
+        ])
         out.append([
             "id": "hotspot-zone", "type": "fill", "source": "hotspots", "minzoom": 13,
             "paint": ["fill-color": hotspotHex, "fill-opacity": 0.10],

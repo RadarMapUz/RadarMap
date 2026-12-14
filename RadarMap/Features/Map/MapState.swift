@@ -350,6 +350,8 @@ final class MapState {
     /// Горячие точки в текущей области. Их десятки, а не тысячи, поэтому
     /// пространственный индекс тут был бы дороже самого перебора.
     private(set) var visibleHotspots: [TripodHotspots.Spot] = []
+    /// Зоны камер «остановка запрещена» и автобусной полосы в области с буфером.
+    private(set) var curbZones: [CurbZones.Zone] = []
     private var currentRegion: MKCoordinateRegion?
     private var loadedRegion: MKCoordinateRegion?   // область, для которой посчитаны точки (с буфером)
 
@@ -449,6 +451,10 @@ final class MapState {
         guard needsRecompute(for: region) else { return }
         let buffered = region.scaled(by: AppConfig.annotationBufferFactor)
         visibleHotspots = (hotspots?.spots ?? []).filter { buffered.contains($0.coordinate) }
+        // Зоны — только на масштабе, где слой виден: перебор камер области на
+        // обзоре страны не нужен.
+        curbZones = region.span.latitudeDelta < 0.1 ? CurbZones.zones(
+            (repository?.cameras(in: buffered, limit: 1500) ?? []).filter(\.hasCurbZone)) : []
         loadedRegion = buffered
         loadedSpan = region.span.latitudeDelta
     }

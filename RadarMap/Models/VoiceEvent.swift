@@ -208,5 +208,17 @@ nonisolated enum VoiceEvent: Hashable, Sendable {
         case routeNoPosition, routeFailed, tripStarted, tripEnded, routeFinished
         /// «Камера, триста метров» — кнопка «Прослушать оповещение».
         case sample
+        /// Камеры без скорости (этап 3 плана панели): записанных отрывков
+        /// нет — говорит синтезатор.
+        case cameraRed, cameraBus, cameraStop, cameraOncoming, cameraBelt
+
+        /// Есть ли у фразы записанные отрывки. Нет — звучит синтезатор, и в
+        /// сценарий диктора она не входит.
+        var isRecorded: Bool {
+            switch self {
+            case .cameraRed, .cameraBus, .cameraStop, .cameraOncoming, .cameraBelt: return false
+            default: return true
+            }
+        }
     }
 }

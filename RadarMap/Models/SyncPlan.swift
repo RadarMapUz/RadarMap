@@ -55,7 +55,7 @@ nonisolated enum SyncPlan {
         // Попутные частые: нужны тому, кто смотрит или едет.
         case roadWeather, weatherToday, trafficProfile, cng, offlineRoute, etaShare
         // Попутные редкие файлы.
-        case remoteConfig, cameraDB, hotspots, speedLimits, roads, laneOverlay, offlineGraph
+        case remoteConfig, cameraDB, hotspots, speedLimits, roads, laneOverlay, offlineGraph, searchPatch
 
         var isDriver: Bool { self == .mobile || self == .traffic }
 

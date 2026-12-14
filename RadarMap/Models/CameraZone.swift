@@ -155,7 +155,7 @@ nonisolated enum CameraZone {
     static func band(camera: Camera, heading: Double, anchor: CLLocationCoordinate2D? = nil,
                      length: Double = AppConfig.cameraZoneMeters,
                      minLength: Double = AppConfig.cameraZoneMinMeters) -> Band? {
-        guard heading >= 0, camera.kind.recordsPasses, camera.profileMayMute,
+        guard heading >= 0, camera.recordsPasses, camera.profileMayMute,
               let shape = RoadShape(camera: camera) else { return nil }
         // Плоские метры вокруг камеры: кусок дороги — сотни метров.
         let origin = camera.coordinate

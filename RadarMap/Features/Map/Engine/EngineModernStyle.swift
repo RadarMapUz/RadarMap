@@ -37,6 +37,7 @@ nonisolated enum EngineModernStyle {
     static let liveSources = ["cameras", "route", "traveled", "maneuver", "traffic", "route-traffic",
                               "route-near", "route-arrows", "route-connector", "route-camera-zone",
                               "position", "marks", "road-events", "cng-status", "hotspots", "tripod-places", "camera-label",
+                              "curb-zones",
                               EngineMapStyle.jamLabelSource]
 
     /// Готовые стили по набору входов. Сборка — это чтение и разбор 214 КБ

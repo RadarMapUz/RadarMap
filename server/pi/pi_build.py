@@ -11,6 +11,7 @@ radarmap-pi-gate, только чтением; обратно едет одно 
     pi_build.py cameras                          реестр радаров на VPS → кандидат; что осталось на маке
     pi_build.py advice                           советы для malinka-bot (JSON-строки), один запрос к VPS
     pi_build.py poll                             раз в 10 мин: ждёт ли панель «Выпустить сейчас» → запуск сборки дорог
+    pi_build.py nightly                          ночью: собрать дороги, только если с прошлой сборки есть принятые правки
 
 Одна сборка за раз (замок build.lock, вторая ждёт). Уже собранное из той же
 выгрузки, правок и кода не пересобирается — повторный запуск после выключения
@@ -622,6 +623,42 @@ def cmd_roads(args):
         return code
 
 
+def edits_lost(cand):
+    """Правки, не легшие на карту, по отчёту сборки (edits_report.json в кандидате).
+    Нет файла или он битый — пусто: сборка старого образца отчёта не писала."""
+    try:
+        with open(os.path.join(cand, "edits_report.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict) and not row.get("applied")]
+
+
+def cmd_nightly(args):
+    """Ночная сборка: дороги пересобираются, только если с прошлой сборки
+    появились принятые правки панели; иначе выход без работы. Утром остаётся
+    нажать «Выкатить» в панели."""
+    code, raw = gate("get-edits", timeout=600)
+    if code != 0:
+        raise Transient("правки панели не получены — ночную сборку пропускаю")
+    edits = json.loads(raw)
+    if not isinstance(edits.get("items"), list):
+        raise SystemExit("правки панели без items")
+    built = (load_state().get("roads", {}).get("built_key") or {}).get("edits")
+    if not edits["items"]:
+        log("ночь: принятых правок нет — собирать нечего")
+        kuma("roads", True, "ночью правок нет")
+        return 0
+    if items_hash(edits) == built:
+        log("ночь: с прошлой сборки новых правок нет — собирать нечего")
+        kuma("roads", True, "ночью новых правок нет")
+        return 0
+    log(f"ночь: правки изменились с прошлой сборки ({len(edits['items'])} принятых) — собираю дороги")
+    return cmd_roads(args)
+
+
 def build_roads(job, info, edits, key):
     pbf = fetch_pbf(info["roads_pbf"])
     base = os.path.join(ROOT, "roads")
@@ -649,9 +686,11 @@ def build_roads(job, info, edits, key):
         shutil.copy2(os.path.join(work, "junction_worklist.json"), meta)
     with open(os.path.join(cand, "roads_report.json")) as f:
         report = json.load(f)
+    lost = edits_lost(cand)
     build = {"built_at": report["built_at"], "pbf_md5": key["pbf"], "pbf_mtime": info["roads_pbf"]["mtime"],
              "edits": key["edits"], "code": key["code"], "files": files, "minutes": minutes, "peak_mb": peak,
-             "edits_count": len(edits["items"]), "host": platform.node(), "arch": platform.machine(), "changed": report.get("changed")}
+             "edits_count": len(edits["items"]), "edits_lost": len(lost),
+             "host": platform.node(), "arch": platform.machine(), "changed": report.get("changed")}
     with open(os.path.join(meta, "build.json"), "w") as f:
         json.dump(build, f, ensure_ascii=False, indent=1)
     step(5, 5, "упаковка кандидата")
@@ -661,6 +700,10 @@ def build_roads(job, info, edits, key):
     prune(os.path.join(base, "out", "roads-*.tgz"))
     log(f"✓ дороги: {files} файлов за {minutes} мин, пик {peak} МБ, архив {size / 1048576:.0f} МБ, "
         f"изменилось {report.get('changed')}")
+    for row in lost[:20]:
+        log(f"  правка {row.get('id')} не легла: {row.get('reason')}")
+    if len(lost) > 20:
+        log(f"  … и ещё {len(lost) - 20}")
     update_state(job, built_key=key, built=now_iso(), archive=path, archive_sha=sha, archive_bytes=size,
                  minutes=minutes, peak_mb=peak, failed=None)
     return path
@@ -1013,7 +1056,7 @@ def cmd_cameras(_args):
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("job", choices=("roads", "osrm", "status", "cameras", "advice", "poll"))
+    p.add_argument("job", choices=("roads", "osrm", "status", "cameras", "advice", "poll", "nightly"))
     p.add_argument("--json", action="store_true", help="status: всё состояние JSON")
     p.add_argument("--force", action="store_true", help="собрать заново, даже если уже сдано")
     p.add_argument("--no-upload", action="store_true", help="собрать и проверить, на VPS не отправлять")
@@ -1021,7 +1064,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         return {"roads": cmd_roads, "osrm": cmd_osrm, "status": cmd_status, "cameras": cmd_cameras,
-                "advice": cmd_advice, "poll": cmd_poll}[args.job](args)
+                "advice": cmd_advice, "poll": cmd_poll, "nightly": cmd_nightly}[args.job](args)
     except Transient as e:
         log(f"↻ {args.job}: {e.code} — systemd повторит")
         kuma(args.job, False, f"повтор: {e.code}")

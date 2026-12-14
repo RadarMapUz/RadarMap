@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS map_edits(
 );
 CREATE INDEX IF NOT EXISTS idx_edits_kind ON map_edits(kind, status);
 
+-- Перекрёстки из очереди «кривые узлы», которые модератор посмотрел и счёл
+-- нормальными. Ключ — центр с шагом 1e-4° (~10 м): пересборка двигает центр
+-- на сантиметры, а ответ должен пережить её.
+CREATE TABLE IF NOT EXISTS junction_reviews(
+    spot     TEXT PRIMARY KEY,
+    verdict  TEXT NOT NULL,
+    author   TEXT DEFAULT '',
+    at       REAL NOT NULL
+);
+
 -- История геометрии. Отдельной таблицей, а не колонкой: у одной правки версий
 -- много, и «кто и когда сдвинул эту улицу» через полгода спросят обязательно.
 -- Восстановить это неоткуда — ручная работа единственная в системе, которую
@@ -136,7 +146,10 @@ EVIDENCE = {"survey": "был на месте", "dashcam": "регистрато
 # Виды местности — те же коды, что у слоёв из OSM: вода, зелень, рельсы,
 # квартал. Панель заводит объект ТОГО ЖЕ вида, а не параллельный, поэтому он
 # рисуется на телефоне тем же кодом и добавлять там нечего.
-AREA_NAMES = {1: "Вода", 2: "Зелень", 3: "Рельсы", 4: "Квартал"}
+AREA_NAMES = {1: "Вода", 2: "Зелень", 3: "Рельсы", 4: "Квартал", 8: "Перекрёсток"}
+# Контур перекрёстка — тот же код, что у асфальта узла в наборе «d»
+# (build_roads.AREA_JUNCTION): сборка ставит его вместо своего.
+AREA_JUNCTION = 8
 
 # Почему дорогу убрали. Закрытым списком по той же причине, что и у своей
 # геометрии: свободный текст через полгода превращается в «тест» и «см. выше».
@@ -707,6 +720,110 @@ def route_props_problem(kind, props):
     if kind in ("no_entry", "oneway") and not _bearing_value(props.get("bearing")):
         return "нужно направление (азимут)"
     return None
+
+
+def recent(conn, author, limit=40):
+    """Последние правки человека, снятые тоже: «вернуть» относится и к ним."""
+    rows = conn.execute("SELECT * FROM map_edits WHERE author = ? ORDER BY updated DESC, id DESC "
+                        "LIMIT ?", (author, int(limit))).fetchall()
+    return [row_to_dict(row) for row in rows]
+
+
+def ring_problem(ring):
+    """Что не так с контуром; None — годен. Самопересечённый контур сборка
+    выбросит молча, поэтому говорим об этом при сохранении."""
+    if not isinstance(ring, list) or len(ring) < 3:
+        return "нужно хотя бы три вершины"
+    try:
+        points = [(float(p[0]), float(p[1])) for p in ring]
+    except (TypeError, ValueError, IndexError):
+        return "вершины контура — пары чисел"
+    if points[0] == points[-1]:
+        points = points[:-1]
+    n = len(points)
+    if n < 3:
+        return "нужно хотя бы три вершины"
+
+    def orient(a, b, c):
+        value = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        return (value > 0) - (value < 0)
+
+    for i in range(n):
+        a, b = points[i], points[(i + 1) % n]
+        for j in range(i + 1, n):
+            if j == i or (j + 1) % n == i or j == (i + 1) % n:
+                continue
+            c, d = points[j], points[(j + 1) % n]
+            if (orient(a, b, c) * orient(a, b, d) < 0
+                    and orient(c, d, a) * orient(c, d, b) < 0):
+                return "контур пересекает сам себя — переставьте вершины"
+    return None
+
+
+def review_key(lon, lat):
+    return f"{round(float(lat), 4):.4f},{round(float(lon), 4):.4f}"
+
+
+def junction_reviews(conn):
+    return {row["spot"]: row["verdict"] for row in
+            conn.execute("SELECT spot, verdict FROM junction_reviews")}
+
+
+def review_junction(conn, lon, lat, verdict, author=""):
+    conn.execute("INSERT OR REPLACE INTO junction_reviews(spot, verdict, author, at) "
+                 "VALUES(?, ?, ?, ?)", (review_key(lon, lat), verdict, author, time.time()))
+
+
+def junction_queue(tiles_dir, south, west, north, east, reviewed, drawn, limit=30):
+    """Перекрёстки, которые стоит посмотреть глазами.
+
+    Источник — очередь сборки (junction_review.json рядом с тайлами): узлы,
+    обведённые оболочкой или рассыпанные по узлам. Пока сборка с ней не
+    прошла, — крупные площади узлов из набора «d»: именно там и бывают
+    кляксы. Отвеченные «нормальный» и уже обведённые руками — не в очереди."""
+    spots = []
+    path = os.path.join(tiles_dir or "", "junction_review.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        for lon, lat, legs, way in payload.get("spots") or []:
+            if south <= lat <= north and west <= lon <= east:
+                spots.append({"point": [lon, lat], "legs": legs,
+                              "why": "клякса по сборке" if way == "hull" else "узел рассыпался"})
+    except (OSError, ValueError, TypeError):
+        for area in load_areas(tiles_dir, south, west, north, east, sets=(SURFACE_SET,)):
+            if area["kind"] != AREA_JUNCTION or len(area["points"]) < 3:
+                continue
+            size = abs(_ring_area_m2(area["points"]))
+            if size < BIG_JUNCTION_M2:
+                continue
+            lon = sum(p[0] for p in area["points"]) / len(area["points"])
+            lat = sum(p[1] for p in area["points"]) / len(area["points"])
+            spots.append({"point": [lon, lat], "area": round(size), "why": "крупный узел"})
+        spots.sort(key=lambda spot: -spot.get("area", 0))
+    out = []
+    for spot in spots:
+        lon, lat = spot["point"]
+        if review_key(lon, lat) in reviewed:
+            continue
+        if any(meters_between((lon, lat), centre) <= 40 for centre in drawn):
+            continue
+        out.append(spot)
+        if len(out) >= limit:
+            break
+    return out
+
+
+# Площадь узла, с которой он попадает в очередь, пока сборка не прислала свою.
+BIG_JUNCTION_M2 = 1200.0
+
+
+def _ring_area_m2(ring):
+    k = LAT_METERS * math.cos(math.radians(ring[0][1]))
+    total = 0.0
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+        total += (x1 * k) * (y2 * LAT_METERS) - (x2 * k) * (y1 * LAT_METERS)
+    return total / 2.0
 
 
 def route_checks(conn):

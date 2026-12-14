@@ -262,6 +262,7 @@ ACTION_LABELS = {
     "candidate_reject": "кандидат отклонён",
     "edit-create": "правка карты создана", "edit-save": "правка карты сохранена",
     "edit-withdraw": "правка карты снята",
+    "junction-ok": "перекрёсток проверен",
     "turn_undo": "ответ по повороту отменён", "junction_undo": "ответ по перекрёстку отменён",
     "feedback": "обращение",
 }
@@ -819,6 +820,11 @@ def search_cameras(query, limit=20):
 ROT_DAYS = 30
 
 
+def padded(box, degrees):
+    south, west, north, east = box
+    return (south - degrees, west - degrees, north + degrees, east + degrees)
+
+
 def junction_pending_count(conn):
     """Сколько перекрёстков ждут ответа — та же мера, что у «Перекрёстков»."""
     try:
@@ -1059,6 +1065,9 @@ rx="5" fill="#1a1d22" stroke="#343a44"/></svg>""",
     # Островок — зелёный клин с жёлтым бордюром, как на карте.
     9: """<svg viewBox="0 0 48 28"><path d="M6 22L42 6L36 22z" fill="#dfe5d6"
 stroke="#f0c93f" stroke-width="1.5" stroke-linejoin="round"/></svg>""",
+    # Контур перекрёстка — крест асфальта со скруглёнными углами.
+    8: """<svg viewBox="0 0 48 28"><path d="M18 2h12v8q0 2 2 2h14v6H32q-2 0-2 2v8H18v-8q0-2-2-2H2v-6h14q2 0 2-2z"
+fill="#4a4e57" stroke="#8b8f96" stroke-width="1.2" stroke-linejoin="round"/></svg>""",
 }
 
 LOCK_ICON = """<svg viewBox="0 0 48 28"><circle cx="24" cy="14" r="11"
@@ -1156,6 +1165,11 @@ background:#ffb020;box-shadow:0 0 0 1px #0006;cursor:grab}}
 .handle.move{{background:#3cdcff;width:16px;height:16px}}
 .handle.pin{{background:#ff4d4f;width:16px;height:16px}}
 .handle.on{{box-shadow:0 0 0 3px #3cdcff}}
+.mine-row{{display:flex;gap:6px;align-items:center;margin-top:4px}}
+.mine-row .todo-row{{margin:0;flex:1 1 auto}}
+.mine-row button.act{{flex:0 0 auto;margin:0;padding:5px 9px;min-height:0;font-size:12px}}
+.todo-row.gone{{opacity:.55;text-decoration:line-through}}
+.todo-row.junction{{border-left:3px solid #e5484d}}
 .maplibregl-popup-content{{background:#12161d;color:#e7e9ee;border:1px solid #2b3038;
 border-radius:10px;font-size:13px}}
 .maplibregl-popup-tip{{display:none}}
@@ -1173,6 +1187,18 @@ border-radius:10px;font-size:13px}}
     <a id="viewold" class="view" href="{esc(u("/editor/old"))}" title="Прежний конструктор на Яндексе — на время перехода">Старый</a>
   </div>
 {editor_palette(drafts)}
+  <details class="work" id="junctionbox" open>
+    <summary>Перекрёсток</summary>
+    <div class="toolrow draw">
+      {tool_button(AREA_ICONS[8], "Контур перекрёстка", "J", 'data-kind="area" data-area="8"')}
+    </div>
+    <div class="legend">Щелчок по кривому перекрёстку берёт его контур с карты —
+      тяните вершины, Enter сохраняет. Сборка поставит ваш контур вместо своего.</div>
+  </details>
+  <details class="work" id="minebox">
+    <summary id="minesum">Мои правки</summary>
+    <div class="todo" id="mine"></div>
+  </details>
 </div>
 <aside class="card" id="card" hidden></aside>
 <div class="toast" id="toast"></div>
@@ -1962,6 +1988,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.style_json()
             if path == "/api/edits":
                 return self.edits_json(conn)
+            if path == "/api/edits/mine":
+                return self._json({"edits": map_edits.recent(conn, self.who())})
             if path == "/api/areas":
                 return self.areas_json()
             if path == "/api/places":
@@ -2061,6 +2089,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.street_lanes_json(conn, self._json_body(raw))
             if path == "/api/edit/withdraw":
                 return self.edit_withdraw_json(conn, self._json_body(raw))
+            if path == "/api/junction/review":
+                return self.junction_review_json(conn, self._json_body(raw))
             if path == "/changes/act":
                 return self.changes_action(conn, field, form)
             if path == "/cameras/act":
@@ -2971,7 +3001,17 @@ class Handler(BaseHTTPRequestHandler):
         roads = map_edits.load_roads(edits_tiles_dir(), *box)
         edits = map_edits.in_bbox(conn, *box)
         drafts = [e for e in edits if e["status"] == map_edits.DRAFT]
+        map_edits.ensure_tables(conn)
+        drawn = [(sum(p[0] for p in e["geom"]) / len(e["geom"]),
+                  sum(p[1] for p in e["geom"]) / len(e["geom"])) for e in edits
+                 if e["kind"] == "area" and (e["props"] or {}).get("area") == map_edits.AREA_JUNCTION
+                 and e["status"] != map_edits.WITHDRAWN]
         self._json({
+            # Узлы — с запасом вокруг кадра: на зуме улиц центр большой развязки
+            # часто лежит за краем экрана, а сама клякса — в нём.
+            "junctions": map_edits.junction_queue(edits_tiles_dir(), *padded(box, 0.006),
+                                                  reviewed=map_edits.junction_reviews(conn),
+                                                  drawn=drawn),
             "lanes": map_edits.todo(roads, edits),
             # Черновики — тоже работа: начал и не закончил. Их в очереди
             # ставим первыми, потому что забытый черновик не едет никуда.
@@ -2994,6 +3034,10 @@ class Handler(BaseHTTPRequestHandler):
         problem = map_edits.route_props_problem(kind, field.get("props") or {})
         if problem:
             return self._json({"error": problem}, 400)
+        if kind == "area" and (field.get("props") or {}).get("area") == map_edits.AREA_JUNCTION:
+            problem = map_edits.ring_problem(geom)
+            if problem:
+                return self._json({"error": problem}, 400)
 
         edit_id, version = field.get("id"), field.get("version")
         if edit_id is None:
@@ -3021,6 +3065,18 @@ class Handler(BaseHTTPRequestHandler):
         log_action(conn, None, "edit-save", f"{kind} #{edit_id}", who=self.who())
         conn.commit()
         self._json({"id": int(edit_id), "version": version + 1})
+
+    def junction_review_json(self, conn, field):
+        """«Перекрёсток нормальный» — узел уходит из очереди кривых."""
+        try:
+            lon, lat = float(field["lon"]), float(field["lat"])
+        except (KeyError, TypeError, ValueError):
+            return self._json({"error": "нужна точка"}, 400)
+        map_edits.ensure_tables(conn)
+        map_edits.review_junction(conn, lon, lat, "ok", author=self.who())
+        log_action(conn, None, "junction-ok", f"{lat:.5f},{lon:.5f}", who=self.who())
+        conn.commit()
+        self._json({"ok": True})
 
     def edit_withdraw_json(self, conn, field):
         try:

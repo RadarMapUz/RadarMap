@@ -1394,6 +1394,75 @@ class EditorApiTests(AdminTest):
         self.assertEqual(_get(self.port, "/api/edits")[0], 400)
         self.assertEqual(_get(self.port, "/api/roads")[0], 400)
 
+    SQUARE = [[69.2500, 41.3000], [69.2505, 41.3000], [69.2505, 41.3004], [69.2500, 41.3004]]
+
+    def test_crossed_junction_contour_is_refused(self):
+        """Самопересечённый контур сборка выбросила бы молча — панель говорит
+        об этом при сохранении, а не через неделю."""
+        bow = [self.SQUARE[0], self.SQUARE[2], self.SQUARE[1], self.SQUARE[3]]
+        code, body = _post_json(self.port, "/api/edit",
+                                {"kind": "area", "geom": bow, "raw": bow[0],
+                                 "props": {"area": 8}, "status": 1})
+        self.assertEqual(code, 400)
+        self.assertIn("пересекает", body)
+        code, body = _post_json(self.port, "/api/edit",
+                                {"kind": "area", "geom": self.SQUARE, "raw": self.SQUARE[0],
+                                 "props": {"area": 8}, "status": 1})
+        self.assertEqual(code, 200, body)
+
+    def test_my_edits_list_includes_withdrawn(self):
+        """«Мои правки» — последние правки вошедшего, снятые тоже: вернуть
+        можно и их."""
+        code, body = _post_json(self.port, "/api/edit",
+                                {"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                                 "props": {"point": 1}, "status": 1})
+        made = json.loads(body)
+        _post_json(self.port, "/api/edit/withdraw", {"id": made["id"], "version": made["version"]})
+        code, body = _get(self.port, "/api/edits/mine")
+        self.assertEqual(code, 200)
+        edits = json.loads(body)["edits"]
+        self.assertEqual(edits[0]["id"], made["id"])
+        self.assertEqual(edits[0]["status"], 3)
+        # Вернуть снятую — та же ручка сохранения со следующей версией.
+        code, body = _post_json(self.port, "/api/edit",
+                                {"id": made["id"], "version": made["version"] + 1, "kind": "point",
+                                 "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                                 "props": {"point": 1}, "status": 1})
+        self.assertEqual(code, 200, body)
+
+    def test_junction_queue_reads_the_build_list_and_forgets_answered(self):
+        folder = tempfile.mkdtemp()
+        with open(os.path.join(folder, "junction_review.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "spots": [[69.2502, 41.3002, 9, "hull"],
+                                               [69.2602, 41.3002, 5, "nodes"]]}, handle)
+        saved = os.environ.get("RADARMAP_TILES")
+        os.environ["RADARMAP_TILES"] = folder
+        try:
+            box = "?south=41.29&west=69.24&north=41.31&east=69.27"
+            junctions = json.loads(_get(self.port, "/api/todo" + box)[1])["junctions"]
+            self.assertEqual([j["why"] for j in junctions], ["клякса по сборке", "узел рассыпался"])
+            code, _ = _post_json(self.port, "/api/junction/review", {"lat": 41.3002, "lon": 69.2502})
+            self.assertEqual(code, 200)
+            junctions = json.loads(_get(self.port, "/api/todo" + box)[1])["junctions"]
+            self.assertEqual(len(junctions), 1, "отвеченный «нормальный» остался в очереди")
+            # Обведённый руками узел тоже уходит из очереди.
+            ring = [[69.2600, 41.3000], [69.2605, 41.3000], [69.2605, 41.3004], [69.2600, 41.3004]]
+            _post_json(self.port, "/api/edit", {"kind": "area", "geom": ring, "raw": ring[0],
+                                                "props": {"area": 8}, "status": 1})
+            junctions = json.loads(_get(self.port, "/api/todo" + box)[1])["junctions"]
+            self.assertEqual(junctions, [])
+        finally:
+            if saved is None:
+                os.environ.pop("RADARMAP_TILES", None)
+            else:
+                os.environ["RADARMAP_TILES"] = saved
+            conn = admin.db()
+            try:
+                conn.execute("DELETE FROM junction_reviews")
+                conn.commit()
+            finally:
+                conn.close()
+
     def test_unknown_kind_is_refused(self):
         code, _ = _post_json(self.port, "/api/edit",
                              {"kind": "выдумка", "geom": [69.25, 41.3],

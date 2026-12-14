@@ -1213,6 +1213,63 @@ def drawn_islands(edits):
     return out
 
 
+def drawn_junctions(edits):
+    """Контуры перекрёстков, обведённые в конструкторе (area = AREA_JUNCTION).
+
+    Большие развязки сборка не всегда умеет обвести по устьям, и тогда узел
+    заливается оболочкой — кляксой поверх тротуаров (Мустакиллик, 14.12.2026).
+    Ручной контур ставится ВМЕСТО автоматического у всех кластеров, чьи узлы
+    лежат внутри него (iter_junctions)."""
+    out = []
+    for edit in edits:
+        if edit.get("kind") != "area" or (edit.get("props") or {}).get("area") != AREA_JUNCTION:
+            continue
+        ring = []
+        for pair in edit.get("geom") or []:
+            try:
+                ring.append((float(pair[0]), float(pair[1])))
+            except (TypeError, ValueError, IndexError):
+                ring = []
+                break
+        if len(ring) > 3 and ring[0] == ring[-1]:
+            ring = ring[:-1]
+        if len(ring) >= 3 and surface_check.defect(ring) is None:
+            out.append(ring)
+    return out
+
+
+# Ручные контуры текущей сборки (main кладёт их сюда до записи тайлов) и узлы,
+# которые сборка обвела только оболочкой или по узлам, — очередь конструктора.
+HAND_JUNCTIONS = []
+JUNCTION_REVIEW = []
+JUNCTION_REVIEW_FILE = "junction_review.json"
+
+
+def _hand_ring_of(legs, hand):
+    """Номер ручного контура, внутри которого лежит узел кластера, или None."""
+    for index, ring in enumerate(hand):
+        if any(_point_in_ring(leg[0], ring) for leg in legs):
+            return index
+    return None
+
+
+def _note_review(legs, way):
+    """Запомнить узел, обведённый вслепую: его стоит посмотреть глазами."""
+    lon = sum(leg[0][0] for leg in legs) / len(legs)
+    lat = sum(leg[0][1] for leg in legs) / len(legs)
+    JUNCTION_REVIEW.append([round(lon, 6), round(lat, 6), len(legs), way])
+
+
+def write_junction_review(target_dir):
+    """Очередь кривых узлов рядом с тайлами, вне индекса: читает её только
+    панель, телефону она не нужна."""
+    path = os.path.join(target_dir, JUNCTION_REVIEW_FILE)
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump({"version": 1, "spots": JUNCTION_REVIEW}, handle, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    return len(JUNCTION_REVIEW)
+
+
 def _covered_by_drawn(ring, drawn):
     """Угаданный островок, который уже нарисован человеком, — дубль."""
     centre = _centroid(ring)
@@ -5359,7 +5416,7 @@ def _mouth_fits(legs, outline):
             and _compactness(outline) >= JUNCTION_MOUTH_MIN_COMPACTNESS)
 
 
-def iter_junctions(arms, outlined=None, colours=None):
+def iter_junctions(arms, outlined=None, colours=None, hand=None):
     """Асфальт перекрёстка — по устьям подходов с дугами бордюра; где так не
     вышло — прежняя оболочка кромок всех его дорог. outlined (множество) —
     сюда пишутся узлы, построенные по устьям. colours (JunctionColours) —
@@ -5379,6 +5436,8 @@ def iter_junctions(arms, outlined=None, colours=None):
     for legs, colour in clusters:
         if colour is None and _makes_figure(legs) and not any(getattr(leg, "bridge", False) for leg in legs):
             neutral.add(legs, None)
+    hand = HAND_JUNCTIONS if hand is None else hand
+    used = set()
     merger = JunctionMerger()
     for cluster, (legs, colour) in enumerate(clusters):
         if colour is not None and not any(getattr(leg, "bridge", False) for leg in legs):
@@ -5389,6 +5448,18 @@ def iter_junctions(arms, outlined=None, colours=None):
         # Кластеры идут по возрастанию долготы своего западного узла: всё,
         # что восточнее окна, с этим кластером уже не пересечётся.
         yield from merger.flush(min(leg[0][0] for leg in legs) - JUNCTION_MERGE_WINDOW_DEGREES)
+        mine = _hand_ring_of(legs, hand) if hand else None
+        if mine is not None:
+            # Узел обведён руками: автоматики здесь нет вовсе — ни контура, ни
+            # бордюра, — иначе клякса легла бы под ручной контур и торчала из него.
+            if outlined is not None:
+                outlined.update(_node_key(leg[0]) for leg in legs)
+            if mine not in used:
+                used.add(mine)
+                ring = list(hand[mine])
+                merger.add((AREA_JUNCTION, with_junction_class(AREA_FLAG_CLOSED, colour), ring),
+                           _names_inside(ring, legs), cluster)
+            continue
         ribbons = None
         for figure in _junction_figures(legs, outlined, colour=colour):
             if figure[0] == AREA_KERB:
@@ -5402,6 +5473,11 @@ def iter_junctions(arms, outlined=None, colours=None):
             merger.add(figure, _names_inside(figure[2], legs) if JunctionMerger._mergeable(figure) else frozenset(),
                        cluster)
     yield from merger.flush(None)
+    # Контур, внутри которого не оказалось ни одного узла сети, — всё равно
+    # асфальт: человек обвёл его, глядя на место.
+    for index, ring in enumerate(hand):
+        if index not in used:
+            yield (AREA_JUNCTION, AREA_FLAG_CLOSED, list(ring))
 
 
 NAMES_STEP_METERS = 5.0
@@ -7104,6 +7180,9 @@ def _level_colour(legs, colour):
 # Чем построен каждый перекрёсток (три ноги и больше): по устьям, объединением
 # лент или прежней оболочкой — доля оболочки печатается в отчёте сборки.
 JUNCTION_OUTLINES = Counter()
+# Узел «по узлам» из стольких точек сети и больше — это развязка, рассыпанная
+# на пятачки; меньше — обычная цепочка, ей очередь не нужна.
+REVIEW_NODES_MIN_KEYS = 4
 
 
 # Цепочка: три и больше узлов кластера в полосе не шире этого поперёк их
@@ -7219,6 +7298,8 @@ def _junction_figures(legs, outlined, retry=True, colour=_UNSET):
             return
     if retry and len(legs) >= MIN_JUNCTION_ARMS:
         JUNCTION_OUTLINES[way if outline or way == "nodes" else "hull"] += 1
+        if not outline and (way != "nodes" or len(keys) >= REVIEW_NODES_MIN_KEYS):
+            _note_review(legs, "hull" if way != "nodes" else "nodes")
     if outline:
         if outlined is not None:
             outlined.update(keys)
@@ -9154,6 +9235,10 @@ def main():
     places = collect_places(args.places)
     # Островки — точнее дорожного допуска не упрощаем: в них 5–10 м.
     islands = collect_islands(args.areas, args.tolerance / 111_320.0) + drawn_islands(edits)
+    HAND_JUNCTIONS[:] = drawn_junctions(edits)
+    if HAND_JUNCTIONS:
+        print(f"контуров перекрёстков из конструктора: {len(HAND_JUNCTIONS)}")
+    del JUNCTION_REVIEW[:]
     if islands:
         print(f"островков из OSM: {len(islands)}")
     venue_rows = collect_venues(args.venues)
@@ -9186,6 +9271,8 @@ def main():
                                   search_streets_cells, country,
                                   hires_surface_path=hires_surface_path,
                                   explicit_widths=explicit_widths)
+    if args.surface:
+        print(f"узлов на проверку в конструкторе: {write_junction_review(args.tiles_dir)}")
     if venue_rows:
         kinds = Counter(row[0] for row in venue_rows)
         print(f"заведения: {len(venue_rows)} (по видам {dict(sorted(kinds.items()))}), "

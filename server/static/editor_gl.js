@@ -46,9 +46,14 @@
   }
   const WHYS = ['нет в OSM', 'OSM неверен', 'временная схема'];
   const REMOVE_WHYS = ['нет в жизни', 'перекрыта', 'ошибка OSM'];
-  const AREAS = { 2: 'Зелень', 1: 'Вода', 4: 'Квартал', 6: 'Дом', 9: 'Островок' };
+  const AREAS = { 2: 'Зелень', 1: 'Вода', 4: 'Квартал', 6: 'Дом', 9: 'Островок',
+                  8: 'Контур перекрёстка' };
   const HOUSE_AREA = 6;
-  const AREA_FILL = { 9: '#c9d1bf', 2: '#9fd39a', 1: '#8cc3ee', 4: '#d9d3c7', 6: '#cfc8bd' };
+  // Контур перекрёстка — код асфальта узла в наборе «d»: сборка ставит его
+  // вместо своего (build_roads.drawn_junctions).
+  const JUNCTION_AREA = 8;
+  const AREA_FILL = { 9: '#c9d1bf', 2: '#9fd39a', 1: '#8cc3ee', 4: '#d9d3c7', 6: '#cfc8bd',
+                      8: '#7d8190' };
   const POINTS = { 1: 'Светофор', 2: 'Лежачий полицейский', 3: 'Стоп-линия',
                    4: 'Разворот', 5: 'Пешеходный переход', 6: 'Стрелки полос' };
   const DRAFT = 0, ACCEPTED = 1;
@@ -97,6 +102,9 @@
     viewDay: document.getElementById('viewday'),
     viewSat: document.getElementById('viewsat'),
     viewOld: document.getElementById('viewold'),
+    mine: document.getElementById('mine'),
+    minesum: document.getElementById('minesum'),
+    minebox: document.getElementById('minebox'),
   };
 
   // --- Состояние ----------------------------------------------------------
@@ -108,7 +116,10 @@
   let current = null;       // что сейчас в карточке
   let known = {};           // id → правка, как её знает сервер
   let editsInFrame = [];
-  let undoStack = null;
+  // Отмена — стопкой, а не одним шагом: Ctrl+Z подряд снимает правки в
+  // обратном порядке. Двадцати хватает на перекрёсток целиком.
+  let undoStack = [];
+  const UNDO_DEPTH = 20;
   let dragger = null;       // ручка выбранной точечной правки
   let pickShown = false;    // открыт выбор из нескольких дорог
   let drawing = null;       // { points: [[lon,lat]], cls, area, lanes, replace, editId, joins, joined }
@@ -256,27 +267,45 @@
     els.toast.classList.add('on');
   }
 
+  function pushUndo(text, undoAction) {
+    undoStack.push({ text: text, action: undoAction });
+    if (undoStack.length > UNDO_DEPTH) { undoStack.shift(); }
+  }
+
+  function undoLabel() {
+    const top = undoStack[undoStack.length - 1];
+    return top.text + (undoStack.length > 1 ? ' · ещё ' + (undoStack.length - 1) + ' назад' : '');
+  }
+
+  function showUndoToast() {
+    if (!undoStack.length) { els.toast.classList.remove('on'); return; }
+    showToast(undoLabel(), [['Отменить', undo, 'ghost']]);
+  }
+
   function offerUndo(text, undoAction) {
-    undoStack = undoAction;
-    showToast(text, [['Отменить', undo, 'ghost']]);
+    pushUndo(text, undoAction);
+    showUndoToast();
   }
 
   function offerRefine(text, refine, undoAction) {
-    undoStack = undoAction;
-    showToast(text, [['Уточнить', function () { hideToast(); refine(); }],
-                     ['Отменить', undo, 'ghost']]);
+    pushUndo(text, undoAction);
+    showToast(undoLabel(), [['Уточнить', function () { hideToast(); refine(); }],
+                            ['Отменить', undo, 'ghost']]);
   }
 
   function hideToast() {
     els.toast.classList.remove('on');
-    undoStack = null;
   }
 
   function undo() {
-    if (!undoStack) { return; }
-    const action = undoStack;
-    hideToast();
-    action().then(function () { hint('Отменено.'); reloadEdits(); });
+    const top = undoStack.pop();
+    if (!top) { hint('Отменять нечего.'); showUndoToast(); return; }
+    top.action().then(function (result) {
+      const failed = [].concat(result || []).filter(function (r) { return r && r.error; })[0];
+      hint(failed ? 'Не отменилось «' + top.text + '»: ' + failed.error : 'Отменено: ' + top.text + '.');
+      showUndoToast();
+      reloadEdits();
+    });
   }
 
   // Беда показывается РЯДОМ С ОБЪЕКТОМ и не исчезает сама; повтор — тут же:
@@ -561,11 +590,8 @@
                      geometry: { type: 'LineString', coordinates: edit.geom } });
       }
       if (drawn.point) {
-        const lanes = props.lanes ? ' · ' + props.lanes : '';
         handles.push({ type: 'Feature',
-                       properties: { id: edit.id, colour: state.colour,
-                                     label: (edit.kind === 'point' ? (POINTS[props.point] || 'Обстановка')
-                                                                   : (NAMES[edit.kind] || edit.kind)) + lanes },
+                       properties: { id: edit.id, colour: state.colour, label: editLabel(edit) },
                        geometry: { type: 'Point', coordinates: drawn.point } });
       }
     });
@@ -608,6 +634,7 @@
       editsInFrame = data.edits || [];
       editsInFrame.forEach(function (edit) { known[edit.id] = edit; });
       renderEdits();
+      reloadMine();
     });
     if (candidatesOn && map.getZoom() >= 16) {
       get('/api/candidates' + boxQuery(box), signal).then(function (data) {
@@ -621,6 +648,86 @@
     }
     reloadTodo(signal);
     return edits;
+  }
+
+  // --- Мои правки ----------------------------------------------------------
+  //
+  // «Что я сегодня наделал и как это вернуть» — списком, а не памятью: у
+  // каждой правки переход к месту и снять/вернуть одной кнопкой. Снятые тоже
+  // здесь, зачёркнутыми, — вернуть можно и их.
+
+  function editLabel(edit) {
+    const props = edit.props || {};
+    if (edit.kind === 'point') { return POINTS[props.point] || 'Обстановка'; }
+    if (edit.kind === 'area') { return AREAS[props.area] || 'Местность'; }
+    if (edit.kind === 'geometry') { return className(props.cls) + (props.replace ? ' (поправлена)' : ''); }
+    return (NAMES[edit.kind] || edit.kind) + (props.lanes ? ' · ' + props.lanes : '');
+  }
+
+  function ago(seconds) {
+    const minutes = Math.max(0, Math.round((Date.now() / 1000 - seconds) / 60));
+    if (minutes < 1) { return 'только что'; }
+    if (minutes < 60) { return minutes + ' мин назад'; }
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) { return hours + ' ч назад'; }
+    return Math.round(hours / 24) + ' дн назад';
+  }
+
+  function reloadMine() {
+    if (!els.minebox || !els.minebox.open) { return; }
+    get('/api/edits/mine').then(function (data) {
+      if (data && !data.aborted) { renderMine(data.edits || []); }
+    });
+  }
+
+  function renderMine(list) {
+    els.mine.innerHTML = '';
+    if (els.minesum) { els.minesum.textContent = 'Мои правки' + (list.length ? ' · ' + list.length : ''); }
+    if (!list.length) { els.mine.appendChild(node('div', 'Своих правок пока нет.', 'muted')); return; }
+    list.forEach(function (edit) {
+      const gone = edit.status === 3;
+      const row = node('div', '', 'mine-row');
+      const open = node('button', '#' + edit.id + ' · ' + editLabel(edit) + ' · ' + ago(edit.updated),
+                        'todo-row' + (gone ? ' gone' : ''));
+      open.title = gone ? 'Снята' : stateOf(edit).what;
+      open.addEventListener('click', function () { showEdit(edit); });
+      row.appendChild(open);
+      row.appendChild(button(gone ? 'Вернуть' : 'Снять', 'act ghost', function () {
+        if (gone) { restoreEdit(edit); } else { dropEdit(edit); }
+      }));
+      els.mine.appendChild(row);
+    });
+  }
+
+  function showEdit(edit) {
+    known[edit.id] = edit;
+    const at = (edit.draw && edit.draw.point) || edit.raw;
+    if (at) { map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), 18) }); }
+    if (edit.status === 3) { hint('#' + edit.id + ' снята. «Вернуть» — поставить её обратно.'); return; }
+    setTimeout(function () { select(edit.id); }, 400);
+  }
+
+  function restoreEdit(edit) {
+    post('/api/edit', Object.assign({}, edit, { status: ACCEPTED })).then(function (result) {
+      if (result.error) { hint('Не вернулась: ' + result.error); return; }
+      hint('#' + edit.id + ' возвращена.');
+      offerUndo('Возвращена #' + edit.id, function () {
+        return post('/api/edit/withdraw', { id: result.id, version: result.version });
+      });
+      reloadEdits();
+    });
+  }
+
+  function dropEdit(edit) {
+    post('/api/edit/withdraw', { id: edit.id, version: edit.version }).then(function (result) {
+      if (result.error) { hint(result.error); return; }
+      hint('#' + edit.id + ' снята. История не удаляется.');
+      offerUndo('Снята #' + edit.id, function () {
+        return post('/api/edit', Object.assign({}, edit, { version: edit.version + 1, status: ACCEPTED }));
+      });
+      if (current && current.id === edit.id) { closeCard(); }
+      reloadEdits();
+    });
   }
 
   // --- Очередь работы -----------------------------------------------------
@@ -649,7 +756,15 @@
         return { title: (item.name || item.heading) + ' · класс ' + item.cls + ' · ' + item.meters + ' м',
                  point: item.point };
       });
-      queue = drafts.concat(lanes);
+      // Кривые перекрёстки — сразу за черновиками: клякса видна каждому
+      // водителю, а недостающие полосы — только на подходе.
+      const junctions = (data.junctions || []).map(function (item) {
+        return { title: 'Перекрёсток · ' + item.why +
+                        (item.legs ? ' · ' + item.legs + ' подходов' : '') +
+                        (item.area ? ' · ' + item.area + ' м²' : ''),
+                 point: item.point, junction: item };
+      });
+      queue = drafts.concat(junctions, lanes);
       queueAt = -1;
       renderTodo();
     });
@@ -669,6 +784,7 @@
     }
     queue.slice(0, 12).forEach(function (item, index) {
       const row = node('button', item.title, 'todo-row' + (item.draft ? ' draft' : '') +
+                                             (item.junction ? ' junction' : '') +
                                              (index === queueAt ? ' on' : ''));
       row.addEventListener('click', function () { goTo(index); });
       els.todo.appendChild(row);
@@ -687,6 +803,133 @@
     renderTodo();
     if (coarse && els.work) { els.work.open = false; }
     if (item.draft) { setTimeout(function () { select(item.id); }, 500); }
+    if (item.junction) { setTimeout(function () { showJunctionCard(item.junction); }, 500); }
+  }
+
+  // --- Перекрёсток: контур руками -------------------------------------------
+
+  function showJunctionCard(spot) {
+    openCard('Перекрёсток', spot.why + '. Если асфальт на карте кривой — обведите его заново: '
+             + 'сборка поставит ваш контур вместо своего.');
+    els.card.appendChild(button('Обвести контур', '', function () { startJunction(spot.point); }));
+    els.card.appendChild(button('Нормальный', 'ghost', function () {
+      post('/api/junction/review', { lat: spot.point[1], lon: spot.point[0] }).then(function (result) {
+        if (result.error) { hint(result.error); return; }
+        closeCard();
+        hint('Отмечен как нормальный — из очереди ушёл.');
+        queue = queue.filter(function (item) { return item.junction !== spot; });
+        queueAt = Math.min(queueAt, queue.length - 1);
+        renderTodo();
+      });
+    }));
+    els.card.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  function startJunction(at) {
+    clickTool('[data-area="' + JUNCTION_AREA + '"]');
+    if (!takeJunction(map.project(at))) {
+      hint('Контура на карте здесь нет — обведите асфальт щелчками, Enter — замкнуть.');
+    }
+  }
+
+  // Контур узла с карты: рисованный сборкой асфальт под щелчком становится
+  // вершинами, которые остаётся потянуть. Обводить развязку с нуля — минута,
+  // поправить готовый контур — секунды.
+  function takeJunction(point) {
+    if (!drawing || drawing.area !== JUNCTION_AREA || drawing.points.length || !map.getLayer('radar-junction')) {
+      return false;
+    }
+    const box = [[point.x - 10, point.y - 10], [point.x + 10, point.y + 10]];
+    const at = map.unproject(point);
+    let best = null, bestArea = 0;
+    map.queryRenderedFeatures(box, { layers: ['radar-junction'] }).forEach(function (feature) {
+      const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates]
+                     : feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [];
+      polygons.forEach(function (polygon) {
+        const ring = polygon[0];
+        const size = ringArea(ring);
+        const inside = pointInRing([at.lng, at.lat], ring);
+        if ((inside ? size * 10 : size) > bestArea) { bestArea = inside ? size * 10 : size; best = ring; }
+      });
+    });
+    if (!best) { return false; }
+    let ring = best.slice(0, best.length - 1);
+    let tolerance = 1.0;
+    let simple = simplifyRing(ring, tolerance);
+    while (simple.length > 40 && tolerance < 8) { tolerance *= 1.6; simple = simplifyRing(ring, tolerance); }
+    drawing.points = simple;
+    drawing.joins = simple.map(function () { return []; });
+    renderDrawing();
+    hint('Контур взят с карты: тяните вершины, середины — добавить, Delete — убрать, Enter — сохранить.');
+    return true;
+  }
+
+  function ringArea(ring) {
+    const k = Math.cos(ring[0][1] * Math.PI / 180) * 111320;
+    let total = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      total += a[0] * k * b[1] * 111320 - b[0] * k * a[1] * 111320;
+    }
+    return Math.abs(total / 2);
+  }
+
+  function pointInRing(p, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i], b = ring[j];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) &&
+          p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) { inside = !inside; }
+    }
+    return inside;
+  }
+
+  // Упрощение по Дугласу — Пекеру в метрах: тайловый контур несёт вершину на
+  // каждый метр дуги, а тянуть их по одной никто не станет.
+  function simplifyRing(ring, meters) {
+    if (ring.length <= 4) { return ring.slice(); }
+    const k = Math.cos(ring[0][1] * Math.PI / 180);
+    function gap(p, a, b) {
+      const ax = a[0] * k, ay = a[1], bx = b[0] * k, by = b[1], px = p[0] * k, py = p[1];
+      const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+      const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) * 111320;
+    }
+    function walk(points) {
+      let far = 0, at = 0;
+      for (let i = 1; i < points.length - 1; i++) {
+        const d = gap(points[i], points[0], points[points.length - 1]);
+        if (d > far) { far = d; at = i; }
+      }
+      if (far <= meters) { return [points[0], points[points.length - 1]]; }
+      return walk(points.slice(0, at + 1)).slice(0, -1).concat(walk(points.slice(at)));
+    }
+    // Кольцо режем в самой дальней от первой вершине — иначе обе половины
+    // начинались бы в одной точке и упрощение схлопнуло бы контур.
+    let split = 1, far = 0;
+    for (let i = 1; i < ring.length; i++) {
+      const d = metersApart(ring[0], ring[i]);
+      if (d > far) { far = d; split = i; }
+    }
+    const one = walk(ring.slice(0, split + 1));
+    const two = walk(ring.slice(split).concat([ring[0]]));
+    return one.slice(0, -1).concat(two.slice(0, -1));
+  }
+
+  function selfCrossing(ring) {
+    function orient(a, b, c) {
+      const v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      return v > 0 ? 1 : (v < 0 ? -1 : 0);
+    }
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) { continue; }
+        const a = ring[i], b = ring[(i + 1) % n], c = ring[j], d = ring[(j + 1) % n];
+        if (orient(a, b, c) * orient(a, b, d) < 0 && orient(c, d, a) * orient(c, d, b) < 0) { return true; }
+      }
+    }
+    return false;
   }
 
   // --- Магнит и выбор дороги ---------------------------------------------
@@ -1155,7 +1398,9 @@
   function startDrawing(cls, areaCode) {
     closeCard();
     drawing = { points: [], cls: cls, area: areaCode || 0, joined: {}, joins: [] };
-    hint(areaCode
+    hint(areaCode === JUNCTION_AREA
+      ? 'Щелчок по перекрёстку — взять его контур с карты; по пустому месту — обводить с нуля.'
+      : areaCode
       ? 'Обведите контур: щелчок — вершина, Enter — замкнуть, Esc — отменить.'
       : 'Щелчок — вершина, Enter — закончить, Backspace — снять последнюю, Esc — отменить.');
     renderDrawing();
@@ -1316,6 +1561,10 @@
   function finishDrawing() {
     if (drawing && drawing.area) {
       if (drawing.points.length < 3) { hint('Для контура нужно хотя бы три вершины.'); return; }
+      if (selfCrossing(drawing.points)) {
+        hint('Контур пересекает сам себя — переставьте вершины, потом Enter.');
+        return;
+      }
       const ring = drawing.points.slice();
       const code = drawing.area;
       cancelDrawing(true);
@@ -1665,6 +1914,7 @@
   function onMapClick(e) {
     const ll = [e.lngLat.lng, e.lngLat.lat];
     if (drawing) {
+      if (drawing.area === JUNCTION_AREA && !drawing.points.length && takeJunction(e.point)) { return; }
       // Правка готового контура — только вершинами; новая вершина в конец
       // замкнутого кольца легла бы не туда.
       if (!drawing.areaEdit) { addVertex(ll); }
@@ -1699,6 +1949,10 @@
   function finishAreaEdit() {
     const edit = drawing.areaEdit;
     if (drawing.points.length < 3) { hint('Для контура нужно хотя бы три вершины.'); return; }
+    if (selfCrossing(drawing.points)) {
+      hint('Контур пересекает сам себя — переставьте вершины, потом Enter.');
+      return;
+    }
     const ring = drawing.points.slice();
     cancelDrawing(true);
     saveArea(ring, (edit.props || {}).area || 2, edit);
@@ -1821,6 +2075,7 @@
     if (letters[key]) { clickTool('.draw [data-cls="' + letters[key] + '"]'); return; }
     if (key === 'h' || key === 'р') { clickTool('[data-area="6"]'); return; }
     if (key === 'i' || key === 'ш') { clickTool('[data-area="9"]'); return; }
+    if (key === 'j' || key === 'о') { clickTool('[data-area="' + JUNCTION_AREA + '"]'); return; }
     if (key === 'c' || key === 'с') {
       candidatesOn = !candidatesOn;
       if (!candidatesOn) { candidatesInFrame = []; }
@@ -1840,7 +2095,7 @@
     ['Инструменты', [['V', 'взять улицу'], ['1', 'полосы'], ['2', 'направления полос'],
                      ['3', 'разворот'], ['Z', 'разметить область']]],
     ['Нарисовать', [['Q', 'проспект'], ['W', 'улица'], ['E', 'жилая'], ['R', 'проезд'],
-                    ['H', 'обвести дом'], ['I', 'островок']]],
+                    ['H', 'обвести дом'], ['I', 'островок'], ['J', 'контур перекрёстка']]],
     ['Обстановка', [['A', 'светофор'], ['S', 'пешеходный переход'], ['D', 'стоп-линия'],
                     ['F', 'разворот'], ['G', 'лежачий полицейский']]],
     ['Во время рисования', [['Enter', 'закончить'], ['Esc', 'отменить'],
@@ -1931,7 +2186,10 @@
       if (drawing) { e.preventDefault(); if (drawing.areaEdit) { finishAreaEdit(); } else { finishDrawing(); } }
     });
     map.on('moveend', function () { writeHash(); scheduleLoad(); });
-    map.on('load', function () {
+    // Работа грузится, как только стиль готов, а не по «load»: тот ждёт все
+    // тайлы, спрайт и шрифты первого кадра, и на медленной сети очередь и
+    // правки появлялись бы через полминуты.
+    map.once('style.load', function () {
       hint('Щелчок по улице — взять её · своя правка — открыть · ? — клавиши. Панель ничего не публикует.');
       writeHash();
       reloadEdits();
@@ -1951,6 +2209,7 @@
   });
 
   setupTools();
+  if (els.minebox) { els.minebox.addEventListener('toggle', reloadMine); }
   if (els.viewDay) { els.viewDay.addEventListener('click', toggleDay); }
   if (els.viewSat) { els.viewSat.addEventListener('click', openID); }
   els.find.addEventListener('keydown', function (e) {

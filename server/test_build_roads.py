@@ -2585,6 +2585,54 @@ class JunctionTests(unittest.TestCase):
         self.assertLess(min(lats), 41.30)
         self.assertGreater(max(lats), 41.30)
 
+    def hand_ring(self):
+        # Квадрат 40 × 40 м вокруг узла (69.25, 41.30).
+        d_lat, d_lon = 20 / 111_320.0, 20 / (111_320.0 * 0.7547)
+        return [(69.25 - d_lon, 41.30 - d_lat), (69.25 + d_lon, 41.30 - d_lat),
+                (69.25 + d_lon, 41.30 + d_lat), (69.25 - d_lon, 41.30 + d_lat)]
+
+    def test_hand_contour_replaces_the_generated_one(self):
+        """Обведённый в конструкторе контур встаёт ВМЕСТО автоматики: ни
+        второго контура, ни бордюра от неё под ним (14.12.2026)."""
+        ring = self.hand_ring()
+        made = list(build_roads.iter_junctions(self.cross(), set(), None, hand=[ring]))
+        self.assertEqual([f[0] for f in made], [build_roads.AREA_JUNCTION])
+        self.assertEqual([tuple(p) for p in made[0][2]], ring)
+        self.assertTrue(made[0][1] & build_roads.AREA_FLAG_CLOSED)
+
+    def test_hand_contour_marks_the_node_outlined(self):
+        outlined = set()
+        list(build_roads.iter_junctions(self.cross(), outlined, None, hand=[self.hand_ring()]))
+        self.assertIn(build_roads._node_key((69.25, 41.30)), outlined)
+
+    def test_hand_contour_away_from_the_node_leaves_it_alone(self):
+        far = [(p[0] + 0.01, p[1]) for p in self.hand_ring()]
+        made = list(build_roads.iter_junctions(self.cross(), set(), None, hand=[far]))
+        rings = [f for f in made if f[0] == build_roads.AREA_JUNCTION]
+        self.assertEqual(len(rings), 2, "свой узел построен, обведённое пусто место — тоже асфальт")
+        self.assertIn([tuple(p) for p in far], [[tuple(p) for p in f[2]] for f in rings])
+
+    def test_drawn_junctions_take_only_junction_areas_and_sound_rings(self):
+        ring = [list(p) for p in self.hand_ring()]
+        bow = [ring[0], ring[2], ring[1], ring[3]]          # «бабочка»
+        edits = [{"kind": "area", "geom": ring, "props": {"area": build_roads.AREA_JUNCTION}},
+                 {"kind": "area", "geom": ring, "props": {"area": build_roads.AREA_GREEN}},
+                 {"kind": "area", "geom": bow, "props": {"area": build_roads.AREA_JUNCTION}}]
+        self.assertEqual(build_roads.drawn_junctions(edits), [self.hand_ring()])
+
+    def test_blind_outlines_go_to_the_review_queue(self):
+        """Узел, обведённый оболочкой, попадает в очередь конструктора с
+        центром и числом ног; файл лежит рядом с тайлами."""
+        del build_roads.JUNCTION_REVIEW[:]
+        build_roads._note_review(self.cross()[build_roads._node_key((69.25, 41.30))], "hull")
+        folder = tempfile.mkdtemp()
+        self.assertEqual(build_roads.write_junction_review(folder), 1)
+        with open(os.path.join(folder, build_roads.JUNCTION_REVIEW_FILE), encoding="utf-8") as handle:
+            spot = json.load(handle)["spots"][0]
+        self.assertEqual(spot[2:], [3, "hull"])
+        self.assertAlmostEqual(spot[1], 41.30, places=4)
+        del build_roads.JUNCTION_REVIEW[:]
+
     def test_flare_is_not_wider_than_a_quarter_nor_than_the_node(self):
         node = (69.25, 41.30)
         arms = {build_roads._node_key(node): [

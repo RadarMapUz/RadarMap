@@ -227,7 +227,7 @@ class RedrawInheritsTests(unittest.TestCase):
                     [(69.250, 41.300), (69.251, 41.300)], "Навои")
 
     def redraw(self, props):
-        line = [[69.2500, 41.3001], [69.2505, 41.3000], [69.2510, 41.3001]]
+        line = [[69.2500, 41.30003], [69.2505, 41.30002], [69.2510, 41.30003]]
         edits = [edit("geometry", line, dict({"replace": True}, **props))]
         build_roads.report_start(edits)
         kept, dropped = build_roads.suppress([self.old], edits)

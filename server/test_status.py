@@ -134,6 +134,37 @@ class HealthyTests(Base):
         self.assertIn("меток на карте: 2", st.check_api(self.ctx())["summary"])
 
 
+class RouteGraphAgeTests(Base):
+    """Граф маршрутов собирается раз в месяц; старше 45 дней — красный."""
+
+    def graph(self, age_days):
+        folder = os.path.join(self.dir, "osrm")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "uzbekistan-latest.osrm.hsgr")
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+        stamp = NOW - age_days * st.DAY
+        os.utime(path, (stamp, stamp))
+
+    def test_fresh_graph_is_green(self):
+        self.graph(10)
+        self.assertEqual(st.check_osrm(self.ctx())["state"], st.OK)
+
+    def test_month_old_graph_warns(self):
+        self.graph(35)
+        self.assertEqual(st.check_osrm(self.ctx())["state"], st.WARN)
+
+    def test_graph_older_than_45_days_is_red(self):
+        self.graph(46)
+        self.assertEqual(st.check_osrm(self.ctx())["state"], st.BAD)
+
+    def test_151_days_is_red(self):
+        self.graph(151)
+        got = st.check_osrm(self.ctx())
+        self.assertEqual(got["state"], st.BAD)
+        self.assertIn("151", got["summary"])
+
+
 class SilentDeathTests(Base):
     """Ровно то, что нашёл осмотр 27.09.2026."""
 

@@ -93,9 +93,11 @@ LIMITS = {
     # телефон считает файл старше 6 часов отсутствием данных (AppConfig).
     "weather_alerts_warn_hours": 6,
     "weather_today_warn_hours": 2,
-    # Граф OSRM на сервере не пересобирается (не влезает в память) —
-    # только напоминание, что его пора собрать на маке.
-    "osrm_warn_days": 120,
+    # Граф маршрутов собирает офисный компьютер раз в месяц (первый
+    # понедельник, radarmap-pi-osrm.timer). 30 дней — месяц без обновления,
+    # 45 — пропущенная сборка: запреты поворотов и новые дороги до маршрута
+    # не доходят (на 14.12 граф стоял 151 день).
+    "osrm_warn_days": 30, "osrm_bad_days": 45,
     "backup_bad_days": 2,
     # Доля телефонов на свежих данных. Телефон тянет базу раз в сутки, лимиты и
     # дороги — раз в неделю, так что сразу после публикации доля честно низкая;
@@ -376,13 +378,16 @@ def check_osrm(ctx):
         ctx.route_ms = got.ms
     graph = os.path.join(ctx.root, "osrm", "uzbekistan-latest.osrm.hsgr")
     age = (ctx.now - os.path.getmtime(graph)) / DAY if os.path.exists(graph) else None
-    state = BAD if not routes else (WARN if age is not None and age > LIMITS["osrm_warn_days"] else OK)
+    stale = age is not None and age > LIMITS["osrm_bad_days"]
+    state = BAD if (not routes or stale) else (
+        WARN if age is not None and age > LIMITS["osrm_warn_days"] else OK)
     return result(
         "osrm", "Маршруты", state,
         ("строит за %d мс" % got.ms if routes else "не строит: %s" % (got.error or got.code))
         + " · граф от %s" % days(age),
         "Маршрут внутри Узбекистана не строится (Apple Maps там не ведёт). "
-        "Старый граф — новые дороги и развязки маршрут не знает.",
+        "Старый граф — новые дороги, развязки и запреты поворотов маршрут не знает. "
+        "Красный — граф старше 45 дней: сборка на офисном компьютере (раз в месяц) не прошла.",
         ms=got.ms)
 
 

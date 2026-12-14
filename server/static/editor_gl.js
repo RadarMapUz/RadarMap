@@ -29,7 +29,11 @@
                   area: 'Местность', turn_ban: 'Запрет поворота',
                   no_entry: 'Кирпич', oneway: 'Одностороннее',
                   unbarrier: 'Убран барьер', point_hide: 'Скрыта точка',
-                  maxspeed: 'Ограничение скорости' };
+                  maxspeed: 'Ограничение скорости',
+                  road_attrs: 'Свойства дороги', lane_layout: 'Разметка полос',
+                  hide_generated: 'Скрыто нарисованное', area_hide: 'Убран контур',
+                  address: 'Адрес дома', venue: 'Место',
+                  street_alias: 'Название улицы для поиска' };
   const CLASSES = [
     { code: 1, name: 'Магистраль' }, { code: 2, name: 'Скоростная' },
     { code: 3, name: 'Проспект' },   { code: 4, name: 'Улица' },

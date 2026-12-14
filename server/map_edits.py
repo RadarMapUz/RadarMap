@@ -122,6 +122,9 @@ KINDS = {"lanes", "turn_lanes", "u_turn", "geometry", "point", "remove",
 # читает экспорт admin.py --export-limit-edits): лимит говорит голосом и считает
 # штраф, и живёт в своём подписанном наборе.
 LIMIT_KINDS = {"maxspeed"}
+# Приложение принимает лимит 20–150 и всё остальное выбрасывает молча, поэтому
+# панель не пропускает меньше 20; сверху — 130, как знаки на наших дорогах.
+LIMIT_MIN, LIMIT_MAX = 20, 130
 
 # Правки маршрута (91). Едут не в тайлы, а в граф OSRM: сборка на маке
 # забирает их чтением (admin.py --export-route-patches) и накладывает на
@@ -129,6 +132,13 @@ LIMIT_KINDS = {"maxspeed"}
 # правка задаётся местом и азимутами, опору в OSM ищет сборка.
 ROUTE_KINDS = {"turn_ban", "no_entry", "oneway", "unbarrier"}
 KINDS |= ROUTE_KINDS
+
+# Новые виды контракта 14.12. Панель их уже принимает и проверяет, чтобы
+# следующие очереди (разметка, адреса, места) могли сохранять; сборка карты
+# и маршрутов читает их по своему графику.
+NEW_KINDS = {"road_attrs", "lane_layout", "hide_generated", "area_hide",
+             "address", "venue", "street_alias"}
+KINDS |= NEW_KINDS
 
 # Названия видов для человека. Код — контракт с сервером и с запеканием, а на
 # экране нужно слово: «lanes» в строке очереди читается как недоделка.
@@ -139,7 +149,11 @@ KIND_NAMES = {"lanes": "Полосы", "turn_lanes": "Направления п�
               "area": "Местность", "turn_ban": "Запрет поворота",
               "point_hide": "Скрыта точка", "maxspeed": "Ограничение скорости",
               "no_entry": "Кирпич", "oneway": "Одностороннее",
-              "unbarrier": "Убран барьер"}
+              "unbarrier": "Убран барьер",
+              "road_attrs": "Свойства дороги", "lane_layout": "Разметка полос",
+              "hide_generated": "Скрыто нарисованное", "area_hide": "Убран контур",
+              "address": "Адрес дома", "venue": "Место",
+              "street_alias": "Название улицы для поиска"}
 
 ROUTE_RESTRICTIONS = {"no_left_turn": "налево нельзя", "no_right_turn": "направо нельзя",
                       "no_straight_on": "прямо нельзя", "no_u_turn": "разворот нельзя"}
@@ -178,8 +192,56 @@ def kind_name(kind):
     return KIND_NAMES.get(kind, kind)
 
 
+# Столбцы, добавленные после первой версии таблицы. Миграция идёт при каждом
+# открытии: существующий столбец пропускаем.
+MIGRATED_COLUMNS = (
+    # Отчёт сборки: версия правки, которую сборка видела, и почему не легла.
+    ("built_at", "REAL"), ("built_version", "INTEGER"), ("build_reason", "TEXT"),
+    # Выпуск, в который правка вошла (ставит служба выкатки по отчёту сборки).
+    ("release_id", "INTEGER"),
+    # Рамка правки — для выборки по карте без разбора JSON каждой строки.
+    ("min_lat", "REAL"), ("max_lat", "REAL"), ("min_lon", "REAL"), ("max_lon", "REAL"),
+)
+
+
+def geom_bbox(geom):
+    """(min_lat, max_lat, min_lon, max_lon) геометрии правки или None.
+
+    Точка — [lon, lat], линия и контур — список таких пар."""
+    if isinstance(geom, str):
+        try:
+            geom = json.loads(geom)
+        except ValueError:
+            return None
+    if not isinstance(geom, (list, tuple)) or not geom:
+        return None
+    points = geom if isinstance(geom[0], (list, tuple)) else [geom]
+    lats, lons = [], []
+    for point in points:
+        try:
+            lons.append(float(point[0]))
+            lats.append(float(point[1]))
+        except (TypeError, ValueError, IndexError):
+            return None
+    return (min(lats), max(lats), min(lons), max(lons))
+
+
 def ensure_tables(conn):
     conn.executescript(SCHEMA)
+    have = {row[1] for row in conn.execute("PRAGMA table_info(map_edits)")}
+    for name, kind in MIGRATED_COLUMNS:
+        if name not in have:
+            try:
+                conn.execute(f"ALTER TABLE map_edits ADD COLUMN {name} {kind}")
+            except sqlite3.OperationalError:
+                pass       # другой процесс успел раньше
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_edits_bbox ON map_edits(min_lat, max_lat)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_edits_release ON map_edits(release_id)")
+    for row in conn.execute("SELECT id, geom FROM map_edits WHERE min_lat IS NULL").fetchall():
+        box = geom_bbox(row[1])
+        if box:
+            conn.execute("UPDATE map_edits SET min_lat=?, max_lat=?, min_lon=?, max_lon=? WHERE id=?",
+                         (*box, row[0]))
     conn.commit()
 
 
@@ -364,15 +426,17 @@ def create(conn, kind, raw, snapped, anchor=None, props=None, note="",
     if status not in (DRAFT, ACCEPTED):
         raise ValueError(f"панель не ставит статус {status}")
     now = time.time()
+    box = geom_bbox(snapped) or (None, None, None, None)
     cursor = conn.execute(
         """INSERT INTO map_edits(kind, status, geom, raw, anchor, props,
-                                 fingerprint, note, author, created, updated, version)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,1)""",
+                                 fingerprint, note, author, created, updated, version,
+                                 min_lat, max_lat, min_lon, max_lon)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)""",
         (kind, status, json.dumps(snapped, separators=(",", ":")),
          json.dumps(raw, separators=(",", ":")),
          json.dumps(anchor, separators=(",", ":")) if anchor else None,
          json.dumps(props or {}, separators=(",", ":")),
-         fingerprint_value, note, author, now, now))
+         fingerprint_value, note, author, now, now, *box))
     conn.commit()
     return cursor.lastrowid
 
@@ -434,6 +498,11 @@ def update(conn, edit_id, version, **fields):
     # засоряла бы историю тем, о чём никто не спросит.
     if "geom" in fields or "props" in fields:
         remember(conn, edit_id)
+    if "geom" in fields:
+        box = geom_bbox(fields["geom"]) or (None, None, None, None)
+        for column, value in zip(("min_lat", "max_lat", "min_lon", "max_lon"), box):
+            sets.append(f"{column} = ?")
+            values.append(value)
     sets.append("updated = ?")
     values.append(time.time())
     sets.append("version = version + 1")
@@ -484,21 +553,15 @@ def in_bbox(conn, south, west, north, east, limit=2000):
 
     По рамке, а не целиком: в тайле Ташкента 71 595 дорог, и попытка показать
     страну убила бы панель на первом открытии. Потолок — чтобы плотный район
-    не сделал того же.
+    не сделал того же. Выбор — по индексу рамок правок (min/max lat/lon), без
+    разбора JSON у тех, что лежат далеко; линия, пересекающая рамку, входит
+    даже когда начинается за её краем.
     """
     rows = conn.execute(
-        "SELECT * FROM map_edits WHERE status != ? ORDER BY id", (WITHDRAWN,)).fetchall()
-    out = []
-    for row in rows:
-        geom = json.loads(row["geom"])
-        point = geom[0] if isinstance(geom[0], (list, tuple)) else geom
-        lon, lat = float(point[0]), float(point[1])
-        if not (south <= lat <= north and west <= lon <= east):
-            continue
-        out.append(row_to_dict(row))
-        if len(out) >= limit:
-            break
-    return out
+        "SELECT * FROM map_edits WHERE status != ? AND max_lat >= ? AND min_lat <= ? "
+        "AND max_lon >= ? AND min_lon <= ? ORDER BY id LIMIT ?",
+        (WITHDRAWN, south, north, west, east, int(limit))).fetchall()
+    return [row_to_dict(row) for row in rows]
 
 
 def locks(conn):
@@ -562,6 +625,10 @@ def row_to_dict(row):
             # по ней нельзя: правку месячной давности снимают иначе, чем
             # вчерашнюю.
             "created": row["created"], "updated": row["updated"]}
+    # Отчёт сборки и выпуск — по факту, не по календарю.
+    keys = row.keys()
+    for name in ("built_at", "built_version", "build_reason", "release_id"):
+        edit[name] = row[name] if name in keys else None
     edit["draw"] = draw_of(edit)
     return edit
 
@@ -695,20 +762,47 @@ def limit_props_problem(kind, props):
     if kind not in LIMIT_KINDS:
         return None
     limit = (props or {}).get("limit")
-    if not isinstance(limit, int) or not (5 <= limit <= 130) or limit % 5:
-        return "ограничение — число от 5 до 130, кратное 5"
+    if (not isinstance(limit, int) or isinstance(limit, bool) or not (LIMIT_MIN <= limit <= LIMIT_MAX)
+            or limit % 5):
+        return f"ограничение — число от {LIMIT_MIN} до {LIMIT_MAX}, кратное 5"
     return None
+
+
+def u_turn_item(edit):
+    """Разворот в формате маршрута: {kind, point, allow, gap_m, id, version}.
+
+    Это надмножество строки правки: остальные поля (props, geom, draw) на
+    месте, чтобы читатель мог брать то, что ему нужно."""
+    props = edit.get("props") or {}
+    item = dict(edit)
+    item.update({"kind": "u_turn", "point": edit["geom"], "allow": bool(props.get("allow", True)),
+                 "gap_m": props.get("gap_m"), "id": edit["id"], "version": edit["version"]})
+    if "pocket" in props:
+        item["pocket"] = props["pocket"]
+    return item
 
 
 def export_route_patches(conn):
     """Снимок правок маршрута для сборки графа — тоже снимок, а не приращение:
-    снятая правка просто не попадает в следующий граф."""
+    снятая правка просто не попадает в следующий граф.
+
+    Разворот в разрыве (u_turn нового смысла: есть поле allow) едет и сюда:
+    карта рисует разрыв, а маршрут должен его знать, иначе картинка и
+    маршрут разойдутся. Старые развороты без allow — точки обстановки, их
+    маршрут не читал и не читает."""
     marks = ",".join("?" * len(ROUTE_KINDS))
     rows = conn.execute(
         f"SELECT * FROM map_edits WHERE status IN (?, ?) AND kind IN ({marks}) ORDER BY id",
         (ACCEPTED, PUBLISHED, *sorted(ROUTE_KINDS))).fetchall()
-    return {"version": 1, "updatedAt": time.strftime("%Y-%m-%d"),
-            "items": [row_to_dict(row) for row in rows]}
+    items = [row_to_dict(row) for row in rows]
+    turns = conn.execute(
+        "SELECT * FROM map_edits WHERE status IN (?, ?) AND kind = 'u_turn' ORDER BY id",
+        (ACCEPTED, PUBLISHED)).fetchall()
+    for row in turns:
+        edit = row_to_dict(row)
+        if "allow" in (edit["props"] or {}):
+            items.append(u_turn_item(edit))
+    return {"version": 1, "updatedAt": time.strftime("%Y-%m-%d"), "items": items}
 
 
 def _bearing_value(value):
@@ -745,6 +839,267 @@ def route_props_problem(kind, props):
     if kind in ("no_entry", "oneway") and not _bearing_value(props.get("bearing")):
         return "нужно направление (азимут)"
     return None
+
+
+# --------------------------------------------------------------------------
+# Проверка свойств новых видов (контракт 14.12)
+# --------------------------------------------------------------------------
+
+LINE_STYLES = {"solid", "dashed", "double"}
+SURFACES = {"paved", "unpaved"}
+GENERATED_WHAT = {"stop_line", "crossing", "light"}
+AREA_HIDE_WHAT = {"island", "building"}
+VENUE_OPS = {"add", "move", "rename", "remove", "kind"}
+VENUE_KIND_MAX = 23
+TURN_TOKENS = {"left", "slight_left", "sharp_left", "through", "right", "slight_right",
+               "sharp_right", "reverse", "merge_to_left", "merge_to_right", "none", ""}
+MAX_LANES_PER_SIDE = 12
+# Граница Узбекистана с запасом — как у приложения.
+UZ_LAT, UZ_LON = (36.5, 46.0), (55.5, 74.5)
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _short_text(value, limit):
+    return isinstance(value, str) and 0 < len(value.strip()) <= limit
+
+
+def _texts(value, count=10, limit=100):
+    return (value is None or (isinstance(value, list) and len(value) <= count
+                              and all(_short_text(item, limit) for item in value)))
+
+
+def hours_problem(hours):
+    """{from, to, days} — часы действия полосы/зоны; None — годно."""
+    if hours is None:
+        return None
+    if not isinstance(hours, dict):
+        return "часы: нужны «с», «до» и дни"
+    import re
+    for key in ("from", "to"):
+        text = hours.get(key)
+        if not (isinstance(text, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text)):
+            return "часы: время в виде 07:00"
+    days = hours.get("days")
+    if days is not None and not (isinstance(days, list) and days
+                                 and all(isinstance(d, int) and not isinstance(d, bool) and 1 <= d <= 7 for d in days)):
+        return "часы: дни недели числами 1–7"
+    return None
+
+
+def _lane_problem(lane):
+    if not isinstance(lane, dict):
+        return "полоса — объект {turns, bus, line_left}"
+    turns = lane.get("turns")
+    if turns is not None:
+        if not isinstance(turns, str) or any(part.strip() not in TURN_TOKENS for part in turns.split(";")):
+            return "направления полосы — слова OSM через «;»: left, through, right…"
+    if lane.get("bus") not in (None, True, False):
+        return "признак «автобусная» — да или нет"
+    if lane.get("line_left") not in (None, *LINE_STYLES):
+        return "линия слева: solid, dashed или double"
+    return None
+
+
+def new_props_problem(kind, props, geom=None):
+    """Что не так со свойствами нового вида; None — годно. Проверяет сервер, а
+    не форма: следующие очереди сохраняют через тот же вход."""
+    if kind not in NEW_KINDS and kind != "u_turn":
+        return None
+    if not isinstance(props, dict):
+        return "нужны свойства правки"
+    point = isinstance(geom, list) and len(geom) == 2 and all(_is_number(v) for v in geom)
+    line = isinstance(geom, list) and len(geom) >= 2 and all(
+        isinstance(p, list) and len(p) == 2 for p in geom)
+    if kind == "u_turn":
+        # Старые развороты (точка обстановки) без allow остаются как есть.
+        if "allow" not in props:
+            return None
+        if not point:
+            return "разворот — точка на разделительной"
+        if not isinstance(props["allow"], bool):
+            return "разворот: есть или нет (allow — да/нет)"
+        gap = props.get("gap_m")
+        if props["allow"] and gap is None:
+            return "ширина разрыва, 8–40 м"
+        if gap is not None and not (_is_number(gap) and 8 <= gap <= 40):
+            return "ширина разрыва — от 8 до 40 м"
+        pocket = props.get("pocket")
+        if pocket is not None and not (isinstance(pocket, bool) or (_is_number(pocket) and 0 <= pocket <= 60)):
+            return "карман — да/нет или длина до 60 м"
+        return None
+    if kind == "road_attrs":
+        if not line:
+            return "нужен кусок дороги (линия)"
+        allowed = {"cls", "oneway", "bridge", "tunnel", "surface", "name"}
+        unknown = set(props) - allowed - {"evidence"}
+        if unknown:
+            return "неизвестные свойства дороги: " + ", ".join(sorted(unknown))
+        given = {key for key in allowed if key in props}
+        if not given:
+            return "укажите хотя бы одно свойство дороги"
+        cls = props.get("cls")
+        if "cls" in props and not (isinstance(cls, int) and not isinstance(cls, bool) and 1 <= cls <= 7):
+            return "класс дороги — число от 1 до 7"
+        if "oneway" in props and props["oneway"] not in (1, -1, 0) or isinstance(props.get("oneway"), bool):
+            return "одностороннее: 1, -1 или 0"
+        for key in ("bridge", "tunnel"):
+            if key in props and not isinstance(props[key], bool):
+                return f"{key}: да или нет"
+        if "surface" in props and props["surface"] not in SURFACES:
+            return "покрытие: paved или unpaved"
+        if "name" in props and not (isinstance(props["name"], str) and len(props["name"]) <= 120):
+            return "название — текст до 120 знаков"
+        return None
+    if kind == "lane_layout":
+        if not line:
+            return "нужен кусок дороги (линия)"
+        sides = [key for key in ("fwd", "bwd") if props.get(key)]
+        for key in ("fwd", "bwd"):
+            lanes = props.get(key)
+            if lanes is None:
+                continue
+            if not isinstance(lanes, list) or len(lanes) > MAX_LANES_PER_SIDE:
+                return f"{key}: список полос, не больше {MAX_LANES_PER_SIDE}"
+            for lane in lanes:
+                problem = _lane_problem(lane)
+                if problem:
+                    return problem
+        if not sides:
+            return "нужна хотя бы одна сторона: fwd или bwd"
+        if props.get("centre") not in (None, *LINE_STYLES):
+            return "осевая: solid, dashed, double или пусто"
+        return hours_problem(props.get("bus_hours"))
+    if kind == "hide_generated":
+        if not point:
+            return "нужна точка"
+        if props.get("what") not in GENERATED_WHAT:
+            return "что скрыть: stop_line, crossing или light"
+        return None
+    if kind == "area_hide":
+        if not point:
+            return "нужна точка внутри контура"
+        if props.get("what") not in AREA_HIDE_WHAT:
+            return "что убрать: island или building"
+        return None
+    if kind == "address":
+        if not point:
+            return "нужна точка на доме"
+        if not _short_text(props.get("street"), 80):
+            return "нужна улица (до 80 знаков)"
+        if not _short_text(props.get("number"), 12):
+            return "нужен номер дома (до 12 знаков)"
+        entrance = props.get("entrance")
+        if entrance is not None:
+            if not (isinstance(entrance, list) and len(entrance) == 2 and all(_is_number(v) for v in entrance)
+                    and UZ_LAT[0] <= entrance[0] <= UZ_LAT[1] and UZ_LON[0] <= entrance[1] <= UZ_LON[1]):
+                return "подъезд: [широта, долгота] внутри Узбекистана"
+        return None
+    if kind == "venue":
+        if not point:
+            return "нужна точка"
+        op = props.get("op")
+        if op not in VENUE_OPS:
+            return "действие с местом: add, move, rename, remove или kind"
+        if op != "add" and not _short_text(props.get("ref"), 80):
+            return "нужен отпечаток места (ref)"
+        if op in ("add", "kind"):
+            kind_code = props.get("kind")
+            if not (isinstance(kind_code, int) and not isinstance(kind_code, bool)
+                    and 1 <= kind_code <= VENUE_KIND_MAX):
+                return f"вид места — число от 1 до {VENUE_KIND_MAX}"
+        if op in ("add", "rename") and not _short_text(props.get("name"), 100):
+            return "нужно название места (до 100 знаков)"
+        if not _texts(props.get("alts")) or not _texts(props.get("olds")):
+            return "другие и прежние названия — списки строк"
+        return None
+    if kind == "street_alias":
+        if not line:
+            return "нужен кусок улицы (линия)"
+        if not _short_text(props.get("street"), 80) or not _short_text(props.get("alias"), 80):
+            return "нужны улица и другое название"
+        if props.get("old") not in (None, True, False):
+            return "«прежнее название» — да или нет"
+        return None
+    return None
+
+
+# --------------------------------------------------------------------------
+# Отчёт сборки → статусы правок (этап 0)
+# --------------------------------------------------------------------------
+
+NOT_LAID = "не легла"
+
+
+def ingest_build_report(conn, report):
+    """Принять edits_report.json: [{id, version, applied, reason}].
+
+    Ставит правке built_at, built_version и build_reason (пусто — легла).
+    Отчёт про устаревшую версию правки (её успели изменить после сборки)
+    принимается как есть — built_version покажет, что он про прошлую
+    версию, и панель не будет считать правку собранной. → (легло, не легло,
+    неизвестных id)."""
+    if isinstance(report, dict):
+        report = report.get("items", report.get("edits", []))
+    if not isinstance(report, list):
+        raise ValueError("отчёт — список {id, version, applied, reason}")
+    now = time.time()
+    laid = failed = unknown = 0
+    for item in report:
+        try:
+            edit_id = int(item["id"])
+            version = int(item["version"])
+            applied = bool(item["applied"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("в отчёте строка без id, version или applied")
+        reason = "" if applied else (str(item.get("reason") or "").strip()[:300] or NOT_LAID)
+        changed = conn.execute(
+            "UPDATE map_edits SET built_at = ?, built_version = ?, build_reason = ? WHERE id = ?",
+            (now, version, reason, edit_id)).rowcount
+        if not changed:
+            unknown += 1
+        elif applied:
+            laid += 1
+        else:
+            failed += 1
+    conn.commit()
+    return laid, failed, unknown
+
+
+def not_laid(conn, limit=100):
+    """Принятые правки, которые последняя сборка не положила на дорогу —
+    только про их нынешнюю версию (изменённая после сборки ждёт новой)."""
+    rows = conn.execute(
+        "SELECT * FROM map_edits WHERE status = ? AND built_at IS NOT NULL "
+        "AND build_reason IS NOT NULL AND build_reason != '' AND built_version = version "
+        "ORDER BY built_at DESC, id LIMIT ?", (ACCEPTED, int(limit))).fetchall()
+    return [row_to_dict(row) for row in rows]
+
+
+def mark_published_by_report(conn, release_id):
+    """Служба выкатки опубликовала карту: правкам, вошедшим в ЭТУ сборку, —
+    PUBLISHED и номер выпуска.
+
+    Вошедшей считается правка с отчётом сборки «легла» про её нынешнюю
+    версию. Нет отчёта — не ставим ничего: врать «у водителей» хуже, чем
+    молчать. → число помеченных."""
+    marks = ",".join("?" * len(ROUTE_KINDS | LIMIT_KINDS))
+    changed = conn.execute(
+        "UPDATE map_edits SET status = ?, release_id = ? WHERE status = ? AND built_at IS NOT NULL "
+        "AND (build_reason IS NULL OR build_reason = '') AND built_version = version "
+        f"AND kind NOT IN ({marks})",
+        (PUBLISHED, int(release_id), ACCEPTED, *sorted(ROUTE_KINDS | LIMIT_KINDS))).rowcount
+    conn.commit()
+    return changed
+
+
+def release_edits(conn, release_id):
+    """Правки карты, вошедшие в выпуск, и сколько не легло в его сборку."""
+    rows = conn.execute("SELECT * FROM map_edits WHERE release_id = ? ORDER BY id",
+                        (int(release_id),)).fetchall()
+    return [row_to_dict(row) for row in rows]
 
 
 def recent(conn, author, limit=40):
@@ -1106,12 +1461,12 @@ def todo(roads, edits, limit=40):
                     "heading": heading_words(points),
                     "point": [spot[0], spot[1]],
                     "meters": round(polyline_meters(points))})
-        if len(out) >= limit:
-            break
     # Длинные дороги первыми: улица в километр важнее проулка в тридцать
     # метров, и разметив её, закрываешь больше карты за то же время.
+    # Сортировка ДО обрезки: иначе в очередь попадали первые найденные, а не
+    # самые длинные.
     out.sort(key=lambda item: -item["meters"])
-    return out
+    return out[:limit]
 
 
 def lane_suggestions(roads, edits, limit=200, passes=4):

@@ -205,6 +205,8 @@ struct EngineBaseLayer: View {
                             UISelectionFeedbackGenerator().selectionChanged()
                         },
                         destination: detail.destination,
+                        destinationName: env.route.isActive ? env.route.destinationName : nil,
+                        speedKmh: env.location.speedKmh,
                         pressedPoint: map.pressedPoint?.coordinate,
                         roadEvents: env.mobile.roadEvents,
                         cngStations: env.cng.isActive ? env.cng.mapStations : [],

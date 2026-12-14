@@ -64,6 +64,81 @@ nonisolated enum AlongRouteDetail {
         return moved >= AppConfig.alongRouteRewriteMeters || turned >= AppConfig.alongRouteRewriteDegrees
     }
 
+    // MARK: - Скорость и цель
+
+    /// Номера и названия вдоль пути — в городском темпе: на проспекте их за
+    /// пару секунд взгляда не прочесть (бюджет взгляда ≤ 2 с, DOT 2013).
+    /// Гистерезис: гаснут выше `alongRouteLabelsHideKmh`, возвращаются ниже
+    /// `alongRouteLabelsShowKmh` — на 60 км/ч подписи не мигают. Скорость
+    /// неизвестна — как было.
+    static func labelsShown(speedKmh: Double, was: Bool) -> Bool {
+        guard speedKmh >= 0 else { return was }
+        return was ? speedKmh < AppConfig.alongRouteLabelsHideKmh : speedKmh <= AppConfig.alongRouteLabelsShowKmh
+    }
+
+    /// Последний километр: здание цели подсвечено, номера видны при любой скорости.
+    static func nearDestination(_ meters: Double?) -> Bool {
+        guard let meters else { return false }
+        return meters <= AppConfig.destinationHighlightMeters
+    }
+
+    /// Номер дома из адреса цели («улица Беруни, 30а» → «30а»): последняя
+    /// часть после запятой, если начинается с цифры и не длиннее номера.
+    static func houseNumber(inAddress address: String) -> String? {
+        guard let last = address.split(separator: ",").last else { return nil }
+        let part = last.trimmingCharacters(in: .whitespaces)
+        guard let first = part.first, first.isNumber, part.count <= AppConfig.houseNumberMaxLength else { return nil }
+        return part
+    }
+
+    /// Здание цели среди контуров рядом: то, в котором стоит точка; иначе —
+    /// ближайшее по краю, но не дальше `within` (точка цели часто на тротуаре
+    /// у подъезда). nil — дома рядом нет.
+    static func building(at point: CLLocationCoordinate2D, among rings: [[CLLocationCoordinate2D]],
+                         within: Double) -> Int? {
+        if let inside = rings.firstIndex(where: { contains($0, point) }) { return inside }
+        var best: (index: Int, distance: Double)?
+        for (index, ring) in rings.enumerated() {
+            let distance = edgeDistance(ring, point)
+            if distance <= within, distance < (best?.distance ?? .infinity) { best = (index, distance) }
+        }
+        return best?.index
+    }
+
+    static func contains(_ ring: [CLLocationCoordinate2D], _ p: CLLocationCoordinate2D) -> Bool {
+        guard ring.count >= 3 else { return false }
+        var hit = false
+        var j = ring.count - 1
+        for i in ring.indices {
+            let a = ring[i], b = ring[j]
+            if (a.latitude > p.latitude) != (b.latitude > p.latitude),
+               p.longitude < (b.longitude - a.longitude) * (p.latitude - a.latitude)
+                   / (b.latitude - a.latitude) + a.longitude {
+                hit.toggle()
+            }
+            j = i
+        }
+        return hit
+    }
+
+    private static func edgeDistance(_ ring: [CLLocationCoordinate2D], _ p: CLLocationCoordinate2D) -> Double {
+        guard ring.count >= 2 else { return .infinity }
+        let kx = cos(p.latitude * .pi / 180) * 111_320, ky = 111_320.0
+        func xy(_ c: CLLocationCoordinate2D) -> (Double, Double) {
+            ((c.longitude - p.longitude) * kx, (c.latitude - p.latitude) * ky)
+        }
+        var best = Double.infinity
+        for index in 1..<ring.count {
+            let a = xy(ring[index - 1]), b = xy(ring[index])
+            let dx = b.0 - a.0, dy = b.1 - a.1
+            let length2 = dx * dx + dy * dy
+            let t = length2 > 0 ? max(0, min(1, -(a.0 * dx + a.1 * dy) / length2)) : 0
+            let x = a.0 + dx * t, y = a.1 + dy * t
+            best = min(best, (x * x + y * y).squareRoot())
+        }
+        return best
+    }
+
     private static func point(at along: Double, route: [CLLocationCoordinate2D],
                               cumulative: [Double]) -> CLLocationCoordinate2D {
         guard let next = cumulative.firstIndex(where: { $0 >= along }), next > 0 else { return route[0] }

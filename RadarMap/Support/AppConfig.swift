@@ -3855,6 +3855,19 @@ nonisolated enum AppConfig {
     static let alongRoutePlaceOpacity: Double = 0.65
     /// Номер дома длиннее — не номер (телефон, примечание в теге OSM).
     static let houseNumberMaxLength = 7
+    /// Номера и названия вдоль пути гаснут выше и возвращаются ниже (гистерезис).
+    static let alongRouteLabelsHideKmh: Double = 65
+    static let alongRouteLabelsShowKmh: Double = 55
+    /// За столько до цели подсвечивается её здание и видны номера на любой скорости.
+    static let destinationHighlightMeters: Double = 1_000
+    /// Дом цели — тот, в котором точка, или ближайший по краю не дальше этого.
+    static let destinationBuildingSearchMeters: Double = 35
+    /// Повтор поиска здания цели, пока тайлы у цели не загрузились.
+    static let destinationBuildingRetrySeconds: TimeInterval = 2
+    /// Дома под точкой нет и после стольких попыток — только плашка номера.
+    static let destinationBuildingMaxTries = 10
+    /// Окно запроса домов вокруг точки цели на экране, pt.
+    static let destinationBuildingQueryPoints: Double = 60
 
     // MARK: - Подпись у пробки на маршруте (JamEndLabel)
 

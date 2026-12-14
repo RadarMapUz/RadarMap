@@ -422,3 +422,59 @@ nonisolated struct VenueBook: Sendable {
         GeoMath.fastDistance(a.latitude, a.longitude, b.latitude, b.longitude)
     }
 }
+
+// MARK: - Заплатка поиска (SearchPatch)
+
+nonisolated extension VenueBook {
+
+    /// Книга с правками мест. Правка находит место по отпечатку исходного
+    /// файла (`SearchPatch.ref`), а не по тому, что с ним сделали раньше в
+    /// этой же заплатке; нет такого места — правка пропускается.
+    func patched(_ edits: [SearchPatch.VenueEdit]) -> VenueBook {
+        guard !edits.isEmpty else { return self }
+        var venues = self.venues, tokens = self.tokens, importance = self.importance
+        var refs = venues.map(SearchPatch.ref(of:))
+        var index: [String: Int] = [:]
+        for (i, ref) in refs.enumerated() where index[ref] == nil { index[ref] = i }
+        var removed = Set<Int>()
+        for edit in edits {
+            switch edit.op {
+            case .add:
+                guard let code = edit.kind, let kind = Venue.Kind(rawValue: code),
+                      let name = edit.name, !name.isEmpty, let lat = edit.lat, let lon = edit.lon else { continue }
+                let venue = Venue(kind: kind, name: name, point: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+                                  aliases: edit.alts ?? [], oldNames: edit.olds ?? [])
+                let ref = edit.ref ?? SearchPatch.ref(of: venue)
+                guard index[ref] == nil else { continue }
+                index[ref] = venues.count
+                refs.append(ref)
+                venues.append(venue)
+                tokens.append(AddressBook.streetTokens(name))
+                importance.append(0)
+            case .remove:
+                if let ref = edit.ref, let i = index[ref] { removed.insert(i) }
+            case .move, .rename, .kind:
+                guard let ref = edit.ref, let i = index[ref], !removed.contains(i) else { continue }
+                let old = venues[i]
+                let name = edit.op == .rename ? (edit.name.flatMap { $0.isEmpty ? nil : $0 } ?? old.name) : old.name
+                var kind = old.kind
+                if edit.op == .kind, let code = edit.kind, let changed = Venue.Kind(rawValue: code) { kind = changed }
+                var point = old.point
+                if edit.op == .move, let lat = edit.lat, let lon = edit.lon {
+                    point = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                }
+                var next = Venue(kind: kind, name: name, point: point, aliases: old.aliases, oldNames: old.oldNames)
+                if edit.op == .rename {
+                    if let alts = edit.alts { next.aliases = alts }
+                    if let olds = edit.olds { next.oldNames = olds }
+                }
+                venues[i] = next
+                if name != old.name { tokens[i] = AddressBook.streetTokens(name) }
+            }
+        }
+        guard !removed.isEmpty else { return VenueBook(venues: venues, tokens: tokens, importance: importance) }
+        let keep = venues.indices.filter { !removed.contains($0) }
+        return VenueBook(venues: keep.map { venues[$0] }, tokens: keep.map { tokens[$0] },
+                         importance: keep.map { importance[$0] })
+    }
+}

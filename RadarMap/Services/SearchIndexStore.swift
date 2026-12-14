@@ -51,6 +51,10 @@ final class SearchIndexStore {
         let index: SearchIndex
     }
 
+    /// Заплатка поиска из панели (адреса, места, синонимы): накладывается
+    /// на файлы клетки при сборке, версия входит в ключ индекса.
+    weak var patches: SearchPatchService?
+
     private var cached: Cell?
     private var building: (key: String, task: Task<Cell?, Never>)?
     private var loading: (key: String, task: Task<Files?, Never>)?
@@ -61,7 +65,7 @@ final class SearchIndexStore {
         let cells = AddressBook.borderCoordinates(around: coordinate)
             .map { AddressBook.key(for: $0) }
             .joined(separator: ",")
-        return cells + "|" + roads.searchFilesVersion(for: coordinate)
+        return cells + "|" + roads.searchFilesVersion(for: coordinate) + "|" + (patches?.version ?? "p-")
     }
 
     /// Файлы клетки точки (и соседних, если точка у границы 0,5° — Наманган,
@@ -72,6 +76,7 @@ final class SearchIndexStore {
         let key = key(coordinate, roads)
         if let cached, cached.key == key { return cached.files }
         if let loading, loading.key == key { return await loading.task.value }
+        let patch = patches?.patch
         let task = Task { () -> Files? in
             let points = AddressBook.borderCoordinates(around: coordinate)
             var books: [AddressBook] = []
@@ -85,10 +90,14 @@ final class SearchIndexStore {
                 }
             }
             let country = await roads.countryBook()
-            let mergedBook: AddressBook? = books.isEmpty ? nil : await Task.detached(priority: .utility) {
-                AddressBook.merged(books)
+            let cells = Set(points.map { AddressBook.key(for: $0) })
+            let hasPatchedHouses = patch.map { !$0.houses.isEmpty } ?? false
+            let mergedBook: AddressBook? = books.isEmpty && !hasPatchedHouses ? nil : await Task.detached(priority: .utility) {
+                let merged = books.isEmpty ? AddressBook(addresses: []) : AddressBook.merged(books)
+                let patched = patch?.applying(to: merged, cells: cells) ?? merged
+                return patched.addresses.isEmpty ? nil : patched
             }.value
-            let mergedVenues: VenueBook?
+            var mergedVenues: VenueBook?
             if venueBooks.isEmpty {
                 mergedVenues = country
             } else {
@@ -96,6 +105,9 @@ final class SearchIndexStore {
                 mergedVenues = await Task.detached(priority: .utility) {
                     VenueBook.merged(raw).adding(country: country, cells: covered)
                 }.value
+            }
+            if let patch, !patch.venues.isEmpty, let base = mergedVenues {
+                mergedVenues = await Task.detached(priority: .utility) { patch.applying(to: base) }.value
             }
             return mergedBook == nil && mergedVenues == nil ? nil : Files(book: mergedBook, venues: mergedVenues)
         }

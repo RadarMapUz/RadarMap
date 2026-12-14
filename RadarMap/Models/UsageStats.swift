@@ -111,6 +111,11 @@ nonisolated struct UsageStats: Codable, Equatable, Sendable {
     /// этого поля не прочитался бы — сутки счётчиков пропали бы при обновлении.
     var carPlay: [String: Int]?
 
+    /// Сколько раз за сутки поиск показал «Ничего не найдено» (человек
+    /// задержался на пустой выдаче). Только счётчик, без текста запроса —
+    /// текст уходит отдельно и лишь по нажатию «Сообщить, что адреса нет».
+    var searchEmpty = 0
+
     /// Пустой отчёт слать незачем: приложение просто не открывали.
     var isEmpty: Bool {
         // День с одной лишь сессией машины (зависло — поездка не началась) —
@@ -163,5 +168,6 @@ extension UsageStats {
         voiced = try c.decodeIfPresent([String: Int].self, forKey: .voiced) ?? voiced
         memoryWarnings = try c.decodeIfPresent(Int.self, forKey: .memoryWarnings) ?? memoryWarnings
         carPlay = try c.decodeIfPresent([String: Int].self, forKey: .carPlay)
+        searchEmpty = try c.decodeIfPresent(Int.self, forKey: .searchEmpty) ?? searchEmpty
     }
 }

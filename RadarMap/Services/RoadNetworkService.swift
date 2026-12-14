@@ -136,10 +136,10 @@ final class RoadNetworkService {
     @ObservationIgnored private var indexChecking = false
 
     /// Пора ли спросить сервер об индексе (без сети): нет индекса или прошли
-    /// трое суток. Спрашивает планировщик сети (NetScheduler, 36B).
+    /// сутки (с 14.12; были трое). Спрашивает планировщик сети (NetScheduler, 36B).
     var isIndexCheckDue: Bool {
         guard localLoaded, !indexChecking else { return false }
-        let deadline = Date().timeIntervalSince1970 - 3 * 24 * 3600
+        let deadline = Date().timeIntervalSince1970 - AppConfig.roadsIndexRecheckSeconds
         return index == nil || Storage.double(.roadsIndexLastCheck) < deadline
     }
 
@@ -216,13 +216,19 @@ final class RoadNetworkService {
         await refreshIndexIfNeeded(force: true)
     }
 
+    /// Отпечаток индекса, записанный вместе с файлом, — только для того же имени.
+    nonisolated static func storedETag(for name: String) -> String? {
+        guard let stored = Storage.string(.roadsIndexETag), stored.hasPrefix(name + "|") else { return nil }
+        return String(stored.dropFirst(name.count + 1))
+    }
+
     private func refreshIndexIfNeeded(force: Bool = false) async {
-        // Трое суток, а не семь. Публикация недельная, и при недельной же
-        // проверке телефон в худшем случае ждал свежие дороги почти две
-        // недели: разминулись на день — жди следующий круг. Трое суток режут
-        // ожидание вдвое, а стоят одного маленького подписанного JSON.
+        // Раз в сутки (решение владельца 14.12; до этого трое суток, а раньше
+        // семь): правка модератора доходит до карты на следующий день. Дёшево,
+        // потому что запрос условный — индекс не менялся, сервер отвечает 304
+        // без тела, и качаются только изменившиеся файлы.
         let lastCheck = Storage.double(.roadsIndexLastCheck)
-        let deadline = Date().timeIntervalSince1970 - 3 * 24 * 3600
+        let deadline = Date().timeIntervalSince1970 - AppConfig.roadsIndexRecheckSeconds
         guard force || index == nil || lastCheck < deadline else { return }
         indexChecking = true
         defer { indexChecking = false }
@@ -231,16 +237,30 @@ final class RoadNetworkService {
         // Новый формат спрашиваем первым; сервер отдаёт оба, пока в проде есть
         // сборки, знающие только старый.
         var payload: Data?
+        var freshETag: String?
         for version in [RoadTiles.formatVersionV2, RoadTiles.formatVersion] {
             indexVersion = version
             let name = version >= RoadTiles.formatVersionV2
                 ? "roads_index_v2.json" : "roads_index.json"
             // Сбой сети APIClient уже записал сам; пробуем индекс другого формата.
-            if let data = try? await api.getData(name,
-                                                 cachePolicy: .reloadIgnoringLocalCacheData) {
-                payload = data
+            // Отпечаток прошлого ответа — только при индексе в памяти: без него
+            // тело нужно в любом случае.
+            let known = index == nil ? nil : Self.storedETag(for: name)
+            let answer: (data: Data, etag: String?)?
+            do {
+                answer = try await api.getRawIfChanged(name, etag: known)
+            } catch {
+                continue
+            }
+            if let answer {
+                payload = answer.data
+                freshETag = answer.etag.map { "\(name)|\($0)" }
                 break
             }
+            // 304: индекс не менялся — проверка состоялась, качать нечего.
+            Storage.set(Date().timeIntervalSince1970, for: .roadsIndexLastCheck)
+            Log.route.debug("индекс дорог не менялся (304)")
+            return
         }
         guard let data = payload else { return }
         let expectedVersion = indexVersion
@@ -268,6 +288,7 @@ final class RoadNetworkService {
         }
         let replacing = index != nil && index != fresh
         index = fresh
+        if let freshETag { Storage.set(freshETag, for: .roadsIndexETag) } else { Storage.remove(.roadsIndexETag) }
         // Новый индекс — новый набор тайлов; проверить покрытие заново, не
         // дожидаясь, пока машина отъедет на километр.
         lastEnsureAt = nil

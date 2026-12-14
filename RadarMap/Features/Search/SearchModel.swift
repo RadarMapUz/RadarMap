@@ -114,6 +114,9 @@ final class SearchModel {
     /// Точка отсчёта близости в счёте (7.9): машина, а если карту сдвинули —
     /// центр карты; без GPS — клетка поиска.
     private var origin: CLLocationCoordinate2D?
+    /// Клетка поиска 0,5° для «Сообщить, что адреса нет» (SearchMiss): город,
+    /// а не точка. nil — точки отсчёта ещё нет.
+    var missCoordinate: CLLocationCoordinate2D? { origin }
     /// «Мои места» и недавние цели — «своё» в счёте.
     private var personal: [SearchRank.Personal] = []
     /// Сохранённые места для прямого поиска по имени («дача», «дом», «работа»).

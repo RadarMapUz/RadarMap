@@ -24,6 +24,13 @@ import search_names
 LAT1, LAT2 = 41.30000, 41.30025
 
 
+def tearDownModule():
+    """Состояние сборки — модульное; соседним тестам чужие правки не нужны."""
+    build_roads.reset_hand_state()
+    build_roads.prepare_hides([])
+    build_roads.report_start([])
+
+
 def road(code, coords, name="", flags=0):
     return (code, flags, [(lon, lat) for lat, lon in coords], name)
 
@@ -207,6 +214,45 @@ class ReportTests(unittest.TestCase):
             rows = read_json(path)
         self.assertEqual(rows, [{"applied": False, "id": 7, "reason": "дальше 25 м от дороги",
                                  "version": 3}])
+
+
+class RedrawInheritsTests(unittest.TestCase):
+    """Перерисовка дороги OSM не теряет её имя, полосы, мост и тоннель (Д10)."""
+
+    def setUp(self):
+        build_roads.report_start([])
+        build_roads.REPLACED_BY.clear()
+        self.old = (3, build_roads.with_lanes(build_roads.FLAG_BRIDGE | build_roads.FLAG_ONEWAY, 3)
+                    | build_roads.FLAG_LANES_TAGGED,
+                    [(69.250, 41.300), (69.251, 41.300)], "Навои")
+
+    def redraw(self, props):
+        line = [[69.2500, 41.3001], [69.2505, 41.3000], [69.2510, 41.3001]]
+        edits = [edit("geometry", line, dict({"replace": True}, **props))]
+        build_roads.report_start(edits)
+        kept, dropped = build_roads.suppress([self.old], edits)
+        self.assertEqual(dropped, 1)
+        return build_roads.drawn(edits)
+
+    def test_name_lanes_bridge_and_oneway_come_from_the_replaced_road(self):
+        code, flags, _points, name = self.redraw({})[0]
+        self.assertEqual((code, name), (3, "Навои"))
+        self.assertEqual(build_roads.lanes_of(flags), 3)
+        self.assertTrue(flags & build_roads.FLAG_BRIDGE)
+        self.assertTrue(flags & build_roads.FLAG_ONEWAY)
+
+    def test_what_the_moderator_set_wins(self):
+        code, flags, _points, name = self.redraw({"name": "Другая", "lanes": 2, "cls": 4})[0]
+        self.assertEqual((code, name), (4, "Другая"))
+        self.assertEqual(build_roads.lanes_of(flags), 2)
+
+    def test_a_road_drawn_on_empty_ground_inherits_nothing(self):
+        edits = [edit("geometry", [[69.3, 41.3], [69.301, 41.3]], {"cls": 6})]
+        build_roads.report_start(edits)
+        build_roads.REPLACED_BY.clear()
+        code, flags, _points, name = build_roads.drawn(edits)[0]
+        self.assertEqual((code, name), (6, ""))
+        self.assertFalse(flags & build_roads.FLAG_BRIDGE)
 
 
 class RoadAttrsTests(unittest.TestCase):
@@ -895,6 +941,17 @@ class VenueEditTests(unittest.TestCase):
             row = reason_of(edits)
             self.assertFalse(row["applied"], props)
             self.assertIn(word, row["reason"])
+
+    def test_renamed_mall_goes_to_the_country_directory(self):
+        rows = [(16, "Старый ТЦ", 69.2, 41.3), (21, "Вокзал", 69.3, 41.4)]
+        ref = build_roads.venue_ref(16, 41.3, 69.2)
+        out, _ = self.apply([edit("venue", [69.2, 41.3], {"op": "rename", "ref": ref, "name": "Новый ТЦ"})], rows)
+        directory = build_roads.country_directory(None, out)
+        names = [row[1] for row in directory["venues"]]
+        self.assertIn("Новый ТЦ", names)
+        self.assertNotIn("Старый ТЦ", names)
+        mall = [row for row in directory["venues"] if row[1] == "Новый ТЦ"][0]
+        self.assertEqual(mall[5], ["Старый ТЦ"] if len(mall) > 5 else [], "прежнее имя — «бывш.»")
 
     def test_nameless_parking_is_allowed(self):
         out, _ = self.apply([edit("venue", [69.27, 41.32], {"op": "add", "kind": 2})])

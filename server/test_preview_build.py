@@ -361,6 +361,14 @@ class JobsTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in status["report"]], [1, 2])
         self.assertEqual(status["report"][1]["reason"], "под линией правки нет дороги")
 
+    def test_search_only_edits_are_not_in_the_preview_report(self):
+        venue = {"id": 4, "version": 1, "kind": "venue", "geom": [LON, LAT], "props": {}}
+        lanes = {"id": 5, "version": 1, "kind": "lanes", "geom": [LON, LAT], "props": {}}
+        report = [{"id": 4, "version": 1, "applied": False, "reason": "место не найдено"},
+                  {"id": 5, "version": 1, "applied": True, "reason": ""}]
+        jobs, token = self.run_job(FakeBuild(report=report), [venue, lanes])
+        self.assertEqual([row["id"] for row in jobs.status(token)["report"]], [5])
+
     def test_report_works_with_an_edits_file_too(self):
         report = [{"id": 1, "version": 1, "applied": True, "reason": ""}]
         with open(self.edits, "w", encoding="utf-8") as handle:

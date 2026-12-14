@@ -2717,7 +2717,24 @@ HAND_ARROW_CLEAR = []   # (точка, азимут) — где стрелки O
 RENAMES = []            # {edit, old, new, point} — переименования для поиска
 
 
+def _road_cells(roads):
+    """Дороги по ячейкам сетки точек: поиск рядом с точкой без обхода всей сети."""
+    cells = defaultdict(list)
+    for index, road in enumerate(roads):
+        for key in _cells_of(road[2], POINT_GRID_DEGREES):
+            cells[key].append(index)
+    return cells
+
+
+def _near_indexes(cells, spot):
+    found = set()
+    for key in _neighbourhood(spot, POINT_GRID_DEGREES):
+        found.update(cells.get(key, ()))
+    return sorted(found)
+
+
 def reset_hand_state():
+    del HAND_GAPS[:]
     HAND_META.clear()
     del HAND_ARROWS[:]
     del HAND_ARROW_CLEAR[:]
@@ -3012,10 +3029,7 @@ def apply_edits(roads, edits, meters=25.0):
     reset_hand_state()
     if not edits:
         return roads, 0, 0
-    cells = defaultdict(list)
-    for index, road in enumerate(roads):
-        for key in _cells_of(road[2], POINT_GRID_DEGREES):
-            cells[key].append(index)
+    cells = None
 
     lanes_by_index = {}
     names_by_index = {}
@@ -3031,6 +3045,8 @@ def apply_edits(roads, edits, meters=25.0):
         kind = edit.get("kind")
         if kind not in ("lanes", "name", "road_attrs", "lane_layout"):
             continue
+        if cells is None:
+            cells = _road_cells(roads)
         props = edit.get("props") or {}
         points, is_point = _geom_points(edit)
         if not points:
@@ -3267,14 +3283,16 @@ def _sub_polyline(points, start, end, step=4.0):
     return [_point_along(points, start + (end - start) * k / (count - 1)) for k in range(count)]
 
 
-def carriageway_pair(roads, spot):
+def carriageway_pair(roads, spot, cells=None):
     """Две встречные односторонние проезжие вокруг точки на разделительной →
     (индекс A, точка на A, азимут A, индекс B, точка на B) или None.
 
     A — та, что ближе; B идёт ей навстречу и лежит по другую сторону точки.
+    `cells` — сетка дорог (_road_cells): без неё обходится вся сеть.
     """
     cells_found = []
-    for index, road in enumerate(roads):
+    for index in (_near_indexes(cells, spot) if cells is not None else range(len(roads))):
+        road = roads[index]
         code, flags, points = road[0], road[1], road[2]
         if code > SURFACE_MAX_CLASS or not flags & FLAG_ONEWAY or len(points) < 2:
             continue
@@ -3315,6 +3333,7 @@ def closed_crossovers(raw, edits):
     разделительная идёт сплошной.
     """
     out = []
+    cells = None
     for edit in edits:
         if edit.get("kind") != "u_turn":
             continue
@@ -3325,13 +3344,16 @@ def closed_crossovers(raw, edits):
         if spot is None:
             note_edit(edit, False, "у правки нет точки")
             continue
-        pair = carriageway_pair(raw, spot)
+        if cells is None:
+            cells = _road_cells(raw)
+        pair = carriageway_pair(raw, spot, cells)
         if pair is None:
             note_edit(edit, False, "рядом нет двух встречных проезжих частей")
             continue
         ia, _qa, _ba, ib, _qb = pair
         one, other = raw[ia][2], raw[ib][2]
-        for index, road in enumerate(raw):
+        for index in _near_indexes(cells, spot):
+            road = raw[index]
             points = road[2]
             if index in (ia, ib) or len(points) < 2:
                 continue
@@ -3370,6 +3392,7 @@ def prepare_uturns(roads, edits):
     """
     del HAND_GAPS[:]
     pockets = []
+    cells = None
     for edit in edits:
         if edit.get("kind") != "u_turn":
             continue
@@ -3380,7 +3403,9 @@ def prepare_uturns(roads, edits):
         if spot is None:
             note_edit(edit, False, "у правки нет точки")
             continue
-        pair = carriageway_pair(roads, spot)
+        if cells is None:
+            cells = _road_cells(roads)
+        pair = carriageway_pair(roads, spot, cells)
         if pair is None:
             note_edit(edit, False, "рядом нет двух встречных проезжих частей")
             continue
@@ -3703,7 +3728,9 @@ def drawn(edits):
         if len(points) < 2:
             note_edit(edit, False, "в линии есть битая точка")
             continue
-        props = edit.get("props") or {}
+        # Перерисовка ничего не стирает из знаний о дороге: чего модератор не
+        # задал, то остаётся от заменённой линии OSM.
+        props = dict(inherited_props(edit), **(edit.get("props") or {}))
         code = props.get("cls")
         if code not in CLASS_CODES.values():
             code = 6
@@ -3779,6 +3806,30 @@ def graft(roads, hand):
     return out
 
 
+# Какие дороги OSM заменила каждая перерисовка: id(правки) → [дороги]. Нужно,
+# чтобы нарисованная заново улица не потеряла имя и число полос заменённой (Д10).
+REPLACED_BY = {}
+
+
+def inherited_props(edit):
+    """Свойства заменённой дороги, которых нет в правке: имя, класс, полосы,
+    одностороннее, мост, тоннель. Берётся самая длинная заменённая дорога."""
+    roads = REPLACED_BY.get(id(edit))
+    if not roads:
+        return {}
+    road = max(roads, key=lambda r: polyline_meters(r[2]))
+    code, flags, name = road[0], road[1], (road[3] if len(road) > 3 else "")
+    out = {"cls": code}
+    if name:
+        out["name"] = name
+    if flags & FLAG_LANES_TAGGED and lanes_of(flags):
+        out["lanes"] = lanes_of(flags)
+    for key, flag in (("oneway", FLAG_ONEWAY), ("bridge", FLAG_BRIDGE), ("tunnel", FLAG_TUNNEL)):
+        if flags & flag:
+            out[key] = True
+    return out
+
+
 def suppress(roads, hand_edits):
     """Убрать чужие дороги, которые перерисовали руками → (сеть, сколько убрано).
 
@@ -3821,6 +3872,7 @@ def suppress(roads, hand_edits):
 
     kept, dropped = [], 0
     hit = set()
+    REPLACED_BY.clear()
     for road in roads:
         points = road[2]
         if not points:
@@ -3833,6 +3885,7 @@ def suppress(roads, hand_edits):
             if near >= max(2, len(points) * REPLACE_SHARE):
                 replaced = True
                 hit.add(id(edit))
+                REPLACED_BY.setdefault(id(edit), []).append(road)
                 break
         if replaced:
             dropped += 1
@@ -10275,11 +10328,12 @@ def main():
     # Нарисованное руками добавляется ДО генерализации: своя дорога обязана
     # пройти ту же разрезку на узлах и склейку, что и всё остальное, иначе она
     # ляжет поверх сети, а не внутрь неё, и узлов на стыках не появится.
-    hand = drawn(edits)
     # Сначала убираем то, что перерисовали руками: иначе на схеме останутся две
     # дороги — старая из OSM и новая поверх неё в нескольких метрах. Туда же —
     # поперечные связки в разделительной, которые модератор закрыл (u_turn).
     raw, replaced = suppress(raw, list(edits) + closed_crossovers(raw, edits))
+    # После suppress: нарисованная заново дорога наследует имя и полосы заменённой.
+    hand = drawn(edits)
     # Врезаем концы своих дорог в чужие линии ДО генерализации: разрезка на
     # перекрёстках работает по общим вершинам, а без врезки её там нет.
     roads = generalise(graft(raw, hand) + hand, args.tolerance / 111_320.0)

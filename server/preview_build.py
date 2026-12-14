@@ -54,6 +54,9 @@ COORDS_RE = re.compile(rb'"coordinates"\s*:\s*(\[[\[\]0-9eE+\-.,\s]*\])')
 
 ACTIVE_STATES = ("queued", "cutting", "building")
 REPORT_FILE = "edits_report.json"
+# Правки поиска в тайл не попадают, и предпросмотр их не проверяет: заведений и
+# адресов во вырезанных входах нет, и «не найдено» было бы неправдой про правку.
+SEARCH_ONLY_KINDS = frozenset({"venue", "address", "street_alias"})
 
 
 def _edit_points(edit):
@@ -92,7 +95,8 @@ def box_report(out_dir, edits, box):
         return []
     if not isinstance(rows, list):
         return []
-    inside = {edit.get("id") for edit in edits_in_box(edits, box)}
+    inside = {edit.get("id") for edit in edits_in_box(edits, box)
+              if edit.get("kind") not in SEARCH_ONLY_KINDS}
     return [row for row in rows if isinstance(row, dict) and row.get("id") in inside]
 
 

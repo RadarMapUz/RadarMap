@@ -46,7 +46,10 @@ enum Storage {
         case speedLimitsSignedVersion   // версия последнего применённого подписанного индекса лимитов (S18)
         case dbReleaseSignedSeen        // увидели подписанную версию базы камер — неподписанная больше не берётся (S18)
         case roadsIndexLastCheck    // дата последней проверки индекса дорожных тайлов
+        case roadsIndexETag         // «имя|ETag» последнего принятого индекса дорог (условный запрос, 304)
         case hotspotsLastCheck      // дата последней проверки горячих точек треног
+        case searchPatchLastCheck   // дата последнего ответа сервера по заплатке поиска (search_patch.json)
+        case searchPatchETag        // ETag последней принятой заплатки поиска
         case laneOverlayLastCheck   // дата последнего ответа сервера по индексу слоя полос (20.8)
         case laneOverlayVersion     // версия последнего применённого подписанного индекса слоя полос (откат не берём)
         case hasCompletedOnboarding // онбординг пройден (@AppStorage)

@@ -116,7 +116,10 @@ extension LocationService {
         case .city: .city
         case .highway: .highway
         }
-        let over = sustainedOverKmh
+        // Камера без скорости (красный, автобусная полоса, остановка…): лимит
+        // и превышение к ней не относятся.
+        let speedCamera = camera.measuresSpeed
+        let over = speedCamera ? sustainedOverKmh : nil
         return VoiceDirector.Situation(
             mode: settings.voiceMode,
             context: context,
@@ -124,9 +127,11 @@ extension LocationService {
             // Своя, пока и сегодня едем у неё спокойно.
             isFamiliar: isQuietFamiliar(camera.id),
             overKmh: over,
-            limitKmh: speedLimits?.currentLimit,
+            limitKmh: speedCamera ? speedLimits?.currentLimit : nil,
             isCrawling: crawling,
-            isNight: isNightVoice)
+            isNight: isNightVoice,
+            measuresSpeed: speedCamera,
+            silencedByHours: camera.phraseSilencedByHours(at: Date()))
     }
 
     /// Ночной голос (12.6): солнце в точке машины, а не тема интерфейса —
@@ -332,6 +337,8 @@ extension LocationService {
     func announcement(for camera: Camera, distance: CLLocationDistance,
                               urgent: Bool, speaksLimit: Bool = false,
                               brief: Bool = false, groupCount: Int = 0) -> String {
+        // Камера, которая скорость не меряет: фраза о том, что она снимает.
+        if groupCount == 0, let phrase = camera.checkPhrase { return VoiceText.text(phrase) }
         // Округляем как манёвры маршрута: «через 743 метра» звучит по-роботски.
         let step: Double = distance >= 400 ? 100 : 50
         let rounded = Int((distance / step).rounded() * step)

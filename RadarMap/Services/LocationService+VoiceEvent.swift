@@ -19,7 +19,8 @@ extension LocationService {
     func announcementEvent(for camera: Camera, distance: CLLocationDistance,
                            urgent: Bool, speaksLimit: Bool = false,
                            brief: Bool = false, groupCount: Int = 0) -> VoiceEvent? {
-        VoiceEvent.cameraAnnouncement(
+        if groupCount == 0, let phrase = camera.checkPhrase { return .phrase(phrase) }
+        return VoiceEvent.cameraAnnouncement(
             type: camera.kind, distance: distance, urgent: urgent,
             speaksLimit: speaksLimit, brief: brief, groupCount: groupCount,
             onRoute: { camera == self.nearestCamera ? self.nearestViaRoute : self.isCameraOnRoute(camera) },

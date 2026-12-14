@@ -223,6 +223,9 @@ struct EngineMapView: UIViewRepresentable {
     var hotspots: [CLLocationCoordinate2D] = []
     /// Подпись зоны того же индекса: «чаще вечером» (82); пусто — без подписи.
     var hotspotLabels: [String] = []
+    /// Зоны камер «остановка запрещена» и автобусной полосы (CurbZones);
+    /// пусто — слоя нет.
+    var curbZones: [CurbZones.Zone] = []
     /// Серые ромбы мест треног (план 03.12, этап 4): рисуются всегда, в движении
     /// и на горячем телефоне тоже — скрываются только круг зоны и подпись.
     var tripodPlaces: [TripodPlace] = []
@@ -1074,6 +1077,7 @@ struct EngineMapView: UIViewRepresentable {
             // пропадали, пока что-то в них не менялось).
             lastMarksKey = []
             lastHotspotsKey = -1
+            lastCurbKey = -1
             lastTripodPlacesKey = -1
             shownCameraLabel = nil
             cameraLabelWritten = false
@@ -2169,6 +2173,7 @@ struct EngineMapView: UIViewRepresentable {
             })
         }
         private var lastHotspotsKey: Int = -1
+        private var lastCurbKey: Int = -1
         private var lastCenterCommand = 0
         private var lastAim: CGPoint?
         /// Что сейчас под прицелом и на каком масштабе: держится при смене
@@ -2254,6 +2259,23 @@ struct EngineMapView: UIViewRepresentable {
                 }
                 (view.style?.source(withIdentifier: "hotspots") as? MLNShapeSource)?.shape =
                     MLNShapeCollectionFeature(shapes: zones)
+            }
+            var curbHasher = Hasher()
+            for zone in model.curbZones {
+                curbHasher.combine(zone.cameraID); curbHasher.combine(zone.isBus)
+                curbHasher.combine(zone.points.count)
+            }
+            let curbKey = curbHasher.finalize()
+            if curbKey != lastCurbKey {
+                lastCurbKey = curbKey
+                let lines = model.curbZones.map { zone -> MLNPolylineFeature in
+                    var coordinates = zone.coordinates
+                    let line = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+                    line.attributes = ["bus": zone.isBus]
+                    return line
+                }
+                (view.style?.source(withIdentifier: "curb-zones") as? MLNShapeSource)?.shape =
+                    MLNShapeCollectionFeature(shapes: lines)
             }
             updateTripodPlaces(model.tripodPlaces, daylight: model.daylight, in: view)
             if model.centerCommand != lastCenterCommand {

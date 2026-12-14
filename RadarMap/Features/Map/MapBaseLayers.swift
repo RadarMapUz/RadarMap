@@ -214,6 +214,7 @@ struct EngineBaseLayer: View {
                         hotspots: env.settings.tripodHints ? map.visibleHotspots.map(\.coordinate) : [],
                         hotspotLabels: env.settings.tripodHints
                             ? map.visibleHotspots.map { TripodHabit.mapLabel(peak: $0.peak) ?? "" } : [],
+                        curbZones: map.curbZones,
                         tripodPlaces: env.tripodPlaces(),
                         centerCommand: map.centerCommand,
                         centerTarget: map.centerTarget,

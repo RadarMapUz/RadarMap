@@ -142,13 +142,17 @@ final class SpeedLimitService {
     /// Известный лимит в точке камеры: OSM + собственный `speedLimit` камеры.
     /// Без догадок по классу дороги (для карточки камеры и баннера CarPlay).
     func knownLimit(for camera: Camera) -> Int? {
-        Self.effectiveLimit(roadLimit: index?.limit(near: camera.coordinate),
+        // Камера, что скорость не меряет, лимита не имеет: «здесь 60» про
+        // красный или автобусную полосу — ложь.
+        guard camera.measuresSpeed else { return nil }
+        return Self.effectiveLimit(roadLimit: index?.limit(near: camera.coordinate),
                             cameraLimit: camera.speedLimit)
     }
 
     /// То же, но с предположением по классу дороги, когда и OSM, и камера молчат.
     /// Возвращает и признак «предположено» — его обязан показать вызывающий.
     func limit(for camera: Camera) -> (kmh: Int, isAssumed: Bool)? {
+        guard camera.measuresSpeed else { return nil }
         if let known = knownLimit(for: camera) { return (known, false) }
         guard let assumed = camera.roadClass.assumedLimitKmhOffline else { return nil }
         return (assumed, true)

@@ -106,7 +106,8 @@ struct ApproachAlertView: View {
     private var isDriverMark: Bool { !isSample && camera.isUnconfirmedMobile }
 
     private var title: String {
-        isDriverMark
+        if let phrase = camera.checkPhrase { return VoiceText.text(phrase) }
+        return isDriverMark
             ? String(format: String(localized: "Отметка водителей: %@"), camera.kind.displayName.lowercased())
             : camera.kind.displayName
     }
@@ -118,12 +119,12 @@ struct ApproachAlertView: View {
 
     private var limit: Int? {
         if isSample { return AlertSample.limitKmh }
-        guard env.settings.speedLimitsEnabled else { return nil }
+        guard env.settings.speedLimitsEnabled, camera.measuresSpeed else { return nil }
         return env.speedLimits.currentLimit
     }
 
     private var limitIsAssumed: Bool { isSample ? false : env.speedLimits.isCurrentLimitAssumed }
-    private var isOverspeeding: Bool { isSample ? false : env.speedLimits.isOverspeeding }
+    private var isOverspeeding: Bool { isSample || !camera.measuresSpeed ? false : env.speedLimits.isOverspeeding }
     private var speed: Int { Int(speedKmh.rounded()) }
 
     /// «240 м» / «1,2 км» общей функцией (Formatting.distance), разрезанное на

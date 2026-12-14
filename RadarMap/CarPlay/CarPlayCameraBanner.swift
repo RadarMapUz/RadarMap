@@ -297,7 +297,8 @@ final class CarPlayCameraBanner {
         // иначе лимит важнее и стоит текстом.
         var signInImage = false
         if #available(iOS 27.0, *), limit?.value != nil { signInImage = true }
-        return CarPlayCameraBannerText.text(name: camera.kind.shortName, kind: camera.kind.displayName,
+        return CarPlayCameraBannerText.text(name: camera.kind.shortName,
+                                            kind: camera.checkPhrase.map(VoiceText.text) ?? camera.kind.displayName,
                                             distance: Formatting.distance(distance),
                                             limit: limit?.value, age: age,
                                             street: camera.location, signInImage: signInImage,

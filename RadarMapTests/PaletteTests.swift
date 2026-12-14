@@ -1217,3 +1217,58 @@ extension PaletteTests {
         }
     }
 }
+
+// MARK: - Зона «остановка запрещена» (этап 3 плана панели)
+
+extension PaletteTests {
+
+    /// Линия зоны у бордюра — жёлтое тело с тёмной каймой на карте любого
+    /// полотна: тело или кайма ≥ 3:1 к асфальту (графический объект, 1.4.11),
+    /// а тело отличается от маршрута (синий) и камеры (красный).
+    func testCurbZoneLineStandsOutOnTheAsphalt() {
+        let body = Color(uiColor: Theme.rgb(RouteColors.curb))
+        let casing = Color(uiColor: Theme.rgb(RouteColors.curbCasing))
+        let daytime: [UInt32] = [0xFFFFFF, 0xFFE2A8, 0xD2D6DD, 0xECD096, 0xF2F3F5]
+        let night: [UInt32] = [0x40454F, 0x626874, 0x383C45, 0x33373F, 0x30343C, 0x16181C]
+        for hex in daytime + night {
+            let road = Color(uiColor: Theme.rgb(hex))
+            XCTAssertGreaterThanOrEqual(max(curbContrast(body, road), curbContrast(casing, road)), 3,
+                                        "зона на #\(String(hex, radix: 16))")
+        }
+        XCTAssertGreaterThanOrEqual(curbContrast(body, casing), 4.5, "жёлтое читается на своей кайме")
+        for route in [Theme.route, Theme.Types.camera] {
+            style = .light
+            XCTAssertGreaterThanOrEqual(curbDelta(body, route), 25, "зона не сливается с маршрутом и камерой")
+            style = .dark
+            XCTAssertGreaterThanOrEqual(curbDelta(body, route), 25)
+        }
+    }
+
+    private func curbContrast(_ a: Color, _ b: Color) -> Double {
+        func lum(_ color: Color) -> Double {
+            var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, al: CGFloat = 0
+            UIColor(color).getRed(&r, green: &g, blue: &bl, alpha: &al)
+            func lin(_ c: CGFloat) -> Double { let v = Double(c); return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(bl)
+        }
+        let la = lum(a), lb = lum(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    private func curbDelta(_ a: Color, _ b: Color) -> Double {
+        func lab(_ color: Color) -> (Double, Double, Double) {
+            let ui = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, al: CGFloat = 0
+            ui.getRed(&r, green: &g, blue: &bl, alpha: &al)
+            func lin(_ c: CGFloat) -> Double { let v = Double(c); return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            let rr = lin(r), gg = lin(g), bb = lin(bl)
+            let x = (0.4124 * rr + 0.3576 * gg + 0.1805 * bb) / 0.95047
+            let y = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
+            let z = (0.0193 * rr + 0.1192 * gg + 0.9505 * bb) / 1.08883
+            func f(_ t: Double) -> Double { t > 0.008856 ? pow(t, 1.0 / 3) : 7.787 * t + 16.0 / 116 }
+            return (116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z)))
+        }
+        let (l1, a1, b1) = lab(a), (l2, a2, b2) = lab(b)
+        return ((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2)).squareRoot()
+    }
+}

@@ -56357,6 +56357,134 @@
           }
         }
       }
+    },
+    "Камера на автобусной полосе": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера на автобусной полосе"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avtobus yoʻlagida kamera"
+          }
+        }
+      }
+    },
+    "Здесь не останавливаться: камера": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь не останавливаться: камера"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu yerda toʻxtamang: kamera"
+          }
+        }
+      }
+    },
+    "Камера: разметка": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера: разметка"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera: yoʻl chizigʻi"
+          }
+        }
+      }
+    },
+    "Камера: ремень и телефон": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера: ремень и телефон"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera: kamar va telefon"
+          }
+        }
+      }
+    },
+    "У цели остановка запрещена: камера": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У цели остановка запрещена: камера"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manzilda toʻxtash taqiqlangan: kamera"
+          }
+        }
+      }
+    },
+    "Сообщить, что адреса нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщить, что адреса нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manzil yoʻqligini xabar qilish"
+          }
+        }
+      }
+    },
+    "Спасибо, передали на проверку": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спасибо, передали на проверку"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rahmat, tekshiruvga yuborildi"
+          }
+        }
+      }
+    },
+    "Не отправилось — попробуйте позже": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не отправилось — попробуйте позже"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yuborilmadi — keyinroq urinib koʻring"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

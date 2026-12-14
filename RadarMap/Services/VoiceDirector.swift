@@ -51,6 +51,14 @@ nonisolated enum VoiceDirector {
         /// После заката и «Ночной голос» включён (12.6): спокойная фраза
         /// становится короткой. Срочную ночь не трогает.
         var isNight = false
+        /// Камера меряет скорость (`Camera.measuresSpeed`). Нет — это красный,
+        /// автобусная полоса, остановка, разметка или ремень: без сирены, без
+        /// лимита и без «Ваша скорость», одна короткая фраза.
+        var measuresSpeed = true
+        /// Вне часов действия зоны (автобусная полоса, остановка): фраза не
+        /// звучит. Маркер на карте и тук остаются — предупреждение не
+        /// отключается (правило 20), молчат только слова.
+        var silencedByHours = false
     }
 
     /// Насколько многословно говорить о камере.
@@ -113,6 +121,11 @@ nonisolated enum VoiceDirector {
     ///    же — тише предупреждение о камере не становится никогда.
     static func decide(_ s: Situation) -> Plan {
         if s.mode == .off { return .silent }
+        if s.silencedByHours { return .silent }
+        if !s.measuresSpeed {
+            if s.isCrawling { return Plan(voice: .none, postpone: true) }
+            return Plan(voice: .brief)
+        }
         if s.isSudden { return Plan(voice: .urgent, speaksLimit: s.limitKmh != nil) }
         // Сирена привязана к ШТРАФУ, а не к вкусу и не к порогу предупреждения.
         //

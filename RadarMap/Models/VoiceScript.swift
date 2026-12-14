@@ -173,7 +173,7 @@ nonisolated enum VoiceScript {
         events.append(.hotspot(nil))
         for peak in VoiceEvent.Peak.allCases { events.append(.hotspot(peak)) }
         for kind in VoiceEvent.Kind.allCases { events.append(.cameraName(kind)) }
-        for phrase in VoiceEvent.Phrase.allCases { events.append(.phrase(phrase)) }
+        for phrase in VoiceEvent.Phrase.allCases where phrase.isRecorded { events.append(.phrase(phrase)) }
         return events
     }()
 

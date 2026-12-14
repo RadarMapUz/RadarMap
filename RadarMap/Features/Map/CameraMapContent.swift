@@ -153,7 +153,7 @@ nonisolated enum CameraMapContent {
     private static func limits(of cameras: [Camera], in index: LimitIndex?) -> [Int: Int] {
         var result: [Int: Int] = [:]
         result.reserveCapacity(cameras.count)
-        for camera in cameras {
+        for camera in cameras where camera.measuresSpeed {
             if let limit = SpeedLimitService.effectiveLimit(roadLimit: index?.limit(near: camera.coordinate),
                                                             cameraLimit: camera.speedLimit) {
                 result[camera.id] = limit

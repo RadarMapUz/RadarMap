@@ -161,6 +161,9 @@ nonisolated enum VoiceComposer {
         case .sample:
             guard let distance = VoiceDistance.segment(meters: 300, form: .plain) else { return nil }
             return ["kind.camera", .comma, distance]
+        case .cameraRed, .cameraBus, .cameraStop, .cameraOncoming, .cameraBelt:
+            // Записи нет — фраза уходит синтезатору целиком.
+            return nil
         }
     }
 

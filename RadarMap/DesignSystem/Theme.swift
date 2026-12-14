@@ -832,6 +832,12 @@ nonisolated enum RouteColors {
 
     static func pick(_ pair: Pair, daylight: Bool) -> String { hex(daylight ? pair.day : pair.night) }
 
+    /// Линия зоны «остановка запрещена» у бордюра: жёлтое тело с тёмной
+    /// каймой, одна пара на обе темы — днём жёлтое на светлом полотне
+    /// не держит 3:1, и его держит кайма (PaletteTests).
+    static let curb: UInt32 = 0xFFD60A
+    static let curbCasing: UInt32 = 0x4A3A00
+
     /// «#rrggbb» — язык стиля движка.
     static func hex(_ value: UInt32) -> String { String(format: "#%06x", value & 0xFFFFFF) }
 }

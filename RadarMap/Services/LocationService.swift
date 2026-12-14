@@ -76,6 +76,12 @@ final class LocationService: NSObject {
                                                "LocationService.onStoppedWithoutFix") }
     }
     @ObservationIgnored var voicedRoadEvents: Set<Int> = []
+    /// Зоны «остановка запрещена» (этап 3 плана панели): сколько стоим у зоны,
+    /// у каких камер уже сказали за поездку и кэш зон базы.
+    @ObservationIgnored var curbStandWatch = CurbZones.StandWatch()
+    @ObservationIgnored var voicedCurb: Set<Int> = []
+    @ObservationIgnored var curbRouteEndKey: String?
+    @ObservationIgnored var curbZoneCache: (count: Int, at: Date, zones: [CurbZones.Zone])?
     /// Погода на перевалах (19.2): ставит AppEnvironment. Голос — ниже камеры
     /// (LocationService+RoadWeather).
     @ObservationIgnored weak var roadWeather: RoadWeatherService?

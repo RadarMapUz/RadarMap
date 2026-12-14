@@ -212,6 +212,16 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
     let mobileExpires: Date?
     /// Свежесть отметки водителей (пункт 82); nil — не краудсорс.
     let mobileFresh: TripodFreshness.Info?
+    /// Кого снимает камера (этап 3 плана панели): `own` — встречных объективу,
+    /// `both` — обе стороны. nil — как было: по `twin`/`split`.
+    let covers: CameraCovers?
+    /// Что камера фиксирует. nil — по типу, как раньше (скорость).
+    let checks: [CameraCheck]?
+    /// Зона вдоль бордюра для «остановка запрещена» и автобусной полосы:
+    /// 2…20 пар `[lat, lon]`.
+    let zone: [[Double]]?
+    /// Часы действия зоны; nil — всегда.
+    let hours: CameraHours?
 
     /// Отметка водителей, чей срок вышел.
     func isExpiredMobile(at now: Date) -> Bool {
@@ -232,6 +242,13 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
     /// предохранитель против пропусков.
     var sidesAreProven: Bool {
         guard profileMayMute else { return false }
+        // Панель сказала прямо: `both` — снимает обе стороны, глушить нельзя
+        // даже при паре рядом; `own` — только встречных объективу.
+        switch covers {
+        case .both?: return false
+        case .own?:  return true
+        case nil:    break
+        }
         if twin == true { return true }
         return split == false
     }
@@ -283,7 +300,7 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
         Camera(id: id, region: region, city: city, location: location, lat: lat, lon: lon, type: type,
                violations: violations, needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: twin, mobileConfirmed: mobileConfirmed,
-               speedLimit: speedLimit)
+               speedLimit: speedLimit, covers: covers, checks: checks, zone: zone, hours: hours)
     }
 
     /// Та же камера с другими подписями (своя камера на языке интерфейса, S16).
@@ -291,7 +308,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
         Camera(id: id, region: region, city: city, location: location, lat: lat, lon: lon, type: type,
                violations: violations, needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: twin, mobileConfirmed: mobileConfirmed,
-               mobileExpires: mobileExpires, mobileFresh: mobileFresh, speedLimit: speedLimit)
+               mobileExpires: mobileExpires, mobileFresh: mobileFresh, speedLimit: speedLimit,
+               covers: covers, checks: checks, zone: zone, hours: hours)
     }
 
     /// Класс дороги в разобранном виде.
@@ -304,7 +322,13 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
          road: [Int]? = nil, split: Bool? = nil, twin: Bool? = nil,
          mobileConfirmed: Bool? = nil, mobileExpires: Date? = nil,
          mobileFresh: TripodFreshness.Info? = nil,
-         speedLimit: Int? = nil) {
+         speedLimit: Int? = nil,
+         covers: CameraCovers? = nil, checks: [CameraCheck]? = nil,
+         zone: [[Double]]? = nil, hours: CameraHours? = nil) {
+        self.covers = covers
+        self.checks = checks
+        self.zone = zone
+        self.hours = hours
         self.mobileExpires = mobileExpires
         self.mobileFresh = mobileFresh
         self.dir = dir
@@ -353,6 +377,16 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
         mobileConfirmed = try c.decodeIfPresent(Bool.self, forKey: .mobileConfirmed)
         mobileExpires = nil   // срок есть только у живых отметок
         mobileFresh = nil
+        // Новые поля вида камеры (этап 3): неверный тип или незнакомое значение
+        // не роняют запись — а с нею и весь массив базы, — поле просто пустое.
+        covers = (try? c.decodeIfPresent(String.self, forKey: .covers))
+            .flatMap(CameraCovers.init(rawValue:))
+        let rawChecks = (try? c.decodeIfPresent([String].self, forKey: .checks))
+        let known = rawChecks?.compactMap(CameraCheck.init(rawValue:)) ?? []
+        checks = known.isEmpty ? nil : CameraCheck.allCases.filter { known.contains($0) }
+        zone = Self.sanitizedZone((try? c.decodeIfPresent([[Double]].self, forKey: .zone)))
+        hours = (try? c.decodeIfPresent(CameraHours.self, forKey: .hours))
+            .flatMap { $0.isValid ? $0 : nil }
         violations = try c.decodeIfPresent([String].self, forKey: .violations)
             ?? Self.defaultViolations(forType: type)
     }
@@ -444,7 +478,7 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
     func moved(lat: Double, lon: Double) -> Camera {
         Camera(id: id, region: region, city: city, location: location,
                lat: lat, lon: lon, type: type, violations: violations,
-               needsReview: needsReview)
+               needsReview: needsReview, checks: checks, hours: hours)
     }
 
     /// Та же камера без признака «парная» — пары рядом нет (TwinCheck).
@@ -454,7 +488,8 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
                needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: nil,
                mobileConfirmed: mobileConfirmed, mobileExpires: mobileExpires,
-               mobileFresh: mobileFresh, speedLimit: speedLimit)
+               mobileFresh: mobileFresh, speedLimit: speedLimit,
+               covers: covers, checks: checks, zone: zone, hours: hours)
     }
 
     /// Камера с исправленным типом. Нарушения выводятся из типа, поэтому
@@ -465,7 +500,7 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
                violations: Self.defaultViolations(forType: newType),
                needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: twin,
-               speedLimit: speedLimit)
+               speedLimit: speedLimit, covers: covers)
     }
 
     // Равенство/хеш по id — координаты вычисляемые и в синтез не должны попадать.

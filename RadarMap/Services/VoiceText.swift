@@ -178,6 +178,11 @@ enum VoiceText {
         case .tripEnded:              return String(localized: "Поездка завершена")
         case .routeFinished:          return String(localized: "Маршрут завершён")
         case .sample:                 return String(localized: "Камера, триста метров")
+        case .cameraRed:              return String(localized: "Камера на светофоре")
+        case .cameraBus:              return String(localized: "Камера на автобусной полосе")
+        case .cameraStop:             return String(localized: "Здесь не останавливаться: камера")
+        case .cameraOncoming:         return String(localized: "Камера: разметка")
+        case .cameraBelt:             return String(localized: "Камера: ремень и телефон")
         }
     }
 

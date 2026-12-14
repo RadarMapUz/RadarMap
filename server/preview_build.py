@@ -53,6 +53,47 @@ NUMBER_RE = re.compile(r"[0-9]{1,7}")
 COORDS_RE = re.compile(rb'"coordinates"\s*:\s*(\[[\[\]0-9eE+\-.,\s]*\])')
 
 ACTIVE_STATES = ("queued", "cutting", "building")
+REPORT_FILE = "edits_report.json"
+
+
+def _edit_points(edit):
+    """Точки геометрии правки (lon, lat): одна у точечной, все вершины у линии."""
+    geom = edit.get("geom") or []
+    if len(geom) >= 2 and not isinstance(geom[0], (list, tuple)):
+        geom = [geom]
+    points = []
+    for pair in geom:
+        try:
+            points.append((float(pair[0]), float(pair[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return points
+
+
+def edits_in_box(edits, box):
+    """Правки, у которых хоть одна точка внутри рамки (south, west, north, east)."""
+    south, west, north, east = box
+    return [edit for edit in edits
+            if any(south <= lat <= north and west <= lon <= east
+                   for lon, lat in _edit_points(edit))]
+
+
+def box_report(out_dir, edits, box):
+    """Отчёт сборки по правкам рамки: [{id, version, applied, reason}].
+
+    Сборка куска получает ВСЕ принятые правки, а дороги только вырезанного
+    куска, поэтому правка за рамкой в отчёте сборки «не легла» — это неправда
+    про неё. Здесь остаются только правки, лежащие в рамке предпросмотра.
+    """
+    try:
+        with open(os.path.join(out_dir, REPORT_FILE), encoding="utf-8") as handle:
+            rows = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(rows, list):
+        return []
+    inside = {edit.get("id") for edit in edits_in_box(edits, box)}
+    return [row for row in rows if isinstance(row, dict) and row.get("id") in inside]
 
 
 class PreviewBusy(RuntimeError):
@@ -338,7 +379,7 @@ class PreviewJobs:
             token = secrets.token_hex(8)
             self._jobs[token] = {
                 "state": "queued", "error": None, "started": self._clock(),
-                "finished": None, "tiles": [],
+                "finished": None, "tiles": [], "report": [],
             }
         self.cleanup()
         try:
@@ -377,8 +418,16 @@ class PreviewJobs:
                 edits_file = os.path.join(job_dir, "edits.json")
                 with open(edits_file, "w", encoding="utf-8") as handle:
                     json.dump({"items": list(edits_path)}, handle, ensure_ascii=False)
+                items = list(edits_path)
             else:
                 edits_file = edits_path
+                items = []
+                if edits_path and os.path.isfile(edits_path):
+                    try:
+                        with open(edits_path, encoding="utf-8") as handle:
+                            items = json.load(handle).get("items") or []
+                    except (OSError, ValueError):
+                        items = []
             self._set(token, state="cutting")
             counts = cut_inputs(work_dir, cut_dir, box_with_margin(tiles, self._margin),
                                 box_with_margin(tiles, self._wide_margin))
@@ -397,7 +446,8 @@ class PreviewJobs:
                 return
             written = [[ZOOM, x, y] for x, y in sorted(tiles)
                        if os.path.isfile(self._mvt_path(token, x, y))]
-            self._set(token, state="ready", tiles=written, finished=self._clock())
+            report = box_report(out_dir, items, box_with_margin(tiles, self._margin))
+            self._set(token, state="ready", tiles=written, report=report, finished=self._clock())
         except Exception as error:  # noqa: BLE001 — задание обязано закончиться статусом
             self._fail(token, f"предпросмотр не собрался: {error}")
         finally:
@@ -408,7 +458,9 @@ class PreviewJobs:
         return os.path.join(self._job_dir(token), "tiles", "mvt", str(ZOOM), str(x), f"{y}.mvt")
 
     def status(self, token):
-        """Токен → {state, error, started, finished, tiles} или None."""
+        """Токен → {state, error, started, finished, tiles, report} или None.
+
+        report — исход каждой правки рамки: [{id, version, applied, reason}]."""
         if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
             return None
         with self._lock:
@@ -417,7 +469,8 @@ class PreviewJobs:
                 return None
             return {"state": job["state"], "error": job["error"],
                     "started": job["started"], "finished": job["finished"],
-                    "tiles": [list(t) for t in job["tiles"]]}
+                    "tiles": [list(t) for t in job["tiles"]],
+                    "report": [dict(row) for row in job.get("report") or []]}
 
     def tile_path(self, token, z, x, y):
         """Путь к .mvt, если тайл из рамки готового задания и файл на месте."""

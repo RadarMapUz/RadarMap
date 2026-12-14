@@ -353,6 +353,60 @@ class PanelEndToEnd(unittest.TestCase):
         self.assertIn(body["id"], {item["id"] for item in exported})
 
 
+    def test_10_camera_with_a_zone_from_the_card_to_the_database_record(self):
+        """Камера «остановка запрещена» с зоной и часами: карточка → панель → выгрузка → строка базы → «Выкатка»."""
+        zone = [[41.3100, 69.2500], [41.3102, 69.2500]]
+        hours = {"from": "07:00", "to": "20:00", "days": [1, 2, 3, 4, 5]}
+        code, body = self.panel.json("POST", "/api/camera/edit", {
+            "id": 7, "type": "c", "covers": "both", "dir": 90, "checks": ["stop"], "zone": zone, "hours": hours,
+            "speedLimit": None})
+        self.assertEqual(code, 200, body)
+        # Негодное отвергается словами: зона вне «места» и без направления «только эту сторону».
+        code, body = self.panel.json("POST", "/api/camera/edit", {
+            "id": 7, "type": "c", "covers": "both", "dir": 90, "checks": ["red"], "zone": zone})
+        self.assertEqual(code, 400)
+        self.assertIn("зона", body["error"])
+        code, body = self.panel.json("POST", "/api/camera/edit", {"id": 7, "type": "c", "covers": "own"})
+        self.assertEqual(code, 400)
+        # Подсказка вида отвечает, но ничего не пишет.
+        code, answer = self.panel.json("GET", "/api/camera/suggest?lat=41.31&lon=69.25&type=c")
+        self.assertEqual((code, answer["source"]), (200, "rules"))
+        # «Выкатка» говорит словами.
+        code, page = self.panel.request("GET", "/release")
+        self.assertEqual(code, 200)
+        self.assertIn("#7: остановка запрещена, обе стороны, зона 22 м, 07:00–20:00 по будням", page)
+        # Выгрузка для add_cameras.py → строка базы по контракту.
+        done = self.panel.cli("--export-camera-edits")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        exported = json.loads(done.stdout.strip().splitlines()[-1])["items"]
+        sys.path.insert(0, HERE)
+        import add_cameras
+        base = [{"id": 7, "lat": 41.31, "lon": 69.25, "type": "Стационар камера", "dir": 270, "twin": True,
+                 "speedLimit": 60}]
+        out, done_ids, _ = add_cameras.apply_edits(base, exported)
+        record = out[0]
+        self.assertEqual(done_ids, [7])
+        self.assertEqual(record["type"], "Стационар камера")
+        self.assertEqual((record["covers"], record["dir"], record["checks"]), ("both", 90, ["stop"]))
+        self.assertNotIn("twin", record, "обе стороны — старая сборка предупреждает обе")
+        self.assertEqual(record["zone"], zone)
+        self.assertEqual(record["hours"], hours)
+        # Старая сборка: лишние поля — просто лишние, тип и обязательные поля на месте.
+        self.assertTrue({"id", "lat", "lon", "type"} <= set(record))
+        # Новая камера «только эту сторону» — twin для старых сборок.
+        code, added = self.panel.json("POST", "/api/camera/add", {
+            "lat": 41.3101, "lon": 69.2501, "type": "c", "covers": "own", "dir": 100, "checks": ["red"]})
+        self.assertEqual(code, 200, added)
+        rows = json.loads(self.panel.cli("--export-camera-additions").stdout.strip().splitlines()[-1])["items"]
+        import admin
+        fresh = admin.camera_record(rows[-1], 9000)
+        self.assertEqual((fresh["covers"], fresh["twin"], fresh["dir"], fresh["checks"]), ("own", True, 100, ["red"]))
+        # Отметка «в базе» снимает правку из очереди.
+        self.panel.cli("--mark-camera-edits", "99", "7")
+        code, details = self.panel.json("GET", "/api/camera/7")
+        self.assertIsNone(details["edit"])
+
+
 if __name__ == "__main__":
     # Тесты пронумерованы: порядок — это сценарий «поставил → собрал → выпустил».
     unittest.main(verbosity=2)

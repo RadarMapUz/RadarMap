@@ -1449,8 +1449,8 @@ def split_page(active, title, listing, data_json="[]", counts=None):
 <title>{esc(title)} · RadarMap</title>
 <link rel="stylesheet" href="{static_url("vendor/maplibre-gl.css")}">
 <style>{CSS}
-.list .tabsrow{{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--stroke)}}
-.list .tabsrow a{{padding:8px 10px;text-decoration:none;color:var(--text-2);font-size:13px;font-weight:600}}
+.list .tabsrow{{display:flex;flex-wrap:wrap;gap:0 4px;margin:0 0 12px;border-bottom:1px solid var(--stroke)}}
+.list .tabsrow a{{padding:8px 10px;text-decoration:none;color:var(--text-2);font-size:13px;font-weight:600;white-space:nowrap}}
 .list .tabsrow a.on{{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}}
 .list .card{{padding:12px 14px}}
 .list .card .head{{display:flex;gap:8px;align-items:flex-start}}
@@ -1657,7 +1657,9 @@ def cameras_payload(conn, box=None):
         if camera.get("covers") in camera_checks.COVERS and camera.get("dir") is not None and not moved:
             side = int(camera["dir"])    # объектив известен и при «обе стороны»
         if edit:
-            side, covers, checks = edit.get("dir"), edit.get("covers"), edit.get("checks") or checks
+            # «Обе стороны» без направления не стирают то, что база знает про объектив.
+            side = edit["dir"] if edit.get("dir") is not None else side
+            covers, checks = edit.get("covers"), edit.get("checks") or checks
         entry = [camera_id, round(lat, 6), round(lon, 6), state, kind, side]
         if covers or checks:
             # Хвост — только у камер с видом: у остальных 3 700 строк он не нужен.
@@ -2086,6 +2088,13 @@ def edit_camera(conn, who, body, now=None):
             log_action(conn, camera_id, "camera_retype", NEW_CAMERA_TYPES[kind], who=who)
         conn.commit()
         return {"ok": True, "unchanged": same, "viaDecision": via_decision}
+    # «Снять» нечего снимать: пустые значения у камеры, у которой их и не было, — просто «не трогаем».
+    if card["checks"] == [] and not camera.get("checks"):
+        card["checks"] = None
+    if card["zone"] == [] and not camera.get("zone"):
+        card["zone"] = None
+    if card["hours"] == {} and not camera.get("hours"):
+        card["hours"] = None
     conn.execute(
         "INSERT OR REPLACE INTO camera_edits(camera_id, type, sides, dir, speed_limit, clear_limit, author, "
         "updated, status, covers, checks, zone, hours) VALUES(?,?,?,?,?,?,?,?, 'pending', ?,?,?,?)",

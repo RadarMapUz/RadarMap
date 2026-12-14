@@ -1941,7 +1941,7 @@
   function sideLine(cam) {
     const edit = cam.edit;
     const covers = edit ? edit.covers : cam.covers;
-    const dir = edit ? edit.dir : cam.lens;
+    const dir = edit && edit.dir !== null && edit.dir !== undefined ? edit.dir : cam.lens;
     const sure = edit ? true : cam.lensSure;
     const both = covers === 'both' ? ' Снимает обе стороны.' : ' Снимает только эту сторону.';
     const known = dir !== null && dir !== undefined;
@@ -1980,7 +1980,7 @@
       const row = actions();
       row.appendChild(button('Вид, сторона, лимит…', 'primary', function () {
         const edit = cam.edit;
-        const lens = edit ? edit.dir : cam.lens;
+        const lens = edit && edit.dir !== null && edit.dir !== undefined ? edit.dir : cam.lens;
         openCameraCard(at, null, null, { id: cam.id, title: cam.title, edit: edit,
                                          type: (edit && edit.type) || cam.kind || 'c',
                                          covers: edit ? edit.covers : cam.covers,

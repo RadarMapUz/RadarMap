@@ -248,7 +248,7 @@
     const stateRow = baseCameras.filter(function (c) { return c[0] === id; })[0] || [];
     if (stateRow[3] === 4) { title.textContent += ' · скрыта, ждёт выпуска'; }
     if (stateRow[3] === 5) { title.textContent += ' · сдвинута, ждёт выпуска'; }
-    const sideDir = pendingEdit ? pendingEdit.dir : row[5];
+    const sideDir = pendingEdit && pendingEdit.dir !== null && pendingEdit.dir !== undefined ? pendingEdit.dir : row[5];
     const sideCovers = pendingEdit ? pendingEdit.covers : row[6];
     const checksNow = (pendingEdit && pendingEdit.checks) || row[7];
     const side = el('div', (pendingEdit ? 'Есть правка, ждёт выпуска базы: ' : '') +
@@ -1091,7 +1091,7 @@
     getJson('/api/camera/' + id).then(function (cam) {
       if (!cam || !cam.id) { window.alert('Камера не загрузилась.'); return; }
       const edit = cam.edit;
-      const lens = edit ? (edit.dir === undefined ? null : edit.dir) : cam.lens;
+      const lens = edit && edit.dir !== null && edit.dir !== undefined ? edit.dir : cam.lens;
       const known = lens !== null && lens !== undefined ? lens : (cam.axis !== null && cam.axis !== undefined ? cam.axis : 0);
       draft = { base: id, point: at, type: (edit && edit.type) || cam.kind || 'c', dir: Math.round(known) % 360,
                 covers: (edit && edit.covers) || cam.covers || 'both', lensSet: lens !== null && lens !== undefined,

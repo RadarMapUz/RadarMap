@@ -3055,6 +3055,24 @@ class AddCamerasScriptTests(unittest.TestCase):
         self.assertEqual(records[0]["id"], 3774)
         self.assertEqual(records[0]["type"], "Стационар камера")
 
+    def test_new_card_fields_reach_the_record_and_old_rows_do_not_break(self):
+        import add_cameras
+        rows = [{"id": 5, "lat": 41.33, "lon": 69.25, "type": "c", "dir": 100, "axis": 100, "cls": "", "lanes": None,
+                 "street": "", "speed_limit": None, "covers": "own", "checks": '["red"]', "zone": None, "hours": None},
+                {"id": 6, "lat": 41.34, "lon": 69.25, "type": "c", "dir": None, "axis": None, "cls": "", "lanes": None,
+                 "street": "", "speed_limit": None},                                   # строка до этапа 3: полей нет
+                {"id": 7, "lat": 41.35, "lon": 69.25, "type": "c", "dir": 20, "axis": 20, "cls": "", "lanes": None,
+                 "street": "", "speed_limit": None, "covers": "both", "checks": '["stop","bus"]',
+                 "zone": '[[41.35,69.25],[41.3502,69.25]]', "hours": '{"from":"07:00","to":"20:00","days":[1,2]}'}]
+        records, _pairs, _skipped = add_cameras.plan([{"id": 10, "lat": 40.0, "lon": 66.0, "type": "Стационар радар"}], rows)
+        own, old, both = records
+        self.assertEqual((own["covers"], own["twin"], own["checks"]), ("own", True, ["red"]))
+        self.assertNotIn("covers", old)
+        self.assertNotIn("checks", old)
+        self.assertEqual((both["covers"], both["dir"], both["checks"]), ("both", 20, ["bus", "stop"]))
+        self.assertNotIn("twin", both)
+        self.assertEqual(both["hours"]["days"], [1, 2])
+
 
 class CameraEditTests(unittest.TestCase):
     """Правка существующей камеры: тип, сторона, лимит — до выпуска базы."""
@@ -3375,6 +3393,11 @@ class CameraCardViewTests(CameraCardFixture):
         self.edit(covers="both", dir=270, checks=["red"], speedLimit=None, clearLimit=True)
         row = {r[0]: r for r in admin.cameras_payload(self.conn)}[7]
         self.assertEqual((row[5], row[6], row[7]), (270, "both", ["red"]))
+
+    def test_both_without_a_direction_keeps_the_known_cone_on_the_map(self):
+        self.edit(id=8, type="r", covers="both", dir=None)
+        row = {r[0]: r for r in admin.cameras_payload(self.conn)}[8]
+        self.assertEqual((row[5], row[6]), (0, "both"))
 
     def test_details_say_covers_and_lens(self):
         details = admin.camera_details(self.conn, 7)

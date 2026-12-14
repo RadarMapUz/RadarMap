@@ -3832,6 +3832,30 @@ nonisolated enum AppConfig {
     /// Круг у машины переписывается, когда она сдвинулась дальше этого.
     static let stopViewCarClearRewriteMeters: Double = 5
 
+    // MARK: - Номера домов и заведения вдоль пути (AlongRouteDetail, 14.12)
+
+    /// Полоса впереди по маршруту, в которой в поездке видны номера домов и
+    /// заведения: на шаг перезаписи дальше, чем нужно глазу, чтобы край не
+    /// подбирался к машине между перезаписями.
+    static let alongRouteAheadMeters: Double = 700
+    static let alongRouteBehindMeters: Double = 40
+    /// Без маршрута — вдоль курса.
+    static let alongRouteStraightAheadMeters: Double = 450
+    /// Полуширина: центр дома на проспекте — 40–60 м от оси.
+    static let alongRouteHalfWidthMeters: Double = 60
+    /// Перезапись фильтра — по пройденному пути или повороту, не на тике.
+    static let alongRouteRewriteMeters: Double = 100
+    static let alongRouteRewriteDegrees: Double = 25
+    /// Точки линии чаще шага рвут кромку полосы.
+    static let alongRouteVertexStepMeters: Double = 15
+    /// Номера в поездке — с этого масштаба (город телефона и машины — z17).
+    static let alongRouteHouseNumberMinZoom: Double = 16.5
+    /// Номер и название заведения на ходу — приглушены: главное на карте — камера.
+    static let alongRouteNumberOpacity: Double = 0.75
+    static let alongRoutePlaceOpacity: Double = 0.65
+    /// Номер дома длиннее — не номер (телефон, примечание в теге OSM).
+    static let houseNumberMaxLength = 7
+
     // MARK: - Подпись у пробки на маршруте (JamEndLabel)
 
     /// Разрыв между кусками пробки короче этого — та же пробка: одно

@@ -1055,6 +1055,7 @@ struct EngineMapView: UIViewRepresentable {
             carDetail = EngineCarScale.Detail()
             EngineLaneArrowsOrder.raise(in: style)
             stopDetail.styleLoaded(style)
+            alongRoute.styleLoaded(style)
             maneuverArrow.styleLoaded()
             signalAhead.styleLoaded()
             hiddenLayers = nil
@@ -1806,6 +1807,7 @@ struct EngineMapView: UIViewRepresentable {
         private var carDetail = EngineCarScale.Detail()
         /// Значки заведений стоя (29.D): порядок слоёв и круг у машины.
         private let stopDetail = EngineStopDetail()
+        private let alongRoute = EngineAlongRoute()
         /// Слои горячего телефона показаны (nil — после загрузки стиля).
         private var hotShown: Bool?
         /// Плоские дома показаны (nil — после загрузки стиля).
@@ -1815,6 +1817,11 @@ struct EngineMapView: UIViewRepresentable {
         /// ObjC-слоёв шёл дважды на КАЖДЫЙ фикс поездки (в машине — всегда),
         /// главный кандидат CPU в CarPlay по аудиту энергии.
         private var modernDrivingLayerIDs: [String]?
+
+        /// Номера домов и заведения вдоль пути — в поездке новой карты.
+        private func alongRouteShown(_ model: EngineMapView) -> Bool {
+            model.driving && modernLoaded
+        }
 
         private func drivingLayerIDs(_ style: MLNStyle) -> [String] {
             if let ids = modernDrivingLayerIDs { return ids }
@@ -1834,7 +1841,8 @@ struct EngineMapView: UIViewRepresentable {
             // Входы решения не менялись — множества не пересчитываются: это
             // зовётся на каждом фиксе, а меняется на смене решения.
             let key = LayerKey(detail: model.detail, parkingsKnown: parkingsKnown, driving: model.driving,
-                               modern: modernLoaded, hot: model.performance != .full, car: model.carStyle != nil,
+                               modern: modernLoaded, along: alongRouteShown(model),
+                               hot: model.performance != .full, car: model.carStyle != nil,
                                drive3D: drive3DActive(model),
                                flat: Self.isFlat(pitch: view.camera.pitch, was: layerKey?.flat))
             if key != layerKey || hiddenLayers == nil {
@@ -1845,7 +1853,14 @@ struct EngineMapView: UIViewRepresentable {
             // «я» и кольцом компаса (29.D, EngineStopDetail): фильтр меняется
             // на входе в остановку и на сдвиге машины, не на тике. Вне поездки
             // телефона — как было, без круга.
-            stopDetail.update(layers: MapDetailLayers.tripPlaceRows(model.detail), car: model.coordinate, in: style)
+            let stopRows = MapDetailLayers.tripPlaceRows(model.detail)
+            stopDetail.update(layers: stopRows, car: model.coordinate, in: style)
+            // Номера домов и заведения вдоль пути (AlongRouteDetail, 14.12) —
+            // после круга стоя: занятые им ряды полоса не трогает.
+            alongRoute.update(active: alongRouteShown(model), route: model.route, routeObject: model.routeObject,
+                              progress: model.routeProgress, coordinate: model.coordinate,
+                              course: model.cameraCourseDegrees ?? model.courseDegrees,
+                              daylight: model.daylight, busy: Set(stopRows), in: style)
             if model.carScale != nil {
                 carDetail.prioritize(street: model.detail.denseLabels ? model.maneuverStreet : nil, in: style)
             }
@@ -1856,6 +1871,7 @@ struct EngineMapView: UIViewRepresentable {
             var parkingsKnown: Bool
             var driving: Bool
             var modern: Bool
+            var along: Bool
             var hot: Bool
             var car: Bool
             var drive3D: Bool
@@ -1893,6 +1909,9 @@ struct EngineMapView: UIViewRepresentable {
             if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers) }
             // Машина (Р5): плоская зелень — и в «тихом мире» 3D, и на ходу.
             if model.carStyle != nil { wanted.subtract(MapDetailLayers.carShown(model.detail)) }
+            // Вдоль пути номера и заведения видны и на ходу — фильтр полосы
+            // (EngineAlongRoute) оставляет только свою дорогу.
+            if alongRouteShown(model) { wanted.subtract(EngineAlongRoute.layers) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }
             // Плотность подписей улиц и масштаб ориентиров машины — свойствами
             // слоёв на смене решения (полная ступень плитки, 6.3).

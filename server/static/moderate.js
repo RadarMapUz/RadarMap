@@ -312,14 +312,34 @@
   const addRow = listTop.querySelector('.addrow');
   if (addRow) { addRow.after(panel); }
 
-  function showPanel(title, nodes) {
+  // Черновик живёт, пока открыта его карточка: другая карточка — черновик
+  // убираем, иначе на карте оставалась «камера», по которой ничего не
+  // открыть (владелец, 14.12).
+  let panelSeq = 0;
+  // Сообщение «готово» прячется само, но только если за это время не открыли
+  // другую карточку — иначе таймер закрывал бы уже её.
+  function hideLater(ms) {
+    const mine = panelSeq;
+    setTimeout(function () { if (panelSeq === mine) { hidePanel(); } }, ms);
+  }
+
+  function showPanel(title, nodes, keepDraft) {
+    panelSeq += 1;
+    if (!keepDraft && draft) {
+      draft = null;
+      renderNew();
+    }
     panel.innerHTML = '';
     panel.appendChild(el('b', title));
     nodes.forEach(function (n) { if (n) { panel.appendChild(n); } });
     panel.hidden = false;
     listTop.scrollTop = 0;
   }
-  function hidePanel() { panel.hidden = true; panel.innerHTML = ''; }
+  function hidePanel() {
+    panel.hidden = true;
+    panel.innerHTML = '';
+    if (draft) { draft = null; renderNew(); }
+  }
 
   function segmented(options, value, onPick) {
     const row = el('div', '', 'seg');
@@ -559,6 +579,11 @@
     map.getCanvas().addEventListener('mouseleave', function () { setData('q-ghost', []); });
     map.on('click', 'q-new-icon', function (e) {
       const f = e.features && e.features[0];
+      // Щелчок по черновику — снова его карточка (если её закрыли или прокрутили).
+      if (f && f.properties.id === -1 && draft && draft.form) {
+        cameraForm(draft.form.street, draft.form.road, draft.form.existing);
+        return;
+      }
       if (!f || f.properties.id < 0 || adding) { return; }
       const a = additions.filter(function (x) { return x.id === f.properties.id; })[0];
       if (a) { showAddition(a); }
@@ -699,7 +724,7 @@
         showPanel(answer.unchanged ? 'Ничего не изменилось' : existing ? 'Камера изменена' : 'Камера поставлена', [
           el('div', answer.unchanged ? 'Всё как в базе — правка снята.'
                                      : 'Ждёт выпуска базы камер — на карте она с жёлтым кружком. Владелец увидит её на странице «Выпуск к водителям».', 'muted')]);
-        setTimeout(hidePanel, 6000);
+        hideLater(6000);
         loadAdditions();
         loadEdits();
       });
@@ -710,7 +735,8 @@
     row.appendChild(ok);
     row.appendChild(cancel);
     nodes.push(row);
-    showPanel(existing && existing.base ? existing.title : existing ? 'Новая камера · №' + existing.id : 'Новая камера', nodes);
+    draft.form = { street: street, road: road, existing: existing };
+    showPanel(existing && existing.base ? existing.title : existing ? 'Новая камера · №' + existing.id : 'Новая камера', nodes, true);
     sides(draft.dir === null ? 'both' : 'one');
   }
 
@@ -733,7 +759,7 @@
         if (answer.error) { window.alert('Не получилось: ' + answer.error); return; }
         draft = null;
         showPanel('Камера убрана', []);
-        setTimeout(hidePanel, 3000);
+        hideLater(3000);
         loadAdditions();
       });
     });
@@ -775,7 +801,7 @@
         mover = null;
         hideBase(null);
         showPanel('Камера #' + id + ' перенесена на ' + far + ' м', [el('div', 'Ждёт публикации решений владельцем.', 'muted')]);
-        setTimeout(hidePanel, 5000);
+        hideLater(5000);
         getJson('/api/cameras').then(function (data) {
           setData('q-all', ((data && data.cameras) || []).map(function (c) {
             return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c', hidden: c[3] === 4,
@@ -805,7 +831,7 @@
           post('/api/camera/edit/cancel', { id: id }).then(function () {
             draft = null;
             showPanel('Правка снята', [el('div', 'Камера останется как в базе.', 'muted')]);
-            setTimeout(hidePanel, 3000);
+            hideLater(3000);
             loadEdits();
           });
         });
@@ -821,7 +847,7 @@
       if (popup) { popup.remove(); }
       showPanel(answer.approval ? 'Скрытие ждёт второго модератора' : 'Камера #' + id + ' скрыта',
                 [el('div', answer.approval ? 'Заявка ушла на «На подтверждение».' : 'Ждёт публикации решений владельцем.', 'muted')]);
-      setTimeout(hidePanel, 5000);
+      hideLater(5000);
     });
   }
 

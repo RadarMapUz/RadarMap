@@ -114,6 +114,7 @@ traffic/now.json для телефонов.
 traffic_speeds.py пишет файл скоростей для стенда MLD + customize, где
 маршрут сам объезжает пробку (32D, server/osrm/TRAFFIC.md).
 """
+import bisect
 import datetime
 import fcntl
 import functools
@@ -267,6 +268,14 @@ def schema(conn):
         count INTEGER NOT NULL, distinct_pieces INTEGER NOT NULL,
         PRIMARY KEY(day, from_node, via_node, to_node, kind)) WITHOUT ROWID""")
     conn.execute("CREATE INDEX IF NOT EXISTS traffic_movements_via ON traffic_movements(via_node)")
+    # Плотность проездов для панели (этап 7.6): сколько кусков прошло через
+    # клетку ~2 м за день. Клетка — целые индексы (density_cell), tile — плитка
+    # z15 клетки (чтобы читать область, а не всю таблицу). Ни куска, ни
+    # времени, ни порядка точек: клетки дня всех кусков свалены вместе.
+    conn.execute("""CREATE TABLE IF NOT EXISTS traffic_density(
+        tile INTEGER NOT NULL, day INTEGER NOT NULL, iy INTEGER NOT NULL, ix INTEGER NOT NULL,
+        count INTEGER NOT NULL, distinct_pieces INTEGER NOT NULL,
+        PRIMARY KEY(tile, day, iy, ix)) WITHOUT ROWID""")
     conn.execute("""CREATE TABLE IF NOT EXISTS traffic_turn_exits(
         u INTEGER NOT NULL, v INTEGER NOT NULL, bearing INTEGER NOT NULL,
         angle INTEGER NOT NULL, entry INTEGER NOT NULL, day INTEGER NOT NULL,
@@ -916,7 +925,7 @@ def decay_scale(epoch, now):
     return 2.0 ** ((now - epoch) / PROFILE_HALF_LIFE)
 
 
-def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, source=("", 0), moves=(), flows=()):
+def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, source=("", 0), moves=(), flows=(), cells=None):
     """`seen` — оценка времени проезда (received куска, не позже `now`): по
     ней стареют образцы окна; `source` — (метка, поколение соли) из api.py;
     `moves` — проезды узлов перекрёстков (turn_moves_from_match); `flows` —
@@ -944,6 +953,7 @@ def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, sour
                             entry = excluded.entry, day = MAX(day, excluded.day)""",
                      [(u, v, b, angle, int(ok), day) for u, v, _w, _b, exits in moves for b, angle, ok in exits])
     count_movements(conn, flows, day)
+    count_density(conn, cells, day)
     conn.executemany("""INSERT INTO traffic_samples(u, v, kmh, weight, ts, piece, passed, secs, src, gen)
                         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                      [(u, v, kmh, w, seen, piece_id, int(passed), sample_seconds(kmh, w, *rest), *source)
@@ -1073,7 +1083,8 @@ def process(conn, now, matcher=osrm_match, budget=RUN_BUDGET, clock=time.monoton
                 samples, nodes, models = edges_from_match(response, points)
                 store(conn, piece_id, samples, nodes, models, now, turns_from_match(response, points),
                       seen=received, source=source, moves=turn_moves_from_match(response, points),
-                      flows=movements_from_match(response, points))
+                      flows=movements_from_match(response, points),
+                      cells=density_from_match(response, points))
                 conn.execute("DELETE FROM traffic_pieces WHERE id = ?", (piece_id,))
                 if saturating:
                     count_cell(conn, key)
@@ -1105,6 +1116,7 @@ def prune(conn, now):
                  (now - SAMPLE_WINDOW,))
     conn.execute("DELETE FROM traffic_cell_load WHERE bucket < ?", (int((now - PIECE_TTL) // CELL_BUCKET),))
     conn.execute("DELETE FROM traffic_movements WHERE day <= ?", (day_number(now) - MOVEMENTS_KEEP_DAYS,))
+    prune_density(conn, now)
     conn.commit()
 
 
@@ -1544,6 +1556,694 @@ def write_gzip_copy(path, body):
 # обязателен, а сверху ограничен DEMO_MAX_SECONDS от записи файла — забытый
 # показ гаснет сам, какой бы срок в нём ни стоял; откат раньше — удалить файл. Файл скоростей
 # маршрутизатора он не трогает: только показ, ETA и «Впереди пробка».
+# --- Плотность проездов и подсказки по оси дороги (этап 7.6 плана панели) ----------
+#
+# В момент, когда кусок сопоставлен и сейчас будет удалён, его точки — и
+# отрезки между ними, растянутые шагом ≤ DENSITY_STEP_M, чтобы редкие точки не
+# давали дыр, — прибавляют счётчик в сетке ~2 м. Хранится суточная корзина:
+# день, клетка, проездов, кусков. Времени куска, порядка точек и источника в
+# таблице нет; клетки куска смешаны с клетками остальных кусков дня.
+#
+# Клетка: iy = floor(lat / DENSITY_DLAT), ix = floor(lon / DENSITY_DLON), где
+# DENSITY_DLAT = 2 м / 111320, DENSITY_DLON = 2 м / (111320 · cos 41.3°).
+# Широта привязки одна на страну: клетка 1,9–2,1 м на 37–45° — ровно и без
+# швов между строками. Центр клетки: ((iy + 0.5)·DLAT, (ix + 0.5)·DLON).
+#
+# Объём. Клетка 2 м даёт ~500 клеток на километр следа × ширину разброса GPS
+# (3–5 клеток), то есть ~2 000 строк на километр в день уникальной дороги, и
+# повтор по тем же клеткам строк не добавляет. Сегодня в день приходит ~100
+# кусков → ~150 тыс. строк в сутки, ~4 млн за 30 дней (~80 МБ) — на VPS с 9 ГБ
+# диска и 80 % inode это терпимо (одна база, не файлы). Потолок —
+# DENSITY_MAX_ROWS: при превышении раз в сутки уходит самый старый день. Клетки
+# не отбрасываются на записи: порог «5 кусков» набирается за 30 дней на
+# малопроезжей дороге по одному куску в день, и отброс одиночек убил бы её.
+
+DENSITY_KEEP_DAYS = 30
+LAT_METERS = 111320.0
+DENSITY_CELL_M = 2.0
+DENSITY_STEP_M = 2.0                 # шаг растеризации отрезка между точками
+DENSITY_MAX_GAP_M = 300.0            # отрезок длиннее — потеря сигнала, не дорога
+DENSITY_COS_REF = math.cos(math.radians(41.3))
+DENSITY_DLAT = DENSITY_CELL_M / LAT_METERS
+DENSITY_DLON = DENSITY_CELL_M / (LAT_METERS * DENSITY_COS_REF)
+DENSITY_TILE_Z = 15
+DENSITY_PUBLISH_MIN = 5              # клетка уходит в плитку при стольких кусках за 30 дней
+DENSITY_TILE_MAX_CELLS = 80000       # потолок клеток плитки (остальное — слабейшие)
+DENSITY_MAX_ROWS = 8_000_000         # потолок таблицы: сверху уходит старейший день
+DENSITY_EVERY = 6 * 3600             # публикация — не чаще
+DENSITY_PRUNE_EVERY = 24 * 3600      # уборка таблицы — раз в сутки (DELETE по дню — полный проход)
+DENSITY_BUDGET = 45.0                # секунд на подсказки за один прогон
+DENSITY_DIR = os.environ.get("RADARMAP_DENSITY_DIR", "/opt/radarmap/api/density/")
+DENSITY_HINTS_PATH = os.environ.get("RADARMAP_DENSITY_HINTS_PATH", "/opt/radarmap/api/density_hints.json")
+ROADS_DIR = os.environ.get("RADARMAP_ROADS_DIR", "/opt/radarmap/www/roads")
+DENSITY_VERSION = 1
+
+HINT_MIN_PIECES = 8                  # «плотный коридор»: клетки от стольких кусков
+HINT_ROAD_NEAR_M = 15.0              # «дорога в 15 м»
+HINT_SHIFT_MIN_M = 4.0               # смещение OSM, с которого говорим
+HINT_SHIFT_RUN_M = 50.0              # …на участке длиннее
+HINT_NO_ROAD_RUN_M = 60.0            # «ездят, а дороги нет»: коридор длиннее
+HINT_CORRIDOR_WIDTH_M = 10.0         # коридор уже: площадка, двор, парковка — не дорога
+HINT_NO_TRAFFIC_MAX_CLASS = 5        # tertiary и крупнее
+HINT_NO_TRAFFIC_RUN_M = 40.0
+HINT_NO_TRAFFIC_NEIGHBOUR_M = 60.0   # поток у соседей — не дальше стольких метров
+HINT_NO_TRAFFIC_RADIUS_M = 8.0       # «ни одного проезда рядом»
+HINT_WINDOW_M = 10.0                 # окно вдоль дороги для поперечного профиля
+HINT_STEP_M = 5.0
+HINT_LINE_POINTS = 40
+HINT_MAX_PER_KIND = 2000
+ROAD_SET_DRIVEN = ("s", "y")         # build_roads: улицы класса ≤ 6 и дворовые проезды
+ROAD_TILE_DEGREES = 0.05             # TILE_DEGREES_V2 в build_roads.py
+ROAD_FLAG_TUNNEL = 4
+
+
+def density_cell(lat, lon):
+    return (int(math.floor(lat / DENSITY_DLAT)), int(math.floor(lon / DENSITY_DLON)))
+
+
+def cell_center(cell):
+    return ((cell[0] + 0.5) * DENSITY_DLAT, (cell[1] + 0.5) * DENSITY_DLON)
+
+
+def slippy_tile(lat, lon, z=DENSITY_TILE_Z):
+    n = 1 << z
+    x = int(math.floor((lon + 180.0) / 360.0 * n))
+    y = int(math.floor((1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n))
+    return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
+
+
+def tile_id(x, y):
+    return y * 65536 + x
+
+
+def cell_tile(cell):
+    return tile_id(*slippy_tile(*cell_center(cell)))
+
+
+def raster_cells(points):
+    """{клетка: заходов} по следу: точки и отрезки между ними с шагом
+    ≤ DENSITY_STEP_M. Отрезок длиннее DENSITY_MAX_GAP_M или со скоростью выше
+    MAX_KMH (прыжок GPS) не растеризуется — точка после него начинает заново.
+    Заход — вход в клетку, отличную от предыдущей: петля через клетку дважды —
+    два захода, стояние на месте — один."""
+    visits = {}
+    last_cell, prev = None, None
+    for lat, lon, t, *_ in points:
+        cell = density_cell(lat, lon)
+        if prev is not None:
+            dist = meters_between(prev[:2], (lat, lon))
+            dt = t - prev[2]
+            jump = dist > DENSITY_MAX_GAP_M or (dt > 0 and dist / dt * 3.6 > MAX_KMH) or (dt <= 0 and dist > 50)
+            if jump:
+                last_cell = None
+            else:
+                n = max(1, int(math.ceil(dist / DENSITY_STEP_M)))
+                for k in range(1, n):
+                    f = k / n
+                    mid = density_cell(prev[0] + (lat - prev[0]) * f, prev[1] + (lon - prev[1]) * f)
+                    if mid != last_cell:
+                        visits[mid] = visits.get(mid, 0) + 1
+                        last_cell = mid
+        if cell != last_cell:
+            visits[cell] = visits.get(cell, 0) + 1
+            last_cell = cell
+        prev = (lat, lon, t)
+    return visits
+
+
+def density_from_match(response, points):
+    """Клетки куска — только если match принял его с нормальной уверенностью
+    (хотя бы одно совпадение ≥ MIN_CONFIDENCE). Все точки куска идут в счёт,
+    даже вне 25 м от дороги: «ездят, а дороги нет» живёт именно в них."""
+    if not isinstance(response, dict) or response.get("code") != "Ok":
+        return {}
+    if not any((m.get("confidence") or 0) >= MIN_CONFIDENCE for m in response.get("matchings") or []):
+        return {}
+    return raster_cells(points)
+
+
+def count_density(conn, cells, day):
+    if not cells:
+        return
+    conn.executemany("""INSERT INTO traffic_density(tile, day, iy, ix, count, distinct_pieces)
+                        VALUES(?, ?, ?, ?, ?, 1)
+                        ON CONFLICT(tile, day, iy, ix) DO UPDATE SET count = count + excluded.count,
+                            distinct_pieces = distinct_pieces + 1""",
+                     [(cell_tile(cell), day, cell[0], cell[1], n) for cell, n in cells.items()])
+
+
+def prune_density(conn, now):
+    """Раз в сутки: дни старше 30 и, если таблица за потолком, старейшие дни."""
+    row = conn.execute("SELECT value FROM traffic_meta WHERE key = 'density_pruned'").fetchone()
+    if row is not None and now - row[0] < DENSITY_PRUNE_EVERY:
+        return
+    conn.execute("DELETE FROM traffic_density WHERE day <= ?", (day_number(now) - DENSITY_KEEP_DAYS,))
+    while conn.execute("SELECT COUNT(*) FROM traffic_density").fetchone()[0] > DENSITY_MAX_ROWS:
+        oldest = conn.execute("SELECT MIN(day) FROM traffic_density").fetchone()[0]
+        if oldest is None:
+            break
+        conn.execute("DELETE FROM traffic_density WHERE day = ?", (oldest,))
+    conn.execute("INSERT OR REPLACE INTO traffic_meta(key, value) VALUES('density_pruned', ?)", (now,))
+
+
+def density_since(now):
+    return day_number(now) - DENSITY_KEEP_DAYS + 1
+
+
+def tile_cells(conn, now, tile):
+    """{клетка: кусков за 30 дней} плитки z15."""
+    rows = conn.execute("""SELECT iy, ix, SUM(distinct_pieces) FROM traffic_density
+                           WHERE tile = ? AND day >= ? GROUP BY iy, ix""", (tile, density_since(now)))
+    return {(iy, ix): pieces for iy, ix, pieces in rows}
+
+
+def density_tile_ids(conn, now):
+    return [row[0] for row in conn.execute("SELECT DISTINCT tile FROM traffic_density WHERE day >= ? ORDER BY tile",
+                                           (density_since(now),))]
+
+
+def density_tile_payload(x, y, cells, now):
+    """JSON плитки для подложки панели: только клетки от DENSITY_PUBLISH_MIN
+    кусков. Клетка — [dy, dx, кусков] от базы base = [iy0, ix0]; широта и
+    долгота центра: ((iy0+dy+0.5)·dlat, (ix0+dx+0.5)·dlon)."""
+    shown = sorted(((w, cell) for cell, w in cells.items() if w >= DENSITY_PUBLISH_MIN), reverse=True)
+    trimmed = max(0, len(shown) - DENSITY_TILE_MAX_CELLS)
+    shown = shown[:DENSITY_TILE_MAX_CELLS]
+    if not shown:
+        return None
+    iy0 = min(c[0] for _, c in shown)
+    ix0 = min(c[1] for _, c in shown)
+    rows = sorted([cell[0] - iy0, cell[1] - ix0, w] for w, cell in shown)
+    return {"v": DENSITY_VERSION, "z": DENSITY_TILE_Z, "x": x, "y": y, "generated": int(now),
+            "days": DENSITY_KEEP_DAYS, "min_pieces": DENSITY_PUBLISH_MIN,
+            "cell": {"m": DENSITY_CELL_M, "dlat": DENSITY_DLAT, "dlon": DENSITY_DLON},
+            "base": [iy0, ix0], "trimmed": trimmed, "cells": rows}
+
+
+def _same_tile(path, payload):
+    """Плитка не переписывается, если изменилось только generated."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        return False
+    old["generated"] = payload["generated"]
+    return old == payload
+
+
+def write_density_tiles(conn, now, directory):
+    """Плитки `{x}_{y}.json` и `index.json` в directory; плитки без клеток от
+    порога и устаревшие файлы удаляются. Возвращает число плиток."""
+    os.makedirs(directory, exist_ok=True)
+    index, keep = [], {"index.json"}
+    for tile in density_tile_ids(conn, now):
+        x, y = tile % 65536, tile // 65536
+        payload = density_tile_payload(x, y, tile_cells(conn, now, tile), now)
+        if payload is None:
+            continue
+        name = f"{x}_{y}.json"
+        keep.add(name)
+        path = os.path.join(directory, name)
+        if not _same_tile(path, payload):
+            write_atomic(path, json.dumps(payload, separators=(",", ":")))
+        index.append([x, y, len(payload["cells"]), max(c[2] for c in payload["cells"])])
+    write_atomic(os.path.join(directory, "index.json"),
+                 json.dumps({"v": DENSITY_VERSION, "z": DENSITY_TILE_Z, "generated": int(now),
+                             "days": DENSITY_KEEP_DAYS, "min_pieces": DENSITY_PUBLISH_MIN, "tiles": index},
+                            separators=(",", ":")))
+    for name in os.listdir(directory):
+        if name not in keep and name.endswith((".json", ".tmp")):
+            os.unlink(os.path.join(directory, name))
+    return len(index)
+
+
+# --- Дороги для сравнения (файлы road2_{ряд}_{колонка}_{набор}.json, build_roads.py) ---
+
+def road_tile_of(lat, lon):
+    return (int(math.floor((lat + 90) / ROAD_TILE_DEGREES)), int(math.floor((lon + 180) / ROAD_TILE_DEGREES)))
+
+
+def read_road_tile(row, col, directory=None):
+    """[(класс, флаги, [(lat, lon)…])] тайла: улицы и дворовые проезды.
+    Формат: [cls, flags, [lat, lon, dlat, dlon, …]] в 1e-5°, первая точка
+    абсолютная, дальше приращения."""
+    directory = directory or ROADS_DIR
+    out = []
+    for name in ROAD_SET_DRIVEN:
+        path = os.path.join(directory, f"road2_{row}_{col}_{name}.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        for cls, flags, numbers in data.get("roads") or []:
+            if len(numbers) < 4:
+                continue
+            la, lo = numbers[0], numbers[1]
+            pts = [(la / 1e5, lo / 1e5)]
+            for i in range(2, len(numbers) - 1, 2):
+                la += numbers[i]
+                lo += numbers[i + 1]
+                pts.append((la / 1e5, lo / 1e5))
+            out.append((cls, flags, pts))
+    return out
+
+
+def _weighted_median(pairs):
+    pairs = sorted(pairs)
+    half = sum(w for _, w in pairs) / 2.0
+    run = 0.0
+    for value, weight in pairs:
+        run += weight
+        if run >= half:
+            return value
+    return pairs[-1][0]
+
+
+def density_hints(cells, roads, known=None, emit=None):
+    """Подсказки по плотности. cells — {клетка: кусков за 30 дней} (любой
+    вес), roads — [(класс, флаги, [(lat, lon)…])], known — (юг, запад, север,
+    восток), где клетки загружены целиком (вне него «нет проездов» не значит
+    ничего), emit — рамка, которой принадлежит `at` подсказки (чтобы тайлы не
+    дублировали друг друга). Виды подсказок:
+
+    shifted     — «дорога OSM смещена»: плотный коридор вдоль линии дороги
+                  держится на |offset_m| ≥ 4 м ≥ 50 м подряд (offset_m > 0 —
+                  слева по ходу линии, < 0 — справа);
+    no_road     — «здесь ездят, а дороги нет»: вытянутый коридор > 60 м, в 15 м
+                  от которого нет дороги;
+    no_traffic  — «здесь не ездят»: дорога класса ≤ 5, ≥ 40 м без единого
+                  проезда в 8 м, а по обе стороны в 60 м поток.
+    """
+    hot = {c: w for c, w in cells.items() if w >= HINT_MIN_PIECES}
+    if not hot:
+        return []
+    centers = [cell_center(c) for c in hot]
+    lat0 = sum(c[0] for c in centers) / len(centers)
+    lon0 = sum(c[1] for c in centers) / len(centers)
+    kx = math.cos(math.radians(lat0)) * LAT_METERS
+
+    def to_xy(lat, lon):
+        return ((lon - lon0) * kx, (lat - lat0) * LAT_METERS)
+
+    def to_ll(x, y):
+        return (lat0 + y / LAT_METERS, lon0 + x / kx)
+
+    # Дороги, у которых есть что сравнивать: ломаная заходит в окрестность
+    # плотной клетки. Остальные тысячи улиц не нужны ни в индексе, ни в памяти.
+    area = 60.0
+    interest = set()
+    for lat, lon in centers:
+        x, y = to_xy(lat, lon)
+        bx, by = int(math.floor(x / area)), int(math.floor(y / area))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                interest.add((bx + dx, by + dy))
+
+    def touches_interest(xy):
+        for i, (x, y) in enumerate(xy):
+            if (int(math.floor(x / area)), int(math.floor(y / area))) in interest:
+                return True
+            if i + 1 < len(xy):
+                length = math.hypot(xy[i + 1][0] - x, xy[i + 1][1] - y)
+                for k in range(1, int(length // 30) + 1):
+                    f = k * 30 / length
+                    sx, sy = x + (xy[i + 1][0] - x) * f, y + (xy[i + 1][1] - y) * f
+                    if (int(math.floor(sx / area)), int(math.floor(sy / area))) in interest:
+                        return True
+        return False
+
+    kept = []
+    for cls, flags, pts in roads:
+        xy = [to_xy(*p) for p in pts]
+        if len(xy) >= 2 and touches_interest(xy):
+            cum = [0.0]
+            for i in range(1, len(xy)):
+                cum.append(cum[-1] + math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]))
+            kept.append((cls, flags, xy, cum))
+
+    cell_size = 30.0
+    grid = {}
+    for ri, (_cls, _flags, xy, _cum) in enumerate(kept):
+        for i in range(len(xy) - 1):
+            (ax, ay), (bx, by) = xy[i], xy[i + 1]
+            for gx in range(int(math.floor(min(ax, bx) / cell_size)), int(math.floor(max(ax, bx) / cell_size)) + 1):
+                for gy in range(int(math.floor(min(ay, by) / cell_size)),
+                                int(math.floor(max(ay, by) / cell_size)) + 1):
+                    grid.setdefault((gx, gy), []).append((ri, i))
+
+    def nearest(x, y, limit):
+        """(дорога, вдоль, поперёк со знаком: + слева по ходу, расстояние)."""
+        best = None
+        seen = set()
+        gx, gy = int(math.floor(x / cell_size)), int(math.floor(y / cell_size))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for ri, i in grid.get((gx + dx, gy + dy), ()):
+                    if (ri, i) in seen:
+                        continue
+                    seen.add((ri, i))
+                    xy, cum = kept[ri][2], kept[ri][3]
+                    (ax, ay), (bx, by) = xy[i], xy[i + 1]
+                    sx, sy = bx - ax, by - ay
+                    seg = math.hypot(sx, sy)
+                    if seg <= 0:
+                        continue
+                    t = max(0.0, min(1.0, ((x - ax) * sx + (y - ay) * sy) / (seg * seg)))
+                    px, py = ax + sx * t, ay + sy * t
+                    dist = math.hypot(x - px, y - py)
+                    if dist > limit or (best is not None and dist >= best[3]):
+                        continue
+                    side = (sx * (y - ay) - sy * (x - ax)) / seg
+                    best = (ri, cum[i] + seg * t, math.copysign(dist, side), dist)
+        return best
+
+    def point_on(ri, along):
+        """(x, y, единичное направление) на дороге ri в along метрах от начала."""
+        xy, cum = kept[ri][2], kept[ri][3]
+        along = max(0.0, min(cum[-1], along))
+        lo, hi = 0, len(cum) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if cum[mid] <= along:
+                lo = mid
+            else:
+                hi = mid
+        seg = (cum[hi] - cum[lo]) or 1.0
+        f = (along - cum[lo]) / seg
+        (ax, ay), (bx, by) = xy[lo], xy[hi]
+        return (ax + (bx - ax) * f, ay + (by - ay) * f, (bx - ax) / seg, (by - ay) / seg)
+
+    def inside(lat, lon, box):
+        return box is None or (box[0] <= lat <= box[2] and box[1] <= lon <= box[3])
+
+    hints = []
+    per_road, orphans = {}, {}
+    for cell, w in hot.items():
+        x, y = to_xy(*cell_center(cell))
+        found = nearest(x, y, HINT_ROAD_NEAR_M)
+        if found is None:
+            orphans[cell] = (x, y, w)
+        else:
+            per_road.setdefault(found[0], []).append((found[1], found[2], w))
+    per_cell = HINT_WINDOW_M / DENSITY_CELL_M
+    for ri, entries in per_road.items():
+        hints += _shifted_runs(ri, sorted(entries), per_cell, kept, point_on, to_ll, emit, inside)
+    hints += _corridors_without_road(orphans, to_ll, emit, inside)
+    hints += _quiet_roads(cells, kept, to_ll, to_xy, known, emit, inside, point_on)
+    seen, out = set(), []
+    for hint in hints:
+        key = (hint["kind"], round(hint["at"][0], 5), round(hint["at"][1], 5))
+        if key not in seen:
+            seen.add(key)
+            out.append(hint)
+    out.sort(key=lambda h: (h["kind"], -h["pieces"], h["at"]))
+    counts, final = {}, []
+    for hint in out:
+        counts[hint["kind"]] = counts.get(hint["kind"], 0) + 1
+        if counts[hint["kind"]] <= HINT_MAX_PER_KIND:
+            final.append(hint)
+    return final
+
+
+def _shifted_runs(ri, entries, per_cell, kept, point_on, to_ll, emit, inside):
+    """Поперечный профиль вдоль дороги окнами по 10 м шагом 5 м; смещение окна
+    — среднее положение клеток профиля не слабее 0,3 от пика (на широкой
+    дороге с потоками обеих сторон оно около нуля, на коридоре со сдвигом —
+    сам сдвиг). Серия окон со сдвигом ≥ 4 м одного знака длиннее 50 м — подсказка."""
+    alongs = [e[0] for e in entries]
+    windows = []
+    a = alongs[0]
+    while a <= alongs[-1] + 1e-9:
+        lo = bisect.bisect_left(alongs, a - HINT_WINDOW_M / 2)
+        hi = bisect.bisect_right(alongs, a + HINT_WINDOW_M / 2)
+        profile = {}
+        for _along, lateral, w in entries[lo:hi]:
+            profile.setdefault(int(round(lateral / DENSITY_CELL_M)), []).append((lateral, w))
+        crossing = {b: sum(w for _l, w in v) / per_cell for b, v in profile.items()}
+        if crossing:
+            peak = max(crossing.values())
+            if peak >= HINT_MIN_PIECES:
+                core = [(l_, w) for b, v in profile.items() if crossing[b] >= 0.3 * peak for l_, w in v]
+                total = sum(w for _l, w in core)
+                mean = sum(l_ * w for l_, w in core) / total
+                spread = math.sqrt(sum(w * (l_ - mean) ** 2 for l_, w in core) / total)
+                if spread <= HINT_CORRIDOR_WIDTH_M / 2:
+                    windows.append((a, mean, peak))
+        a += HINT_STEP_M
+    out = []
+
+    def close(run):
+        if len(run) < 2:
+            return
+        length = run[-1][0] - run[0][0] + HINT_WINDOW_M
+        if length < HINT_SHIFT_RUN_M:
+            return
+        offset = _weighted_median([(o, 1.0) for _a, o, _p in run])
+        pieces = int(_weighted_median([(p, 1.0) for _a, _o, p in run]))
+        step = max(1, int(math.ceil(len(run) / HINT_LINE_POINTS)))
+        line, road_line = [], []
+        for a_, o_, _p in run[::step]:
+            px, py, dx_, dy_ = point_on(ri, a_)
+            road_line.append([round(c, 6) for c in to_ll(px, py)])
+            line.append([round(c, 6) for c in to_ll(px - dy_ * o_, py + dx_ * o_)])
+        mid = line[len(line) // 2]
+        if inside(mid[0], mid[1], emit):
+            out.append({"kind": "shifted", "at": mid, "line": line, "road_line": road_line,
+                        "offset_m": round(offset * 2) / 2, "length_m": int(round(length)),
+                        "pieces": pieces, "road_class": kept[ri][0]})
+
+    run = []
+    for window in windows:
+        if abs(window[1]) < HINT_SHIFT_MIN_M:
+            close(run)
+            run = []
+            continue
+        if run and (window[0] - run[-1][0] > 2 * HINT_STEP_M + 1e-9 or window[1] * run[-1][1] < 0
+                    or abs(window[1] - run[-1][1]) > 2.5):
+            close(run)
+            run = []
+        run.append(window)
+    close(run)
+    return out
+
+
+def _corridors_without_road(orphans, to_ll, emit, inside):
+    """Плотные клетки без дороги в 15 м → вытянутые коридоры длиннее 60 м."""
+    if not orphans:
+        return []
+    reach = 3
+    parent = {c: c for c in orphans}
+
+    def find(c):
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+
+    for (iy, ix) in orphans:
+        for dy in range(-reach, reach + 1):
+            for dx in range(-reach, reach + 1):
+                other = (iy + dy, ix + dx)
+                if other in orphans:
+                    parent[find(other)] = find((iy, ix))
+    groups = {}
+    for c in orphans:
+        groups.setdefault(find(c), []).append(c)
+    out = []
+    for members in groups.values():
+        if len(members) < HINT_NO_ROAD_RUN_M / DENSITY_CELL_M:
+            continue
+        pts = [orphans[c] for c in members]
+        total = sum(p[2] for p in pts)
+        mx = sum(p[0] * p[2] for p in pts) / total
+        my = sum(p[1] * p[2] for p in pts) / total
+        cxx = sum(p[2] * (p[0] - mx) ** 2 for p in pts) / total
+        cyy = sum(p[2] * (p[1] - my) ** 2 for p in pts) / total
+        cxy = sum(p[2] * (p[0] - mx) * (p[1] - my) for p in pts) / total
+        theta = 0.5 * math.atan2(2 * cxy, cxx - cyy)
+        ux, uy = math.cos(theta), math.sin(theta)
+        bins = {}
+        for x, y, w in pts:
+            t = (x - mx) * ux + (y - my) * uy
+            s = -(x - mx) * uy + (y - my) * ux
+            bins.setdefault(int(math.floor(t / 10.0)), []).append((t, s, w))
+        best, run = [], []
+        for b in sorted(bins):
+            if run and b != run[-1] + 1:
+                run = []
+            run.append(b)
+            if len(run) > len(best):
+                best = list(run)
+        if len(best) * 10.0 < HINT_NO_ROAD_RUN_M:
+            continue
+        centroids, crossings, off_axis = [], [], []
+        for b in best:
+            items = bins[b]
+            sw = sum(w for _t, _s, w in items)
+            t_ = sum(t * w for t, _s, w in items) / sw
+            s_ = sum(s * w for _t, s, w in items) / sw
+            centroids.append((t_, s_))
+            crossings.append(sw / (10.0 / DENSITY_CELL_M))
+            off_axis += [(abs(s - s_), w) for _t, s, w in items]
+        if sum(w for d, w in off_axis if d <= HINT_CORRIDOR_WIDTH_M) < 0.9 * sum(w for _d, w in off_axis):
+            continue
+        step = max(1, int(math.ceil(len(centroids) / HINT_LINE_POINTS)))
+        line = [[round(c, 6) for c in to_ll(mx + t * ux - s * uy, my + t * uy + s * ux)]
+                for t, s in centroids[::step]]
+        length = centroids[-1][0] - centroids[0][0] + 10.0
+        mid = line[len(line) // 2]
+        if inside(mid[0], mid[1], emit):
+            out.append({"kind": "no_road", "at": mid, "line": line, "length_m": int(round(length)),
+                        "pieces": int(_weighted_median([(c, 1.0) for c in crossings]))})
+    return out
+
+
+def _quiet_roads(cells, kept, to_ll, to_xy, known, emit, inside, point_on):
+    """Дороги класса ≤ 5 без единого проезда на участке ≥ 40 м при потоке по
+    обе стороны. Участок вне known — «неизвестно», а не «пусто»."""
+    out = []
+    step = 10.0
+    reach = int(math.ceil(HINT_NO_TRAFFIC_RADIUS_M / DENSITY_CELL_M)) + 1
+    for ri, (cls, flags, _xy, cum) in enumerate(kept):
+        if cls > HINT_NO_TRAFFIC_MAX_CLASS or flags & ROAD_FLAG_TUNNEL:
+            continue
+        flows = []
+        a = 0.0
+        while a <= cum[-1]:
+            px, py = point_on(ri, a)[:2]
+            lat, lon = to_ll(px, py)
+            if not inside(lat, lon, known):
+                flows.append(None)
+            else:
+                iy, ix = density_cell(lat, lon)
+                best = 0
+                for dy in range(-reach, reach + 1):
+                    for dx in range(-reach, reach + 1):
+                        w = cells.get((iy + dy, ix + dx))
+                        if w:
+                            cx, cy = to_xy(*cell_center((iy + dy, ix + dx)))
+                            if math.hypot(cx - px, cy - py) <= HINT_NO_TRAFFIC_RADIUS_M + 1.0:
+                                best = max(best, w)
+                flows.append(best)
+            a += step
+        near = int(HINT_NO_TRAFFIC_NEIGHBOUR_M / step)
+        i = 0
+        while i < len(flows):
+            if flows[i] != 0:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(flows) and flows[j + 1] == 0:
+                j += 1
+            length = (j - i + 1) * step
+            before = [f for f in flows[max(0, i - near):i] if f is not None]
+            after = [f for f in flows[j + 1:j + 1 + near] if f is not None]
+            if (length >= HINT_NO_TRAFFIC_RUN_M and before and after
+                    and max(before) >= HINT_MIN_PIECES and max(after) >= HINT_MIN_PIECES):
+                idx = list(range(i, j + 1))
+                pick = idx[::max(1, int(math.ceil(len(idx) / HINT_LINE_POINTS)))]
+                line = [[round(c, 6) for c in to_ll(*point_on(ri, k * step)[:2])] for k in pick]
+                mid = line[len(line) // 2]
+                if inside(mid[0], mid[1], emit):
+                    out.append({"kind": "no_traffic", "at": mid, "line": line, "length_m": int(round(length)),
+                                "pieces": min(max(before), max(after)), "road_class": cls})
+            i = j + 1
+    return out
+
+
+def road_boxes(row, col, margin_m=120.0):
+    """(known, own): рамка тайла дорог с запасом margin_m и сама рамка,
+    (юг, запад, север, восток)."""
+    south, west = row * ROAD_TILE_DEGREES - 90, col * ROAD_TILE_DEGREES - 180
+    dlat = margin_m / LAT_METERS
+    dlon = margin_m / (LAT_METERS * math.cos(math.radians(south + ROAD_TILE_DEGREES / 2)))
+    own = (south, west, south + ROAD_TILE_DEGREES, west + ROAD_TILE_DEGREES)
+    return (own[0] - dlat, own[1] - dlon, own[2] + dlat, own[3] + dlon), own
+
+
+def build_density_hints(conn, now, read_roads=None, budget=DENSITY_BUDGET, clock=time.monotonic):
+    """Подсказки по всей плотности: по тайлам дорог, где есть плотные клетки.
+    Возвращает (подсказки, полно ли): при исчерпанном budget — то, что успели,
+    с complete=False (панель покажет «неполный пересчёт»)."""
+    read_roads = read_roads or read_road_tile
+    deadline = clock() + budget
+    heavy = {}
+    for tile in density_tile_ids(conn, now):
+        for cell, w in tile_cells(conn, now, tile).items():
+            if w >= HINT_MIN_PIECES:
+                key = road_tile_of(*cell_center(cell))
+                heavy[key] = heavy.get(key, 0) + w
+    cache, road_cache = {}, {}
+
+    def cells_in(box):
+        south, west, north, east = box
+        x0, y1 = slippy_tile(south, west)
+        x1, y0 = slippy_tile(north, east)
+        merged = {}
+        for ty in range(y0, y1 + 1):
+            for tx in range(x0, x1 + 1):
+                tid = tile_id(tx, ty)
+                if tid not in cache:
+                    if len(cache) > 80:
+                        cache.clear()
+                    cache[tid] = tile_cells(conn, now, tid)
+                for cell, w in cache[tid].items():
+                    lat, lon = cell_center(cell)
+                    if south <= lat <= north and west <= lon <= east:
+                        merged[cell] = w
+        return merged
+
+    def roads_around(row, col):
+        out = []
+        for r in range(row - 1, row + 2):
+            for c in range(col - 1, col + 2):
+                if (r, c) not in road_cache:
+                    if len(road_cache) > 30:
+                        road_cache.clear()
+                    road_cache[(r, c)] = read_roads(r, c)
+                out += road_cache[(r, c)]
+        seen, unique = set(), []
+        for road in out:
+            key = (road[0], road[2][0], len(road[2]))
+            if key not in seen:
+                seen.add(key)
+                unique.append(road)
+        return unique
+
+    hints, complete = [], True
+    for (row, col), _weight in sorted(heavy.items(), key=lambda kv: (-kv[1], kv[0])):
+        if clock() >= deadline:
+            complete = False
+            break
+        known, own = road_boxes(row, col)
+        hints += density_hints(cells_in(known), roads_around(row, col), known=known, emit=own)
+    return hints, complete
+
+
+def density_due(conn, now):
+    row = conn.execute("SELECT value FROM traffic_meta WHERE key = 'density_built'").fetchone()
+    return row is None or now - row[0] >= DENSITY_EVERY
+
+
+def write_density(conn, now, directory, hints_path=None, roads_dir=None):
+    """Плитки плотности и density_hints.json (если задан путь). Возвращает
+    (плиток, подсказок или None)."""
+    tiles = write_density_tiles(conn, now, directory)
+    count = None
+    if hints_path:
+        reader = (lambda r, c: read_road_tile(r, c, roads_dir)) if roads_dir else None
+        hints, complete = build_density_hints(conn, now, read_roads=reader)
+        body = json.dumps({"v": DENSITY_VERSION, "generated": int(now), "days": DENSITY_KEEP_DAYS,
+                           "complete": complete, "min_pieces": HINT_MIN_PIECES, "hints": hints},
+                          separators=(",", ":"), ensure_ascii=False)
+        write_atomic(hints_path, body)
+        count = len(hints)
+    conn.execute("INSERT OR REPLACE INTO traffic_meta(key, value) VALUES('density_built', ?)", (now,))
+    conn.commit()
+    return tiles, count
+
+
 DEMO_PATH = "/opt/radarmap/api/traffic_demo.json"
 
 
@@ -1582,7 +2282,7 @@ def merge_demo(edges, demo):
 
 
 def run(conn, now, matcher=osrm_match, out_path=OUT_PATH, typical_dir=TYPICAL_DIR, profile_path=PROFILE_PATH,
-        demo_path=DEMO_PATH, movements_path=None):
+        demo_path=DEMO_PATH, movements_path=None, density_dir=None, density_hints_path=None, roads_dir=None):
     """Один прогон без замка и печати (main и тесты). Возвращает (кусков,
     отрезков, рёбер в now.json, переписано файлов «обычно» или None)."""
     schema(conn)
@@ -1608,10 +2308,13 @@ def run(conn, now, matcher=osrm_match, out_path=OUT_PATH, typical_dir=TYPICAL_DI
                   file=sys.stderr)
     if movements_path and movements_due(conn, now):
         write_movements(conn, now, movements_path)
+    if density_dir and density_due(conn, now):
+        write_density(conn, now, density_dir, density_hints_path, roads_dir)
     return pieces, segments, len(edges), typical
 
 
 def main():
+    only_density = "--density" in sys.argv[1:]
     # Прогон, затянувшийся дольше 2 минут (OSRM тормозит), не должен
     # встретиться со следующим: второй взял бы те же ждущие куски до их
     # удаления первым и сложил бы их в профиль дважды — порог «пяти кусков»
@@ -1627,7 +2330,14 @@ def main():
         conn.execute("PRAGMA busy_timeout = 5000")
         conn.execute("PRAGMA synchronous = NORMAL")
         try:
-            pieces, segments, edges, typical = run(conn, now, movements_path=MOVEMENTS_PATH)
+            if only_density:
+                schema(conn)
+                write_density(conn, now, DENSITY_DIR, DENSITY_HINTS_PATH, ROADS_DIR)
+                print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} плотность опубликована")
+                return
+            pieces, segments, edges, typical = run(conn, now, movements_path=MOVEMENTS_PATH,
+                                                   density_dir=DENSITY_DIR,
+                                                   density_hints_path=DENSITY_HINTS_PATH, roads_dir=ROADS_DIR)
         finally:
             conn.close()
     note = "" if typical is None else f", «обычно» файлов переписано {typical}"

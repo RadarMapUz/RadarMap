@@ -15,6 +15,7 @@
 
 import Foundation
 import CoreLocation
+import MapKit
 
 nonisolated enum CurbZones {
 
@@ -100,5 +101,25 @@ nonisolated enum CurbZones {
                   let d = distance(from: destination, to: zone.points) else { return false }
             return d <= AppConfig.curbRouteEndMeters
         }?.cameraID
+    }
+}
+
+/// Зоны вокруг машины для карты CarPlay: пересчёт при смене клетки 0,02° или
+/// набора камер, а не на каждом кадре. Тот же построитель, что у телефона.
+@MainActor
+final class CurbZoneCache {
+    private var key = ""
+    private var zones: [CurbZones.Zone] = []
+
+    func zones(near coordinate: CLLocationCoordinate2D, store: CameraStore) -> [CurbZones.Zone] {
+        let cell = String(format: "%d_%d_%d", Int((coordinate.latitude * 50).rounded(.down)),
+                          Int((coordinate.longitude * 50).rounded(.down)), store.revision)
+        if cell == key { return zones }
+        key = cell
+        let span = 0.1
+        let region = MKCoordinateRegion(center: coordinate,
+                                        span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))
+        zones = CurbZones.zones(store.cameras(in: region, limit: 1500).filter(\.hasCurbZone))
+        return zones
     }
 }

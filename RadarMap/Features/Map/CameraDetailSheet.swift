@@ -251,7 +251,9 @@ struct CameraDetailSheet: View {
                         Text(violation.capitalizedFirst)
                             .foregroundStyle(Theme.textPrimary)
                     }
-                    Text("Список по каждой камере МВД не публикует — показываем возможности типа")
+                    if camera.checks == nil {
+                        Text("Список по каждой камере МВД не публикует — показываем возможности типа")
+                    }
                 }
             }
         }

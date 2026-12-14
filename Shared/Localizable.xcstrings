@@ -56485,6 +56485,22 @@
           }
         }
       }
+    },
+    "Движение по автобусной полосе": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движение по автобусной полосе"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avtobus yoʻlagidan yurish"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

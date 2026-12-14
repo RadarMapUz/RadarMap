@@ -234,6 +234,13 @@ final class CameraKindsTests: XCTestCase {
         XCTAssertTrue(VoiceEvent.Phrase.thanks.isRecorded)
     }
 
+    func testCardViolationsFollowChecksWhenPresent() {
+        XCTAssertEqual(camera(checks: [.speed, .red]).localizedViolations,
+                       [String(localized: "Превышение скорости"), String(localized: "Проезд на красный")])
+        XCTAssertEqual(camera().localizedViolations, camera().violations.map(Camera.localizedViolation),
+                       "без checks — по типу, как раньше")
+    }
+
     // MARK: - Часы
 
     private func date(_ iso: String) -> Date {

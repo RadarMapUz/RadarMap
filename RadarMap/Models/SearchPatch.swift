@@ -91,12 +91,23 @@ nonisolated struct SearchPatch: Decodable, Sendable, Equatable {
 
     // MARK: - Отпечаток места
 
-    /// Отпечаток места файла поиска — то, с чем сверяется `ref` правки.
-    /// ЕДИНСТВЕННОЕ место, где он вычисляется: правило собирает сервер
-    /// (сборка карты), и здесь оно должно совпасть с ним буква в букву.
-    /// Пока правило не согласовано, берём `Venue.id` — «вид|имя|lat|lon» с
-    /// пятью знаками, то, чем место и так однозначно называется в приложении.
-    static func ref(of venue: Venue) -> String { venue.id }
+    /// Отпечаток места файла поиска — то, с чем сверяется `ref` правки:
+    /// «вид:lat:lon» целыми 1e-5°, ровно числа строки файла `v`
+    /// (build_roads.venue_ref).
+    static func ref(of venue: Venue) -> String {
+        "\(venue.kind.rawValue):\(Int((venue.point.latitude * 1e5).rounded())):\(Int((venue.point.longitude * 1e5).rounded()))"
+    }
+
+    /// «вид:lat:lon» → вид и точка; nil — не наш формат.
+    static func parseRef(_ ref: String) -> (kind: Int, lat: Double, lon: Double)? {
+        let parts = ref.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, let kind = Int(parts[0]), let lat = Int(parts[1]), let lon = Int(parts[2])
+        else { return nil }
+        return (kind, Double(lat) / 1e5, Double(lon) / 1e5)
+    }
+
+    /// Радиус совпадения места с отпечатком: так ищет сборка.
+    static let refRadiusMeters = 40.0
 
     // MARK: - Разбор
 

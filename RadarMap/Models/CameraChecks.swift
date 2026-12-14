@@ -18,6 +18,18 @@ import CoreLocation
 nonisolated enum CameraCheck: String, Codable, CaseIterable, Hashable, Sendable {
     case speed, red, bus, stop, oncoming, belt
 
+    /// Нарушение словами для карточки камеры.
+    var violationTitle: String {
+        switch self {
+        case .speed:    return String(localized: "Превышение скорости")
+        case .red:      return String(localized: "Проезд на красный")
+        case .bus:      return String(localized: "Движение по автобусной полосе")
+        case .stop:     return String(localized: "Нарушение правил остановки")
+        case .oncoming: return String(localized: "Выезд на встречную полосу")
+        case .belt:     return String(localized: "Ремень безопасности")
+        }
+    }
+
     /// Фраза голоса про камеру, которая скорость не меряет; у `speed` — nil:
     /// там обычная фраза с расстоянием и лимитом.
     var phrase: VoiceEvent.Phrase? {

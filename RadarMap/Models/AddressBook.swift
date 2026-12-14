@@ -265,6 +265,16 @@ nonisolated struct AddressBook: Sendable {
             // означает, что адреса разъедутся по чужим домам, — молча брать
             // сколько влезет здесь нельзя.
             guard flat.count == houses.count * 2 else { continue }
+            // Входы домов (необязательный `e`): разреженный список
+            // [[индекс в h, lat, lon], …], координаты абсолютные, 1e-5°. Дом со
+            // входом ведёт маршрут ко входу; битая запись — как будто входа нет.
+            var entrances: [Int: CLLocationCoordinate2D] = [:]
+            for row in street["e"] as? [[NSNumber]] ?? [] where row.count == 3 {
+                let at = row[0].intValue
+                guard houses.indices.contains(at),
+                      let entrance = decodePoint([row[1], row[2]]) else { continue }
+                entrances[at] = entrance
+            }
             var lat = 0, lon = 0
             for (index, house) in houses.enumerated() {
                 let i = index * 2
@@ -277,7 +287,7 @@ nonisolated struct AddressBook: Sendable {
                 }
                 out.append(Address(
                     street: name, house: house,
-                    point: CLLocationCoordinate2D(
+                    point: entrances[index] ?? CLLocationCoordinate2D(
                         latitude: Double(lat) / RoadTiles.scale,
                         longitude: Double(lon) / RoadTiles.scale)))
             }

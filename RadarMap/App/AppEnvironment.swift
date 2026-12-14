@@ -102,6 +102,7 @@ final class AppEnvironment {
     /// отдельным сервисом с недельным обновлением и своим тихим тоном.
     let hotspots = HotspotService()
     let searchPatch = SearchPatchService()
+    let curbZones = CurbZoneCache()
     /// Своя память мест треног: где водитель сам дважды в разные дни видел треногу.
     let tripodMemory = TripodMemoryStore()
     /// Обезличенная статистика использования: без неё неизвестно даже, сколько

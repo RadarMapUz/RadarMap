@@ -433,10 +433,19 @@ nonisolated extension VenueBook {
     func patched(_ edits: [SearchPatch.VenueEdit]) -> VenueBook {
         guard !edits.isEmpty else { return self }
         var venues = self.venues, tokens = self.tokens, importance = self.importance
-        var refs = venues.map(SearchPatch.ref(of:))
-        var index: [String: Int] = [:]
-        for (i, ref) in refs.enumerated() where index[ref] == nil { index[ref] = i }
+        // Отпечатки исходных мест: правка находит ближайшее место того же вида
+        // в 40 м от точки отпечатка, а не строгое равенство.
+        var anchors = venues.map { (kind: $0.kind.rawValue, lat: $0.point.latitude, lon: $0.point.longitude) }
         var removed = Set<Int>()
+        func find(_ ref: String) -> Int? {
+            guard let target = SearchPatch.parseRef(ref) else { return nil }
+            var best: (index: Int, meters: Double)?
+            for (i, a) in anchors.enumerated() where a.kind == target.kind && !removed.contains(i) {
+                let d = GeoMath.fastDistance(target.lat, target.lon, a.lat, a.lon)
+                if d <= SearchPatch.refRadiusMeters, d < (best?.meters ?? .infinity) { best = (i, d) }
+            }
+            return best?.index
+        }
         for edit in edits {
             switch edit.op {
             case .add:
@@ -445,16 +454,15 @@ nonisolated extension VenueBook {
                 let venue = Venue(kind: kind, name: name, point: CLLocationCoordinate2D(latitude: lat, longitude: lon),
                                   aliases: edit.alts ?? [], oldNames: edit.olds ?? [])
                 let ref = edit.ref ?? SearchPatch.ref(of: venue)
-                guard index[ref] == nil else { continue }
-                index[ref] = venues.count
-                refs.append(ref)
+                guard find(ref) == nil else { continue }
+                anchors.append((code, lat, lon))
                 venues.append(venue)
                 tokens.append(AddressBook.streetTokens(name))
                 importance.append(0)
             case .remove:
-                if let ref = edit.ref, let i = index[ref] { removed.insert(i) }
+                if let ref = edit.ref, let i = find(ref) { removed.insert(i) }
             case .move, .rename, .kind:
-                guard let ref = edit.ref, let i = index[ref], !removed.contains(i) else { continue }
+                guard let ref = edit.ref, let i = find(ref), !removed.contains(i) else { continue }
                 let old = venues[i]
                 let name = edit.op == .rename ? (edit.name.flatMap { $0.isEmpty ? nil : $0 } ?? old.name) : old.name
                 var kind = old.kind

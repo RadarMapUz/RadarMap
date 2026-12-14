@@ -425,7 +425,11 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
     }
 
     /// Нарушения на языке интерфейса — для карточки камеры и уведомлений.
-    var localizedViolations: [String] { violations.map(Self.localizedViolation) }
+    /// Если панель задала `checks` — нарушения по ним, иначе по типу.
+    var localizedViolations: [String] {
+        if let checks { return checks.map(\.violationTitle) }
+        return violations.map(Self.localizedViolation)
+    }
 
     static func defaultViolations(forType type: String) -> [String] {
         switch CameraType(raw: type) {

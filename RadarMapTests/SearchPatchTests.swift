@@ -154,6 +154,37 @@ final class SearchPatchTests: XCTestCase {
         SearchPatch.ref(of: venues().venues.first { $0.name == name }!)
     }
 
+    func testRefIsKindAndIntegersOfTheFileRow() {
+        // Строка файла v: [1, "Lukoil", 4130000, 6925000] → «1:4130000:6925000».
+        XCTAssertEqual(ref("Lukoil"), "1:4130000:6925000")
+        XCTAssertEqual(SearchPatch.parseRef("2:4132000:6923000")?.kind, 2)
+        XCTAssertNil(SearchPatch.parseRef("мусор"))
+    }
+
+    func testRefMatchesWithin40MetersOfTheSameKindOnly() throws {
+        // ~22 м севернее (0,0002°) — тот же вид, находится; другой вид — нет.
+        let near = try patch(#"{"venues":[{"op":"remove","ref":"1:4130020:6925000"}]}"#)
+        XCTAssertEqual(venues().patched(near.venues).venues.map(\.name), ["Парковка Чорсу"])
+        let far = try patch(#"{"venues":[{"op":"remove","ref":"1:4130060:6925000"}]}"#)   // ~67 м
+        XCTAssertEqual(venues().patched(far.venues).venues.count, 2)
+        let otherKind = try patch(#"{"venues":[{"op":"remove","ref":"2:4130000:6925000"}]}"#)
+        XCTAssertEqual(venues().patched(otherKind.venues).venues.count, 2)
+    }
+
+    func testAddressFileEntranceLeadsTheRoute() throws {
+        let file = #"""
+        {"version":1,"streets":[{"n":"Навои","h":["1","2"],"p":[4130000,6920000,10,10],"e":[[1,4130050,6920060],[9,1,1],[0]]},
+                                {"n":"Беруни","h":["5"],"p":[4131000,6921000]}]}
+        """#
+        let book = try XCTUnwrap(AddressBook.decode(Data(file.utf8)))
+        let two = try XCTUnwrap(book.addresses.first { $0.street == "Навои" && $0.house == "2" })
+        XCTAssertEqual(two.point.latitude, 41.30050, accuracy: 1e-9, "вход, а не точка дома")
+        XCTAssertEqual(two.point.longitude, 69.20060, accuracy: 1e-9)
+        let one = try XCTUnwrap(book.addresses.first { $0.house == "1" })
+        XCTAssertEqual(one.point.latitude, 41.30000, accuracy: 1e-9)
+        XCTAssertEqual(book.addresses.count, 3, "битые записи входов пропущены")
+    }
+
     func testVenueOpsByRef() throws {
         let p = try patch("""
         {"venues":[
@@ -202,10 +233,10 @@ final class SearchPatchTests: XCTestCase {
 
     func testAddIsIdempotentByRef() throws {
         let p = try patch("""
-        {"venues":[{"op":"add","ref":"r1","kind":1,"name":"А","lat":41.3,"lon":69.2},
-                   {"op":"add","ref":"r1","kind":1,"name":"А","lat":41.3,"lon":69.2}]}
+        {"venues":[{"op":"add","ref":"1:4000000:6000000","kind":1,"name":"А","lat":41.3,"lon":69.2},
+                   {"op":"add","ref":"1:4000000:6000000","kind":1,"name":"А","lat":41.3,"lon":69.2}]}
         """)
-        XCTAssertEqual(venues().patched(p.venues).venues.count, 3)
+        XCTAssertEqual(venues().patched(p.venues).venues.count, 3, "второй add с тем же отпечатком не дублирует")
     }
 
     func testEmptyPatchChangesNothing() {

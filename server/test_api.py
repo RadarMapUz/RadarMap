@@ -3608,6 +3608,17 @@ class SearchMissTest(ServerTestBase):
         status, _ = _call(self.port, "POST", "/api/search_miss", ["q"])
         self.assertEqual(status, 400)
 
+    def test_phone_card_and_mail_like_queries_are_refused(self):
+        for q in ("+998 90 123 45 67", "тел 998901234567", "тел 998-90-123-45-67", "карта 8600 1234 5678 9012",
+                  "паспорт AA1234567", "а1234 56", "тел (90) 123-45-67", "иван@mail.ru", "+ улица", "ab 12345 6",
+                  "дом 1 2 3 4 5 6"):
+            self.assertEqual(self.miss(q)[0], 400, q)
+        self.assertEqual(self.rows(), [])
+
+    def test_ordinary_addresses_with_numbers_still_pass(self):
+        for q in ("Навои 12А", "Чиланзар 7 квартал 12", "Амир Темур 108", "9-квартал 14 дом", "ул Бунёдкор 4/2"):
+            self.assertEqual(self.miss(q)[0], 200, q)
+
     def test_digits_only_is_not_accepted_but_boundary_lengths_are(self):
         self.assertEqual(self.miss("1234")[0], 400)
         self.assertEqual(self.miss("ул1")[0], 200)

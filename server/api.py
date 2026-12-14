@@ -781,6 +781,23 @@ def init_db():
     conn.close()
 
 
+_DIGIT_RUN = re.compile(r"\d(?:[\s\-.()]*\d){5,}")
+
+
+def search_miss_is_private(text):
+    """Запрос «адреса нет» похож на номер телефона, карты, паспорта или почту:
+    такое не принимается и не пишется. Адрес — это улица и номер дома, цифр в
+    нём немного."""
+    marks = [ch for ch in text if not ch.isspace()]
+    if not marks:
+        return True
+    if sum(ch.isdigit() for ch in marks) * 2 > len(marks):
+        return True
+    if _DIGIT_RUN.search(text):
+        return True
+    return "@" in text or text.lstrip().startswith("+")
+
+
 def search_miss_day(now):
     """Ташкентская дата «ГГГГ-ММ-ДД» для суточных корзин «адреса нет»."""
     return time.strftime("%Y-%m-%d", time.gmtime(now + HISTORY_TZ_OFFSET))
@@ -2323,6 +2340,8 @@ class Handler(BaseHTTPRequestHandler):
         if not SEARCH_MISS_MIN <= len(text) <= SEARCH_MISS_MAX:
             return self._json(400, {"error": "bad fields"})
         if not any(ch.isalpha() for ch in text) or any(ord(ch) < 32 for ch in text):
+            return self._json(400, {"error": "bad fields"})
+        if search_miss_is_private(text):
             return self._json(400, {"error": "bad fields"})
         if not SEARCH_CELL_RE.match(cell):
             return self._json(400, {"error": "bad fields"})

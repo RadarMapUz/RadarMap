@@ -2407,6 +2407,60 @@ def mvt_stamp():
     return newest
 
 
+ROAD_CARD_CSS = """
+.segbadge{display:block;width:100%;margin:0 0 8px;padding:5px 10px;text-align:left;font-size:12px;font-weight:600;
+  border-radius:8px;border:1px solid var(--stroke);background:var(--surface-2);color:var(--text-2)}
+.segbadge.taken{border-color:#3b82f6;background:#eaf1fe;color:#1f4fb8}
+.segbadge.done{border-color:#2fb36b;background:#e6f6ee;color:#17743f}
+.segbadge.changed{border-color:#e6a800;background:#fff5d6;color:#8a6200}
+.cardtabs{display:flex;gap:2px;margin:0 0 10px;border-bottom:1px solid var(--stroke)}
+.cardtabs button{margin:0;flex:1 1 0;min-width:0;padding:0 4px;border:0;border-radius:0;background:transparent;min-height:34px;
+  color:var(--text-2);font-weight:600;font-size:13px;box-shadow:none}
+.cardhead{display:flex;align-items:flex-start;gap:6px}.cardhead h3{flex:1;min-width:0;overflow-wrap:anywhere}
+.closex{margin:0;min-height:28px;width:28px;padding:0;font-size:18px;line-height:1;flex:none}
+.inspector .cardbar{position:sticky;bottom:-14px;z-index:2;margin:10px -14px -14px;padding:10px 14px;
+  background:var(--surface);border-top:1px solid var(--stroke)}
+.facts{margin:4px 0;font-size:12px;color:var(--text-2)}.facts summary{cursor:pointer;font-weight:600}
+.facts .muted{margin-top:4px}
+.cardtabs button.on{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+.counters{display:flex;gap:10px;margin:8px 0}
+.counter{flex:1;display:flex;align-items:center;gap:6px;border:1px solid var(--stroke);border-radius:9px;padding:4px 8px;font-size:12px;color:var(--text-2)}
+.counter span{flex:1}.counter b{min-width:18px;text-align:center;color:var(--text);font-size:14px}
+.counter button{margin:0;min-height:26px;width:26px;padding:0;line-height:1}
+.lanewrap{border:1px solid var(--stroke);border-radius:10px;background:var(--surface-2);padding:4px}
+.lanepic{display:block;max-width:100%}
+.lanepic .sidelbl{font-size:10.5px;fill:#5c6370;font-weight:600}.lanepic .sidelbl.faint{fill:#9aa1ad;font-weight:400;font-size:9px}
+.lanepic .arrowmark{font-size:20px;fill:#fff;font-weight:700}
+.lanepic .busmark{font-size:26px;fill:#fff;font-weight:800}
+.lanepic .lanehit{cursor:pointer}.lanepic .lanehit:hover{fill:rgba(60,220,255,.18)}
+.lanepic .lanehit.sel{fill:rgba(60,220,255,.25);stroke:#3cdcff;stroke-width:2.5}
+.lanepic .linehit{cursor:pointer}.lanepic .linehit:hover{fill:rgba(60,220,255,.35)}
+.laneedit{min-height:64px;margin:6px 0 2px}
+.chiprow{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}
+.chip{margin:0;min-height:28px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;
+  border:1px solid var(--stroke-2);background:var(--surface);color:var(--text)}
+.chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.chip.danger{color:var(--bad)}.chip.ghost{color:var(--text-2)}.chip:disabled{opacity:.45;cursor:not-allowed}
+.hoursbox .timerow{display:flex;gap:6px;margin:4px 0}.hoursbox input[type=time]{margin-top:0}
+.warnline{font-size:12px;color:#8a6200;margin:4px 0}.warnline:empty{display:none}
+.spread{margin-top:14px;padding-top:6px;border-top:1px solid var(--stroke)}
+.segname{font-weight:700;font-size:14px;margin:2px 0 6px}
+.segstate{font-size:13px;margin:0 0 8px}.segstate b{font-weight:700}
+.segstate.done b{color:#17743f}.segstate.taken b{color:#1f4fb8}.segstate.changed b{color:#8a6200}
+.checklist{display:flex;flex-direction:column;gap:2px;margin:6px 0}
+.check{display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--stroke)}
+.check .mark{flex:none;width:18px;text-align:center;font-weight:800;color:var(--text-3)}
+.check.data .mark{color:#2fb36b}.check.none .mark{color:#8a8f98}
+.check .txt{flex:1;min-width:0}.check .txt b{display:block;font-size:13px;font-weight:600}
+.check .txt span{display:block;font-size:12px;color:var(--text-2)}
+.check .chip{flex:none}
+.workprog{margin:0 0 10px;padding:8px 10px;border:1px solid var(--stroke);border-radius:10px;background:var(--surface-2)}
+.progline{font-size:13px}.progbar{height:6px;border-radius:3px;background:var(--stroke);margin:6px 0 2px;overflow:hidden}
+.progbar span{display:block;height:100%;background:#2fb36b}.progcity{margin-top:4px}
+.coversum{font-size:11px;margin:0 0 0 24px}.coversum:empty{display:none}
+"""
+
+
 def render_editor_ml(drafts):
     """Конструктор на MapLibre — на той же карте, что у водителя.
 
@@ -2448,9 +2502,8 @@ def render_editor_ml(drafts):
         ri("mark:tripod", TRIPOD_ICON, "Тренога на сегодня", "T",
            "Щелчок у дороги — тренога на 3 часа: водители увидят её подтверждённой через 1–2 минуты после сохранения."),
         rh("Полосы"),
-        ri("lanes", PROP_ICONS["lanes"], "Число полос", "1", "Щелчок по дороге — сколько полос в одну сторону."),
-        ri("turn_lanes", PROP_ICONS["turn_lanes"], "Стрелки полос", "2",
-           "Щелчок по подъезду к перекрёстку — куда можно ехать из каждой полосы."),
+        ri("lanes", PROP_ICONS["lanes"], "Полосы и разметка", "1",
+           "Щелчок по дороге — карточка дороги: полосы по сторонам, стрелки, автобусная «А», линии, свойства, участок."),
         ri("u_turn", PROP_ICONS["u_turn"], "Разворот в разрыве", "3", "Щелчок по разделителю — здесь можно развернуться."),
         rh("Нарисовать"),
         ri("", ROAD_ICONS[4], "Дорогу", "W", "Новая дорога, которой нет на карте: щелчки по точкам, Enter — готово.", menu="road"),
@@ -2657,6 +2710,7 @@ body{{overflow:hidden;padding:0}}
   .hintbar{{left:8px;right:8px;top:calc(var(--hdr) + 60px);bottom:auto}}
   .maplibregl-ctrl-bottom-right{{bottom:56px}}
 }}
+{ROAD_CARD_CSS}
 </style></head>
 <body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
@@ -2685,6 +2739,7 @@ body{{overflow:hidden;padding:0}}
   <div id="side">
     <div class="tabs"><button data-tab="work" class="on" id="worksum">Что поправить</button>
       <button data-tab="mine" id="minesum">Мои правки</button></div>
+    <div id="progress" class="workprog" hidden></div>
     <div id="todo"></div>
     <div id="mine" hidden></div>
     <div class="legend-line"><b>Что показывать на карте</b>
@@ -2698,6 +2753,8 @@ body{{overflow:hidden;padding:0}}
     </select>
     <label title="Ваши изменения и изменения других модераторов поверх карты"><input type="checkbox" id="lyr-mine" checked>Изменения</label>
     <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
+    <label title="Покрытие участков: зелёная кайма — проверен, синяя — в работе, жёлтая — изменился после проверки (U)"><input type="checkbox" id="lyr-cover">Участки: что проверено</label>
+    <div class="muted coversum" id="coversum"></div>
       </div>
       <b>Как читать карту</b>
       <div><span class="dot" style="background:#3b82f6"></span>ваше изменение, ещё не сохранено</div>
@@ -2705,6 +2762,7 @@ body{{overflow:hidden;padding:0}}
       <div><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
       <div><span class="dot" style="background:#fff;border:2px solid #c62828"></span>убрано вами с карты</div>
       <div><span class="dot" style="background:#9aa0a6"></span>серая перечёркнутая камера — скрыта, ждёт выпуска</div>
+      <div><span class="dot" style="background:#2fb36b"></span>зелёная кайма дороги — участок проверен · <span class="dot" style="background:#3b82f6"></span>синяя — в работе · <span class="dot" style="background:#f5b301"></span>жёлтая — изменился после проверки (слой «Участки»)</div>
       <div><span class="dot" style="background:#ffb020"></span>жёлтое кольцо у камеры — сдвинута или изменена, ждёт выпуска</div>
       <div class="muted">Наведите на любой значок — подпись скажет, что это и что с ним можно сделать.
         Правая кнопка мыши — все действия.</div></div>
@@ -3552,7 +3610,7 @@ def mark_published(version):
 # --------------------------------------------------------------------------
 
 SEG_PAD_LAT, SEG_PAD_LON = 0.012, 0.016
-SEG_MIN_ZOOM_SPAN = 0.06      # кадр шире этого (в градусах) участки не считаем
+SEG_MIN_ZOOM_SPAN = 0.1       # кадр шире этого (в градусах) участки не считаем
 SEG_LINES_LIMIT = 700
 
 
@@ -3584,8 +3642,11 @@ def segment_limit_probe():
     return probe
 
 
-def segment_detail(conn, segment, now, who):
-    """Участок целиком для карточки: состояние, чек-лист, дома нейросети."""
+def segment_detail(conn, segment, now, who, houses=True):
+    """Участок целиком для карточки: состояние, чек-лист, дома нейросети.
+
+    Дома считаются только при открытии карточки: файл кандидатов тяжёлый, а
+    после «взять» и «здесь нет» их число не меняется."""
     pad = 0.0004
     south, west, north, east = segment["box"]
     box = (south - pad, west - pad, north + pad, east + pad)
@@ -3598,16 +3659,16 @@ def segment_detail(conn, segment, now, who):
     view = map_edits.segment_state_view(segment, row, now)
     checks = map_edits._checks_of(row)
     items = map_edits.segment_checklist(segment, edits, points, cams, segment_limit_probe(), checks)
-    houses = map_edits.count_houses(segment, map_edits.load_candidates(tiles, *box))
     district, city = segment_names(segment)
-    return {"key": segment["key"], "name": segment["name"], "cls": segment["cls"],
+    found = {"houses": map_edits.count_houses(segment, map_edits.load_candidates(tiles, *box))} if houses else {}
+    return {**found, "key": segment["key"], "name": segment["name"], "cls": segment["cls"],
             "length": segment["length"], "point": list(segment["middle"]),
             "lines": [[[round(x, 6), round(y, 6)] for x, y in line] for line in segment["lines"]],
             "state": view["state"], "stateName": map_edits.SEG_NAMES[view["state"]],
             "who": view["who"], "takenAt": view["taken_at"], "reason": view["reason"],
             "doneBy": view["done_by"], "doneAt": view["done_at"], "mine": view["who"] == who,
             "items": items, "complete": map_edits.checks_complete(items),
-            "houses": houses, "district": district, "city": city}
+            "district": district, "city": city}
 
 
 def segment_from_request(conn, field, box_pad=0.002):
@@ -4890,7 +4951,7 @@ class Handler(BaseHTTPRequestHandler):
         who, now = self.who(), time.time()
         district, city = segment_names(found)
         names = (district, city)
-        before = segment_detail(conn, found, now, who)
+        before = segment_detail(conn, found, now, who, houses=False)
         ok, why = True, ""
         if action == "take":
             ok, why = map_edits.take_segment(conn, found, who, now, *names)
@@ -4903,16 +4964,14 @@ class Handler(BaseHTTPRequestHandler):
             ok, why = map_edits.reopen_segment(conn, found, who, now, *names)
         elif action == "done":
             ok, why = map_edits.finish_segment(conn, found, who, now, before["items"], *names)
-        elif action == "sync":
-            # После сохранения правок: если закрыто всё, участок проверен сам.
-            if before["complete"] and before["state"] == map_edits.SEG_TAKEN and before["mine"]:
-                ok, why = map_edits.finish_segment(conn, found, who, now, before["items"], *names)
+        # «sync» ничего не пишет: после сохранения правок клиент берёт свежий
+        # чек-лист. «Проверен» ставит человек, а не данные OSM.
         if not ok:
             conn.rollback()
             return self._json({"error": why}, 409)
         log_action(conn, None, "segment-" + action, f"{found['name'] or 'без названия'} · {found['key']}", who=who)
         conn.commit()
-        self._json(segment_detail(conn, found, now, who))
+        self._json(segment_detail(conn, found, now, who, houses=False))
 
     def layout_spread_json(self, conn, field):
         """Раскладку полос — на соседние куски: «на всю улицу» или «до
@@ -4960,7 +5019,10 @@ class Handler(BaseHTTPRequestHandler):
                         and map_edits.meters_between(map_edits.edit_point(old), middle) <= 6.0 \
                         and old["kind"] == "lane_layout":
                     if map_edits.withdraw(conn, old["id"], old["version"]):
-                        replaced.append(old["id"])
+                        # Достаточно, чтобы «Вернуть» поставило прежнюю раскладку обратно.
+                        replaced.append({"id": old["id"], "version": map_edits.by_id(conn, old["id"])["version"],
+                                         "edit": {key: old[key] for key in ("kind", "geom", "raw", "anchor",
+                                                                            "fingerprint", "props", "note")}})
             new_id = map_edits.create(
                 conn, "lane_layout", raw=list(middle), snapped=[list(p) for p in line],
                 anchor=spot.anchor, props=piece_props, note=str(field.get("note") or ""), author=who,

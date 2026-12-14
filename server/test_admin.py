@@ -3181,17 +3181,20 @@ class SegmentApiTests(SegmentStand):
         self.assertEqual(self.act("взорвать")[0], 400)
         self.assertEqual(self.act("check", item="взрыв")[0], 409)
 
-    def test_saving_the_last_item_by_data_closes_the_segment_on_sync(self):
+    def test_saving_the_last_item_by_data_completes_the_checklist_but_waits_for_a_human(self):
         self.act("take")
         for item in ("arrows", "bus", "signals", "crossings", "limit", "cameras"):
             self.act("check", item=item)
-        self.assertEqual(self.act("sync")[1]["state"], "taken", "полос ещё нет — проверять рано")
+        first = self.act("sync")[1]
+        self.assertEqual((first["state"], first["complete"]), ("taken", False), "полос ещё нет")
         code, _ = _post_json(self.port, "/api/edit", {
             "kind": "lanes", "geom": [69.25, 41.3005], "raw": [69.25, 41.3005],
             "props": {"lanes": 4}, "status": 1})
         self.assertEqual(code, 200)
         code, body = self.act("sync")
-        self.assertEqual(body["state"], "done", body)
+        self.assertEqual((body["state"], body["complete"]), ("taken", True),
+                         "закрыто всё, но «проверен» ставит человек, а не сохранение")
+        self.assertEqual(self.act("done")[1]["state"], "done")
 
     def test_coverage_layer_lists_only_touched_segments(self):
         code, body = _get(self.port, "/api/segments" + self.BOX)
@@ -3300,6 +3303,14 @@ class RoadCardApiTests(SegmentStand):
         live = [e for e in self.edits() if e["status"] != map_edits.WITHDRAWN]
         self.assertEqual(len(live), 2)
         self.assertEqual(live[0]["props"]["fwd"], [{"turns": "through"}])
+        first = body["replaced"][0]
+        self.assertGreater(first["version"], 1, "версия после снятия — с ней клиент вернёт прежнюю раскладку")
+        self.assertEqual(first["edit"]["kind"], "lane_layout")
+        # «Вернуть»: возвращаем вытесненную правку тем же входом, что и клиент.
+        code, back = _post_json(self.port, "/api/edit", dict(id=first["id"], version=first["version"], status=1, **first["edit"]))
+        self.assertEqual(code, 200, back)
+        live = [e for e in self.edits() if e["status"] != map_edits.WITHDRAWN]
+        self.assertEqual(len(live), 3)
 
     def test_piece_drawn_the_other_way_gets_mirrored_sides(self):
         roads = self.tile_roads()

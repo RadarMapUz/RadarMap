@@ -1,0 +1,9 @@
+{
+  "id" : "d225c951-7c1d-43d0-8d52-d19d5f51cfa2",
+  "targets" : [
+    {
+      "id" : "5909D786-D2BB-4E43-BB02-957821CAD96C",
+      "name" : "RadarMap"
+    }
+  ]
+}

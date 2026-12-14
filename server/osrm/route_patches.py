@@ -1062,24 +1062,61 @@ class Changes:
                 x, y = spec["between"]
                 nid = new_id()
                 out_nodes[nid] = {"at": tuple(spec["at"]), "tags": {}, "version": 1, "action": "create"}
-                self.insert_node(out_ways, chunks, x, y, nid)
+                self.insert_node(out_ways, chunks, x, y, nid, spec["at"], out_nodes)
                 ends.append(nid)
             wid = new_id()
             out_ways[wid] = {"nodes": ends, "tags": {"highway": "service", "radarmap:patch": pid},
                              "version": 1, "action": "create", "origin": None}
 
-    def insert_node(self, out_ways, chunks, x, y, nid):
-        """Вставить узел nid между соседями x и y пути, которому принадлежит отрезок."""
+    def insert_node(self, out_ways, chunks, x, y, nid, at=None, out_nodes=None):
+        """Вставить узел nid между соседями x и y пути, которому принадлежит отрезок.
+
+        Вторая связка на том же отрезке видит его уже разрезанным (x, n1, y):
+        узел ставится в ту часть цепочки между x и y, к которой ближе точка at;
+        без at — в конец цепочки перед y."""
         net = self.net
         wid = self.way_for(x, y)
+        fresh = out_nodes or {}
+
+        def where(node):
+            return (fresh.get(node) or net.nodes[node])["at"]
+
+        def span(refs):
+            """Позиции (i, j) пары x…y, между которыми только вставленные узлы."""
+            for i, ref in enumerate(refs):
+                if ref not in (x, y):
+                    continue
+                far = y if ref == x else x
+                j = i + 1
+                while j < len(refs) and refs[j] != far and refs[j] in fresh:
+                    j += 1
+                if j < len(refs) and refs[j] == far:
+                    return i, j
+            return None
+
         for cid, way in out_ways.items():
             if way.get("origin") != wid:
                 continue
             refs = way["nodes"]
-            for i in range(len(refs) - 1):
-                if seg_key(refs[i], refs[i + 1]) == seg_key(x, y):
-                    way["nodes"] = refs[:i + 1] + [nid] + refs[i + 1:]
-                    return
+            found = span(refs)
+            if not found:
+                continue
+            i, j = found
+            slot = j
+            if at is not None:
+                best = None
+                for k in range(i, j):
+                    ax, ay = where(refs[k])
+                    bx, by = where(refs[k + 1])
+                    dx, dy = bx - ax, by - ay
+                    length = dx * dx + dy * dy
+                    t = 0.0 if not length else max(0.0, min(1.0, ((at[0] - ax) * dx + (at[1] - ay) * dy) / length))
+                    gap = (at[0] - ax - t * dx) ** 2 + (at[1] - ay - t * dy) ** 2
+                    if best is None or gap < best[0]:
+                        best = (gap, k + 1)
+                slot = best[1]
+            way["nodes"] = refs[:slot] + [nid] + refs[slot:]
+            return
         refs = list(net.ways[wid]["nodes"])
         for i in range(len(refs) - 1):
             if seg_key(refs[i], refs[i + 1]) == seg_key(x, y):

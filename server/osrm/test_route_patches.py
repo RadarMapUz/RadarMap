@@ -436,6 +436,23 @@ class UTurn(unittest.TestCase):
         finally:
             layer.close()
 
+    def test_two_links_on_the_same_segment_both_keep_their_nodes_in_order(self):
+        layer = Layer(dual_map(crossover=False),
+                      panel=[uturn_item(30, 50, 12, allow=True, gap_m=16),
+                             uturn_item(31, 150, 12, allow=True, gap_m=16)])
+        try:
+            self.assertEqual(layer.verdict("panel-30"), rp.APPLIED, layer.by_id["panel-30"])
+            self.assertEqual(layer.verdict("panel-31"), rp.APPLIED, layer.by_id["panel-31"])
+            links = {w["tags"]["radarmap:patch"]: w["nodes"] for w in layer.ways.values()
+                     if w["tags"].get("radarmap:patch") in ("panel-30", "panel-31")}
+            first, second = links["panel-30"][0], links["panel-31"][0]
+            self.assertEqual(layer.ways[10]["nodes"], [1, first, second, 2, 3],
+                             "оба узла на проезжей A, по порядку вдоль пути")
+            b_first, b_second = links["panel-30"][1], links["panel-31"][1]
+            self.assertEqual(layer.ways[11]["nodes"], [4, b_first, b_second, 5, 6])
+        finally:
+            layer.close()
+
     def test_allow_reuses_a_node_that_is_already_at_the_spot(self):
         layer = Layer(dual_map(crossover=False), panel=[uturn_item(26, 200, 12, allow=True)])
         try:

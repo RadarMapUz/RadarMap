@@ -62,7 +62,7 @@ struct OnboardingRoadScene: View {
                 RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                     .fill(Theme.Scene.grass)
                 trees(seconds: seconds, size: geo.size)
-                RoadStripe(phase: CGFloat(-seconds * 90))
+                RoadStripe(phase: RoadStripe.phase(seconds: seconds))
                 CameraMark(kind: .stationaryCamera, alert: true)
                     .scaleEffect(0.7 + 0.5 * depth)
                     .position(x: geo.size.width / 2 + 34 + 62 * depth, y: 96 + 190 * depth)
@@ -184,6 +184,19 @@ private struct CameraMark: View {
 private struct RoadStripe: View {
     var phase: CGFloat = 0
 
+    /// Штрих и пробел разметки, пт; период пунктира — их сумма.
+    static let dash: [CGFloat] = [14, 12]
+
+    /// Сдвиг пунктира, свёрнутый в один период. CoreGraphics «проходит»
+    /// фазу шаг за шагом по шаблону, а секунды с 2001 года × 90 — это
+    /// ~7·10¹⁰ пт: миллиарды шагов на кадр, и сервер отрисовки (backboardd)
+    /// висел на этом обводе секундами — вместе с главным потоком
+    /// приложения (трасса iPhone XR, 14.12). Остаток от периода рисует то же самое.
+    static func phase(seconds: Double) -> CGFloat {
+        let period = Double(dash.reduce(0, +))
+        return CGFloat(-(seconds * 90).truncatingRemainder(dividingBy: period))
+    }
+
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
@@ -200,7 +213,7 @@ private struct RoadStripe: View {
                 p.move(to: CGPoint(x: w * 0.5, y: 0))
                 p.addLine(to: CGPoint(x: w * 0.5, y: h))
             }
-            .stroke(Theme.Scene.marking, style: StrokeStyle(lineWidth: 3, dash: [14, 12], dashPhase: phase))
+            .stroke(Theme.Scene.marking, style: StrokeStyle(lineWidth: 3, dash: Self.dash, dashPhase: phase))
             ForEach([0.5 - top, 0.5 + top], id: \.self) { x0 in
                 let x1 = x0 < 0.5 ? 0.5 - bottom : 0.5 + bottom
                 Path { p in

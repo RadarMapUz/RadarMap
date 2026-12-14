@@ -1607,11 +1607,17 @@ TILE_DEGREES_V2 = 0.05
 # бесконечный кэш выбирал его за десяток движений карты — сервис упирался в
 # потолок и переставал отвечать вовсе. Так и случилось на боевом.
 #
-# Двух хватает: модератор работает в одном месте, а два — это его тайл и
-# соседний, когда он стоит на границе.
+# Мера — не число файлов, а оценка памяти: тайл Ташкента съедает как десяток
+# мелких. Разобранный тайл в ~12 раз больше файла (замер), поэтому в кэше
+# держится столько, сколько влезает в бюджет, но не больше TILE_CACHE_SIZE.
+# Так модератор на границе двух кварталов или при проходе по улице не
+# перечитывает тайлы на каждый шаг карты, а память не выходит за бюджет.
 _TILE_CACHE = {}
 _TILE_ORDER = []
-TILE_CACHE_SIZE = 2
+TILE_CACHE_SIZE = 12
+TILE_DECODE_FACTOR = 12
+TILE_CACHE_BYTES = int(float(os.environ.get("RADARMAP_TILE_CACHE_MB", "96")) * 1024 * 1024)
+_TILE_COST = {}
 
 # Сколько тайлов вообще можно прочитать за один запрос.
 #
@@ -1761,11 +1767,18 @@ def _tile_roads(path):
         return []
     roads = decode_tile(payload)
     _TILE_CACHE[path] = (mtime, roads)
+    _TILE_COST[path] = _tile_size(path) * TILE_DECODE_FACTOR
     if path in _TILE_ORDER:
         _TILE_ORDER.remove(path)
     _TILE_ORDER.append(path)
-    while len(_TILE_ORDER) > TILE_CACHE_SIZE:
-        _TILE_CACHE.pop(_TILE_ORDER.pop(0), None)
+    # Самый давний уходит первым; только что разобранный остаётся всегда,
+    # даже если один он больше бюджета.
+    while len(_TILE_ORDER) > 1 and (
+            len(_TILE_ORDER) > TILE_CACHE_SIZE
+            or sum(_TILE_COST.get(name, 0) for name in _TILE_ORDER) > TILE_CACHE_BYTES):
+        old = _TILE_ORDER.pop(0)
+        _TILE_CACHE.pop(old, None)
+        _TILE_COST.pop(old, None)
     return roads
 
 

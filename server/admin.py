@@ -579,6 +579,8 @@ form.inline button { margin:0; padding:6px 12px; }
 .pipe span.done{background:var(--ok-soft);color:var(--ok)}
 .pipe span.now{background:var(--accent);color:#fff;font-weight:700}
 .pipe-note{font-size:12px;color:var(--text-2);margin-bottom:6px}
+.pipe-note.bad{color:var(--bad);font-weight:600}
+.pipe-link{display:inline-block;font-size:12px;margin-bottom:8px}
 code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12px}
 /* Кнопки карты MapLibre — не наши кнопки: общий стиль button (рамка, отступ,
    скругление, минимальная высота) ломал «+/−» (14.12). */
@@ -1381,7 +1383,7 @@ def release_page(conn, who):
         included = (release_edits_html(conn, row["id"])
                     if row["kind"] == "release" and any(c["channel"] == "map" and c["state"] == "done"
                                                          for c in chans) else "")
-        history.append(f'<tr><td>{esc(kind)}</td><td><span class="tag {tone}">{esc(label)}</span></td>'
+        history.append(f'<tr id="rel-{row["id"]}"><td>{esc(kind)}</td><td><span class="tag {tone}">{esc(label)}</span></td>'
                        f'<td>{esc(what)}{included}</td><td class="muted">{esc(row["by"] or "—")}</td>'
                        f'<td class="muted">{esc(ago(row["created"]))}</td><td>{back}</td></tr>')
     hist = ('<h2>Журнал выпусков</h2><table class="rel-hist"><tbody>' + "".join(history) + '</tbody></table>'
@@ -1592,7 +1594,7 @@ CAMERA_TYPE_CODES = {"Стационар радар": "r", "Statsionar radar": "
                      "Передвижной радар": "t"}
 
 
-def cameras_payload(conn):
+def cameras_payload(conn, box=None):
     """Компактная выдача для карты: [id, lat, lon, состояние, тип].
 
     Тип — буква (r радар, c камера, i интеллектуальная, t тренога): по ней
@@ -1600,6 +1602,9 @@ def cameras_payload(conn):
 
     Массивами, а не объектами: 3467 камер с именами полей — это лишние 200 КБ
     на каждом открытии панели, и через ssh-туннель это заметно.
+
+    box = (юг, запад, север, восток) — только камеры в рамке (по месту с
+    учётом переноса): конструктору вблизи не нужна вся страна.
     """
     reported = wrong_location_reports(conn)
     overrides = pending_overrides(conn)
@@ -1609,6 +1614,8 @@ def cameras_payload(conn):
         row = overrides.get(camera_id)
         lat = row["lat"] if row and row["op"] == "move" and row["lat"] else camera["lat"]
         lon = row["lon"] if row and row["op"] == "move" and row["lon"] else camera["lon"]
+        if box is not None and not (box[0] <= lat <= box[2] and box[1] <= lon <= box[3]):
+            continue
         # Сторона — только когда база её доказывает (как Camera.allowsDirectionGate
         # в приложении: dir есть и стороны поделены). Перенесённая камера
         # профиль теряет — стороны у неё нет.
@@ -2558,6 +2565,14 @@ body{{overflow:hidden;padding:0}}
 .todo-row.on{{border-color:var(--accent)}}
 .todo-row.draft{{border-left:3px solid var(--warn)}}
 .todo-row.junction{{border-left:3px solid var(--bad)}}
+.todo-row.failed{{border-left:3px solid var(--bad)}}
+.todo-row.waiting{{border-left:3px solid var(--warn)}}
+.todo-show{{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:var(--accent)}}
+.netbanner{{position:absolute;left:50%;top:calc(var(--hdr) + 64px);transform:translateX(-50%);z-index:7;
+  display:flex;gap:10px;align-items:center;max-width:min(560px,calc(100vw - 24px));background:var(--bad);color:#fff;
+  border-radius:10px;padding:8px 8px 8px 14px;font-size:13px;box-shadow:var(--shadow)}}
+.netbanner[hidden]{{display:none}}
+.netbanner button{{margin:0;min-height:30px;background:transparent;color:#fff;border-color:#ffffff88}}
 .todo-row.gone{{opacity:.55;text-decoration:line-through}}
 .mine-row{{display:flex;gap:6px;align-items:center}}
 .mine-row .todo-row{{flex:1 1 auto}}
@@ -2697,6 +2712,7 @@ body{{overflow:hidden;padding:0}}
 </aside>
 <div class="hintbar"><span id="hint"></span></div>
 <div class="toast" id="toast"></div>
+<div class="netbanner" id="netbanner" role="alert" hidden></div>
 <script src="{static_url("vendor/maplibre-gl.js")}"></script>
 <script src="{static_url("editor_gl.js")}"></script>
 </body></html>"""
@@ -3780,7 +3796,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/candidates":
                 return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
-                return self._json({"cameras": cameras_payload(conn)})
+                # Рамка необязательна: список камер и мобильная страница берут
+                # все, конструктор вблизи — только то, что в кадре.
+                return self._json({"cameras": cameras_payload(conn, self._bbox())})
             if path == "/api/camera/edits":
                 return self._json({"edits": {str(k): v for k, v in pending_camera_edits(conn).items()}})
             if path == "/api/camera/additions":
@@ -4799,6 +4817,9 @@ class Handler(BaseHTTPRequestHandler):
                     "lanes": map_edits.road_lanes_of(flags, cls),
                     "width": round(map_edits.road_width_meters(flags, cls), 1),
                     "oneWay": bool(flags & map_edits.FLAG_ONEWAY),
+                    "level": 1 if flags & map_edits.FLAG_BRIDGE
+                             else (-1 if flags & map_edits.FLAG_TUNNEL else 0),
+                    "measured": bool(flags & map_edits.FLAG_LANES_TAGGED),
                     "drawn": bool(flags & map_edits.FLAG_HAND_DRAWN),
                     "anchor": {"cls": road["cls"], "name": road.get("name", ""),
                                "bearing": round(item["bearing"], 1),

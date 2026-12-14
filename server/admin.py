@@ -1311,6 +1311,7 @@ def split_page(active, title, listing, data_json="[]", counts=None):
 .fieldcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 5px}}
 .facing{{font-size:14px;font-weight:700;color:var(--accent);margin:8px 0 4px}}
 .facing:empty{{display:none}}
+.facing.small{{font-size:12px;font-weight:600;margin:4px 0 0}}
 .conehandle{{width:28px;height:28px;border-radius:50%;background:#0b62d0;color:#fff;font-size:16px;font-weight:700;
   display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:grab}}
 .seg{{display:flex;gap:6px;flex-wrap:wrap}}
@@ -2374,6 +2375,7 @@ body{{overflow:hidden;padding:0}}
 .fieldcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 5px}}
 .facing{{font-size:14px;font-weight:700;color:var(--accent);margin:8px 0 4px}}
 .facing:empty{{display:none}}
+.facing.small{{font-size:12px;font-weight:600;margin:4px 0 0}}
 .conehandle{{width:28px;height:28px;border-radius:50%;background:#0b62d0;color:#fff;font-size:16px;font-weight:700;
   display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:grab}}
 .seg{{display:flex;gap:6px;flex-wrap:wrap}}

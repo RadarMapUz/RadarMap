@@ -449,8 +449,22 @@
     return true;
   }
 
+  // Камера, которую сейчас правят или двигают, на карте ОДНА: её прежний
+  // значок прячем, пока она «в руке» (владелец, 14.12: «их две — непонятно»).
+  function hideBase(id) {
+    if (!map) { return; }
+    const not = id ? ['!=', ['get', 'id'], id] : null;
+    ['q-all-dot', 'q-all-icon'].forEach(function (layer) {
+      if (map.getLayer(layer)) { map.setFilter(layer, not); }
+    });
+    if (map.getLayer('q-all-ring')) {
+      map.setFilter('q-all-ring', not ? ['all', ['==', ['get', 'ring'], true], not] : ['==', ['get', 'ring'], true]);
+    }
+  }
+
   function renderNew() {
-    const out = additions.map(function (a) {
+    hideBase(draft && draft.base ? draft.base : (mover ? mover.baseId : null));
+    const out = additions.filter(function (a) { return !(draft && draft.id === a.id); }).map(function (a) {
       const p = { id: a.id, kind: a.type, halo: a.status === 'released' ? '#2fb36b' : '#ffb020' };
       return { type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: a.point } };
     });
@@ -483,6 +497,7 @@
     map.addLayer({ id: 'q-cones-line', type: 'line', source: 'q-cones', minzoom: 13,
                    paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'live'], 2, 1], 'line-opacity': 0.8 } });
     map.addSource('q-new', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addSource('q-ghost', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'q-new-halo', type: 'circle', source: 'q-new',
                    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 6, 18, 19],
                             'circle-color': ['get', 'halo'], 'circle-opacity': 0.5 } });
@@ -490,6 +505,63 @@
                    layout: { 'icon-image': ['concat', 'q-cam-', ['get', 'kind']], 'icon-allow-overlap': true,
                              'icon-ignore-placement': true,
                              'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.5, 18, 0.95] } });
+    // Черновик (новая или правящаяся новая камера) тянут прямо за значок.
+    let dragging = false;
+    map.on('mouseenter', 'q-new-icon', function (e) {
+      const f = e.features && e.features[0];
+      if (f && f.properties.id === -1 && draft && !draft.base) { map.getCanvas().style.cursor = 'grab'; }
+    });
+    map.on('mouseleave', 'q-new-icon', function () { if (!dragging) { map.getCanvas().style.cursor = adding ? 'crosshair' : ''; } });
+    map.on('mousedown', 'q-new-icon', function (e) {
+      const f = e.features && e.features[0];
+      if (!f || f.properties.id !== -1 || !draft || draft.base) { return; }
+      e.preventDefault();
+      dragging = true;
+      map.dragPan.disable();
+      map.getCanvas().style.cursor = 'grabbing';
+    });
+    map.on('mousemove', function (e) {
+      if (!dragging || !draft) { return; }
+      draft.point = [e.lngLat.lng, e.lngLat.lat];
+      renderNew();
+    });
+    map.on('mouseup', function () {
+      if (!dragging) { return; }
+      dragging = false;
+      map.dragPan.enable();
+      map.getCanvas().style.cursor = '';
+      if (!draft) { return; }
+      // На новом месте — ось той дороги: сторона съёмки остаётся «вдоль дороги».
+      post('/api/snap', { lat: draft.point[1], lon: draft.point[0] }).then(function (snap) {
+        const road = ((snap && snap.candidates) || [])[0];
+        if (!road || !road.anchor || !draft) { return; }
+        const axis = Math.round(road.anchor.bearing) % 360;
+        if (draft.dir !== null) {
+          const diff = Math.abs(((draft.dir - axis + 540) % 360) - 180);
+          draft.dir = diff <= 90 ? axis : (axis + 180) % 360;
+          draft.bearing = draft.dir;
+        } else {
+          draft.bearing = axis;
+        }
+        draft.axis = axis;
+        renderNew();
+        if (draft.onTurn) { draft.onTurn(); }
+      });
+    });
+    // «Поставить камеру»: значок едет под курсором — видно, куда встанет.
+    map.addLayer({ id: 'q-ghost', type: 'symbol', source: 'q-ghost',
+                   layout: { 'icon-image': 'q-cam-r', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+                             'icon-size': 0.95 },
+                   paint: { 'icon-opacity': 0.8 } });
+    map.on('mousemove', function (e) {
+      if (adding && !(draft && draft.point)) {
+        setData('q-ghost', [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }]);
+      } else if (ghostOn) {
+        setData('q-ghost', []);
+      }
+      ghostOn = adding && !(draft && draft.point);
+    });
+    map.getCanvas().addEventListener('mouseleave', function () { setData('q-ghost', []); });
     map.on('click', 'q-new-icon', function (e) {
       const f = e.features && e.features[0];
       if (!f || f.properties.id < 0 || adding) { return; }
@@ -502,6 +574,7 @@
 
   // Постановка: кнопка → щелчок по дороге → карточка слева.
   let adding = false;
+  let ghostOn = false;
   const TYPES = [['r', 'Радар', 'стационарный радар скорости'], ['c', 'Камера', 'нарушения, без радара'],
                  ['i', 'Интеллект.', 'камера + радар, новое поколение']];
   const LIMITS = [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
@@ -519,6 +592,7 @@
   function stopAdding() {
     adding = false;
     draft = null;
+    setData('q-ghost', []);
     renderNew();
     if (map) { map.getCanvas().style.cursor = ''; }
     hidePanel();
@@ -547,6 +621,18 @@
 
   function cameraForm(street, road, existing) {
     const nodes = [el('div', street || 'улица без названия', 'muted')];
+    if (!(existing && existing.base)) {
+      nodes.push(el('div', 'Сдвинуть: потяните саму камеру на карте (синий кружок).', 'facing small'));
+    } else {
+      const moveIt = el('button', 'Сдвинуть камеру', 'ghost');
+      moveIt.type = 'button';
+      moveIt.addEventListener('click', function () {
+        const base = existing.base, at = draft.point, kindOf = draft.type;
+        draft = null;
+        startMove(base, at, kindOf);
+      });
+      nodes.push(moveIt);
+    }
     nodes.push(el('div', 'Тип', 'fieldcap'));
     nodes.push(segmented(TYPES, draft.type, function (v) { draft.type = v; renderNew(); }));
     nodes.push(el('div', 'Что снимает', 'fieldcap'));
@@ -670,9 +756,11 @@
     handle.style.backgroundImage = 'url("' + iconSvg(kindOf || 'c') + '")';
     handle.title = 'Тяните — перенести камеру';
     mover = new maplibregl.Marker({ element: handle, draggable: true }).setLngLat(at).addTo(map);
+    mover.baseId = id;
+    hideBase(id);
     const cancel = el('button', 'Отмена', 'ghost');
     cancel.type = 'button';
-    cancel.addEventListener('click', function () { mover.remove(); mover = null; hidePanel(); });
+    cancel.addEventListener('click', function () { mover.remove(); mover = null; hideBase(null); hidePanel(); });
     showPanel('Перенос камеры #' + id, [el('div', 'Потяните камеру на карте (она в синем кольце) туда, где она стоит на самом деле. До 500 м. Для точного переноса приблизьте карту.', 'muted'), cancel]);
     mover.on('dragend', function () {
       const p = mover.getLngLat();
@@ -690,6 +778,7 @@
         if (answer.error) { window.alert('Не получилось: ' + answer.error); mover.setLngLat(at); return; }
         mover.remove();
         mover = null;
+        hideBase(null);
         showPanel('Камера #' + id + ' перенесена на ' + far + ' м', [el('div', 'Ждёт публикации решений владельцем.', 'muted')]);
         setTimeout(hidePanel, 5000);
         getJson('/api/cameras').then(function (data) {

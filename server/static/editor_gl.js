@@ -1373,7 +1373,12 @@
   function renderAdds() {
     renderAddsOnly();
     renderCones();
+    if (lastEditingBase !== (camDraft && camDraft.base)) {
+      lastEditingBase = camDraft && camDraft.base;
+      renderCameras();
+    }
   }
+  var lastEditingBase = null;   // var: renderAdds может позваться до этой строки при запуске
 
   function renderAddsOnly() {
     const out = [];
@@ -1383,7 +1388,7 @@
     const editing = {};
     pending.forEach(function (step) { [].concat(step.adds || []).forEach(function (a) { if (a.id) { editing[a.id] = true; } }); });
     addsInFrame.forEach(function (a) {
-      if (editing[a.id]) { return; }
+      if (editing[a.id] || (camDraft && camDraft.id === a.id)) { return; }
       const look = ADD_STATUS[a.status] || ADD_STATUS.added;
       const props = { id: a.id, icon: 'rm-pt-cam-' + a.type, halo: look[0] };
       push(a.point, props);
@@ -1468,6 +1473,9 @@
     const street = base ? base.title : existing ? existing.street : (road && road.name) || '';
     openCard(base ? 'Камера #' + base.id : existing ? 'Новая камера · №' + existing.id : 'Новая камера',
              street ? street + (road && road.cls ? ' · ' + className(road.cls).toLowerCase() : '') : 'улица без названия');
+    if (!base) {
+      els.card.appendChild(node('div', 'Сдвинуть: потяните саму камеру на карте (синий кружок).', 'facing small'));
+    }
     if (existing) {
       const look = ADD_STATUS[existing.status] || ADD_STATUS.added;
       els.card.appendChild(node('div', 'Сейчас: ' + look[1] + (existing.baseId ? ' (#' + existing.baseId + ', база v' +
@@ -1605,7 +1613,9 @@
       changed: function (c) { return c[3] >= 3 || moved[c[0]] || hidden[c[0]]; },
       hidden: function (c) { return c[3] === 4 || hidden[c[0]]; },
     }[filter] || function () { return true; };
-    setSource('rm-cams', camerasAll.filter(show).map(function (c) {
+    // Камера в карточке правки — одна: её значок из базы прячем, пока правят.
+    const editingBase = camDraft && camDraft.base;
+    setSource('rm-cams', camerasAll.filter(function (c) { return show(c) && c[0] !== editingBase; }).map(function (c) {
       const look = CAMERA_STATE[c[3]] || CAMERA_STATE[0];
       const to = moved[c[0]];
       const kind = c[4] || 'c';
@@ -3085,6 +3095,32 @@
   let moveTag = null;
 
   function moveTarget(point) {
+    // Камера в открытой карточке (новая или правящаяся новая) — тянется за значок.
+    const drafted = camDraft && !camDraft.base ? featureAt(point, ['rm-adds-icon'], 10) : null;
+    if (drafted && drafted.properties.id === -1) {
+      return { what: 'новую камеру', from: camDraft.point.slice(), origin: camDraft.point.slice(), limit: 0,
+               icon: 'rm-pt-cam-' + camDraft.type,
+               drop: function (to) {
+                 camDraft.point = to;
+                 snapAt(to).then(function (snap) {
+                   const road = (snap.candidates || [])[0];
+                   if (road && road.anchor && camDraft) {
+                     const axis = Math.round(road.anchor.bearing) % 360;
+                     if (camDraft.dir !== null) {
+                       const diff = Math.abs(((camDraft.dir - axis + 540) % 360) - 180);
+                       camDraft.dir = diff <= 90 ? axis : (axis + 180) % 360;
+                       camDraft.bearing = camDraft.dir;
+                     } else {
+                       camDraft.bearing = axis;
+                     }
+                     camDraft.axis = axis;
+                   }
+                   renderAdds();
+                   if (camDraft && camDraft.onTurn) { camDraft.onTurn(); }
+                 });
+                 renderAdds();
+               } };
+    }
     const mine = featureAt(point, ['rm-icons', 'rm-handles'], 9);
     if (mine && mine.properties && known[mine.properties.id] && known[mine.properties.id].kind === 'point') {
       return ownPointMove(known[mine.properties.id]);
@@ -3235,7 +3271,8 @@
 
   function pressDown(e) {
     const original = e.originalEvent;
-    if (moving || drawing || tool !== 'select' || (original && (original.button !== 0 || original.shiftKey))) { return; }
+    if (moving || drawing || (tool !== 'select' && !(tool === 'camera' && camDraft)) ||
+        (original && (original.button !== 0 || original.shiftKey))) { return; }
     const spec = moveTarget(e.point);
     if (!spec) { return; }
     pressed = { spec: spec, at: e.point };

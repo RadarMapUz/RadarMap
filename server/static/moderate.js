@@ -468,14 +468,9 @@
       const p = { id: a.id, kind: a.type, halo: a.status === 'released' ? '#2fb36b' : '#ffb020' };
       return { type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: a.point } };
     });
-    // Изменённые существующие — жёлтый кружок «ждёт выпуска базы».
-    baseCameras.forEach(function (c) {
-      const edit = baseEdits[String(c[0])];
-      if (edit && !(draft && draft.base === c[0])) {
-        out.push({ type: 'Feature', properties: { id: -2, kind: edit.type || c[4] || 'c', halo: '#ffb020' },
-                   geometry: { type: 'Point', coordinates: [c[2], c[1]] } });
-      }
-    });
+    // Изменённые существующие отдельным значком НЕ рисуем: у самой камеры
+    // жёлтое кольцо (состояние с сервера) — второй значок рядом читался как
+    // вторая камера (владелец, 14.12).
     if (draft && draft.point) {
       out.push({ type: 'Feature', properties: { id: -1, kind: draft.type, halo: '#3b82f6' },
                  geometry: { type: 'Point', coordinates: draft.point } });

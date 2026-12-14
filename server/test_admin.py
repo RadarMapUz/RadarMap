@@ -556,7 +556,7 @@ class AdminTest(unittest.TestCase):
         code, body = _get(self.port, "/health")
         self.assertEqual(code, 200)
         self.assertIn("Пульт", body)
-        self.assertIn("Последние решения", body)
+        self.assertIn("журнал решений", body)
 
     def test_session_cookie_stays_on_panel_paths(self):
         old = admin.BASE

@@ -640,6 +640,17 @@ button.small{font-size:12px;padding:4px 10px;min-height:28px;margin:0}
 .rel-hist td{padding:8px 10px;border-top:1px solid var(--stroke);font-size:13px;vertical-align:middle}
 .rel-hist tr:first-child td{border-top:0}
 .rel-boxes{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+/* Пульт */
+.pulse-head b{font-size:15px}
+.pulse-bad{border-color:#efc9c9;box-shadow:inset 3px 0 0 var(--bad)}
+.pulse-warn{border-color:#f1d8a6;box-shadow:inset 3px 0 0 #d39a00}
+.pulse-details{margin:6px 0 0 18px;padding:0;font-size:13px;color:var(--text-2);line-height:1.5}
+.pulse-risk{margin-top:8px;background:var(--bad-soft);color:#8a1c1c;border-radius:8px;padding:8px 10px;font-size:13px}
+.pulse-more{margin-top:6px}
+.pulse-more summary{cursor:pointer;font-size:12px;color:var(--text-3)}
+.pulse-strip{display:flex;align-items:center;gap:1px;margin-top:8px}
+.pulse-strip i{display:inline-block;width:5px;height:12px;border-radius:1px}
+.pulse-strip span{margin-left:8px;font-size:12px;color:var(--text-3)}
 """
 
 # Разделы панели (14.12): шесть дел вместо четырнадцати вкладок. Внутри раздела
@@ -1482,9 +1493,13 @@ def cameras_payload(conn):
         state = camera_state(camera_id, camera, reported, overrides)
         if camera_id in edits and state in (STATE_PLAIN, STATE_SUSPECT):
             state = STATE_EDITED
-        items.append([camera_id, round(lat, 6), round(lon, 6), state,
-                      CAMERA_TYPE_CODES.get(camera.get("type") or "", "c"),
-                      int(camera["dir"]) if proven else None])
+        # Правка, ждущая выпуска базы, видна на самой камере: её тип и сторона.
+        edit = edits.get(camera_id)
+        kind = (edit or {}).get("type") or CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")
+        side = int(camera["dir"]) if proven else None
+        if edit:
+            side = edit.get("dir")
+        items.append([camera_id, round(lat, 6), round(lon, 6), state, kind, side])
     return items
 
 
@@ -5658,38 +5673,23 @@ class Handler(BaseHTTPRequestHandler):
         base = len(cameras())
         traffic_url = esc(u("/traffic"))
         return f"""
-<h1>Неделя</h1>
+<h2>Неделя</h2>
 <div class="card"><div class="row">
-  <span class="tag {'bad' if crashes else 'ok'}">крэшей: {crashes}</span>
+  <span class="tag {'bad' if crashes else 'ok'}">падений приложения: {crashes}</span>
   <span class="tag {'warn' if hangs else 'ok'}">зависаний: {hangs}</span>
   <span class="tag">устройств с метриками: {count(
       "SELECT COUNT(DISTINCT device) FROM metrics WHERE received > ?", (now - 7 * DAY,))}</span>
-</div></div>
-<div class="card"><div class="row">
-  <span class="tag">репортов о камерах за неделю: {count(
+  <span class="tag">жалоб на камеры: {count(
       "SELECT COUNT(*) FROM camera_reports WHERE received > ?", (now - 7 * DAY,))}</span>
-  <span class="tag">отметок за неделю: {count(
+  <span class="tag">отметок водителей: {count(
       "SELECT COUNT(*) FROM reports WHERE created > ?", (now - 7 * DAY,))}</span>
-  <span class="tag">обращений за неделю: {count(
+  <span class="tag">обращений: {count(
       "SELECT COUNT(*) FROM feedback WHERE received > ?", (now - 7 * DAY,))}</span>
-</div></div>
-<div class="card"><div class="muted">
-  <a href="{traffic_url}">{esc(traffic_summary(now))}</a></div></div>
-<div class="card"><div class="muted">
-  База камер на сервере: {base} точек ·
-  reports.db: {db_size:.1f} МБ ·
-  решений по камерам: {count("SELECT COUNT(*) FROM overrides")},
-  из них ждут публикации {count("SELECT COUNT(*) FROM overrides WHERE published_at IS NULL")}
-</div></div>
-<h1>Последние решения</h1>
-{''.join(f'<div class="card"><div class="row"><b>{esc(action_label(row["action"]))}</b>'
-         f'<span class="muted">{esc(camera_title(row["camera_id"])) if row["camera_id"] else ""}'
-         f' · {esc(ago(row["at"]))} {esc(human_detail(row["detail"]))}</span></div></div>'
-         for row in conn.execute(
-             "SELECT at, camera_id, action, detail FROM moderation_log "
-             "ORDER BY id DESC LIMIT 20"))
- or '<div class="empty">Решений ещё не принимали</div>'}
-<div class="muted"><a href="{esc(u("/journal"))}">Весь журнал →</a></div>"""
+</div>
+<div class="muted" style="margin-top:8px">База камер на сервере: {base} точек · reports.db {db_size:.1f} МБ ·
+  <a href="{traffic_url}">{esc(traffic_summary(now))}</a> ·
+  <a href="{esc(u("/release"))}">ждёт выкатки: решений {count("SELECT COUNT(*) FROM overrides WHERE published_at IS NULL")}</a> ·
+  <a href="{esc(u("/journal"))}">журнал решений →</a></div></div>"""
 
 
 # --- Пробки: плотность данных (27.E) ---------------------------------------
@@ -6386,54 +6386,90 @@ def load_card(now):
             f'<th>p95 сервиса</th></tr>{"".join(rows)}</table></div>')
 
 
+# Пункты пульта по смыслу: сначала то, что прямо касается водителей.
+STATUS_GROUPS = (
+    ("Для водителей", ("api", "cameras", "osrm", "limits", "overrides", "config", "delivery")),
+    ("Карта", ("roads", "mvt", "omt")),
+    ("Данные и сервисы", ("traffic", "registry", "hotspots", "weather_alerts", "weather_today", "crowd")),
+    ("Сервер", ("load", "capacity", "disk", "backup", "cert")),
+)
+# Старые названия из status.py, пока он не обновлён на сервере.
+STATUS_TITLES = {"roads": "Дороги (поиск, привязка, конструктор)"}
+
+
 def status_page(now=None, extra=""):
     now = now or time.time()
     try:
         with open(STATUS_JSON) as f:
             report = json.load(f)
     except (OSError, ValueError):
-        return page("/status", "Пульт", '''<h1>Пульт состояния</h1>
+        return page("/status", "Пульт", '''<h1>Пульт</h1>
 <div class="empty">Проверка состояния сервера ещё не запускалась —
 здесь появятся API, маршруты, база камер и место на диске.</div>''' + extra)
     strips = status_history(now)
     age_min = (now - report.get("at", 0)) / 60
     stale = age_min > 15
+    checks = report.get("checks", [])
+    by_id = {c.get("id"): c for c in checks}
+    problems = [c for c in checks if c.get("state") in ("warn", "bad")]
     overall = "bad" if stale else report.get("overall", "bad")
-    head = (f'<h1>Пульт состояния</h1><div class="card"><div class="row">'
+    if stale:
+        verdict = "Пульт не обновляется — проверьте крон status.py на сервере"
+    elif not problems:
+        verdict = "Всё работает"
+    else:
+        verdict = "Требует внимания: " + ", ".join(
+            STATUS_TITLES.get(c.get("id"), c.get("title", "")).lower() for c in
+            sorted(problems, key=lambda c: -STATUS_RANK.get(c.get("state"), 0)))
+    head = (f'<h1>Пульт</h1><div class="card pulse-head"><div class="row">'
             f'<span class="tag {esc(overall)}">{esc(STATUS_WORD.get(overall, overall))}</span>'
-            f'<span class="muted">проверено {int(age_min)} мин назад'
-            f'{" — ПУЛЬТ НЕ ОБНОВЛЯЕТСЯ, проверьте крон status.py" if stale else ""}'
-            f' · проверки идут путём телефона: gzip, подпись, sha тайлов</span></div></div>')
+            f'<b>{esc(verdict)}</b><span class="muted">проверено {int(age_min)} мин назад, тем же путём, что телефон</span>'
+            f'</div></div>')
 
     def strip(check_id):
         cells = strips.get(check_id) or []
-        if not cells:
-            return ""
         seen = [c for c in cells if c]
-        share = 100 * sum(1 for c in seen if STATUS_RANK.get(c, 0) == 0) // max(1, len(seen))
-        colour = {"ok": "var(--ok)", "idle": "var(--muted, #6b7280)",
-                  "warn": "var(--warn)", "bad": "var(--bad)"}
-        bars = "".join(
-            f'<span style="display:inline-block;width:5px;height:14px;margin-right:1px;'
-            f'border-radius:1px;background:{colour.get(c, "var(--stroke)")};'
-            f'opacity:{1 if c else .35}"></span>' for c in cells)
-        return f'<div class="muted" title="неделя, по 6 часов">{bars} {share}%</div>'
+        if not seen:
+            return ""
+        share = 100 * sum(1 for c in seen if STATUS_RANK.get(c, 0) == 0) // len(seen)
+        colour = {"ok": "var(--ok)", "idle": "var(--text-3)", "warn": "#d39a00", "bad": "var(--bad)"}
+        bars = "".join(f'<i style="background:{colour.get(c, "var(--stroke)")};opacity:{1 if c else .3}"></i>'
+                       for c in cells)
+        return (f'<div class="pulse-strip" title="последние 7 дней, по 6 часов">{bars}'
+                f'<span>{share}% недели в норме</span></div>')
 
-    rows = []
-    for check in sorted(report.get("checks", []),
-                        key=lambda c: -STATUS_RANK.get(c.get("state"), 0)):
+    def card(check):
         state = check.get("state", "bad")
-        details = "".join(f'<div class="t-{esc(state)}">{esc(d)}</div>'
-                          for d in check.get("details") or [])
-        meaning = (f'<div class="muted">Для водителя: {esc(check.get("meaning", ""))}</div>'
-                   if state != "ok" else "")
-        rows.append(
-            f'<div class="card"><div class="row">'
-            f'<span class="tag {esc(state)}">{esc(STATUS_WORD.get(state, state))}</span>'
-            f'<b>{esc(check.get("title", check.get("id", "")))}</b>'
-            f'<span class="muted">{esc(check.get("summary", ""))}</span></div>'
-            f'{details}{meaning}{strip(check.get("id", ""))}</div>')
-    return page("/status", "Пульт", head + load_card(now) + "".join(rows) + extra)
+        cid = check.get("id", "")
+        title = STATUS_TITLES.get(cid, check.get("title", cid))
+        details = "".join(f'<li>{esc(d)}</li>' for d in check.get("details") or [])
+        details = f'<ul class="pulse-details">{details}</ul>' if details else ""
+        # Пояснение «чем грозит» — только когда сломано. На «внимании» оно
+        # читалось как авария, которой нет (владелец, 14.12).
+        meaning = check.get("meaning", "")
+        if state == "bad" and meaning:
+            meaning = f'<div class="pulse-risk"><b>Чем грозит водителям:</b> {esc(meaning)}</div>'
+        elif meaning:
+            meaning = f'<details class="pulse-more"><summary>Зачем это</summary><div class="muted">{esc(meaning)}</div></details>'
+        summary = check.get("summary", "").replace("→ publish_overrides.sh", "→ раздел «Выкатка»")
+        return (f'<div class="card pulse pulse-{esc(state)}"><div class="row">'
+                f'<span class="tag {esc(state)}">{esc(STATUS_WORD.get(state, state))}</span>'
+                f'<b>{esc(title)}</b><span class="muted">{esc(summary)}</span></div>'
+                f'{details}{meaning}{strip(cid)}</div>')
+
+    sections = []
+    used = set()
+    for name, ids in STATUS_GROUPS:
+        group = [by_id[i] for i in ids if i in by_id]
+        used.update(ids)
+        if not group:
+            continue
+        group.sort(key=lambda c: -STATUS_RANK.get(c.get("state"), 0))
+        sections.append(f'<h2>{esc(name)}</h2>' + "".join(card(c) for c in group))
+    rest = [c for c in checks if c.get("id") not in used]
+    if rest:
+        sections.append('<h2>Прочее</h2>' + "".join(card(c) for c in rest))
+    return page("/status", "Пульт", head + "".join(sections) + '<h2>Нагрузка за сутки</h2>' + load_card(now) + extra)
 
 
 def export_route_patches_readonly(path=None):

@@ -265,7 +265,7 @@ class SilentDeathTests(Base):
         self.sql("INSERT INTO overrides VALUES (1, ?, NULL)", (NOW - 5 * DAY,))
         result = st.check_overrides(self.ctx())
         self.assertEqual(result["state"], st.WARN)
-        self.assertIn("ждут подписи 1", result["summary"])
+        self.assertIn("ждут выкатки 1", result["summary"])
         self.sql("INSERT INTO overrides VALUES (2, ?, NULL)", (NOW - 20 * DAY,))
         self.assertEqual(st.check_overrides(self.ctx())["state"], st.BAD)
 

@@ -542,7 +542,7 @@ def check_overrides(ctx):
                                              LIMITS["overrides_bad_days"])
     summary = "опубликовано %d" % published
     if pending:
-        summary += " · ждут подписи %d, старшее %s → publish_overrides.sh" % (pending, days(age))
+        summary += " · ждут выкатки %d, старшее %s → раздел «Выкатка»" % (pending, days(age))
     return result("overrides", "Решения модератора", state, summary, meaning)
 
 
@@ -730,7 +730,7 @@ def check_roads(ctx):
     got = ctx.fetch("roads_index_v2.json")
     payload, why = open_envelope(got.body, ctx.verify) if got.ok else (None, str(got.error or got.code))
     if payload is None:
-        return result("roads", "Дороги (набросок)", BAD, why, meaning)
+        return result("roads", "Дороги (поиск, привязка, конструктор)", BAD, why, meaning)
     tiles = json.loads(payload).get("tiles", {})
     ctx.published["roads"] = index_fingerprint(payload)
     age = got.age_days(ctx.now)
@@ -765,12 +765,12 @@ def check_roads(ctx):
             details.append("метрики не читаются: %s" % error)
     summary = "тайлов %d · опубликованы %s назад · выборка %d/%d" % (
         len(tiles), days(age), checked - len(broken), checked)
-    return result("roads", "Дороги (набросок)", state, summary, meaning, details)
+    return result("roads", "Дороги (поиск, привязка, конструктор)", state, summary, meaning, details)
 
 
 def check_mvt(ctx):
-    meaning = ("Своя карта на главном экране: без неё приложение рисует свой набросок; "
-               "подменённый тайл телефон отбросит — на карте будет дыра.")
+    meaning = ("Своя карта на главном экране: без неё у водителя пустая карта (предупреждения "
+               "о камерах работают); подменённый тайл телефон отбросит — на карте будет дыра.")
     got = ctx.fetch("mvt_index.json")
     payload, why = open_envelope(got.body, ctx.verify) if got.ok else (None, str(got.error or got.code))
     if payload is None:

@@ -107,7 +107,8 @@ final class CameraKindsTests: XCTestCase {
         XCTAssertEqual(c.withoutTwin().hours, c.hours)
         XCTAssertNotNil(c.moved(lat: 41.31, lon: 69.21).checks)
         XCTAssertNil(c.moved(lat: 41.31, lon: 69.21).zone, "зона привязана к старой точке")
-        XCTAssertNil(c.retyped(to: "Стационар радар").checks, "смена типа сбрасывает вид по панели")
+        XCTAssertEqual(c.retyped(to: "Стационар радар").checks, [.red], "внутри стационарного семейства вид по панели остаётся")
+        XCTAssertNil(c.retyped(to: "Тренога").checks, "смена на треногу сбрасывает вид по панели")
     }
 
     // MARK: - Кого снимает

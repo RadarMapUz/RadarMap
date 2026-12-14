@@ -255,6 +255,18 @@ def schema(conn):
         bearing INTEGER NOT NULL, n INTEGER NOT NULL,
         PRIMARY KEY(u, v, w, day)) WITHOUT ROWID""")
     conn.execute("CREATE INDEX IF NOT EXISTS traffic_turn_moves_exit ON traffic_turn_moves(v, bearing)")
+    # Движения на перекрёстках для панели (этап 7.1 плана панели): суточные
+    # корзины «откуда → через узел → куда». Только счётчики и свойства графа
+    # (вид манёвра, азимуты рёбер): ни времени куска, ни его геометрии, ни
+    # источника. count — проездов, distinct_pieces — кусков (кусок, дважды
+    # прошедший узел, — два проезда и один кусок). Живёт MOVEMENTS_KEEP_DAYS.
+    conn.execute("""CREATE TABLE IF NOT EXISTS traffic_movements(
+        day INTEGER NOT NULL, from_node INTEGER NOT NULL, via_node INTEGER NOT NULL,
+        to_node INTEGER NOT NULL, kind TEXT NOT NULL,
+        in_bearing INTEGER NOT NULL, out_bearing INTEGER NOT NULL,
+        count INTEGER NOT NULL, distinct_pieces INTEGER NOT NULL,
+        PRIMARY KEY(day, from_node, via_node, to_node, kind)) WITHOUT ROWID""")
+    conn.execute("CREATE INDEX IF NOT EXISTS traffic_movements_via ON traffic_movements(via_node)")
     conn.execute("""CREATE TABLE IF NOT EXISTS traffic_turn_exits(
         u INTEGER NOT NULL, v INTEGER NOT NULL, bearing INTEGER NOT NULL,
         angle INTEGER NOT NULL, entry INTEGER NOT NULL, day INTEGER NOT NULL,
@@ -422,7 +434,8 @@ def match_chains(response, points):
                   направления; пусто, если ответ без steps);
       roads     — {(lon, lat): (азимуты, разрешён ли въезд, индекс въезда,
                   индекс выезда)} тех же перекрёстков — `bearings`, `entry`,
-                  `in`, `out` шага (89: какие выезды граф разрешает).
+                  `in`, `out` шага (89: какие выезды граф разрешает);
+      circles   — [(lat, lon)] манёвров шагов «круг» (разворот у них не ищем).
     """
     out = []
     if response.get("code") != "Ok":
@@ -437,11 +450,15 @@ def match_chains(response, points):
         if len(ends) != len(legs) + 1:
             continue
         geometry = (matching.get("geometry") or {}).get("coordinates") or []
-        chain, marks, segments, crossings, roads = [], [], [], set(), {}
+        chain, marks, segments, crossings, roads, circles = [], [], [], set(), {}, []
         along, offset = 0.0, 0
         for k, leg in enumerate(legs):
             marks.append((along, points[ends[k][1]][2]))
             for step in leg.get("steps") or []:
+                maneuver_info = step.get("maneuver") or {}
+                if maneuver_info.get("type") in ROUNDABOUT_TYPES and maneuver_info.get("location"):
+                    lon, lat = maneuver_info["location"]
+                    circles.append((lat, lon))
                 for crossing in step.get("intersections") or []:
                     if len(crossing.get("bearings") or []) >= 3 and crossing.get("location"):
                         lon, lat = crossing["location"]
@@ -473,7 +490,7 @@ def match_chains(response, points):
             along += leg_length(leg)
         marks.append((along, points[ends[-1][1]][2]))
         out.append({"chain": chain, "marks": marks, "segments": segments, "crossings": crossings,
-                    "roads": roads})
+                    "roads": roads, "circles": circles})
     return out
 
 
@@ -633,6 +650,97 @@ def turn_moves_from_match(response, points):
                           for b, ok in zip(bearings, entry))
             out.append(key + (int(bearings[outbound]), exits))
     return out
+
+
+# --- Движения на перекрёстках (этап 7.1 плана панели) --------------------------
+#
+# Тот же ответ match, что кормит задержки и повороты, даёт ещё и «откуда →
+# через узел → куда». Узел-перекрёсток — из шагов (3+ направления, как в
+# turns_from_match); вид — по углу в узле: прямо / налево / направо.
+#
+# Разворот нельзя взять по углу в одном узле: его делают через разрыв
+# разделительной — два поворота по ~90° в 10–25 м друг от друга, налево и ещё
+# раз налево. Поэтому от каждого узла смотрим вперёд по цепочке не дальше
+# UTURN_WINDOW метров: если направление выезда из окна противоположно (> 150°,
+# TURN_UTURN_DEG) направлению въезда в узел — это разворот, а узлы окна больше
+# не считаются обычными поворотами (налево через разрыв — не «налево»).
+# Тупик (u, v, u) — тот же случай с окном в один узел. Круг, где за 60 м
+# разворачивает на 180°, — не разворот: окна у узлов шагов roundabout/rotary
+# пропускаются; петли съездов эвристикой не отличить, их отсекает порог 5
+# разворотов в подсказке и глаз модератора — подсказка не данные.
+# Что `match` развороты видит плохо (HMM не любит возврат по встречке, у
+# части настоящих разворотов хвост куска — «выброс»), а против одностороннего
+# не видит вовсе: граф OSRM одностороннее соблюдает, и такой проезд либо не
+# сопоставится, либо уйдёт в объезд. Подсказки «едут против одностороннего»
+# поэтому нет.
+
+UTURN_WINDOW = 60.0          # м вдоль пути: разворот через разрыв — вся петля короче
+ROUNDABOUT_TYPES = {"roundabout", "rotary", "roundabout turn", "exit roundabout", "exit rotary"}
+ROUNDABOUT_RADIUS = 40.0     # м: узлы ближе — круг, а не разворот
+MOVEMENTS_KEEP_DAYS = 30
+MOVEMENTS_MIN_PIECES = 3     # публикуется движение, набравшее столько кусков
+UTURN_HINT_MIN = 5           # «разворачиваются здесь»: разворотов за 30 дней
+NO_LEFT_MIN_FLOW = 200       # «налево никто»: потоку через подход за 30 дней
+MOVEMENTS_PATH = os.environ.get("RADARMAP_MOVEMENTS_PATH", "/opt/radarmap/api/movements.json")
+MOVEMENTS_VERSION = 1
+MOVEMENTS_EVERY = 60 * 60    # пересборка файла — не чаще раза в час
+
+
+def _wrap(angle):
+    return (angle + 180) % 360 - 180
+
+
+def movements_from_match(response, points):
+    """Движения через узлы: [(u, via, w, вид, азимут въезда, азимут выезда)].
+    Вид — through / left / right / uturn. Узел и соседи — по цепочке match;
+    движение у конца куска (ближе PIECE_END_GUARD) не считается — кусок
+    начался или кончился у узла."""
+    out = []
+    for item in match_chains(response, points):
+        chain, marks, roads = item["chain"], item["marks"], item["roads"]
+        if len(chain) < 3 or len(marks) < 2:
+            continue
+        first, last = marks[0][0], marks[-1][0]
+        circles = item["circles"]
+        i = 1
+        while i < len(chain) - 1:
+            if not first + PIECE_END_GUARD <= chain[i][1] <= last - PIECE_END_GUARD:
+                i += 1
+                continue
+            lat, lon = chain[i][2]
+            around = any(meters_between((lat, lon), c) < ROUNDABOUT_RADIUS for c in circles)
+            at_crossing = (round(lon, 6), round(lat, 6)) in roads
+            into = bearing(*chain[i - 1][2], *chain[i][2])
+            leave = bearing(*chain[i][2], *chain[i + 1][2])
+            if not around and abs(_wrap(leave - into)) >= tc.TURN_STRAIGHT_DEG:
+                reach, j = None, i
+                while j < len(chain) - 1 and chain[j][1] - chain[i][1] <= UTURN_WINDOW:
+                    outward = bearing(*chain[j][2], *chain[j + 1][2])
+                    if abs(_wrap(outward - into)) > tc.TURN_UTURN_DEG:
+                        reach = (j, outward)
+                        break
+                    j += 1
+                dead_end = chain[i + 1][0] == chain[i - 1][0]
+                if reach is not None and (at_crossing or reach[0] > i or dead_end):
+                    j, outward = reach
+                    if chain[j + 1][1] <= last - PIECE_END_GUARD:
+                        out.append((chain[i - 1][0], chain[i][0], chain[j + 1][0], "uturn",
+                                    int(round(into)) % 360, int(round(outward)) % 360))
+                    i = j + 1
+                    continue
+            if at_crossing and not around:
+                kind = {"straight": "through", "left": "left", "right": "right"}.get(
+                    maneuver(turn_angle(chain[i - 1][2], chain[i][2], chain[i + 1][2])))
+                if kind:
+                    out.append((chain[i - 1][0], chain[i][0], chain[i + 1][0], kind,
+                                int(round(into)) % 360, int(round(leave)) % 360))
+            i += 1
+    return out
+
+
+def meters_between(a, b):
+    k = math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot((a[0] - b[0]) * 111320.0, (a[1] - b[1]) * 111320.0 * k)
 
 
 def road_speed(conn, u, v):
@@ -808,10 +916,12 @@ def decay_scale(epoch, now):
     return 2.0 ** ((now - epoch) / PROFILE_HALF_LIFE)
 
 
-def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, source=("", 0), moves=()):
+def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, source=("", 0), moves=(), flows=()):
     """`seen` — оценка времени проезда (received куска, не позже `now`): по
     ней стареют образцы окна; `source` — (метка, поколение соли) из api.py;
-    `moves` — проезды узлов перекрёстков (turn_moves_from_match)."""
+    `moves` — проезды узлов перекрёстков (turn_moves_from_match); `flows` —
+    движения для панели (movements_from_match): в базу идут только счётчики
+    суточной корзины."""
     seen = now if seen is None else min(seen, now)
     how = profile_slot(now)
     weight = decay_scale(profile_epoch(conn, now), now)
@@ -833,6 +943,7 @@ def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, sour
                         ON CONFLICT(u, v, bearing) DO UPDATE SET angle = excluded.angle,
                             entry = excluded.entry, day = MAX(day, excluded.day)""",
                      [(u, v, b, angle, int(ok), day) for u, v, _w, _b, exits in moves for b, angle, ok in exits])
+    count_movements(conn, flows, day)
     conn.executemany("""INSERT INTO traffic_samples(u, v, kmh, weight, ts, piece, passed, secs, src, gen)
                         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                      [(u, v, kmh, w, seen, piece_id, int(passed), sample_seconds(kmh, w, *rest), *source)
@@ -852,6 +963,20 @@ def store(conn, piece_id, samples, nodes, models, now, turns=(), seen=None, sour
                             sum_pace = sum_pace + excluded.sum_pace""",
                      [(u, v, how, count * weight, total * weight, weight, pace * weight)
                       for (u, v), (count, total, pace) in piece_profile(samples).items()])
+
+
+def count_movements(conn, flows, day):
+    """Один кусок — в суточные корзины: проездов столько, сколько раз он
+    прошёл тройку, кусков — один."""
+    seen = {}
+    for u, via, w, kind, inb, outb in flows:
+        entry = seen.setdefault((u, via, w, kind), [0, inb, outb])
+        entry[0] += 1
+    conn.executemany("""INSERT INTO traffic_movements(day, from_node, via_node, to_node, kind, in_bearing,
+                            out_bearing, count, distinct_pieces) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1)
+                        ON CONFLICT(day, from_node, via_node, to_node, kind) DO UPDATE SET
+                            count = count + excluded.count, distinct_pieces = distinct_pieces + 1""",
+                     [(day, u, via, w, kind, inb, outb, n) for (u, via, w, kind), (n, inb, outb) in seen.items()])
 
 
 def sample_seconds(kmh, weight, secs=0.0):
@@ -947,7 +1072,8 @@ def process(conn, now, matcher=osrm_match, budget=RUN_BUDGET, clock=time.monoton
                     continue
                 samples, nodes, models = edges_from_match(response, points)
                 store(conn, piece_id, samples, nodes, models, now, turns_from_match(response, points),
-                      seen=received, source=source, moves=turn_moves_from_match(response, points))
+                      seen=received, source=source, moves=turn_moves_from_match(response, points),
+                      flows=movements_from_match(response, points))
                 conn.execute("DELETE FROM traffic_pieces WHERE id = ?", (piece_id,))
                 if saturating:
                     count_cell(conn, key)
@@ -978,6 +1104,7 @@ def prune(conn, now):
     conn.execute("UPDATE traffic_samples SET src = '', gen = 0 WHERE ts < ? AND (src != '' OR gen != 0)",
                  (now - SAMPLE_WINDOW,))
     conn.execute("DELETE FROM traffic_cell_load WHERE bucket < ?", (int((now - PIECE_TTL) // CELL_BUCKET),))
+    conn.execute("DELETE FROM traffic_movements WHERE day <= ?", (day_number(now) - MOVEMENTS_KEEP_DAYS,))
     conn.commit()
 
 
@@ -1337,6 +1464,65 @@ def chain_payload(edges, now):
     return {"v": CHAIN_VERSION, "generated": int(now), "chains": chains}
 
 
+def movements_due(conn, now):
+    row = conn.execute("SELECT value FROM traffic_meta WHERE key = 'movements_built'").fetchone()
+    return row is None or now - row[0] >= MOVEMENTS_EVERY
+
+
+def movements_payload(conn, now):
+    """movements.json для панели. Узел — только если у него есть движение,
+    набравшее MOVEMENTS_MIN_PIECES кусков за MOVEMENTS_KEEP_DAYS дней; flow —
+    кусков через узел за те же дни, всех видов. Подсказки — для конструктора:
+    человек решает, в карту и на телефоны они не идут."""
+    since = day_number(now) - MOVEMENTS_KEEP_DAYS + 1
+    rows = conn.execute("""SELECT via_node, from_node, to_node, kind, MIN(in_bearing), MIN(out_bearing),
+                                  SUM(count), SUM(distinct_pieces)
+                           FROM traffic_movements WHERE day >= ?
+                           GROUP BY via_node, from_node, to_node, kind
+                           ORDER BY via_node, from_node, to_node, kind""", (since,)).fetchall()
+    by_node = {}
+    for via, u, w, kind, inb, outb, count, pieces in rows:
+        by_node.setdefault(via, []).append((u, w, kind, inb, outb, count, pieces))
+    nodes = []
+    for via in sorted(by_node):
+        point = node_point(conn, via)
+        moves = by_node[via]
+        shown = [{"from": u, "to": w, "kind": kind, "in": inb, "out": outb, "count": count, "pieces": pieces}
+                 for u, w, kind, inb, outb, count, pieces in moves if pieces >= MOVEMENTS_MIN_PIECES]
+        if point is None or not shown:
+            continue
+        nodes.append({"node": via, "at": [round(point[0], 6), round(point[1], 6)],
+                      "flow": sum(move[6] for move in moves), "moves": shown})
+    flow = {}
+    for via, u, w, kind, _i, _o, _c, pieces in rows:
+        flow[(u, via)] = flow.get((u, via), 0) + pieces
+    hints = []
+    for node in nodes:
+        turned = sum(m["pieces"] for m in node["moves"] if m["kind"] == "uturn")
+        if turned >= UTURN_HINT_MIN:
+            hints.append({"kind": "uturn", "node": node["node"], "at": node["at"], "count": turned,
+                          "flow": node["flow"]})
+    left_taken = {(u, via, w) for via, u, w, kind, *_ in rows if kind == "left"}
+    for hint in turn_hints(conn, now):
+        key = (hint["u"], hint["v"], hint["w"])
+        if hint["kind"] != "left" or key in left_taken:
+            continue
+        through = flow.get((hint["u"], hint["v"]), 0)
+        if through >= NO_LEFT_MIN_FLOW and hint["at"]:
+            hints.append({"kind": "no_left", "node": hint["v"], "from": hint["u"], "to": hint["w"],
+                          "at": [round(hint["at"][0], 6), round(hint["at"][1], 6)], "flow": through})
+    hints.sort(key=lambda h: (h["kind"], -h.get("count", h.get("flow", 0)), h["node"]))
+    return {"v": MOVEMENTS_VERSION, "generated": int(now), "days": MOVEMENTS_KEEP_DAYS,
+            "min_pieces": MOVEMENTS_MIN_PIECES, "nodes": nodes, "hints": hints}
+
+
+def write_movements(conn, now, path):
+    body = json.dumps(movements_payload(conn, now), separators=(",", ":"), ensure_ascii=False)
+    write_atomic(path, body)
+    conn.execute("INSERT OR REPLACE INTO traffic_meta(key, value) VALUES('movements_built', ?)", (now,))
+    conn.commit()
+
+
 def write_atomic(path, body):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -1396,7 +1582,7 @@ def merge_demo(edges, demo):
 
 
 def run(conn, now, matcher=osrm_match, out_path=OUT_PATH, typical_dir=TYPICAL_DIR, profile_path=PROFILE_PATH,
-        demo_path=DEMO_PATH):
+        demo_path=DEMO_PATH, movements_path=None):
     """Один прогон без замка и печати (main и тесты). Возвращает (кусков,
     отрезков, рёбер в now.json, переписано файлов «обычно» или None)."""
     schema(conn)
@@ -1420,6 +1606,8 @@ def run(conn, now, matcher=osrm_match, out_path=OUT_PATH, typical_dir=TYPICAL_DI
         if trimmed:
             print(f"profile.json: ПОТОЛОК {tc.PROFILE_JSON_MAX_GZIP // 1024} КБ gzip — обрезано рёбер {trimmed}",
                   file=sys.stderr)
+    if movements_path and movements_due(conn, now):
+        write_movements(conn, now, movements_path)
     return pieces, segments, len(edges), typical
 
 
@@ -1439,7 +1627,7 @@ def main():
         conn.execute("PRAGMA busy_timeout = 5000")
         conn.execute("PRAGMA synchronous = NORMAL")
         try:
-            pieces, segments, edges, typical = run(conn, now)
+            pieces, segments, edges, typical = run(conn, now, movements_path=MOVEMENTS_PATH)
         finally:
             conn.close()
     note = "" if typical is None else f", «обычно» файлов переписано {typical}"

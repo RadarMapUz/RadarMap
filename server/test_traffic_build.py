@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -1287,6 +1288,264 @@ class DemoJamTest(unittest.TestCase):
         self.assertIn(demo[0], merged)
         self.assertNotIn(real[0], merged)
         self.assertEqual(tb.merge_demo(real, []), real)
+
+
+def load_fixture(name):
+    with open(os.path.join(HERE, "fixtures", name), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+UTURN = load_fixture("osrm_match_uturn.json")
+LEFT_TURN = load_fixture("osrm_match_left_turn.json")
+UTURN_NODE = 1217283597          # узел разворота в фикстуре (Амир Темур, разрыв разделительной)
+
+
+def clone(data):
+    return json.loads(json.dumps(data))
+
+
+class MovementsFromMatchTest(unittest.TestCase):
+    """7.1: движения «откуда → через узел → куда» из ответа match."""
+
+    def moves(self, fixture, response=None):
+        return tb.movements_from_match(response or fixture["response"], fixture["points"])
+
+    def test_uturn_through_median_gap_is_one_uturn_not_two_lefts(self):
+        moves = self.moves(UTURN)
+        turns = [m for m in moves if m[3] != "through"]
+        self.assertEqual(len(turns), 1, "два поворота по 90° через разрыв — один разворот")
+        u, via, w, kind, inb, outb = turns[0]
+        self.assertEqual((via, kind), (UTURN_NODE, "uturn"))
+        self.assertEqual(w, 1564799678)
+        self.assertLess(abs((outb - inb) % 360 - 180), 20, "выезд — навстречу въезду")
+
+    def test_left_turn_is_left_and_not_uturn(self):
+        kinds = {m[:3]: m[3] for m in self.moves(LEFT_TURN)}
+        self.assertEqual(kinds[(4545270448, 4568983062, 7851505433)], "left")
+        self.assertNotIn("uturn", kinds.values())
+
+    def test_straight_road_has_no_movements(self):
+        self.assertEqual(tb.movements_from_match(FIXTURE["response"], FIXTURE["points"]), [])
+
+    def test_roundabout_is_not_a_uturn(self):
+        response = clone(UTURN["response"])
+        lon, lat = tb.match_chains(response, UTURN["points"])[0]["chain"][3][2][::-1]
+        step = response["matchings"][0]["legs"][0]["steps"][0]
+        step["maneuver"] = {"type": "roundabout", "location": [lon, lat], "modifier": "right"}
+        self.assertEqual([m for m in self.moves(UTURN, response) if m[3] == "uturn"], [])
+
+    def test_piece_that_ends_in_the_loop_is_not_counted(self):
+        response = clone(UTURN["response"])
+        annotation = response["matchings"][0]["legs"][0]["annotation"]
+        for key in ("nodes", "distance", "duration"):
+            annotation[key] = annotation[key][:6 if key == "nodes" else 5]
+        self.assertEqual([m for m in self.moves(UTURN, response) if m[3] == "uturn"], [])
+
+    def test_dead_end_return_is_a_uturn(self):
+        response = clone(UTURN["response"])
+        leg = response["matchings"][0]["legs"][0]
+        leg["annotation"]["nodes"] = [1, 2, 3, 4, 3, 2, 1, 5]
+        leg["annotation"]["distance"] = [100.0] * 7
+        leg["annotation"]["duration"] = [10.0] * 7
+        leg["steps"] = []
+        line = [[69.30, 41.30], [69.30, 41.3009], [69.30, 41.3018], [69.30, 41.3027],
+                [69.30, 41.3018], [69.30, 41.3009], [69.30, 41.30], [69.30, 41.2991]]
+        response["matchings"][0]["geometry"]["coordinates"] = line
+        response["matchings"][0]["legs"] = [leg]
+        points = [UTURN["points"][0], UTURN["points"][1]]
+        response["tracepoints"] = response["tracepoints"][:2]
+        # без шагов узлы — не «перекрёстки», но возврат по тому же ребру — тупик
+        moves = tb.movements_from_match(response, points)
+        self.assertEqual([m[3] for m in moves], ["uturn"])
+        self.assertEqual(moves[0][1], 4)
+
+
+class MovementsStoreTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "traffic.db")
+        self.conn = sqlite3.connect(self.path)
+        tb.schema(self.conn)
+        self.now = 1_794_300_000.0
+
+    def tearDown(self):
+        self.conn.close()
+        for name in os.listdir(self.dir):
+            os.unlink(os.path.join(self.dir, name))
+        os.rmdir(self.dir)
+
+    def piece(self, fixture=UTURN, now=None):
+        self.conn.execute("INSERT INTO traffic_pieces(received, points, src, gen) VALUES(?, ?, 'abcd1234', 1)",
+                          (now or self.now, json.dumps(fixture["points"])))
+        self.conn.commit()
+
+    def rows(self):
+        return self.conn.execute("""SELECT day, from_node, via_node, to_node, kind, count, distinct_pieces
+                                    FROM traffic_movements ORDER BY via_node, kind""").fetchall()
+
+    def test_matched_pieces_become_daily_counters_and_raw_piece_is_gone(self):
+        for _ in range(3):
+            self.piece()
+        tb.process(self.conn, self.now, matcher=lambda points: UTURN["response"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM traffic_pieces").fetchone()[0], 0)
+        row = [r for r in self.rows() if r[4] == "uturn"]
+        self.assertEqual(row, [(tb.day_number(self.now), 13637994379, UTURN_NODE, 1564799678, "uturn", 3, 3)])
+
+    def test_piece_passing_a_triple_twice_is_two_moves_one_piece(self):
+        flow = (1, 2, 3, "left", 10, 100)
+        tb.count_movements(self.conn, [flow, flow], 7)
+        tb.count_movements(self.conn, [flow], 7)
+        self.assertEqual(self.conn.execute("SELECT count, distinct_pieces FROM traffic_movements").fetchall(),
+                         [(3, 2)])
+
+    def test_table_keeps_no_time_geometry_or_source(self):
+        """Что НЕ должно лежать в таблице: время куска, его точки, источник."""
+        self.piece()
+        tb.process(self.conn, self.now, matcher=lambda points: UTURN["response"])
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(traffic_movements)")}
+        self.assertEqual(columns, {"day", "from_node", "via_node", "to_node", "kind", "in_bearing",
+                                   "out_bearing", "count", "distinct_pieces"})
+        dump = json.dumps(self.conn.execute("SELECT * FROM traffic_movements").fetchall())
+        for number in (self.now, int(self.now), UTURN["points"][0][0], UTURN["points"][0][1]):
+            self.assertNotIn(str(number), dump)
+        self.assertNotIn("abcd1234", dump)
+        for row in self.rows():
+            self.assertLess(row[0], 100000, "день, а не метка времени")
+
+    def test_buckets_older_than_30_days_are_deleted(self):
+        today = tb.day_number(self.now)
+        for day in (today - 31, today - tb.MOVEMENTS_KEEP_DAYS, today - 29, today):
+            tb.count_movements(self.conn, [(1, 2, 3, "through", 0, 0)], day)
+        tb.prune(self.conn, self.now)
+        days = sorted(row[0] for row in self.conn.execute("SELECT day FROM traffic_movements"))
+        self.assertEqual(days, [today - 29, today])
+
+
+class MovementsPayloadTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.conn = sqlite3.connect(os.path.join(self.dir, "traffic.db"))
+        tb.schema(self.conn)
+        self.now = 1_794_300_000.0
+        self.today = tb.day_number(self.now)
+        self.conn.executemany("INSERT INTO traffic_nodes(id, lat, lon) VALUES(?, ?, ?)",
+                              [(2, 41.30, 69.28), (5, 41.31, 69.29)])
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def add(self, via, kind, pieces, days=1, u=1, w=3):
+        for d in range(days):
+            self.conn.execute("INSERT OR REPLACE INTO traffic_movements VALUES(?, ?, ?, ?, ?, 0, 90, ?, ?)",
+                              (self.today - d, u, via, w, kind, pieces, pieces))
+        self.conn.commit()
+
+    def test_move_needs_three_pieces_and_node_carries_total_flow(self):
+        self.add(2, "through", 10)
+        self.add(2, "left", 2, w=4)
+        payload = tb.movements_payload(self.conn, self.now)
+        node = payload["nodes"][0]
+        self.assertEqual([m["kind"] for m in node["moves"]], ["through"])
+        self.assertEqual(node["flow"], 12)
+        self.assertEqual(node["at"], [41.3, 69.28])
+        self.add(5, "left", 2)
+        self.assertEqual([n["node"] for n in tb.movements_payload(self.conn, self.now)["nodes"]], [2],
+                         "узел без движения от 3 кусков не публикуется")
+
+    def test_old_buckets_do_not_count(self):
+        self.add(2, "through", 10)
+        self.conn.execute("INSERT INTO traffic_movements VALUES(?, 1, 2, 9, 'right', 0, 0, 50, 50)",
+                          (self.today - 40,))
+        node = tb.movements_payload(self.conn, self.now)["nodes"][0]
+        self.assertEqual(node["flow"], 10)
+
+    def test_uturn_hint_from_five(self):
+        self.add(2, "uturn", 4)
+        self.add(5, "uturn", 5, days=1)
+        hints = tb.movements_payload(self.conn, self.now)["hints"]
+        self.assertEqual([(h["kind"], h["node"], h["count"]) for h in hints], [("uturn", 5, 5)])
+
+    def test_payload_has_no_time_or_piece_fields(self):
+        self.add(2, "through", 10)
+        text = json.dumps(tb.movements_payload(self.conn, self.now))
+        for word in ("received", "src", "device", "points", "track"):
+            self.assertNotIn(word, text)
+
+    def test_written_atomically_and_only_hourly(self):
+        self.add(2, "through", 10)
+        path = os.path.join(self.dir, "out", "movements.json")
+        self.assertTrue(tb.movements_due(self.conn, self.now))
+        tb.write_movements(self.conn, self.now, path)
+        self.assertEqual(json.load(open(path, encoding="utf-8"))["v"], tb.MOVEMENTS_VERSION)
+        self.assertFalse(tb.movements_due(self.conn, self.now + 600))
+        self.assertTrue(tb.movements_due(self.conn, self.now + tb.MOVEMENTS_EVERY))
+
+    def test_run_writes_the_file_only_when_a_path_is_given(self):
+        path = os.path.join(self.dir, "m.json")
+        out = os.path.join(self.dir, "now.json")
+        kwargs = dict(matcher=lambda pts: FIXTURE["response"], out_path=out, typical_dir=self.dir,
+                      profile_path=os.path.join(self.dir, "p.json"), demo_path=os.path.join(self.dir, "none"))
+        tb.run(self.conn, self.now, **kwargs)
+        self.assertFalse(os.path.exists(path))
+        tb.run(self.conn, self.now, movements_path=path, **kwargs)
+        self.assertTrue(os.path.exists(path))
+
+
+class NoLeftHintTest(unittest.TestCase):
+    """«Налево никто не поворачивает» — только где граф налево разрешает
+    (запись выездов подхода) и поток от 200; «нет ветки» подсказки не даёт."""
+
+    def setUp(self):
+        from test_turn_hints import Crossing, NOW
+        self.now = NOW
+        self.dir = tempfile.mkdtemp()
+        self.crossing = Crossing(os.path.join(self.dir, "traffic.db"))
+        self.conn = self.crossing.conn
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def flow(self, days, per_day, kind="through", w=3):
+        for d in range(days):
+            for _ in range(per_day):
+                tb.count_movements(self.conn, [(1, 2, w, kind, 0, 0)], tb.day_number(self.now - d * 86400))
+        self.conn.commit()
+
+    def no_left(self):
+        return [h for h in tb.movements_payload(self.conn, self.now)["hints"] if h["kind"] == "no_left"]
+
+    def test_hint_when_graph_allows_left_and_flow_is_big(self):
+        self.crossing.straight(days=14, per_day=15)
+        self.crossing.other_side()
+        self.flow(14, 15)
+        hints = self.no_left()
+        self.assertEqual([(h["node"], h["from"], h["to"], h["flow"]) for h in hints], [(2, 1, 5, 210)])
+
+    def test_no_hint_on_small_flow(self):
+        self.crossing.straight(days=14, per_day=15)
+        self.crossing.other_side()
+        self.flow(14, 10)
+        self.assertEqual(self.no_left(), [])
+
+    def test_no_hint_when_someone_turns_left(self):
+        self.crossing.straight(days=14, per_day=15)
+        self.crossing.other_side()
+        self.flow(14, 15)
+        self.flow(2, 1, kind="left", w=5)
+        self.assertEqual(self.no_left(), [])
+
+    def test_no_hint_when_graph_has_no_left_branch(self):
+        """Ветки нет (въезд налево граф не разрешает) — «никто не едет» не про это."""
+        from test_turn_hints import EXITS
+        closed = tuple((b, a, False) if a == -90 else (b, a, ok) for b, a, ok in EXITS)
+        self.crossing.straight(days=14, per_day=15, exits=closed)
+        self.crossing.other_side()
+        self.flow(14, 15)
+        self.assertEqual(self.no_left(), [])
 
 
 if __name__ == "__main__":

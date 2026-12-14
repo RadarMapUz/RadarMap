@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -1287,6 +1288,638 @@ class DemoJamTest(unittest.TestCase):
         self.assertIn(demo[0], merged)
         self.assertNotIn(real[0], merged)
         self.assertEqual(tb.merge_demo(real, []), real)
+
+
+def load_fixture(name):
+    with open(os.path.join(HERE, "fixtures", name), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+UTURN = load_fixture("osrm_match_uturn.json")
+LEFT_TURN = load_fixture("osrm_match_left_turn.json")
+UTURN_NODE = 1217283597          # узел разворота в фикстуре (Амир Темур, разрыв разделительной)
+
+
+def clone(data):
+    return json.loads(json.dumps(data))
+
+
+class MovementsFromMatchTest(unittest.TestCase):
+    """7.1: движения «откуда → через узел → куда» из ответа match."""
+
+    def moves(self, fixture, response=None):
+        return tb.movements_from_match(response or fixture["response"], fixture["points"])
+
+    def test_uturn_through_median_gap_is_one_uturn_not_two_lefts(self):
+        moves = self.moves(UTURN)
+        turns = [m for m in moves if m[3] != "through"]
+        self.assertEqual(len(turns), 1, "два поворота по 90° через разрыв — один разворот")
+        u, via, w, kind, inb, outb = turns[0]
+        self.assertEqual((via, kind), (UTURN_NODE, "uturn"))
+        self.assertEqual(w, 1564799678)
+        self.assertLess(abs((outb - inb) % 360 - 180), 20, "выезд — навстречу въезду")
+
+    def test_left_turn_is_left_and_not_uturn(self):
+        kinds = {m[:3]: m[3] for m in self.moves(LEFT_TURN)}
+        self.assertEqual(kinds[(4545270448, 4568983062, 7851505433)], "left")
+        self.assertNotIn("uturn", kinds.values())
+
+    def test_straight_road_has_no_movements(self):
+        self.assertEqual(tb.movements_from_match(FIXTURE["response"], FIXTURE["points"]), [])
+
+    def test_roundabout_is_not_a_uturn(self):
+        response = clone(UTURN["response"])
+        lon, lat = tb.match_chains(response, UTURN["points"])[0]["chain"][3][2][::-1]
+        step = response["matchings"][0]["legs"][0]["steps"][0]
+        step["maneuver"] = {"type": "roundabout", "location": [lon, lat], "modifier": "right"}
+        self.assertEqual([m for m in self.moves(UTURN, response) if m[3] == "uturn"], [])
+
+    def test_piece_that_ends_in_the_loop_is_not_counted(self):
+        response = clone(UTURN["response"])
+        annotation = response["matchings"][0]["legs"][0]["annotation"]
+        for key in ("nodes", "distance", "duration"):
+            annotation[key] = annotation[key][:6 if key == "nodes" else 5]
+        self.assertEqual([m for m in self.moves(UTURN, response) if m[3] == "uturn"], [])
+
+    def test_dead_end_return_is_a_uturn(self):
+        response = clone(UTURN["response"])
+        leg = response["matchings"][0]["legs"][0]
+        leg["annotation"]["nodes"] = [1, 2, 3, 4, 3, 2, 1, 5]
+        leg["annotation"]["distance"] = [100.0] * 7
+        leg["annotation"]["duration"] = [10.0] * 7
+        leg["steps"] = []
+        line = [[69.30, 41.30], [69.30, 41.3009], [69.30, 41.3018], [69.30, 41.3027],
+                [69.30, 41.3018], [69.30, 41.3009], [69.30, 41.30], [69.30, 41.2991]]
+        response["matchings"][0]["geometry"]["coordinates"] = line
+        response["matchings"][0]["legs"] = [leg]
+        points = [UTURN["points"][0], UTURN["points"][1]]
+        response["tracepoints"] = response["tracepoints"][:2]
+        # без шагов узлы — не «перекрёстки», но возврат по тому же ребру — тупик
+        moves = tb.movements_from_match(response, points)
+        self.assertEqual([m[3] for m in moves], ["uturn"])
+        self.assertEqual(moves[0][1], 4)
+
+
+class MovementsStoreTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "traffic.db")
+        self.conn = sqlite3.connect(self.path)
+        tb.schema(self.conn)
+        self.now = 1_794_300_000.0
+
+    def tearDown(self):
+        self.conn.close()
+        for name in os.listdir(self.dir):
+            os.unlink(os.path.join(self.dir, name))
+        os.rmdir(self.dir)
+
+    def piece(self, fixture=UTURN, now=None):
+        self.conn.execute("INSERT INTO traffic_pieces(received, points, src, gen) VALUES(?, ?, 'abcd1234', 1)",
+                          (now or self.now, json.dumps(fixture["points"])))
+        self.conn.commit()
+
+    def rows(self):
+        return self.conn.execute("""SELECT day, from_node, via_node, to_node, kind, count, distinct_pieces
+                                    FROM traffic_movements ORDER BY via_node, kind""").fetchall()
+
+    def test_matched_pieces_become_daily_counters_and_raw_piece_is_gone(self):
+        for _ in range(3):
+            self.piece()
+        tb.process(self.conn, self.now, matcher=lambda points: UTURN["response"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM traffic_pieces").fetchone()[0], 0)
+        row = [r for r in self.rows() if r[4] == "uturn"]
+        self.assertEqual(row, [(tb.day_number(self.now), 13637994379, UTURN_NODE, 1564799678, "uturn", 3, 3)])
+
+    def test_piece_passing_a_triple_twice_is_two_moves_one_piece(self):
+        flow = (1, 2, 3, "left", 10, 100)
+        tb.count_movements(self.conn, [flow, flow], 7)
+        tb.count_movements(self.conn, [flow], 7)
+        self.assertEqual(self.conn.execute("SELECT count, distinct_pieces FROM traffic_movements").fetchall(),
+                         [(3, 2)])
+
+    def test_table_keeps_no_time_geometry_or_source(self):
+        """Что НЕ должно лежать в таблице: время куска, его точки, источник."""
+        self.piece()
+        tb.process(self.conn, self.now, matcher=lambda points: UTURN["response"])
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(traffic_movements)")}
+        self.assertEqual(columns, {"day", "from_node", "via_node", "to_node", "kind", "in_bearing",
+                                   "out_bearing", "count", "distinct_pieces"})
+        dump = json.dumps(self.conn.execute("SELECT * FROM traffic_movements").fetchall())
+        for number in (self.now, int(self.now), UTURN["points"][0][0], UTURN["points"][0][1]):
+            self.assertNotIn(str(number), dump)
+        self.assertNotIn("abcd1234", dump)
+        for row in self.rows():
+            self.assertLess(row[0], 100000, "день, а не метка времени")
+
+    def test_buckets_older_than_30_days_are_deleted(self):
+        today = tb.day_number(self.now)
+        for day in (today - 31, today - tb.MOVEMENTS_KEEP_DAYS, today - 29, today):
+            tb.count_movements(self.conn, [(1, 2, 3, "through", 0, 0)], day)
+        tb.prune(self.conn, self.now)
+        days = sorted(row[0] for row in self.conn.execute("SELECT day FROM traffic_movements"))
+        self.assertEqual(days, [today - 29, today])
+
+
+class MovementsPayloadTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.conn = sqlite3.connect(os.path.join(self.dir, "traffic.db"))
+        tb.schema(self.conn)
+        self.now = 1_794_300_000.0
+        self.today = tb.day_number(self.now)
+        self.conn.executemany("INSERT INTO traffic_nodes(id, lat, lon) VALUES(?, ?, ?)",
+                              [(2, 41.30, 69.28), (5, 41.31, 69.29)])
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def add(self, via, kind, pieces, days=1, u=1, w=3):
+        for d in range(days):
+            self.conn.execute("INSERT OR REPLACE INTO traffic_movements VALUES(?, ?, ?, ?, ?, 0, 90, ?, ?)",
+                              (self.today - d, u, via, w, kind, pieces, pieces))
+        self.conn.commit()
+
+    def test_move_needs_three_pieces_and_node_carries_total_flow(self):
+        self.add(2, "through", 10)
+        self.add(2, "left", 2, w=4)
+        payload = tb.movements_payload(self.conn, self.now)
+        node = payload["nodes"][0]
+        self.assertEqual([m["kind"] for m in node["moves"]], ["through"])
+        self.assertEqual(node["flow"], 12)
+        self.assertEqual(node["at"], [41.3, 69.28])
+        self.add(5, "left", 2)
+        self.assertEqual([n["node"] for n in tb.movements_payload(self.conn, self.now)["nodes"]], [2],
+                         "узел без движения от 3 кусков не публикуется")
+
+    def test_old_buckets_do_not_count(self):
+        self.add(2, "through", 10)
+        self.conn.execute("INSERT INTO traffic_movements VALUES(?, 1, 2, 9, 'right', 0, 0, 50, 50)",
+                          (self.today - 40,))
+        node = tb.movements_payload(self.conn, self.now)["nodes"][0]
+        self.assertEqual(node["flow"], 10)
+
+    def test_uturn_hint_from_five(self):
+        self.add(2, "uturn", 4)
+        self.add(5, "uturn", 5, days=1)
+        hints = tb.movements_payload(self.conn, self.now)["hints"]
+        self.assertEqual([(h["kind"], h["node"], h["count"]) for h in hints], [("uturn", 5, 5)])
+
+    def test_payload_has_no_time_or_piece_fields(self):
+        self.add(2, "through", 10)
+        text = json.dumps(tb.movements_payload(self.conn, self.now))
+        for word in ("received", "src", "device", "points", "track"):
+            self.assertNotIn(word, text)
+
+    def test_written_atomically_and_only_hourly(self):
+        self.add(2, "through", 10)
+        path = os.path.join(self.dir, "out", "movements.json")
+        self.assertTrue(tb.movements_due(self.conn, self.now))
+        tb.write_movements(self.conn, self.now, path)
+        self.assertEqual(json.load(open(path, encoding="utf-8"))["v"], tb.MOVEMENTS_VERSION)
+        self.assertFalse(tb.movements_due(self.conn, self.now + 600))
+        self.assertTrue(tb.movements_due(self.conn, self.now + tb.MOVEMENTS_EVERY))
+
+    def test_run_writes_the_file_only_when_a_path_is_given(self):
+        path = os.path.join(self.dir, "m.json")
+        out = os.path.join(self.dir, "now.json")
+        kwargs = dict(matcher=lambda pts: FIXTURE["response"], out_path=out, typical_dir=self.dir,
+                      profile_path=os.path.join(self.dir, "p.json"), demo_path=os.path.join(self.dir, "none"))
+        tb.run(self.conn, self.now, **kwargs)
+        self.assertFalse(os.path.exists(path))
+        tb.run(self.conn, self.now, movements_path=path, **kwargs)
+        self.assertTrue(os.path.exists(path))
+
+
+class NoLeftHintTest(unittest.TestCase):
+    """«Налево никто не поворачивает» — только где граф налево разрешает
+    (запись выездов подхода) и поток от 200; «нет ветки» подсказки не даёт."""
+
+    def setUp(self):
+        from test_turn_hints import Crossing, NOW
+        self.now = NOW
+        self.dir = tempfile.mkdtemp()
+        self.crossing = Crossing(os.path.join(self.dir, "traffic.db"))
+        self.conn = self.crossing.conn
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def flow(self, days, per_day, kind="through", w=3):
+        for d in range(days):
+            for _ in range(per_day):
+                tb.count_movements(self.conn, [(1, 2, w, kind, 0, 0)], tb.day_number(self.now - d * 86400))
+        self.conn.commit()
+
+    def no_left(self):
+        return [h for h in tb.movements_payload(self.conn, self.now)["hints"] if h["kind"] == "no_left"]
+
+    def test_hint_when_graph_allows_left_and_flow_is_big(self):
+        self.crossing.straight(days=14, per_day=15)
+        self.crossing.other_side()
+        self.flow(14, 15)
+        hints = self.no_left()
+        self.assertEqual([(h["node"], h["from"], h["to"], h["flow"]) for h in hints], [(2, 1, 5, 210)])
+
+    def test_no_hint_on_small_flow(self):
+        self.crossing.straight(days=14, per_day=15)
+        self.crossing.other_side()
+        self.flow(14, 10)
+        self.assertEqual(self.no_left(), [])
+
+    def test_no_hint_when_someone_turns_left(self):
+        self.crossing.straight(days=14, per_day=15)
+        self.crossing.other_side()
+        self.flow(14, 15)
+        self.flow(2, 1, kind="left", w=5)
+        self.assertEqual(self.no_left(), [])
+
+    def test_no_hint_when_graph_has_no_left_branch(self):
+        """Ветки нет (въезд налево граф не разрешает) — «никто не едет» не про это."""
+        from test_turn_hints import EXITS
+        closed = tuple((b, a, False) if a == -90 else (b, a, ok) for b, a, ok in EXITS)
+        self.crossing.straight(days=14, per_day=15, exits=closed)
+        self.crossing.other_side()
+        self.flow(14, 15)
+        self.assertEqual(self.no_left(), [])
+
+
+# --- Плотность проездов и подсказки по оси дороги (этап 7.6) ------------------------
+
+LAT0, LON0 = 41.3, 69.2
+KX = 111320.0 * math.cos(math.radians(LAT0))
+
+
+def ll(x, y):
+    """Метры от точки отсчёта → (lat, lon)."""
+    return (LAT0 + y / 111320.0, LON0 + x / KX)
+
+
+def track(x0, x1, y=0.0, step=12.0, t0=0.0):
+    """Кусок: точки вдоль оси x с шагом step метров, скорость 12 м/с."""
+    step = abs(step) if x1 >= x0 else -abs(step)
+    n = int(abs(x1 - x0) // abs(step))
+    return [[*ll(x0 + i * step, y), t0 + i * abs(step) / 12.0, 40] for i in range(n + 1)]
+
+
+OK_MATCH = {"code": "Ok", "matchings": [{"confidence": 0.9, "legs": [], "geometry": {"coordinates": []}}],
+            "tracepoints": []}
+
+
+def corridor(x0, x1, y, weight, half=2.0):
+    cells, x = {}, x0
+    while x <= x1 + 1e-9:
+        yy = y - half
+        while yy <= y + half + 1e-9:
+            cells[tb.density_cell(*ll(x, yy))] = weight
+            yy += 1.0
+        x += 1.0
+    return cells
+
+
+def kinds(hints, kind):
+    return [h for h in hints if h["kind"] == kind]
+
+
+class RasterTest(unittest.TestCase):
+    def connected(self, cells):
+        cells = set(cells)
+        start = next(iter(cells))
+        seen, todo = {start}, [start]
+        while todo:
+            iy, ix = todo.pop()
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    n = (iy + dy, ix + dx)
+                    if n in cells and n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+        return seen == cells
+
+    def test_sparse_points_leave_no_holes(self):
+        for points in (track(0, 600, step=60), [[*ll(i * 40, i * 40), i * 6, 60] for i in range(12)]):
+            cells = tb.raster_cells(points)
+            self.assertTrue(self.connected(cells), "между редкими точками клетки идут сплошной цепочкой")
+        self.assertGreaterEqual(len(tb.raster_cells(track(0, 600, step=60))), 600 / 2.2)
+
+    def test_cell_formula_is_about_two_metres(self):
+        a, b = tb.density_cell(*ll(0, 0)), tb.density_cell(*ll(2.0, 0))
+        self.assertEqual((b[0] - a[0], abs(b[1] - a[1])), (0, 1))
+        lat, lon = tb.cell_center(tb.density_cell(41.31234, 69.27654))
+        self.assertLess(abs(lat - 41.31234), tb.DENSITY_DLAT)
+        self.assertLess(abs(lon - 69.27654), tb.DENSITY_DLON)
+
+    def test_gps_jump_and_signal_loss_are_not_drawn(self):
+        points = track(0, 120, step=12) + track(5000, 5120, step=12, t0=12)
+        cells = tb.raster_cells(points)
+        self.assertLess(len(cells), 2 * 120 / 2 + 10, "5 км прыжка в клетки не превращается")
+        self.assertTrue(all(tb.density_cell(*ll(x, 0))[1] != c[1] for c in [(0, 0)] for x in (2500,)))
+
+    def test_standing_is_one_entry_a_loop_is_two(self):
+        stand = [[*ll(0, 0), t, 0] for t in range(30)]
+        self.assertEqual(sorted(tb.raster_cells(stand).values()), [1])
+        loop = track(0, 60, step=6) + track(60, 0, step=-6, t0=20)
+        counts = tb.raster_cells(loop)
+        self.assertEqual(max(counts.values()), 2)
+
+
+class DensityStorageTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.conn = sqlite3.connect(os.path.join(self.dir, "traffic.db"))
+        tb.schema(self.conn)
+        self.now = 1_800_000_000.0
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def piece(self, points, now=None):
+        self.conn.execute("INSERT INTO traffic_pieces(received, points, src, gen) VALUES(?, ?, 'abcd1234', 1)",
+                          (now or self.now, json.dumps(points)))
+        self.conn.commit()
+
+    def run_process(self, response=OK_MATCH):
+        tb.process(self.conn, self.now, matcher=lambda pts: response)
+
+    def test_matched_pieces_add_cells_per_day_and_raw_piece_is_gone(self):
+        for _ in range(3):
+            self.piece(track(0, 300))
+        self.run_process()
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM traffic_pieces").fetchone()[0], 0)
+        rows = self.conn.execute("SELECT day, count, distinct_pieces FROM traffic_density").fetchall()
+        self.assertGreater(len(rows), 120)
+        self.assertEqual({r[0] for r in rows}, {tb.day_number(self.now)})
+        self.assertEqual({r[2] for r in rows}, {3})
+
+    def test_low_confidence_or_no_match_adds_nothing(self):
+        self.piece(track(0, 300))
+        self.run_process({"code": "Ok", "matchings": [{"confidence": 0.02}], "tracepoints": []})
+        self.piece(track(0, 300))
+        self.run_process({"code": "NoMatch", "matchings": []})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM traffic_density").fetchone()[0], 0)
+
+    def test_table_has_no_time_order_or_source(self):
+        self.piece(track(0, 300))
+        self.run_process()
+        columns = [row[1] for row in self.conn.execute("PRAGMA table_info(traffic_density)")]
+        self.assertEqual(set(columns), {"tile", "day", "iy", "ix", "count", "distinct_pieces"})
+        dump = json.dumps(self.conn.execute("SELECT * FROM traffic_density").fetchall())
+        self.assertNotIn(str(int(self.now)), dump)
+        self.assertNotIn("abcd1234", dump)
+        # порядка нет: ключ строки — клетка, и ничто не говорит, что за чем шло
+        rows = self.conn.execute("SELECT iy, ix FROM traffic_density").fetchall()
+        self.assertEqual(len(rows), len(set(rows)))
+
+    def test_old_days_are_pruned_once_a_day(self):
+        today = tb.day_number(self.now)
+        for day in (today - 31, today - tb.DENSITY_KEEP_DAYS, today - 29, today):
+            tb.count_density(self.conn, {(100, 100): 1}, day)
+        tb.prune(self.conn, self.now)
+        days = sorted(r[0] for r in self.conn.execute("SELECT day FROM traffic_density"))
+        self.assertEqual(days, [today - 29, today])
+        tb.count_density(self.conn, {(100, 100): 1}, today - 40)
+        tb.prune(self.conn, self.now + 600)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM traffic_density").fetchone()[0], 3,
+                         "уборка раз в сутки, не на каждом прогоне")
+        tb.prune(self.conn, self.now + tb.DENSITY_PRUNE_EVERY)
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT day FROM traffic_density")], [today],
+                         "через сутки граница сдвинулась: остался только сегодняшний день")
+
+    def test_row_ceiling_drops_the_oldest_day(self):
+        today = tb.day_number(self.now)
+        for day in (today - 2, today - 1, today):
+            tb.count_density(self.conn, {(i, 5): 1 for i in range(10)}, day)
+        with mock.patch.object(tb, "DENSITY_MAX_ROWS", 25):
+            tb.prune(self.conn, self.now)
+        self.assertEqual(sorted({r[0] for r in self.conn.execute("SELECT day FROM traffic_density")}),
+                         [today - 1, today])
+
+    def test_tiles_publish_only_cells_with_five_pieces(self):
+        for n in range(6):
+            self.piece(track(0, 120), now=self.now)
+        for n in range(3):
+            self.piece(track(0, 120, y=200))
+        self.run_process()
+        out = os.path.join(self.dir, "density")
+        self.assertGreaterEqual(tb.write_density_tiles(self.conn, self.now, out), 1)
+        index = json.load(open(os.path.join(out, "index.json"), encoding="utf-8"))
+        total = 0
+        for x, y, n, top in index["tiles"]:
+            tile = json.load(open(os.path.join(out, f"{x}_{y}.json"), encoding="utf-8"))
+            self.assertEqual((tile["z"], tile["min_pieces"]), (15, 5))
+            iy0, ix0 = tile["base"]
+            for dy, dx, w in tile["cells"]:
+                self.assertGreaterEqual(w, 5)
+                lat, lon = (iy0 + dy + 0.5) * tile["cell"]["dlat"], (ix0 + dx + 0.5) * tile["cell"]["dlon"]
+                self.assertEqual(tb.slippy_tile(lat, lon), (x, y))
+                self.assertLess(abs(lat - LAT0), 0.001)
+            total += n
+        self.assertGreater(total, 40)
+        # семь километров к северу: три куска — ниже порога, плитки нет
+        self.assertTrue(all(abs(tile[1] - index["tiles"][0][1]) < 3 for tile in index["tiles"]))
+
+    def test_unchanged_tile_is_not_rewritten_and_stale_files_go(self):
+        for _ in range(6):
+            self.piece(track(0, 120))
+        self.run_process()
+        out = os.path.join(self.dir, "density")
+        tb.write_density_tiles(self.conn, self.now, out)
+        x, y = json.load(open(os.path.join(out, "index.json")))["tiles"][0][:2]
+        path = os.path.join(out, f"{x}_{y}.json")
+        before = os.stat(path).st_mtime_ns
+        open(os.path.join(out, "9_9.json"), "w").write("{}")
+        tb.write_density_tiles(self.conn, self.now + 60, out)
+        self.assertEqual(os.stat(path).st_mtime_ns, before)
+        self.assertFalse(os.path.exists(os.path.join(out, "9_9.json")))
+
+
+class DensityHintsTest(unittest.TestCase):
+    ROAD = [(4, 0, [ll(0, 0), ll(300, 0)])]
+
+    def test_road_shifted_by_six_metres_is_found(self):
+        hints = tb.density_hints(corridor(0, 300, 6, 20), self.ROAD)
+        shifted = kinds(hints, "shifted")
+        self.assertEqual(len(shifted), 1)
+        hint = shifted[0]
+        self.assertAlmostEqual(abs(hint["offset_m"]), 6, delta=1.0)
+        self.assertGreater(hint["offset_m"], 0, "коридор слева по ходу линии")
+        self.assertGreaterEqual(hint["length_m"], 250)
+        self.assertEqual(hint["pieces"], 20)
+        for lat, lon in hint["line"]:
+            self.assertAlmostEqual((lat - LAT0) * 111320.0, 6, delta=1.5)
+        self.assertEqual(kinds(hints, "no_road"), [], "дорога в 6 м — это смещение, а не «дороги нет»")
+
+    def test_shift_to_the_right_has_negative_offset(self):
+        shifted = kinds(tb.density_hints(corridor(0, 300, -5, 20), self.ROAD), "shifted")
+        self.assertLess(shifted[0]["offset_m"], 0)
+
+    def test_straight_aligned_road_gives_no_hints(self):
+        self.assertEqual(tb.density_hints(corridor(0, 300, 0, 20), self.ROAD), [])
+
+    def test_small_shift_and_short_stretch_are_not_hints(self):
+        self.assertEqual(kinds(tb.density_hints(corridor(0, 300, 3, 20), self.ROAD), "shifted"), [])
+        self.assertEqual(kinds(tb.density_hints(corridor(0, 40, 6, 20), self.ROAD), "shifted"), [])
+
+    def test_wide_road_with_both_directions_is_not_shifted(self):
+        cells = {**corridor(0, 300, 5, 20), **corridor(0, 300, -5, 20)}
+        self.assertEqual(kinds(tb.density_hints(cells, self.ROAD), "shifted"), [])
+
+    def test_divided_carriageways_each_keep_their_own_traffic(self):
+        roads = [(3, 0, [ll(0, 0), ll(300, 0)]), (3, 0, [ll(300, 12), ll(0, 12)])]
+        cells = {**corridor(0, 300, 0, 20), **corridor(0, 300, 12, 20)}
+        self.assertEqual(tb.density_hints(cells, roads), [])
+
+    def test_corridor_without_a_road_is_found(self):
+        roads = [(4, 0, [ll(0, 100), ll(300, 100)])]
+        hints = tb.density_hints(corridor(0, 200, 0, 15, half=0), roads)
+        self.assertEqual([h["kind"] for h in hints], ["no_road"])
+        hint = hints[0]
+        self.assertGreaterEqual(hint["length_m"], 180)
+        self.assertEqual(hint["pieces"], 15)
+        self.assertAlmostEqual(hint["at"][1], ll(100, 0)[1], delta=0.0003)
+        self.assertGreater(len(hint["line"]), 5)
+
+    def test_short_corridor_or_blob_without_a_road_is_not_a_hint(self):
+        roads = [(4, 0, [ll(0, 100), ll(300, 100)])]
+        self.assertEqual(tb.density_hints(corridor(0, 40, 0, 15), roads), [], "короче 60 м")
+        blob = {}
+        for y in range(0, 60, 2):
+            blob.update(corridor(0, 120, y, 15, half=0.5))
+        self.assertEqual(tb.density_hints(blob, roads), [], "площадка, а не коридор")
+
+    def test_road_within_fifteen_metres_closes_the_no_road_hint(self):
+        roads = [(4, 0, [ll(0, 12), ll(300, 12)])]
+        self.assertEqual(kinds(tb.density_hints(corridor(0, 200, 0, 15), roads), "no_road"), [])
+
+    LONG = [(4, 0, [ll(0, 0), ll(1000, 0)])]
+
+    def flow(self, *spans, weight=20):
+        cells = {}
+        for a, b in spans:
+            cells.update(corridor(a, b, 0, weight))
+        return cells
+
+    def test_quiet_stretch_between_busy_neighbours_is_found(self):
+        hints = tb.density_hints(self.flow((0, 300), (700, 1000)), self.LONG)
+        quiet = kinds(hints, "no_traffic")
+        self.assertEqual(len(quiet), 1)
+        self.assertTrue(350 <= quiet[0]["length_m"] <= 420)
+        self.assertEqual(quiet[0]["pieces"], 20)
+        self.assertEqual(quiet[0]["road_class"], 4)
+        self.assertAlmostEqual(quiet[0]["at"][1], ll(500, 0)[1], delta=0.0006)
+
+    def test_dead_end_minor_class_tunnel_and_unknown_are_not_quiet(self):
+        busy_one_side = self.flow((0, 300))
+        self.assertEqual(kinds(tb.density_hints(busy_one_side, self.LONG), "no_traffic"), [], "конец дороги")
+        both = self.flow((0, 300), (700, 1000))
+        residential = [(6, 0, self.LONG[0][2])]
+        self.assertEqual(kinds(tb.density_hints(both, residential), "no_traffic"), [], "класс 6")
+        tunnel = [(4, 4, self.LONG[0][2])]
+        self.assertEqual(kinds(tb.density_hints(both, tunnel), "no_traffic"), [], "тоннель: GPS нет")
+        cut = (LAT0 - 1, LON0 - 1, LAT0 + 1, ll(500, 0)[1])
+        self.assertEqual(kinds(tb.density_hints(both, self.LONG, known=cut), "no_traffic"), [],
+                         "за краем загруженной области «пусто» не значит ничего")
+
+    def test_thin_traffic_in_the_gap_is_not_silence(self):
+        cells = self.flow((0, 300), (700, 1000))
+        cells.update(corridor(480, 520, 0, 1))
+        self.assertEqual(kinds(tb.density_hints(cells, self.LONG), "no_traffic"), [])
+
+    def test_emit_box_keeps_hints_of_neighbouring_tiles_apart(self):
+        cells = corridor(0, 300, 6, 20)
+        away = (LAT0 + 1, LON0, LAT0 + 2, LON0 + 1)
+        self.assertEqual(tb.density_hints(cells, self.ROAD, emit=away), [])
+
+
+def road2_numbers(points):
+    la, lo = round(points[0][0] * 1e5), round(points[0][1] * 1e5)
+    out = [la, lo]
+    for lat, lon in points[1:]:
+        nla, nlo = round(lat * 1e5), round(lon * 1e5)
+        out += [nla - la, nlo - lo]
+        la, lo = nla, nlo
+    return out
+
+
+class DensityPublishTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.conn = sqlite3.connect(os.path.join(self.dir, "traffic.db"))
+        tb.schema(self.conn)
+        self.now = 1_800_000_000.0
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def fill(self, y, pieces, x1=300):
+        day = tb.day_number(self.now)
+        for _ in range(pieces):
+            tb.count_density(self.conn, tb.raster_cells(track(0, x1, y=y, step=8)), day)
+        self.conn.commit()
+
+    def roads(self, points):
+        row, col = tb.road_tile_of(*points[0])
+        os.makedirs(os.path.join(self.dir, "roads"), exist_ok=True)
+        with open(os.path.join(self.dir, "roads", f"road2_{row}_{col}_s.json"), "w") as f:
+            json.dump({"version": 2, "roads": [[4, 0, road2_numbers(points)]]}, f)
+        return os.path.join(self.dir, "roads")
+
+    def test_road2_reader_decodes_delta_format(self):
+        pts = [ll(0, 0), ll(150, 20), ll(300, 20)]
+        directory = self.roads(pts)
+        row, col = tb.road_tile_of(*pts[0])
+        (cls, flags, got), = tb.read_road_tile(row, col, directory)
+        self.assertEqual((cls, flags, len(got)), (4, 0, 3))
+        for a, b in zip(pts, got):
+            self.assertLess(meters(a, b), 1.0)
+
+    def test_density_files_end_to_end(self):
+        self.fill(y=6.0, pieces=10)
+        directory = self.roads([ll(0, 0), ll(300, 0)])
+        out, hints = os.path.join(self.dir, "density"), os.path.join(self.dir, "density_hints.json")
+        tiles, count = tb.write_density(self.conn, self.now, out, hints, directory)
+        self.assertGreaterEqual(tiles, 1)
+        data = json.load(open(hints, encoding="utf-8"))
+        self.assertTrue(data["complete"])
+        self.assertEqual(count, len(data["hints"]))
+        shifted = kinds(data["hints"], "shifted")
+        self.assertEqual(len(shifted), 1)
+        self.assertAlmostEqual(abs(shifted[0]["offset_m"]), 6, delta=1.5)
+        text = json.dumps(data)
+        for word in ("received", "src", "device", "points", "track", "piece_id"):
+            self.assertNotIn(word, text)
+        self.assertFalse(tb.density_due(self.conn, self.now + 60))
+        self.assertTrue(tb.density_due(self.conn, self.now + tb.DENSITY_EVERY))
+
+    def test_run_writes_density_only_when_a_directory_is_given(self):
+        self.fill(y=0.0, pieces=6)
+        out = os.path.join(self.dir, "density")
+        kwargs = dict(matcher=lambda pts: FIXTURE["response"], out_path=os.path.join(self.dir, "now.json"),
+                      typical_dir=self.dir, profile_path=os.path.join(self.dir, "p.json"),
+                      demo_path=os.path.join(self.dir, "none"))
+        tb.run(self.conn, self.now, **kwargs)
+        self.assertFalse(os.path.exists(out))
+        tb.run(self.conn, self.now, density_dir=out, density_hints_path=os.path.join(self.dir, "h.json"),
+               roads_dir=os.path.join(self.dir, "no_roads"), **kwargs)
+        self.assertTrue(os.path.exists(os.path.join(out, "index.json")))
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "h.json")))
+
+    def test_budget_exhaustion_marks_hints_incomplete(self):
+        self.fill(y=6.0, pieces=10)
+        ticks = iter(range(0, 1000, 100))
+        hints, complete = tb.build_density_hints(self.conn, self.now, read_roads=lambda r, c: [],
+                                                 budget=50, clock=lambda: next(ticks))
+        self.assertFalse(complete)
+        self.assertEqual(hints, [])
+
+    def test_paths_default_to_the_documented_places(self):
+        self.assertTrue(tb.DENSITY_DIR.endswith("/density/") or "RADARMAP_DENSITY_DIR" in os.environ)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.request
 import urllib.error
 from http.server import ThreadingHTTPServer
@@ -77,7 +78,7 @@ class ServerTestBase(unittest.TestCase):
         api.wait_maintenance()
         conn = sqlite3.connect(api.DB_PATH)
         for table in ("reports", "votes", "metrics", "camera_reports", "feedback",
-                      "usage_stats", "blocked", "cng"):
+                      "usage_stats", "blocked", "cng", "search_misses"):
             conn.execute(f"DELETE FROM {table}")
         conn.commit()
         conn.close()
@@ -3567,6 +3568,113 @@ class HardeningTest(unittest.TestCase):
         self.assertIn("(другой путь)", api.slow_request_line("GET", "/wp-login.php?u=admin", 1))
         self.assertIn("/api/eta/f/…", api.slow_request_line("GET", "/api/eta/f/secretaddr", 1))
         self.assertIn(" ? ", api.slow_request_line("DELETE\r\nX", "/api/road", 1))
+
+
+class SearchMissTest(ServerTestBase):
+    """«Адреса нет»: POST /api/search_miss и поле searchEmpty суточной статистики."""
+
+    def miss(self, q="Амир Темур 108", cell="82_138", ip="10.9.0.1"):
+        return _call(self.port, "POST", "/api/search_miss", {"q": q, "cell": cell}, ip=ip)
+
+    def rows(self):
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            return conn.execute("SELECT q, q_key, cell, day, count FROM search_misses ORDER BY q_key").fetchall()
+        finally:
+            conn.close()
+
+    def test_roundtrip_stores_normalized_key_cell_and_tashkent_day(self):
+        status, body = self.miss("  Амир   ТЕМУР  108 ")
+        self.assertEqual((status, body), (200, {"ok": True}))
+        (q, key, cell, day, count), = self.rows()
+        self.assertEqual((q, key, cell, count), ("Амир ТЕМУР 108", "амир темур 108", "82_138", 1))
+        self.assertEqual(day, api.search_miss_day(time.time()))
+
+    def test_repeat_in_the_same_cell_and_day_adds_to_the_counter(self):
+        self.miss("Навои 12")
+        self.miss("навои   12", ip="10.9.0.2")
+        self.miss("Навои 12", cell="83_138")
+        rows = self.rows()
+        self.assertEqual([(r[1], r[2], r[4]) for r in rows], [("навои 12", "82_138", 2), ("навои 12", "83_138", 1)])
+
+    def test_bad_input_is_refused(self):
+        for q, cell in (("ab", "82_138"), ("x" * 61, "82_138"), ("12345", "82_138"), ("12 34/5", "82_138"),
+                        ("   ", "82_138"), ("Навои\x00", "82_138"), ("Навои 12", "82-138"),
+                        ("Навои 12", "82_138_1"), ("Навои 12", "строка"), ("Навои 12", ""),
+                        (None, "82_138"), (123456, "82_138"), ("Навои 12", 82)):
+            status, _ = self.miss(q, cell)
+            self.assertEqual(status, 400, (q, cell))
+        self.assertEqual(self.rows(), [])
+        status, _ = _call(self.port, "POST", "/api/search_miss", ["q"])
+        self.assertEqual(status, 400)
+
+    def test_digits_only_is_not_accepted_but_boundary_lengths_are(self):
+        self.assertEqual(self.miss("1234")[0], 400)
+        self.assertEqual(self.miss("ул1")[0], 200)
+        self.assertEqual(self.miss("я" * 60, cell="1_2")[0], 200)
+
+    def test_no_address_or_device_is_stored(self):
+        """Что НЕ должно лежать на диске: IP, устройство, время приёма."""
+        _call(self.port, "POST", "/api/search_miss", {"q": "Навои 12", "cell": "1_2", "device": "dev-42"},
+              ip="203.0.113.9")
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(search_misses)")}
+            dump = json.dumps(conn.execute("SELECT * FROM search_misses").fetchall())
+        finally:
+            conn.close()
+        self.assertEqual(columns, {"q", "q_key", "cell", "day", "count"})
+        self.assertNotIn("203.0.113.9", dump)
+        self.assertNotIn("dev-42", dump)
+
+    def test_daily_cap_per_address_lives_in_memory(self):
+        for i in range(api.IP_DAILY_CAPS["search_miss"]):
+            self.assertEqual(self.miss(f"Улица номер {i}", ip="10.9.9.9")[0], 200)
+        self.assertEqual(self.miss("Ещё одна улица", ip="10.9.9.9")[0], 429)
+        self.assertEqual(self.miss("Ещё одна улица", ip="10.9.9.8")[0], 200, "кап — на адрес")
+
+    def test_rows_older_than_90_days_are_deleted(self):
+        now = time.time()
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            for age, name in ((91, "старая"), (89, "свежая")):
+                conn.execute("INSERT INTO search_misses(q, q_key, cell, day, count) VALUES(?, ?, '1_1', ?, 1)",
+                             (name, name, api.search_miss_day(now - age * 86400)))
+            conn.commit()
+            done = api.enforce_retention(conn, now)
+            left = [r[0] for r in conn.execute("SELECT q FROM search_misses")]
+        finally:
+            conn.close()
+        self.assertEqual(done["search_misses"], 1)
+        self.assertEqual(left, ["свежая"])
+
+    def test_table_is_capped(self):
+        with mock.patch.object(api, "MAX_SEARCH_MISS_ROWS", 1):
+            self.assertEqual(self.miss("Первая улица")[0], 200)
+            self.assertEqual(self.miss("Вторая улица")[0], 429)
+            self.assertEqual(self.miss("Первая улица")[0], 200, "известный запрос только прибавляет счётчик")
+
+    def test_stat_accepts_search_empty_with_a_ceiling(self):
+        base = {"device": "d1", "day": "2026-12-14"}
+        self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "searchEmpty": 7})[0], 200)
+        self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "device": "d2", "searchEmpty": -3})[0], 200)
+        self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "device": "d3", "searchEmpty": 10**9})[0], 200)
+        self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "device": "d4", "searchEmpty": "много"})[0], 200)
+        self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "device": "d5"})[0], 200)
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            got = dict(conn.execute("SELECT device, search_empty FROM usage_stats"))
+        finally:
+            conn.close()
+        self.assertEqual(got, {"d1": 7, "d2": 0, "d3": 0, "d4": 0, "d5": 0})
+
+    def test_search_empty_field_is_a_number_not_a_place_for_text(self):
+        _call(self.port, "POST", "/api/stat", {"device": "d1", "day": "2026-12-14", "searchEmpty": "Навои 12"})
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            self.assertEqual(conn.execute("SELECT search_empty, quality FROM usage_stats").fetchone(), (0, "{}"))
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

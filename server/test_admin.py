@@ -10,6 +10,8 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1294,7 +1296,7 @@ class ChangesHistoryTests(AdminTest):
     """
 
     def setUp(self):
-        super().setUp()
+        AdminTest.setUp(self)
         self.work = tempfile.mkdtemp()
         self.old_tiles = os.environ.get("RADARMAP_TILES")
         os.environ["RADARMAP_TILES"] = self.work
@@ -2010,6 +2012,278 @@ class SessionEdgeTests(unittest.TestCase):
 
         code, _ = self.request("/", cookie=live)
         self.assertEqual(code, 401, "выход по годной куке не оборвал сессию")
+
+
+
+class PanelPlanStage0Tests(AdminTest):
+    """План панели 14.12, этап 0: правки не пропадают, статусы честные."""
+
+    BOX = "?south=41.29&west=69.24&north=41.32&east=69.27"
+
+    def setUp(self):
+        super().setUp()
+        conn = admin.db()
+        try:
+            conn.execute("DELETE FROM map_edits")
+            conn.execute("DELETE FROM approvals")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def save(self, payload):
+        code, body = _post_json(self.port, "/api/edit", payload)
+        return code, json.loads(body)
+
+    def test_new_kind_is_validated_on_save(self):
+        code, body = self.save({"kind": "u_turn", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                                "props": {"allow": True}, "status": 1})
+        self.assertEqual(code, 400)
+        self.assertIn("ширина", body["error"])
+        code, body = self.save({"kind": "u_turn", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                                "props": {"allow": True, "gap_m": 14, "pocket": True}, "status": 1})
+        self.assertEqual(code, 200, body)
+
+    def test_limit_below_20_is_refused(self):
+        code, body = self.save({"kind": "maxspeed", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                                "props": {"limit": 10}, "status": 1})
+        self.assertEqual(code, 400)
+        self.assertIn("от 20 до 130", body["error"])
+
+    def test_todo_lists_only_my_drafts_and_others_waiting_for_a_second_hand(self):
+        admin_auth.write_account("второй", "пароль-второго-1", self.conf.name)
+        mine = self.save({"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                          "props": {"point": 1}, "status": 0})[1]["id"]
+        conn = admin.db()
+        try:
+            map_edits.ensure_tables(conn)
+            theirs = map_edits.create(conn, "remove", [[69.251, 41.3], [69.252, 41.3]], [69.251, 41.3],
+                                      author="второй", status=map_edits.DRAFT, props={"reason": "нет в жизни"})
+            admin.request_approval(conn, "edit_accept", theirs, "второй")
+            conn.commit()
+        finally:
+            conn.close()
+        data = json.loads(_get(self.port, "/api/todo" + self.BOX)[1])
+        self.assertEqual([d["id"] for d in data["drafts"]], [mine])
+        self.assertEqual([d["id"] for d in data["waiting"]], [theirs])
+        self.assertEqual(data["waiting"][0]["author"], "второй")
+        self.assertEqual(len(data["waiting"][0]["point"]), 2, "у линии точка — центр, а не список вершин")
+
+    def test_not_laid_edit_comes_first_with_reason(self):
+        made = self.save({"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                          "props": {"point": 1}, "status": 1})[1]
+        conn = admin.db()
+        try:
+            admin.ingest_build_report(conn, [{"id": made["id"], "version": made["version"], "applied": False,
+                                              "reason": "дальше 25 м от дороги"}])
+        finally:
+            conn.close()
+        data = json.loads(_get(self.port, "/api/todo" + self.BOX)[1])
+        self.assertEqual(data["failed"][0]["id"], made["id"])
+        self.assertEqual(data["failed"][0]["reason"], "дальше 25 м от дороги")
+        self.assertEqual(data["failed"][0]["point"], [69.25, 41.3])
+        row = json.loads(_get(self.port, "/api/edits?id=%d" % made["id"])[1])["edits"][0]
+        self.assertEqual(row["build_reason"], "дальше 25 м от дороги")
+        self.assertEqual(row["built_version"], made["version"])
+
+    def test_ingest_cli_reads_the_report_file(self):
+        made = self.save({"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                          "props": {"point": 1}, "status": 1})[1]
+        report = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump([{"id": made["id"], "version": made["version"], "applied": True, "reason": ""}], report)
+        report.close()
+        try:
+            env = dict(os.environ, RADARMAP_DB=admin.DB_PATH)
+            done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin.py"),
+                                   "--ingest-build-report", report.name],
+                                  capture_output=True, text=True, env=env, timeout=30)
+        finally:
+            os.unlink(report.name)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1])["laid"], 1)
+        row = json.loads(_get(self.port, "/api/edits?id=%d" % made["id"])[1])["edits"][0]
+        self.assertIsNotNone(row["built_at"])
+
+    def test_ingest_cli_refuses_a_broken_report(self):
+        report = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        report.write("не json")
+        report.close()
+        try:
+            env = dict(os.environ, RADARMAP_DB=admin.DB_PATH)
+            done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin.py"),
+                                   "--ingest-build-report", report.name],
+                                  capture_output=True, text=True, env=env, timeout=30)
+        finally:
+            os.unlink(report.name)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("отчёт не принят", done.stdout)
+
+
+class MapPublishedStatusTests(unittest.TestCase):
+    """Статус PUBLISHED ставит выкатка после успешной публикации карты — по
+    отчёту сборки; нет отчёта — не ставит и не врёт."""
+
+    def setUp(self):
+        self.saved = (api.DB_PATH, admin.DB_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+        self.edit = map_edits.create(self.conn, "point", [69.25, 41.3], [69.25, 41.3],
+                                     props={"point": 1}, status=map_edits.ACCEPTED)
+
+    def tearDown(self):
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH = self.saved
+        os.unlink(self.db)
+
+    def release_map(self):
+        rid = admin.create_release(self.conn, "owner", ["map"])
+        admin.release_next(self.conn)
+        admin.release_report(self.conn, {"release": rid, "channel": "map", "state": "done"})
+        admin.release_finish(self.conn, rid)
+        return rid
+
+    def test_published_by_report(self):
+        admin.ingest_build_report(self.conn, [{"id": self.edit, "version": 1, "applied": True}])
+        rid = self.release_map()
+        edit = map_edits.by_id(self.conn, self.edit)
+        self.assertEqual((edit["status"], edit["release_id"]), (map_edits.PUBLISHED, rid))
+        page = admin.release_page(self.conn, "owner")
+        self.assertIn("Правки карты в выпуске: 1", page)
+
+    def test_no_report_changes_nothing(self):
+        self.release_map()
+        self.assertEqual(map_edits.by_id(self.conn, self.edit)["status"], map_edits.ACCEPTED)
+
+    def test_not_laid_count_is_remembered_and_shown(self):
+        bad = map_edits.create(self.conn, "point", [69.26, 41.3], [69.26, 41.3],
+                               props={"point": 1}, status=map_edits.ACCEPTED)
+        admin.ingest_build_report(self.conn, [{"id": self.edit, "version": 1, "applied": True},
+                                              {"id": bad, "version": 1, "applied": False, "reason": "контур мал"}])
+        rid = self.release_map()
+        self.assertEqual(json.loads(admin.meta_get(self.conn, f"rel{rid}_notlaid")), [bad])
+        self.assertIn("Не легли на дорогу: <b>1</b>", admin.release_page(self.conn, "owner"))
+
+    def test_before_after_frames_link_to_preview(self):
+        page = admin.release_page(self.conn, "owner")
+        self.assertIn("Что изменится на карте: участков 1", page)
+        self.assertIn("Показать было / стало", page)
+        self.assertIn("#41.30000,69.25000,17,p", page)
+
+    def test_route_text_tells_the_real_schedule(self):
+        self.assertIn("раз в месяц", admin.release_page(self.conn, "owner"))
+
+
+class CameraEditFastPathTests(unittest.TestCase):
+    """Д6 и Д7: лимит камеры 20–130 и «снять лимит»; тип — решением retype."""
+
+    def setUp(self):
+        self.saved = (api.DB_PATH, admin.DB_PATH, admin.CAMERAS_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        cams = tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w")
+        json.dump([{"id": 7, "lat": 41.31, "lon": 69.25, "type": "Стационар камера", "axis": 90,
+                    "speedLimit": 60}, {"id": 8, "lat": 41.32, "lon": 69.25, "type": "Стационар радар"}], cams)
+        cams.close()
+        self.cams = cams.name
+        admin.CAMERAS_PATH = cams.name
+        admin._cameras_mtime = None
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+
+    def tearDown(self):
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH, admin.CAMERAS_PATH = self.saved
+        os.unlink(self.db)
+        os.unlink(self.cams)
+
+    def test_limit_range(self):
+        for bad in (5, 15, 135, 61):
+            with self.assertRaises(ValueError, msg=bad):
+                admin.edit_camera(self.conn, "o", {"id": 7, "type": "c", "speedLimit": bad})
+        for bad in (10, 140):
+            self.assertIsNotNone(admin.camera_addition_problem(
+                {"lat": 41.3, "lon": 69.2, "type": "r", "speedLimit": bad}), bad)
+        admin.edit_camera(self.conn, "o", {"id": 7, "type": "c", "speedLimit": 130})
+
+    def test_clear_limit_drops_the_field_on_release(self):
+        admin.edit_camera(self.conn, "o", {"id": 7, "type": "c", "clearLimit": True}, now=1)
+        edit = dict(self.conn.execute("SELECT * FROM camera_edits WHERE camera_id = 7").fetchone())
+        self.assertEqual(edit["clear_limit"], 1)
+        record = admin.apply_camera_edit({"id": 7, "type": "Стационар камера", "speedLimit": 60}, edit)
+        self.assertNotIn("speedLimit", record)
+        self.assertTrue(admin.pending_camera_edits(self.conn)[7]["clearLimit"])
+
+    def test_clear_limit_without_a_limit_is_a_no_op(self):
+        answer = admin.edit_camera(self.conn, "o", {"id": 8, "type": "r", "clearLimit": True}, now=1)
+        self.assertTrue(answer["unchanged"])
+        self.assertEqual(admin.pending_camera_edits(self.conn), {})
+
+    def test_type_change_goes_as_a_decision(self):
+        answer = admin.edit_camera(self.conn, "o", {"id": 7, "type": "r", "speedLimit": 60}, now=1)
+        self.assertTrue(answer["viaDecision"])
+        row = self.conn.execute("SELECT * FROM overrides WHERE camera_id = 7").fetchone()
+        self.assertEqual((row["op"], row["type"], row["published_at"]), ("retype", "Стационар радар", None))
+        self.assertEqual(admin.pending_camera_edits(self.conn), {}, "один тип — не повод ждать выпуска базы")
+        self.assertIn({"id": 7, "op": "retype", "type": "Стационар радар"},
+                      admin.export_overrides(3)["items"])
+
+    def test_type_and_limit_change_together(self):
+        admin.edit_camera(self.conn, "o", {"id": 7, "type": "r", "speedLimit": 70}, now=1)
+        self.assertEqual(self.conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone()["op"], "retype")
+        self.assertEqual(admin.pending_camera_edits(self.conn)[7]["speedLimit"], 70)
+
+    def test_type_back_to_base_drops_the_decision(self):
+        admin.edit_camera(self.conn, "o", {"id": 7, "type": "r", "speedLimit": 60}, now=1)
+        admin.edit_camera(self.conn, "o", {"id": 7, "type": "c", "speedLimit": 60}, now=2)
+        self.assertIsNone(self.conn.execute("SELECT * FROM overrides WHERE camera_id = 7").fetchone())
+
+    def test_existing_hide_decision_is_not_overwritten_by_a_retype(self):
+        self.conn.execute("INSERT INTO overrides(camera_id, op, decided_at) VALUES(7, 'hide', 1)")
+        self.conn.commit()
+        answer = admin.edit_camera(self.conn, "o", {"id": 7, "type": "r", "speedLimit": 60}, now=1)
+        self.assertFalse(answer["viaDecision"])
+        self.assertEqual(self.conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone()["op"], "hide")
+        self.assertIn(7, admin.pending_camera_edits(self.conn))
+
+
+class CamerasByFrameTests(AdminTest):
+    """Этап 6: камеры по рамке — вблизи конструктору не нужна вся страна."""
+
+    def test_without_frame_all_cameras(self):
+        code, body = _get(self.port, "/api/cameras")
+        self.assertEqual(code, 200)
+        self.assertEqual([c[0] for c in json.loads(body)["cameras"]], [7])
+
+    def test_frame_filters_by_position(self):
+        inside = json.loads(_get(self.port, "/api/cameras?south=41.30&west=69.24&north=41.32&east=69.26")[1])
+        self.assertEqual([c[0] for c in inside["cameras"]], [7])
+        outside = json.loads(_get(self.port, "/api/cameras?south=40&west=60&north=40.5&east=61")[1])
+        self.assertEqual(outside["cameras"], [])
+
+    def test_moved_camera_is_matched_by_its_new_place(self):
+        conn = admin.db()
+        try:
+            conn.execute("INSERT OR REPLACE INTO overrides(camera_id, op, lat, lon, decided_at) "
+                         "VALUES(7, 'move', 41.5, 69.5, 1)")
+            conn.commit()
+            moved = json.loads(_get(self.port, "/api/cameras?south=41.45&west=69.45&north=41.55&east=69.55")[1])
+            old = json.loads(_get(self.port, "/api/cameras?south=41.30&west=69.24&north=41.32&east=69.26")[1])
+        finally:
+            conn.execute("DELETE FROM overrides")
+            conn.commit()
+            conn.close()
+        self.assertEqual([c[0] for c in moved["cameras"]], [7])
+        self.assertEqual(old["cameras"], [])
 
 
 if __name__ == "__main__":
@@ -2778,3 +3052,384 @@ class CameraEditTests(unittest.TestCase):
             {"camera_id": 8, "type": "r", "dir": None, "speed_limit": None}])
         self.assertEqual((out[0]["id"], out[0]["type"], out[0]["dir"]), (7, "Интеллектуал + радар", 10))
         self.assertEqual((done, skipped[0][0]), ([7], 8))
+
+
+class SegmentStand(unittest.TestCase):
+    """Стенд участков: тайлы Навои и Темура. Тестов в нём нет — от него
+    наследуют проверки этапов 1 и 2.
+
+    Сервер берём у AdminTest, но не наследуем его: наследник прогнал бы ещё
+    раз все его тесты."""
+    setUpClass = AdminTest.__dict__["setUpClass"]
+    tearDownClass = AdminTest.__dict__["tearDownClass"]
+    login = AdminTest.__dict__["login"]
+
+    # Проспект Навои из четырёх кусков с востока на запад и пересекающая его
+    # магистраль посередине: два участка по два куска.
+    @classmethod
+    def tile_roads(cls):
+        def piece(cls_, lat, lon, dlat, dlon, name):
+            return [cls_, 0, [round(lat * 1e5), round(lon * 1e5), dlat, dlon], name]
+        return [
+            piece(3, 41.3000, 69.2500, 100, 0, "Навои"),     # 111 м
+            piece(3, 41.3010, 69.2500, 100, 0, "Навои"),
+            piece(3, 41.3020, 69.2500, 100, 0, "Навои"),
+            piece(3, 41.3030, 69.2500, 100, 0, "Навои"),
+            piece(3, 41.3020, 69.2490, 0, 100, "Темура"),
+            piece(3, 41.3020, 69.2500, 0, 100, "Темура"),
+        ]
+
+    def setUp(self):
+        AdminTest.setUp(self)
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work, True)
+        row = int((41.30 + 90) / map_edits.TILE_DEGREES_V2)
+        column = int((69.25 + 180) / map_edits.TILE_DEGREES_V2)
+        with open(os.path.join(self.work, f"road2_{row}_{column}_s.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 2, "roads": self.tile_roads()}, handle)
+        self.old_tiles = os.environ.get("RADARMAP_TILES")
+        os.environ["RADARMAP_TILES"] = self.work
+        map_edits._TILE_CACHE.clear()
+        map_edits._NAMES_CACHE.clear()
+        conn = admin.db()
+        try:
+            map_edits.ensure_tables(conn)
+            for table in ("work_segments", "work_census", "map_edits", "approvals"):
+                conn.execute(f"DELETE FROM {table}")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def tearDown(self):
+        if self.old_tiles is None:
+            os.environ.pop("RADARMAP_TILES", None)
+        else:
+            os.environ["RADARMAP_TILES"] = self.old_tiles
+        map_edits._TILE_CACHE.clear()
+        map_edits._NAMES_CACHE.clear()
+
+    SOUTH = {"lat": 41.3005, "lon": 69.2500}
+    NORTH = {"lat": 41.3025, "lon": 69.2500}
+    BOX = "?south=41.295&west=69.245&north=41.307&east=69.255"
+
+    def act(self, action, spot=None, **extra):
+        code, body = _post_json(self.port, "/api/segment/act",
+                                dict(spot or self.SOUTH, action=action, **extra))
+        return code, json.loads(body)
+
+    def detail(self, spot=None):
+        spot = spot or self.SOUTH
+        code, body = _get(self.port, f"/api/segment?lat={spot['lat']}&lon={spot['lon']}")
+        return code, json.loads(body)
+
+
+class SegmentApiTests(SegmentStand):
+    """План панели 14.12, этап 1: участки работы, чек-лист, «взять», счёт."""
+
+    def test_avenue_is_two_segments_cut_by_the_crossing(self):
+        _, south = self.detail(self.SOUTH)
+        _, north = self.detail(self.NORTH)
+        self.assertEqual(south["name"], "Навои")
+        self.assertNotEqual(south["key"], north["key"])
+        self.assertEqual(south["state"], "new")
+        self.assertEqual([i["id"] for i in south["items"]],
+                         ["lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"])
+        self.assertFalse(south["complete"])
+
+    def test_off_road_point_is_not_a_segment(self):
+        code, body = self.detail({"lat": 41.35, "lon": 69.30})
+        self.assertEqual(code, 404)
+
+    def test_take_blocks_other_moderator_and_logs(self):
+        admin_auth.write_account("второй", "пароль-второго-1", self.conf.name)
+        try:
+            self.assertEqual(self.act("take")[0], 200)
+            other = f"{admin_auth.SESSION_COOKIE}={admin.SESSIONS.issue(name='второй')}"
+            code, body = _post_json(self.port, "/api/segment/act", dict(self.SOUTH, action="take"), cookie=other)
+            self.assertEqual(code, 409)
+            self.assertIn("в работе", json.loads(body)["error"])
+            code, body = _post_json(self.port, "/api/segment/act", dict(self.SOUTH, action="release"), cookie=other)
+            self.assertEqual(code, 409)
+            self.assertEqual(self.act("release")[0], 200)
+            code, _ = _post_json(self.port, "/api/segment/act", dict(self.SOUTH, action="take"), cookie=other)
+            self.assertEqual(code, 200)
+        finally:
+            admin_auth.drop_account("второй", self.conf.name)
+
+    def test_done_is_refused_until_every_item_is_closed(self):
+        self.act("take")
+        code, body = self.act("done")
+        self.assertEqual(code, 409)
+        self.assertIn("не закрыто", body["error"])
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit"):
+            self.assertEqual(self.act("check", item=item)[0], 200)
+        self.assertEqual(self.act("done")[0], 409, "камеры ещё не закрыты")
+        code, body = self.act("check", item="cameras")
+        self.assertTrue(body["complete"])
+        code, body = self.act("done")
+        self.assertEqual(code, 200)
+        self.assertEqual((body["state"], body["doneBy"]), ("done", self.who_name()))
+
+    def who_name(self):
+        conn = admin.db()
+        try:
+            return conn.execute("SELECT done_by FROM work_segments WHERE state = 'done'").fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_unknown_action_and_unknown_item_are_refused(self):
+        self.assertEqual(self.act("взорвать")[0], 400)
+        self.assertEqual(self.act("check", item="взрыв")[0], 409)
+
+    def test_saving_the_last_item_by_data_completes_the_checklist_but_waits_for_a_human(self):
+        self.act("take")
+        for item in ("arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.act("check", item=item)
+        first = self.act("sync")[1]
+        self.assertEqual((first["state"], first["complete"]), ("taken", False), "полос ещё нет")
+        code, _ = _post_json(self.port, "/api/edit", {
+            "kind": "lanes", "geom": [69.25, 41.3005], "raw": [69.25, 41.3005],
+            "props": {"lanes": 4}, "status": 1})
+        self.assertEqual(code, 200)
+        code, body = self.act("sync")
+        self.assertEqual((body["state"], body["complete"]), ("taken", True),
+                         "закрыто всё, но «проверен» ставит человек, а не сохранение")
+        self.assertEqual(self.act("done")[1]["state"], "done")
+
+    def test_coverage_layer_lists_only_touched_segments(self):
+        code, body = _get(self.port, "/api/segments" + self.BOX)
+        data = json.loads(body)
+        self.assertEqual(data["segments"], [])
+        self.assertEqual(data["counts"]["new"], 4, "Навои ×2 и Темура ×2: магистрали режут друг друга")
+        self.act("take")
+        data = json.loads(_get(self.port, "/api/segments" + self.BOX)[1])
+        self.assertEqual([s["state"] for s in data["segments"]], ["taken"])
+        self.assertGreater(len(data["segments"][0]["lines"]), 0)
+
+    def test_coverage_refuses_a_whole_city_frame(self):
+        code, body = _get(self.port, "/api/segments?south=41&west=69&north=42&east=70")
+        self.assertEqual(code, 400)
+        self.assertEqual(_get(self.port, "/api/segments")[0], 400)
+
+    def test_todo_queue_is_unchecked_segments_main_roads_first(self):
+        code, body = _get(self.port, "/api/todo" + self.BOX)
+        todo = json.loads(body)["segments"]
+        self.assertEqual(todo["left"], 4)
+        self.assertEqual({item["name"] for item in todo["items"]}, {"Навои", "Темура"})
+        self.act("take")
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.act("check", item=item)
+        self.act("done")
+        todo = json.loads(_get(self.port, "/api/todo" + self.BOX)[1])["segments"]
+        self.assertEqual(todo["left"], 3)
+
+    def test_changed_road_returns_the_segment_to_the_queue(self):
+        self.act("take")
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.act("check", item=item)
+        self.assertEqual(self.act("done")[1]["state"], "done")
+        # OSM переехал: дорога сдвинута — тайл переписан.
+        roads = self.tile_roads()
+        roads[0][1] = map_edits.FLAG_LANES_TAGGED | (4 << map_edits.FLAG_LANES_SHIFT)
+        row = int((41.30 + 90) / map_edits.TILE_DEGREES_V2)
+        column = int((69.25 + 180) / map_edits.TILE_DEGREES_V2)
+        path = os.path.join(self.work, f"road2_{row}_{column}_s.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"version": 2, "roads": roads}, handle)
+        os.utime(path, (time.time() + 10,) * 2)
+        map_edits._TILE_CACHE.clear()
+        code, body = self.detail()
+        self.assertEqual(code, 200)
+        self.assertEqual(body["state"], "changed")
+        self.assertIn("изменилась", body["reason"])
+        todo = json.loads(_get(self.port, "/api/todo" + self.BOX)[1])["segments"]
+        self.assertIn("Навои", {item["name"] for item in todo["items"]})
+
+    def test_progress_counts_in_district_and_is_cheap_to_peek(self):
+        code, body = _get(self.port, "/api/segments/progress?lat=41.3005&lon=69.25")
+        self.assertEqual(code, 200)
+        data = json.loads(body)
+        self.assertEqual(data["done"], 0)
+        self.assertIn("pending", data)
+        conn = admin.db()
+        try:
+            self.assertGreaterEqual(conn.execute("SELECT COUNT(*) FROM work_census").fetchone()[0], 1)
+        finally:
+            conn.close()
+        self.assertEqual(_get(self.port, "/api/segments/progress")[0], 400)
+
+    def test_segment_endpoints_need_a_session(self):
+        self.assertEqual(_get(self.port, "/api/segments" + self.BOX, cookie="")[0], 401)
+        self.assertEqual(_get(self.port, "/api/segment?lat=1&lon=1", cookie="")[0], 401)
+        self.assertEqual(_post_json(self.port, "/api/segment/act", {"action": "take"}, cookie="")[0], 401)
+
+
+class RoadCardApiTests(SegmentStand):
+    """План панели 14.12, этап 2: дорога целиком в одной карточке — раскладка
+    полос, размножение, что сейчас нарисовано на карте."""
+
+    LAYOUT = {"fwd": [{"turns": "left"}, {"turns": "through"}, {"bus": True}],
+              "bwd": [{"turns": "through"}], "centre": "double"}
+
+    def spread(self, scope, spot=None, props=None):
+        code, body = _post_json(self.port, "/api/edit/layout-spread",
+                                dict(spot or self.SOUTH, scope=scope, props=self.LAYOUT if props is None else props))
+        return code, json.loads(body)
+
+    def edits(self, kind="lane_layout"):
+        conn = admin.db()
+        try:
+            return [e for e in map_edits.in_bbox(conn, 41.29, 69.24, 41.31, 69.26) if e["kind"] == kind]
+        finally:
+            conn.close()
+
+    def test_whole_street_gets_a_layout_per_piece(self):
+        code, body = self.spread("street")
+        self.assertEqual(code, 200, body)
+        self.assertEqual(len(body["made"]), 4)
+        edits = self.edits()
+        self.assertEqual(len(edits), 4)
+        self.assertTrue(all(e["status"] == map_edits.ACCEPTED and e["props"]["centre"] == "double" for e in edits))
+        self.assertTrue(all(len(e["geom"]) >= 2 for e in edits), "правка несёт копию куска, а не точку")
+
+    def test_until_next_junction_stays_inside_the_segment(self):
+        code, body = self.spread("segment")
+        self.assertEqual(len(body["made"]), 2, "кусок ограничен перекрёстком с Темура")
+
+    def test_second_spread_replaces_the_first_instead_of_stacking(self):
+        self.spread("segment")
+        code, body = self.spread("segment", props={"fwd": [{"turns": "through"}]})
+        self.assertEqual(len(body["replaced"]), 2)
+        live = [e for e in self.edits() if e["status"] != map_edits.WITHDRAWN]
+        self.assertEqual(len(live), 2)
+        self.assertEqual(live[0]["props"]["fwd"], [{"turns": "through"}])
+        first = body["replaced"][0]
+        self.assertGreater(first["version"], 1, "версия после снятия — с ней клиент вернёт прежнюю раскладку")
+        self.assertEqual(first["edit"]["kind"], "lane_layout")
+        # «Вернуть»: возвращаем вытесненную правку тем же входом, что и клиент.
+        code, back = _post_json(self.port, "/api/edit", dict(id=first["id"], version=first["version"], status=1, **first["edit"]))
+        self.assertEqual(code, 200, back)
+        live = [e for e in self.edits() if e["status"] != map_edits.WITHDRAWN]
+        self.assertEqual(len(live), 3)
+
+    def test_piece_drawn_the_other_way_gets_mirrored_sides(self):
+        roads = self.tile_roads()
+        roads[1] = [3, 0, [round(41.3020 * 1e5), round(69.2500 * 1e5), -100, 0], "Навои"]   # сверху вниз
+        row = int((41.30 + 90) / map_edits.TILE_DEGREES_V2)
+        column = int((69.25 + 180) / map_edits.TILE_DEGREES_V2)
+        path = os.path.join(self.work, f"road2_{row}_{column}_s.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"version": 2, "roads": roads}, handle)
+        os.utime(path, (time.time() + 20,) * 2)
+        map_edits._TILE_CACHE.clear()
+        code, body = self.spread("street")
+        self.assertEqual(code, 200, body)
+        by_ends = {(e["geom"][0][1], e["geom"][-1][1]): e for e in self.edits()}
+        straight = by_ends[(41.3, 41.301)]
+        flipped = by_ends[(41.302, 41.301)]
+        self.assertEqual(len(straight["props"]["fwd"]), 3)
+        self.assertEqual(len(flipped["props"]["fwd"]), 1, "у встречного куска стороны поменялись")
+        self.assertEqual(len(flipped["props"]["bwd"]), 3)
+
+    def test_spread_refuses_bad_scope_bad_layout_and_open_field(self):
+        self.assertEqual(self.spread("город")[0], 400)
+        self.assertEqual(self.spread("street", props={"fwd": [{"turns": "налево-нахуй"}]})[0], 400)
+        self.assertEqual(self.spread("street", props={})[0], 400)
+        self.assertEqual(self.spread("street", spot={"lat": 41.35, "lon": 69.30})[0], 400)
+        self.assertEqual(_post_json(self.port, "/api/edit/layout-spread", dict(self.SOUTH, scope="street", props=self.LAYOUT),
+                                    cookie="")[0], 401)
+
+    def test_saved_layout_closes_checklist_items_of_the_segment(self):
+        self.spread("segment")
+        _, detail = self.detail()
+        status = {i["id"]: i["status"] for i in detail["items"]}
+        self.assertEqual((status["lanes"], status["arrows"], status["bus"]), ("data", "data", "data"))
+
+    def test_road_attrs_and_lane_layout_are_validated_on_save(self):
+        line = [[69.25, 41.3], [69.25, 41.301]]
+
+        def save(kind, props, geom=line):
+            raw = geom if isinstance(geom[0], float) else geom[0]
+            code, body = _post_json(self.port, "/api/edit", {"kind": kind, "geom": geom, "raw": raw,
+                                                             "props": props, "status": 1})
+            return code, json.loads(body)
+        self.assertEqual(save("road_attrs", {"cls": 3, "oneway": 1, "bridge": True, "surface": "paved"})[0], 200)
+        self.assertEqual(save("road_attrs", {"cls": 9})[0], 400)
+        self.assertEqual(save("road_attrs", {})[0], 400)
+        self.assertEqual(save("road_attrs", {"cls": 3}, geom=[69.25, 41.3])[0], 400, "точка вместо куска дороги")
+        self.assertEqual(save("lane_layout", {"fwd": [{"turns": "left;through", "bus": False, "line_left": "dashed"}],
+                                              "centre": "solid", "bus_hours": {"from": "07:00", "to": "20:00", "days": [1, 2]}})[0], 200)
+        self.assertEqual(save("lane_layout", {"fwd": [{"line_left": "волнистая"}]})[0], 400)
+        self.assertEqual(save("lane_layout", {"centre": "solid"})[0], 400, "ни одной стороны")
+        self.assertEqual(save("lane_layout", {"fwd": [{}] * 13})[0], 400)
+        self.assertEqual(save("hide_generated", {"what": "stop_line"}, geom=[69.25, 41.3])[0], 200)
+        self.assertEqual(save("hide_generated", {"what": "tree"}, geom=[69.25, 41.3])[0], 400)
+        self.assertEqual(save("area_hide", {"what": "island"}, geom=[69.25, 41.3])[0], 200)
+
+    def test_snap_reports_what_is_drawn_now_or_says_nothing(self):
+        code, body = _post_json(self.port, "/api/snap", {"lat": 41.3005, "lon": 69.2500})
+        first = json.loads(body)["candidates"][0]
+        self.assertEqual(first["arrows"], {"fwd": [], "bwd": []}, "данных нет — пусто, а не выдумка")
+        row = 2 | (1 << 4) | (2 << 48)       # налево, прямо; два места
+        flags = (2 << 13) | (1 << 17) | (2 << 48)
+        row_index = int((41.30 + 90) / map_edits.TILE_DEGREES_V2)
+        column = int((69.25 + 180) / map_edits.TILE_DEGREES_V2)
+        with open(os.path.join(self.work, f"road2_{row_index}_{column}_p.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 2, "roads": [[6, flags, [round(41.3009 * 1e5), round(69.25 * 1e5)]]]}, handle)
+        map_edits._TILE_CACHE.clear()
+        map_edits._NAMES_CACHE.clear()
+        code, body = _post_json(self.port, "/api/snap", {"lat": 41.3005, "lon": 69.2500})
+        arrows = json.loads(body)["candidates"][0]["arrows"]
+        self.assertEqual([lane["turns"] for lane in arrows["fwd"]], ["left", "through"])
+
+    def finish_segment_by_checks(self):
+        self.act("take")
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.act("check", item=item)
+        self.assertEqual(self.act("done")[1]["state"], "done")
+
+    def edit_off_the_road(self, meters_west):
+        """Правка с чужим отпечатком, лежащая в стороне от дороги: сверка
+        решит её пересадить на ось и сдвиг будет заметным."""
+        shift = meters_west / 111320.0 / 0.7507
+        conn = admin.db()
+        try:
+            map_edits.ensure_tables(conn)
+            map_edits.create(conn, "lanes", raw=[69.25 - shift, 41.3005], snapped=[69.25 - shift, 41.3005],
+                             anchor={"cls": 3, "name": "Навои", "bearing": 0, "atNode": False},
+                             props={"lanes": 4}, author="владелец", fingerprint_value="старый-отпечаток",
+                             status=map_edits.ACCEPTED)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_real_sweep_with_a_visible_shift_returns_the_checked_segment(self):
+        self.finish_segment_by_checks()
+        self.edit_off_the_road(8)
+        summary = admin.sweep_edits(self.work)
+        self.assertIn("в очередь", summary)
+        _, detail = self.detail()
+        self.assertEqual(detail["state"], "changed", summary)
+        self.assertIn("сверка", detail["reason"])
+
+    def test_real_sweep_with_a_silent_shift_leaves_the_segment_checked(self):
+        self.finish_segment_by_checks()
+        self.edit_off_the_road(1.5)
+        admin.sweep_edits(self.work)
+        _, detail = self.detail()
+        self.assertEqual(detail["state"], "done", "метр-другой — молчаливая пересадка, а не повод перепроверять")
+
+    def test_osm_sweep_returns_checked_segment_to_the_queue(self):
+        self.act("take")
+        for item in ("lanes", "arrows", "bus", "signals", "crossings", "limit", "cameras"):
+            self.act("check", item=item)
+        self.assertEqual(self.act("done")[1]["state"], "done")
+        conn = admin.db()
+        try:
+            self.assertEqual(map_edits.mark_changed_near(conn, (69.25, 41.3005), "сверка с OSM"), 1)
+            conn.commit()
+        finally:
+            conn.close()
+        _, detail = self.detail()
+        self.assertEqual(detail["state"], "changed")
+        self.assertEqual(detail["reason"], "сверка с OSM")

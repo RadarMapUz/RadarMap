@@ -35,8 +35,11 @@ Endpoints:
   POST /api/camera_report  {camera_id, reason, lat, lon, db_version, device} -> {"ok": true}
   POST /api/feedback       {message, contact, app_version, device}     -> {"ok": true}
   POST /api/stat           {device, day, app, ios, model, location_auth, onboarded,
-                            trips, km, alerts, passes, reports, screens} -> {"ok": true}
+                            trips, km, alerts, passes, reports, screens [, searchEmpty]} -> {"ok": true}
                            (обезличенный суточный агрегат: ни координат, ни времени событий)
+  POST /api/search_miss    {q, cell} -> {"ok": true}   («адреса нет»: q 3–60 знаков с буквой,
+                           cell — клетка 0,5°, «строка_столбец»; хранится нормализованный
+                           запрос, клетка и день со счётчиком — без устройства и адреса)
   POST /api/traffic        {v: 1, pieces: [{p: [[lat, lon, t, kmh], ...]}]} -> {"ok": true, "accepted": N}
                            (куски следа для пробок: без устройства, без поездки, время —
                             только относительное внутри куска; см. «Пробки» ниже)
@@ -462,10 +465,18 @@ IP_DAILY_CAPS = {"report": 30, "vote": 100, "camera_report": 60,
                  "feedback": 30, "metrics": 60, "stat": 60, "cng": 40,
                  # /api/mine: телефон спрашивает раз в полчаса, пока открыт; за
                  # CGNAT — десятки телефонов на адрес.
-                 "mine": 2000}
+                 "mine": 2000,
+                 # «Адреса нет»: честный водитель ищет десяток раз в день, за CGNAT
+                 # адрес общий; кап бережёт таблицу от забивания мусором.
+                 "search_miss": 30}
 # Своих отметок в ответе /api/mine — не больше: на устройство их и так
 # максимум три активных, а UUID живёт 30 дней.
 MINE_MAX_REPORTS = 200
+MAX_SEARCH_MISS_ROWS = 500_000   # потолок диска: строки по (запрос, клетка, день)
+SEARCH_MISS_KEEP_DAYS = 90       # сколько живут «адреса нет» (адресов людей в них нет)
+SEARCH_MISS_MIN, SEARCH_MISS_MAX = 3, 60
+SEARCH_EMPTY_MAX = 5000          # пустых поисков за сутки на телефон; больше — испорченное поле
+SEARCH_CELL_RE = re.compile(r"^-?\d{1,4}_-?\d{1,4}$")
 MAX_USAGE_ROWS = 2_000_000   # потолок диска на случай ротации device (срок — LIVE_MAX_DAYS)
 # Скрытие отметки требует дизлайков с РАЗНЫХ адресов: три свежих UUID с одного
 # телефона больше не снимают чужую отметку с карты.
@@ -523,6 +534,7 @@ RETENTION_DAYS = {
     "traffic_pieces": None,          # ни устройства, ни адреса — метка источника
                                      # (traffic_source); 20 мин (traffic_build.py)
     "traffic_seen": None,            # отпечаток куска, 30 мин
+    "search_misses": None,           # «адреса нет»: ни устройства, ни адреса; 90 дней
 }
 
 _request_stats = threading.local()
@@ -646,6 +658,14 @@ def init_db():
         screens TEXT, received REAL NOT NULL,
         PRIMARY KEY(device, day))""")
 
+    # «Адреса нет»: запрос, на который поиск телефона не нашёл ничего, клетка
+    # 0,5° и день. Устройства и адреса в таблице нет: повтор того же запроса в
+    # той же клетке за день прибавляет count (UNIQUE), а не добавляет строку.
+    conn.execute("""CREATE TABLE IF NOT EXISTS search_misses(
+        q TEXT NOT NULL, q_key TEXT NOT NULL, cell TEXT NOT NULL, day TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(q_key, cell, day))""")
+
     # --- миграции живой БД (порядок: только после CREATE всех таблиц) ---
     migrate(conn, "votes", "ts REAL DEFAULT 0")               # суточный лимит голосов
     migrate(conn, "reports", "type TEXT DEFAULT 'radar'")     # radar/tripod/post/accident/closure/roadwork
@@ -678,6 +698,9 @@ def init_db():
     # клал их в payload, а сервер — не имел куда положить. Три недели данных,
     # на которые был заложен план А4, не собирались вовсе.
     migrate(conn, "usage_stats", "quality TEXT DEFAULT ''")
+    # Сколько раз за сутки поиск телефона ответил «ничего не найдено»: счётчик,
+    # без текста запроса (текст приходит отдельно в /api/search_miss, без устройства).
+    migrate(conn, "usage_stats", "search_empty INTEGER DEFAULT 0")
     # Почему отметка перестала быть живой. Без этого «доля дошедших до
     # подтверждения» и «доля снесённых» неотличимы друг от друга: в таблице
     # видно только active = 0, а причин у него пять.
@@ -750,11 +773,17 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_usage_day ON usage_stats(day)",
         "CREATE INDEX IF NOT EXISTS idx_usage_received ON usage_stats(received)",
         "CREATE INDEX IF NOT EXISTS idx_history_day ON report_history(day)",
+        "CREATE INDEX IF NOT EXISTS idx_search_miss_day ON search_misses(day)",
     ):
         conn.execute(statement)
 
     conn.commit()
     conn.close()
+
+
+def search_miss_day(now):
+    """Ташкентская дата «ГГГГ-ММ-ДД» для суточных корзин «адреса нет»."""
+    return time.strftime("%Y-%m-%d", time.gmtime(now + HISTORY_TZ_OFFSET))
 
 
 def enforce_retention(conn, now):
@@ -786,6 +815,8 @@ def enforce_retention(conn, now):
         ("metrics", "DELETE FROM metrics WHERE received < ?", (now - METRICS_KEEP_DAYS * 86400,)),
         ("feedback", "DELETE FROM feedback WHERE received < ?", (live,)),
         ("usage_stats", "DELETE FROM usage_stats WHERE received < ?", (live,)),
+        ("search_misses", "DELETE FROM search_misses WHERE day < ?",
+         (search_miss_day(now - SEARCH_MISS_KEEP_DAYS * 86400),)),
         ("camera_reports", "DELETE FROM camera_reports WHERE received < ? "
          "AND COALESCE(resolved, 0) != 0", (live,)),
         ("camera_reports_stripped", "UPDATE camera_reports SET device = '', ip = '' "
@@ -1892,7 +1923,7 @@ def eta_icon_png(size=180):
 # не видит; чужие пути (сканеры) — одной меткой, не текстом клиента.
 LOGGED_PATHS = {"/api/health", "/api/mobile", "/api/road", "/api/cng", "/api/report",
                 "/api/report/cancel", "/api/vote", "/api/camera_report", "/api/feedback",
-                "/api/metrics", "/api/stat", "/api/traffic", "/api/eta", "/api/mine",
+                "/api/metrics", "/api/stat", "/api/search_miss", "/api/traffic", "/api/eta", "/api/mine",
                 "/api/eta/icon.png"}
 
 
@@ -2185,6 +2216,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._feedback()
         if path == "/api/stat":
             return self._stat()
+        if path == "/api/search_miss":
+            return self._search_miss()
         if path == "/api/traffic":
             return self._traffic()
         if path == "/api/eta":
@@ -2276,6 +2309,42 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         self._json(200, {"ok": True, "accepted": accepted})
 
+    def _search_miss(self):
+        """«Адреса нет»: поиск телефона ничего не нашёл. Принимается только
+        запрос и клетка 0,5° — ни устройства, ни адреса в строку не попадает
+        (адрес нужен суточному капу в памяти и только)."""
+        data = self._body(limit=2048)
+        if not isinstance(data, dict):
+            return self._json(400, {"error": "bad json"})
+        text, cell = data.get("q"), data.get("cell")
+        if not isinstance(text, str) or not isinstance(cell, str):
+            return self._json(400, {"error": "bad fields"})
+        text = " ".join(text.split())
+        if not SEARCH_MISS_MIN <= len(text) <= SEARCH_MISS_MAX:
+            return self._json(400, {"error": "bad fields"})
+        if not any(ch.isalpha() for ch in text) or any(ord(ch) < 32 for ch in text):
+            return self._json(400, {"error": "bad fields"})
+        if not SEARCH_CELL_RE.match(cell):
+            return self._json(400, {"error": "bad fields"})
+        if ip_quota_exceeded("search_miss", self._ip(), IP_DAILY_CAPS["search_miss"]):
+            return self._json(429, {"error": "too many"})
+        now = time.time()
+        conn = db()
+        try:
+            key = text.lower()
+            day = search_miss_day(now)
+            known = conn.execute("SELECT 1 FROM search_misses WHERE q_key = ? AND cell = ? AND day = ?",
+                                 (key, cell, day)).fetchone()
+            if not known and conn.execute("SELECT COUNT(*) FROM search_misses").fetchone()[0] >= MAX_SEARCH_MISS_ROWS:
+                return self._json(429, {"error": "too many"})
+            conn.execute("""INSERT INTO search_misses(q, q_key, cell, day, count) VALUES(?, ?, ?, ?, 1)
+                            ON CONFLICT(q_key, cell, day) DO UPDATE SET count = count + 1""",
+                         (text, key, cell, day))
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {"ok": True})
+
     def _stat(self):
         """Суточный агрегат использования. Координат тут нет и быть не может:
         всё, что принимается, — числа, версии и уровень разрешений."""
@@ -2294,6 +2363,7 @@ class Handler(BaseHTTPRequestHandler):
             alerts = clamp_int(data.get("alerts"))
             passes = clamp_int(data.get("passes"))
             reports = clamp_int(data.get("reports"))
+            search_empty = clamp_int(data.get("searchEmpty"), limit=SEARCH_EMPTY_MAX)
             km = float(data.get("km") or 0)
         except (KeyError, TypeError, ValueError):
             return self._json(400, {"error": "bad fields"})
@@ -2356,10 +2426,10 @@ class Handler(BaseHTTPRequestHandler):
             conn.execute(
                 "INSERT OR REPLACE INTO usage_stats(device, day, app, ios, model, "
                 "location_auth, onboarded, trips, km, alerts, passes, reports, "
-                "screens, quality, received) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "screens, quality, search_empty, received) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (device, day, app, ios, model, auth, onboarded, trips, km,
                  alerts, passes, reports, json.dumps(screens),
-                 json.dumps(quality), now))
+                 json.dumps(quality), search_empty, now))
             conn.commit()
         finally:
             conn.close()

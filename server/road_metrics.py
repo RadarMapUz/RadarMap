@@ -1204,7 +1204,7 @@ def load_build(tiles_dir, zoom=15, bbox=None):
     return layers
 
 
-def measure(tiles_dir, islands_path=None, bbox=None):
+def measure(tiles_dir, islands_path=None, bbox=None, reference=None):
     import build_mvt
     layers = load_build(tiles_dir, bbox=bbox)
     surface = layers.get("surface", [])
@@ -1336,7 +1336,9 @@ def measure(tiles_dir, islands_path=None, bbox=None):
     slivers = sum(1 for ring in island_rings if thin(ring))
     zebra_lines = [part for g, parts, props in paint if props.get("kind") == 12 for part in parts]
     zebra_overhang, zebra_duplicates = zebra_defects(zebra_lines, asphalt)
+    visible_asphalt = Uncovered(asphalt, median_index)
     return {
+        **width_metrics(reference, visible_asphalt),
         "houses_under_asphalt": round(100 * share_under(houses, asphalt), 2),
         "islands_under_asphalt": round(100 * share_under(islands, Uncovered(asphalt, drawn_islands)), 2) if islands else None,
         "arrows_after_stop": round(1000 * arrows_after_stop(arrows, stops), 1),
@@ -1394,6 +1396,234 @@ def measure(tiles_dir, islands_path=None, bbox=None):
     }
 
 
+# --- ширина и форма проезжей части по эталону (план панели 14.12, п. 7.5) ------
+#
+# Эталон в OSM — тег width / width:carriageway на дороге и контур area:highway
+# (проезжая часть, нарисованная людьми). Метрики честны про его размер: в
+# Узбекистане контуров проезжей части единицы (`area:highway` = primary/trunk/
+# unclassified/service — 6 на страну, 45 островков), а тегнутых дорог классов
+# trunk…residential около полутораста. Поэтому каждая метрика молчит (None),
+# пока эталонных кусков меньше WIDTH_REF_MIN_PIECES: число из пяти точек — шум.
+
+WIDTH_REF_MIN_PIECES = 20
+CROSS_REACH_METERS = 30.0
+CROSS_STEP_METERS = 0.5
+CROSS_SAMPLES = 3
+IOU_WINDOW_METERS = 5.0
+IOU_STEP_METERS = 1.0
+
+
+def width_errors(pairs):
+    """[(наша ширина, эталонная)] → {n, median, p90, bias}: абсолютная ошибка в метрах.
+
+    bias — медиана знаковой ошибки (наша − эталон): плюс — полотно шире жизни.
+    """
+    pairs = [(float(a), float(b)) for a, b in pairs if a and b]
+    if not pairs:
+        return {"n": 0, "median": None, "p90": None, "bias": None}
+    absolute = sorted(abs(a - b) for a, b in pairs)
+    signed = sorted(a - b for a, b in pairs)
+
+    def at(values, q):
+        return values[min(len(values) - 1, int(q * len(values)))]
+    return {"n": len(pairs), "median": round(at(absolute, 0.5), 2), "p90": round(at(absolute, 0.9), 2),
+            "bias": round(at(signed, 0.5), 2)}
+
+
+def ribbon_rings(line, width):
+    """Полотно линии шириной width (м): по четырёхугольнику на отрезок, без стыков."""
+    rings = []
+    half = width / 2.0
+    for a, b in zip(line, line[1:]):
+        kx = LAT_M * math.cos(math.radians(a[1]))
+        dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * LAT_M
+        length = math.hypot(dx, dy)
+        if length == 0:
+            continue
+        nx, ny = -dy / length * half, dx / length * half
+        ox, oy = nx / kx, ny / LAT_M
+        rings.append([(a[0] + ox, a[1] + oy), (b[0] + ox, b[1] + oy),
+                      (b[0] - ox, b[1] - oy), (a[0] - ox, a[1] - oy)])
+    return rings
+
+
+def cross_section_width(point, bearing, cover, reach=CROSS_REACH_METERS, step=CROSS_STEP_METERS):
+    """Ширина покрытия `cover` поперёк направления bearing (рад от севера) через point.
+
+    Идём от точки в обе стороны, пока покрытие не оборвётся. Точка вне покрытия — None.
+    """
+    if not cover.covers(point):
+        return None
+    kx = LAT_M * math.cos(math.radians(point[1]))
+    nx, ny = math.cos(bearing), -math.sin(bearing)
+    total = 0.0
+    for sign in (1, -1):
+        reached = 0.0
+        distance = step
+        while distance <= reach:
+            probe = (point[0] + sign * nx * distance / kx, point[1] + sign * ny * distance / LAT_M)
+            if not cover.covers(probe):
+                break
+            reached = distance
+            distance += step
+        total += reached
+    return total
+
+
+def _line_point(line, fraction):
+    """Точка и азимут (рад) на доле fraction длины линии."""
+    kx = LAT_M * math.cos(math.radians(line[0][1]))
+    lengths = [math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * LAT_M) for a, b in zip(line, line[1:])]
+    target = sum(lengths) * fraction
+    run = 0.0
+    for (a, b), length in zip(zip(line, line[1:]), lengths):
+        if length and run + length >= target:
+            t = (target - run) / length
+            return ((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t),
+                    math.atan2((b[0] - a[0]) * kx, (b[1] - a[1]) * LAT_M))
+        run += length
+    a, b = line[-2], line[-1]
+    return b, math.atan2((b[0] - a[0]) * kx, (b[1] - a[1]) * LAT_M)
+
+
+def measured_width(line, cover, samples=CROSS_SAMPLES):
+    """Наша ширина на куске: медиана поперечников по `samples` точкам внутри куска."""
+    widths = []
+    for i in range(samples):
+        point, bearing = _line_point(line, (i + 1) / (samples + 1))
+        value = cross_section_width(point, bearing, cover)
+        if value:
+            widths.append(value)
+    widths.sort()
+    return widths[len(widths) // 2] if widths else None
+
+
+def reference_width_pairs(reference_lines, cover):
+    """[(наша, эталонная)] по тегнутым кускам: reference_lines — [(линия, width_м)]."""
+    pairs = []
+    for line, width in reference_lines:
+        if len(line) < 2:
+            continue
+        ours = measured_width(line, cover)
+        if ours:
+            pairs.append((ours, width))
+    return pairs
+
+
+def carriageway_iou(ours, references, window=IOU_WINDOW_METERS, step=IOU_STEP_METERS):
+    """IoU нашего полотна (`ours` — PolygonIndex) с контурами area:highway.
+
+    Считается в рамке каждого эталона, расширенной на `window` м: пересечение —
+    эталон ∩ наше, объединение — эталон ∪ (наше в рамке). Возвращает
+    {n, iou (по сумме площадей), median (по контурам)}.
+    """
+    inter = union = 0
+    per = []
+    for ring in references:
+        if len(ring) < 3:
+            continue
+        x0, y0, x1, y1 = bbox(ring)
+        kx = LAT_M * math.cos(math.radians((y0 + y1) / 2))
+        pad_x, pad_y = window / kx, window / LAT_M
+        dx, dy = step / kx, step / LAT_M
+        i = u = 0
+        y = y0 - pad_y
+        while y <= y1 + pad_y:
+            x = x0 - pad_x
+            while x <= x1 + pad_x:
+                in_ref = inside((x, y), ring)
+                in_ours = ours.covers((x, y))
+                if in_ref and in_ours:
+                    i += 1
+                if in_ref or in_ours:
+                    u += 1
+                x += dx
+            y += dy
+        if u:
+            inter += i
+            union += u
+            per.append(i / u)
+    if not union:
+        return {"n": 0, "iou": None, "median": None}
+    per.sort()
+    return {"n": len(per), "iou": round(inter / union, 4), "median": round(per[len(per) // 2], 4)}
+
+
+def house_share_under_ribbons(houses, ribbons):
+    """Доля площади домов под полотнами `ribbons` — «дома под асфальтом» без сборки тайлов.
+
+    Для предсказанных, ещё не нарисованных ширин: сравнение правила и модели на одних домах.
+    """
+    return share_under(houses, PolygonIndex(ribbons))
+
+
+def load_reference(roads_path, areas_path=None, bbox_latlon=None):
+    """Эталон из экстрактов OSM: ({линия: width} тегнутых дорог, [контуры area:highway])."""
+    import build_roads
+    lines, rings = [], []
+
+    def in_box(point):
+        return (not bbox_latlon) or (bbox_latlon[0] <= point[1] <= bbox_latlon[2]
+                                     and bbox_latlon[1] <= point[0] <= bbox_latlon[3])
+    if roads_path and os.path.exists(roads_path):
+        for raw in open(roads_path, encoding="utf-8"):
+            raw = raw.lstrip("\x1e").strip()
+            if not raw or "width" not in raw:
+                continue
+            feature = json.loads(raw)
+            props = feature.get("properties") or {}
+            code = build_roads.CLASS_CODES.get(props.get("highway"))
+            width = build_roads.parse_osm_width(props)
+            geometry = feature.get("geometry") or {}
+            # Односторонние ленты: поперечник через разделительную захватил бы и
+            # встречную, поэтому эталон — только двусторонние дороги.
+            if (code is None or code > 6 or width is None or geometry.get("type") != "LineString"
+                    or build_roads.is_oneway(props)):
+                continue
+            line = [tuple(p[:2]) for p in geometry["coordinates"]]
+            if len(line) >= 2 and in_box(line[len(line) // 2]):
+                lines.append((line, width))
+    if areas_path and os.path.exists(areas_path):
+        for raw in open(areas_path, encoding="utf-8"):
+            raw = raw.lstrip("\x1e").strip()
+            if not raw or "area:highway" not in raw:
+                continue
+            feature = json.loads(raw)
+            props = feature.get("properties") or {}
+            # Островок — отдельная метрика; здесь контуры самой проезжей части.
+            if props.get("area:highway") in (None, "traffic_island", "bus_stop", "footway", "pedestrian",
+                                              "steps", "yes"):
+                continue
+            geometry = feature.get("geometry") or {}
+            polygons = ([geometry["coordinates"]] if geometry.get("type") == "Polygon"
+                        else geometry["coordinates"] if geometry.get("type") == "MultiPolygon" else [])
+            for polygon in polygons:
+                ring = [tuple(p[:2]) for p in polygon[0]]
+                if len(ring) > 3 and in_box(ring[0]):
+                    rings.append(ring[:-1] if ring[0] == ring[-1] else ring)
+    return lines, rings
+
+
+def width_metrics(reference, cover):
+    """{width_error_median, width_error_p90, carriageway_miss} по эталону; None — мало данных."""
+    out = {"width_error_median": None, "width_error_p90": None, "carriageway_miss": None,
+           "_width_bias": None, "_width_ref_counts": {"widths": 0, "carriageways": 0}}
+    if not reference:
+        return out
+    lines, rings = reference
+    pairs = reference_width_pairs(lines, cover)
+    out["_width_ref_counts"] = {"widths": len(pairs), "carriageways": len(rings)}
+    if len(pairs) >= WIDTH_REF_MIN_PIECES:
+        errors = width_errors(pairs)
+        out["width_error_median"], out["width_error_p90"] = errors["median"], errors["p90"]
+        out["_width_bias"] = errors["bias"]
+    if len(rings) >= WIDTH_REF_MIN_PIECES:
+        iou = carriageway_iou(cover, rings)
+        if iou["iou"] is not None:
+            out["carriageway_miss"] = round(100 * (1 - iou["iou"]), 2)
+    return out
+
+
 UNITS = {
     "houses_under_asphalt": "% площади домов",
     "islands_under_asphalt": "% площади островков",
@@ -1426,6 +1656,9 @@ UNITS = {
     "median_shards": "осколков разделительной у узла",
     "zebra_steps": "% зебр ступенькой к соседке",
     "avenues_unmarked": "% длины проспектов без линий полос",
+    "width_error_median": "м, медиана |наша ширина − OSM width|",
+    "width_error_p90": "м, 90-й процентиль |наша ширина − OSM width|",
+    "carriageway_miss": "% (1 − IoU) с контурами area:highway",
 }
 
 # Потолки, выше которых публикация останавливается независимо от прошлой
@@ -1457,7 +1690,8 @@ NOISE_FLOOR = {"houses_under_asphalt": 0.2, "islands_under_asphalt": 5.0, "arrow
                "arrows_off_lane": 5.0, "arrows_icon_size": 5.0, "markings_off_road": 2.0,
                "arrows_tilted": 5.0, "marking_jumps": 5.0, "junction_colour_mismatch": 1.0, "junction_colour_blots": 3, "bridge_seams": 1.0, "junction_kerbless": 2.0, "junction_overlap": 2.0, "junction_teeth": 2.0,
                "kerb_inside_junction": 5.0, "medians_in_junction": 5.0, "medians_through_zebras": 3,
-               "junction_notches": 2.0, "median_shards": 3, "zebra_steps": 1.0, "avenues_unmarked": 5.0, "arrows_angle_max": ARROW_ANGLE_LIMIT_DEGREES}
+               "junction_notches": 2.0, "median_shards": 3, "zebra_steps": 1.0, "avenues_unmarked": 5.0, "arrows_angle_max": ARROW_ANGLE_LIMIT_DEGREES,
+               "width_error_median": 1.0, "width_error_p90": 3.0, "carriageway_miss": 10.0}
 
 
 def compare(previous, current):
@@ -1480,6 +1714,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("tiles")
     parser.add_argument("--islands")
+    parser.add_argument("--reference-roads", help="roads.geojsonl: эталон ширины — теги width/width:carriageway")
+    parser.add_argument("--reference-areas", help="areas.geojsonl: эталон формы — контуры area:highway")
     parser.add_argument("--json")
     parser.add_argument("--bbox", help="юг,запад,север,восток; 'tashkent' — рамка ворот")
     parser.add_argument("--worst", type=int, default=12, help="сколько худших мест печатать")
@@ -1488,10 +1724,14 @@ def main():
     bbox = None
     if args.bbox:
         bbox = TASHKENT if args.bbox == "tashkent" else tuple(float(v) for v in args.bbox.split(","))
-    result = measure(args.tiles, args.islands, bbox)
+    reference = None
+    if args.reference_roads or args.reference_areas:
+        reference = load_reference(args.reference_roads, args.reference_areas, bbox)
+    result = measure(args.tiles, args.islands, bbox, reference)
     for key, unit in UNITS.items():
         print(f"  {key:24} {result[key]!s:>8}  {unit}")
-    print("  объём:", result["_counts"])
+    print("  объём:", result["_counts"], "эталон ширины:", result["_width_ref_counts"],
+          "смещение ширины, м:", result["_width_bias"])
     print("  примеры разделительных на асфальте:", result["_median_examples"][:6])
     print("  стрелки по видам брака:", result["_lane_counts"])
     for kind, lat, lon, detail in result["_lane_examples"][:args.worst]:

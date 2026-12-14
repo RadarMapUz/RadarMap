@@ -145,6 +145,7 @@ struct EngineBaseLayer: View {
                         // они же — на линии маршрута (27.B, CameraOnLine).
                         pathCameraIDs: cameraLine.pathIDs,
                         tripCameraScope: env.tripCameraScope,
+                        routeCameraIDs: env.routeCameraIDsShown,
                         cameraPoints: cameraLine.points,
                         cameraZone: env.cameraZone(line: cameraLine),
                         tripodZone: env.tripodZone(),

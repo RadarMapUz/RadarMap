@@ -53,4 +53,24 @@ final class TripCameraScopeTests: XCTestCase {
         let b = TripCameraScope(origin: moved, course: 92, routeActive: false)
         XCTAssertEqual(a, b)
     }
+
+    /// Маршрут построен — только его камеры и `keep` (тревога, путь), без
+    /// круга вокруг машины и где бы ни стояла машина (владелец, 14.12).
+    func testRouteShowsOnlyItsCamerasAndKeep() {
+        let scope = TripCameraScope(origin: me, course: 90, routeActive: true)
+        let onRoute = camera(1, bearing: 90, meters: 3_000)
+        let nearOffRoute = camera(2, bearing: 200, meters: 100)
+        let alert = camera(3, bearing: 0, meters: 400)
+        let drawn = TripCameraScope.drawn([onRoute, nearOffRoute, alert], route: [1], scope: scope, keep: [3])
+        XCTAssertEqual(drawn.map(\.id), [1, 3])
+    }
+
+    /// Нет маршрута — решает прежнее правило поездки, вне поездки — все.
+    func testWithoutRouteFallsBackToScope() {
+        let scope = TripCameraScope(origin: me, course: 90, routeActive: false)
+        let near = camera(1, bearing: 200, meters: 800)
+        let far = camera(2, bearing: 90, meters: 8_000)
+        XCTAssertEqual(TripCameraScope.drawn([near, far], route: nil, scope: scope, keep: []).map(\.id), [1])
+        XCTAssertEqual(TripCameraScope.drawn([near, far], route: nil, scope: nil, keep: []).map(\.id), [1, 2])
+    }
 }

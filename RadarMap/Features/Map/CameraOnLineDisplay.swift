@@ -41,6 +41,19 @@ extension AppEnvironment {
             nearest: nearest?.id, nearestOnRoad: onRoad)
     }
 
+    /// Камеры маршрута для карты (TripCameraScope.drawn): при выборе — всех
+    /// вариантов, в пути — выбранного; встречные и поперечные не в счёт, как и
+    /// в числе камер у варианта. nil — маршрута нет.
+    var routeCameraIDsShown: Set<Int>? {
+        guard route.isActive else { return nil }
+        let variants = location.isTripActive ? (route.selected.map { [$0] } ?? []) : route.variants
+        var ids = Set<Int>()
+        for variant in variants {
+            for camera in variant.cameras where camera.countsAsOurs { ids.insert(camera.camera.id) }
+        }
+        return ids
+    }
+
     /// Какие камеры рисовать в поездке кроме пути (TripCameraScope); вне поездки — nil, все.
     var tripCameraScope: TripCameraScope? {
         guard location.isTripActive, let origin = location.displayCoordinate else { return nil }

@@ -1,32 +1,34 @@
 // Конструктор карты на MapLibre — на той же карте, что у водителя.
 //
-// Подложка — стиль приложения и тайлы текущего выпуска (/api/style). Прежний
-// конструктор рисовал сеть своим холстом поверх пустой карты Яндекса и на
-// каждый сдвиг качал два мегабайта дорог и местности; здесь карту рисует
-// видеокарта из тех же тайлов, что у телефона, а сервер отвечает только за
-// правки и магнит. Своя работа лежит поверх отдельными слоями: серым —
-// черновик, жёлтым — принята и ждёт публикации, зелёным — уже на телефонах.
+// Устроен вокруг ОБЪЕКТОВ (владелец, 14.12: «где сохранить, нет передвигания
+// и скрытия»). Щелчок по любому светофору, переходу, камере или своей правке
+// открывает справа его свойства: сдвинуть, скрыть, поменять тип. Правки
+// копятся черновиком на этой странице и уходят на сервер кнопкой
+// «Сохранить (N)» — как в iD и JOSM; Ctrl+Z снимает несохранённое по шагу.
 //
-// Правила те же, что у прежнего конструктора (docs/plan_admin_ux.md): работа
-// идёт с клавиатуры, любое действие отменяется одним нажатием, магнит не
-// выбирает за человека. Контракт с сервером не менялся: /api/snap, /api/edit,
-// /api/edit/withdraw, /api/edit/street, /api/edits, /api/todo.
+// Подложка — стиль приложения и тайлы текущего выпуска (/api/style): что
+// видно здесь, то увидит телефон после публикации. Своя работа лежит поверх:
+// синим — не сохранено, жёлтым — ждёт публикации, зелёным — у водителей.
+//
+// Контракт с сервером: /api/snap, /api/edit, /api/edit/withdraw,
+// /api/edit/street, /api/edits, /api/edits/mine, /api/todo, /api/junction/review,
+// /api/cameras, /api/camera/<id>, /api/move, /api/undo, /api/camera/act.
 (function () {
   'use strict';
-  const tools = document.querySelector('.tools');
-  if (!tools || typeof maplibregl === 'undefined') { return; }
-  const base = tools.getAttribute('data-base') || '';
+  const topbar = document.querySelector('.topbar');
+  if (!topbar || typeof maplibregl === 'undefined') { return; }
+  const base = topbar.getAttribute('data-base') || '';
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
   // --- Словари -------------------------------------------------------------
 
   const NAMES = { lanes: 'Полосы', turn_lanes: 'Направления полос',
-                  u_turn: 'Разворот', geometry: 'Своя геометрия',
+                  u_turn: 'Разворот', geometry: 'Своя дорога',
                   point: 'Обстановка', remove: 'Убрана дорога',
                   lock: 'Размеченная область', name: 'Название',
                   area: 'Местность', turn_ban: 'Запрет поворота',
                   no_entry: 'Кирпич', oneway: 'Одностороннее',
-                  unbarrier: 'Убран барьер' };
+                  unbarrier: 'Убран барьер', point_hide: 'Скрыта точка' };
   const CLASSES = [
     { code: 1, name: 'Магистраль' }, { code: 2, name: 'Скоростная' },
     { code: 3, name: 'Проспект' },   { code: 4, name: 'Улица' },
@@ -35,10 +37,9 @@
   ];
   function className(cls) {
     const found = CLASSES.filter(function (item) { return item.code === cls; })[0];
-    return found ? found.name : 'дорога';
+    return found ? found.name : 'Дорога';
   }
-  // Совпадают с LANE_METERS и DEFAULT_LANES в map_edits.py: пока линию ведут,
-  // правки ещё нет и спросить ширину у сервера не у чего.
+  // Совпадают с LANE_METERS и DEFAULT_LANES в map_edits.py.
   const LANE_METERS = { 1: 3.75, 2: 3.75, 3: 3.75, 4: 3.5, 5: 3.5, 6: 3.5, 7: 4.5 };
   const DEFAULT_LANES = { 1: 6, 2: 6, 3: 6, 4: 4, 5: 4, 6: 2, 7: 1 };
   function classWidth(cls, lanes) {
@@ -49,26 +50,26 @@
   const AREAS = { 2: 'Зелень', 1: 'Вода', 4: 'Квартал', 6: 'Дом', 9: 'Островок',
                   8: 'Контур перекрёстка' };
   const HOUSE_AREA = 6;
-  // Контур перекрёстка — код асфальта узла в наборе «d»: сборка ставит его
-  // вместо своего (build_roads.drawn_junctions).
   const JUNCTION_AREA = 8;
   const AREA_FILL = { 9: '#c9d1bf', 2: '#9fd39a', 1: '#8cc3ee', 4: '#d9d3c7', 6: '#cfc8bd',
                       8: '#7d8190' };
   const POINTS = { 1: 'Светофор', 2: 'Лежачий полицейский', 3: 'Стоп-линия',
-                   4: 'Разворот', 5: 'Пешеходный переход', 6: 'Стрелки полос' };
-  const DRAFT = 0, ACCEPTED = 1;
+                   4: 'Разворот', 5: 'Пешеходный переход', 6: 'Стрелки полос', 7: 'Шлагбаум' };
+  // Что из этого можно поставить вместо другого («Заменить на…»).
+  const SWAPPABLE = [1, 5, 3, 2, 4, 7];
+  const ACCEPTED = 1;
   const TURNS = [['left', '↰ налево'], ['slight_left', '↖ левее'], ['through', '↑ прямо'],
                  ['slight_right', '↗ правее'], ['right', '↱ направо'],
                  ['left;through', '↰↑ налево и прямо'], ['through;right', '↑↱ прямо и направо'],
                  ['left;through;right', '↰↑↱ все'], ['reverse', '↶ разворот'],
                  ['left;reverse', '↶↰ разворот и налево'], ['none', '— без стрелки']];
-  // Состояние правки — цветом, штрихом и подписью сразу: на солнце цвет
-  // умирает первым, штрих переживает солнце, подпись — и штрих.
   const STATES = {
     0: { colour: '#8a8f98', what: 'черновик' },
-    1: { colour: '#ffb020', what: 'принята, ждёт публикации' },
-    2: { colour: '#2fb36b', what: 'опубликована' },
+    1: { colour: '#ffb020', what: 'ждёт публикации' },
+    2: { colour: '#2fb36b', what: 'у водителей' },
+    3: { colour: '#8a8f98', what: 'снята' },
   };
+  const PENDING_COLOUR = '#3b82f6';
   function stateOf(edit) { return STATES[edit.status] || STATES[1]; }
 
   const ROUTE = { turn_ban: true, no_entry: true, oneway: true, unbarrier: true };
@@ -80,94 +81,97 @@
   const COMPASS = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад',
                    'запад', 'северо-запад'];
   const ARM_METERS = 30;
-  // Ближе этого конец линии примыкает к существующей дороге.
   const ATTACH_METERS = 12;
-  // Ближе этого две вершины — один узел: шаг координат в тайле ~1,1 м.
   const JOIN_METERS = 2;
-  // Правки и очередь грузятся только вблизи: на обзоре города их не разобрать,
-  // а запрос по всей рамке стоил бы секунд.
   const EDITS_MIN_ZOOM = 13;
   const TODO_MIN_ZOOM = 15;
+  const CAMERA_MAX_MOVE = 500;
+  // Слои карты приложения, по которым щелчок берёт точку из OSM → код точки.
+  const BASE_POINT_LAYERS = {
+    'radar-signal-icon': function () { return 1; },
+    'radar-speed-bump': function () { return 2; },
+    'radar-crossing': function () { return 5; },
+    'radar-zebra': function () { return 5; },
+    'radar-stop-line': function (f) { return f.properties.kind === 1 ? 1 : 3; },
+  };
+  const CAMERA_STATE = { 0: ['обычная', '#6b7280'], 1: ['снап под вопросом', '#d39a00'],
+                         2: ['жалоба «стоит не там»', '#e5484d'], 3: ['решение принято', '#2fb36b'] };
 
   const els = {
     hint: document.getElementById('hint'),
     card: document.getElementById('card'),
+    side: document.getElementById('side'),
     toast: document.getElementById('toast'),
     find: document.getElementById('find'),
     found: document.getElementById('found'),
     todo: document.getElementById('todo'),
-    work: document.getElementById('work'),
+    mine: document.getElementById('mine'),
     worksum: document.getElementById('worksum'),
-    cover: document.getElementById('cover'),
+    minesum: document.getElementById('minesum'),
     viewDay: document.getElementById('viewday'),
     viewSat: document.getElementById('viewsat'),
     viewOld: document.getElementById('viewold'),
-    mine: document.getElementById('mine'),
-    minesum: document.getElementById('minesum'),
-    minebox: document.getElementById('minebox'),
+    savebar: document.getElementById('savebar'),
+    pendingText: document.getElementById('pendingtext'),
+    save: document.getElementById('save'),
+    discard: document.getElementById('discard'),
+    lyrCams: document.getElementById('lyr-cams'),
+    lyrMine: document.getElementById('lyr-mine'),
+    lyrCand: document.getElementById('lyr-cand'),
   };
 
   // --- Состояние ----------------------------------------------------------
 
   let map = null;
-  let kind = 'select';
-  let pointCode = 0;
-  let markingArea = false;
-  let current = null;       // что сейчас в карточке
-  let known = {};           // id → правка, как её знает сервер
+  let tool = 'select';     // 'select', 'point:N', 'geometry', 'area', 'lanes', …
+  let current = null;      // что открыто справа
+  let known = {};          // id → правка, как её знает сервер
   let editsInFrame = [];
-  // Отмена — стопкой, а не одним шагом: Ctrl+Z подряд снимает правки в
-  // обратном порядке. Двадцати хватает на перекрёсток целиком.
-  let undoStack = [];
-  const UNDO_DEPTH = 20;
-  let dragger = null;       // ручка выбранной точечной правки
-  let pickShown = false;    // открыт выбор из нескольких дорог
-  let drawing = null;       // { points: [[lon,lat]], cls, area, lanes, replace, editId, joins, joined }
+  let dragger = null;      // ручка выбранного объекта
+  let pickHandler = null;  // выбор из нескольких дорог
+  let drawing = null;      // { points, cls, area, lanes, replace, editId, areaEdit, joins, joined }
   let chosenVertex = -1;
   let lastAttach = null;
   let drawMarkers = [];
-  let candidatesOn = false;
   let candidatesInFrame = [];
+  let camerasAll = [];     // [id, lat, lon, state]
   let queue = [];
   let queueAt = -1;
   let walking = false;
   let walkTimer = null;
   let loadTimer = null;
   let loadFlight = null;
-  const remembered = {};    // выбор стороны на сессию: размечая проспект, выбирают раз
+  let toastTimer = null;
+  let sideTab = 'work';
+  let suggestions = [];     // подсказки полос в кадре
+  let suggestionsOn = true;
+  const remembered = {};
+
+  // Несохранённое: { label, at, preview, hides, camera, run: () => Promise, revert: (result) => Promise }.
+  let pending = [];
+  // Сохранённые пачки — «Вернуть» после сохранения откатывает последнюю.
+  const saved = [];
 
   // --- Сеть ---------------------------------------------------------------
 
-  // Сервер, ответивший ошибкой, — не «сохранено». Худший класс ошибки:
-  // человек уходит уверенным, что работа сделана.
   function answer(response) {
     return response.json().catch(function () { return {}; }).then(function (body) {
       if (response.ok) { return body; }
-      if (response.status === 401) {
-        return { error: 'Сессия кончилась. Откройте панель заново.' };
-      }
-      if (response.status === 429) {
-        return { error: 'Слишком много запросов подряд — подождите секунду.' };
-      }
+      if (response.status === 401) { return { error: 'Сессия кончилась. Откройте панель заново.' }; }
+      if (response.status === 429) { return { error: 'Слишком много запросов подряд — подождите секунду.' }; }
       if (response.status >= 500) {
-        return { error: body.error || ('Сервер не ответил (' + response.status +
-                                       '). Если это было сохранение — повторите.') };
+        return { error: body.error || ('Сервер не ответил (' + response.status + '). Повторите.') };
       }
-      return { error: body.error || ('Сервер ответил ' + response.status +
-                                     '. Правка НЕ сохранена.') };
+      return { error: body.error || ('Сервер ответил ' + response.status + '.') };
     });
   }
 
-  function offline() {
-    return { error: 'Нет связи с сервером. Правка НЕ сохранена.' };
-  }
+  function offline() { return { error: 'Нет связи с сервером.' }; }
 
   function post(url, body) {
     return fetch(base + url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify(body),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify(body),
     }).then(answer, offline);
   }
 
@@ -181,8 +185,6 @@
       })
       .then(function (body) {
         if (body && body.aborted) { return body; }
-        // Чтение молчать не вправе: пустой список работы неотличим от «всё
-        // размечено», а пустая карта — от «здесь нет дорог».
         if (body && body.error) { hint(body.error); return {}; }
         return body;
       });
@@ -190,7 +192,13 @@
 
   // --- Мелочи интерфейса --------------------------------------------------
 
-  function hint(text) { if (els.hint) { els.hint.textContent = text; } }
+  let hintTimer = null;
+  function hint(text, keep) {
+    if (!els.hint) { return; }
+    els.hint.textContent = text || '';
+    clearTimeout(hintTimer);
+    if (text && !keep) { hintTimer = setTimeout(function () { els.hint.textContent = ''; }, 7000); }
+  }
 
   function node(tag, text, cls) {
     const element = document.createElement(tag);
@@ -227,7 +235,6 @@
     const label = node('label', caption);
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.style.width = 'auto';
     input.style.marginRight = '8px';
     input.checked = !!value;
     label.insertBefore(input, label.firstChild);
@@ -240,76 +247,41 @@
     return element;
   }
 
+  // Карточка справа: заголовок, подпись и ряд действий снизу.
   function openCard(title, subtitle) {
     els.card.hidden = false;
+    els.side.hidden = true;
     els.card.innerHTML = '';
     els.card.appendChild(node('h3', title));
-    if (subtitle) { els.card.appendChild(node('div', subtitle, 'muted')); }
+    if (subtitle) { els.card.appendChild(node('div', subtitle, 'sub')); }
+  }
+
+  function actions() {
+    const row = node('div', '', 'acts');
+    els.card.appendChild(row);
+    return row;
   }
 
   function closeCard() {
     els.card.hidden = true;
     els.card.innerHTML = '';
+    els.side.hidden = false;
     current = null;
     clearPicks();
     if (dragger) { dragger.remove(); dragger = null; }
     setSource('rm-sel', []);
   }
 
-  // Полоска отмены живёт ДО СЛЕДУЮЩЕГО ДЕЙСТВИЯ, а не десять секунд: пока
-  // вспомнишь, что полос-то четыре, уточнять было бы уже нечего.
-  function showToast(text, actions) {
+  function showToast(text, items) {
     els.toast.innerHTML = '';
     els.toast.appendChild(node('span', text));
-    actions.forEach(function (item) {
-      els.toast.appendChild(button(item[0], item[2] || '', item[1]));
-    });
+    items.forEach(function (item) { els.toast.appendChild(button(item[0], '', item[1])); });
     els.toast.classList.add('on');
   }
 
-  function pushUndo(text, undoAction) {
-    undoStack.push({ text: text, action: undoAction });
-    if (undoStack.length > UNDO_DEPTH) { undoStack.shift(); }
-  }
+  function hideToast() { els.toast.classList.remove('on'); }
 
-  function undoLabel() {
-    const top = undoStack[undoStack.length - 1];
-    return top.text + (undoStack.length > 1 ? ' · ещё ' + (undoStack.length - 1) + ' назад' : '');
-  }
-
-  function showUndoToast() {
-    if (!undoStack.length) { els.toast.classList.remove('on'); return; }
-    showToast(undoLabel(), [['Отменить', undo, 'ghost']]);
-  }
-
-  function offerUndo(text, undoAction) {
-    pushUndo(text, undoAction);
-    showUndoToast();
-  }
-
-  function offerRefine(text, refine, undoAction) {
-    pushUndo(text, undoAction);
-    showToast(undoLabel(), [['Уточнить', function () { hideToast(); refine(); }],
-                            ['Отменить', undo, 'ghost']]);
-  }
-
-  function hideToast() {
-    els.toast.classList.remove('on');
-  }
-
-  function undo() {
-    const top = undoStack.pop();
-    if (!top) { hint('Отменять нечего.'); showUndoToast(); return; }
-    top.action().then(function (result) {
-      const failed = [].concat(result || []).filter(function (r) { return r && r.error; })[0];
-      hint(failed ? 'Не отменилось «' + top.text + '»: ' + failed.error : 'Отменено: ' + top.text + '.');
-      showUndoToast();
-      reloadEdits();
-    });
-  }
-
-  // Беда показывается РЯДОМ С ОБЪЕКТОМ и не исчезает сама; повтор — тут же:
-  // обрыв связи самая частая причина, и переделывать работу из-за неё незачем.
+  // Беда — рядом с объектом и с повтором: обрыв связи частая причина.
   function problem(text, at, retry) {
     if (!at || !map) { hint(text); return; }
     const body = node('div');
@@ -319,6 +291,164 @@
     if (retry) {
       body.appendChild(button('Повторить', 'ghost', function () { popup.remove(); retry(); }));
     }
+  }
+
+  // --- Черновик и сохранение ------------------------------------------------
+  //
+  // Каждое действие — шаг черновика: на карте он синий, в строке сверху —
+  // счётчик. «Сохранить» отправляет шаги по порядку; упавший шаг и всё после
+  // него остаются в черновике с объяснением, сделанное не теряется.
+
+  function stage(step) {
+    pending.push(step);
+    renderPending();
+    hint(step.label + ' — в черновике. Сохранить: Ctrl+S или кнопка сверху.');
+  }
+
+  function editStep(label, payload, before) {
+    return {
+      label: label, at: pointOf(payload.geom), preview: previewOf(payload),
+      run: function () { return post('/api/edit', payload); },
+      revert: function (result) {
+        if (before) {
+          return post('/api/edit', Object.assign({}, before, { id: result.id, version: result.version,
+                                                              status: before.status }));
+        }
+        return post('/api/edit/withdraw', { id: result.id, version: result.version });
+      },
+    };
+  }
+
+  function withdrawStep(edit) {
+    return {
+      label: 'Снять #' + edit.id + ' · ' + editLabel(edit), at: pointOf(edit.geom),
+      preview: null, hides: edit.id,
+      run: function () { return post('/api/edit/withdraw', { id: edit.id, version: edit.version }); },
+      revert: function () {
+        return post('/api/edit', Object.assign({}, edit, { version: edit.version + 1, status: ACCEPTED }));
+      },
+    };
+  }
+
+  // Несколько правок одним шагом: «сдвинуть» — это «скрыть здесь» и
+  // «поставить там». Отменяются и возвращаются тоже вместе.
+  function chain(label, steps) {
+    return {
+      label: label, at: steps[0].at,
+      preview: steps.map(function (s) { return s.preview; }).filter(Boolean),
+      run: function () {
+        const results = [];
+        return steps.reduce(function (promise, s) {
+          return promise.then(function (prev) {
+            if (prev && prev.error) { return prev; }
+            return s.run().then(function (r) { if (!(r && r.error)) { results.push(r); } return r; });
+          });
+        }, Promise.resolve(null)).then(function (last) {
+          if (last && last.error) {
+            // Половина цепочки не должна остаться на сервере молча.
+            return Promise.all(results.map(function (r, i) { return steps[i].revert(r); }))
+              .then(function () { return last; });
+          }
+          return { results: results };
+        });
+      },
+      revert: function (result) {
+        return Promise.all(steps.map(function (s, i) { return s.revert(result.results[i]); }));
+      },
+    };
+  }
+
+  function renderPending() {
+    const n = pending.length;
+    els.pendingText.innerHTML = '';
+    if (n) {
+      els.pendingText.appendChild(document.createTextNode('Не сохранено: '));
+      els.pendingText.appendChild(node('b', String(n)));
+      els.pendingText.title = pending.map(function (s, i) { return (i + 1) + '. ' + s.label; }).join('\n');
+    } else {
+      els.pendingText.textContent = 'Всё сохранено';
+      els.pendingText.title = '';
+    }
+    els.save.disabled = !n;
+    els.save.textContent = n ? 'Сохранить (' + n + ')' : 'Сохранить';
+    els.discard.hidden = !n;
+    els.savebar.classList.toggle('dirty', !!n);
+    renderEdits();
+  }
+
+  function saveAll() {
+    if (!pending.length) { return; }
+    els.save.disabled = true;
+    els.save.textContent = 'Сохраняю…';
+    const done = [];
+    function next() {
+      if (!pending.length) { return Promise.resolve(null); }
+      const step = pending[0];
+      return step.run().then(function (result) {
+        if (result && result.error) { return { step: step, error: result.error }; }
+        done.push({ step: step, result: result });
+        pending.shift();
+        return next();
+      });
+    }
+    next().then(function (failed) {
+      renderPending();
+      if (done.length) {
+        saved.push(done);
+        showToast('Сохранено: ' + done.length + (failed ? ' · остальное в черновике' : ''),
+                  [['Вернуть', undoSaved]]);
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(hideToast, 9000);
+      }
+      if (failed) {
+        problem('Не сохранилось «' + failed.step.label + '»: ' + failed.error, failed.step.at, saveAll);
+      } else {
+        hint('Сохранено. На карте у водителей — после публикации владельцем.');
+      }
+      walking = false;
+      reloadEdits();
+      if (done.some(function (d) { return d.step.camera; })) { loadCameras(); }
+    });
+  }
+
+  function undoSaved() {
+    const batch = saved.pop();
+    hideToast();
+    if (!batch) { hint('Возвращать нечего.'); return; }
+    Promise.all(batch.slice().reverse().map(function (d) { return d.step.revert(d.result); }))
+      .then(function (results) {
+        const flat = [];
+        results.forEach(function (r) { [].concat(r || []).forEach(function (x) { flat.push(x); }); });
+        const failed = flat.filter(function (r) { return r && r.error; })[0];
+        hint(failed ? 'Вернулось не всё: ' + failed.error : 'Вернул сохранённое: ' + batch.length + '.');
+        reloadEdits();
+        loadCameras();
+      });
+  }
+
+  function undo() {
+    if (drawing && drawing.points.length) {
+      drawing.points.pop();
+      drawing.joins.pop();
+      renderDrawing();
+      return;
+    }
+    if (pending.length) {
+      const step = pending.pop();
+      renderPending();
+      hint('Убрано из черновика: ' + step.label + '.');
+      return;
+    }
+    if (saved.length) { undoSaved(); return; }
+    hint('Отменять нечего.');
+  }
+
+  function discardAll() {
+    if (!pending.length) { return; }
+    if (!window.confirm('Убрать из черновика всё несохранённое (' + pending.length + ')?')) { return; }
+    pending = [];
+    renderPending();
+    hint('Черновик очищен.');
   }
 
   // --- Геометрия ----------------------------------------------------------
@@ -352,7 +482,6 @@
     return 'no_straight_on';
   }
 
-  // Круг на земле — многоугольником: у движка нет «круга в метрах».
   function circle(centre, meters) {
     const ring = [];
     const k = Math.cos(centre[1] * Math.PI / 180);
@@ -364,13 +493,24 @@
     return ring;
   }
 
-  function boxAround(points, padDegrees) {
+  function pointOf(geom) {
+    if (!Array.isArray(geom) || !geom.length) { return null; }
+    return Array.isArray(geom[0]) ? geom[0] : geom;
+  }
+
+  function centroid(ring) {
+    let x = 0, y = 0;
+    ring.forEach(function (p) { x += p[0]; y += p[1]; });
+    return [x / ring.length, y / ring.length];
+  }
+
+  function boxAround(points, pad) {
     let south = 90, west = 180, north = -90, east = -180;
     points.forEach(function (p) {
       south = Math.min(south, p[1]); north = Math.max(north, p[1]);
       west = Math.min(west, p[0]); east = Math.max(east, p[0]);
     });
-    return [south - padDegrees, west - padDegrees, north + padDegrees, east + padDegrees];
+    return [south - pad, west - pad, north + pad, east + pad];
   }
 
   function boxQuery(box) {
@@ -385,8 +525,6 @@
     return [b.getSouth() - dLat, b.getWest() - dLon, b.getNorth() + dLat, b.getEast() + dLon];
   }
 
-  // Дороги вокруг места — для ветвей перекрёстка и узлов. Маленькой рамкой:
-  // сеть целиком рисует карта, сервер нужен только для расчёта.
   function roadsAround(box) {
     return get('/api/roads' + boxQuery(box) + '&span=0.002&mpp=0.3')
       .then(function (data) { return (data && data.roads) || []; });
@@ -409,461 +547,6 @@
     return found.sort(function (x, y) { return x - y; });
   }
 
-  // --- Карта --------------------------------------------------------------
-
-  const DAY_KEY = 'rm.editor.day';
-  function daylight() {
-    try { return window.localStorage.getItem(DAY_KEY) !== '0'; } catch (e) { return true; }
-  }
-  function setDaylight(on) {
-    try { window.localStorage.setItem(DAY_KEY, on ? '1' : '0'); } catch (e) { /* приватное окно */ }
-  }
-
-  // Адреса стиля приходят путём без хоста: браузер дополняет своим, и
-  // политика страницы остаётся «только свой источник».
-  function absolute(url) {
-    return typeof url === 'string' && url.charAt(0) === '/' ? window.location.origin + url : url;
-  }
-
-  function fetchStyle() {
-    return fetch(base + '/api/style?theme=' + (daylight() ? 'light' : 'dark'),
-                 { credentials: 'same-origin' })
-      .then(answer, offline)
-      .then(function (style) {
-        if (!style || style.error || !style.sources) {
-          throw new Error((style && style.error) || 'стиль карты не загрузился');
-        }
-        Object.keys(style.sources).forEach(function (name) {
-          const source = style.sources[name];
-          if (Array.isArray(source.tiles)) { source.tiles = source.tiles.map(absolute); }
-          if (source.url) { source.url = absolute(source.url); }
-        });
-        if (style.glyphs) { style.glyphs = absolute(style.glyphs); }
-        if (typeof style.sprite === 'string') { style.sprite = absolute(style.sprite); }
-        // Камеру ставит конструктор: положение из стиля дёрнуло бы карту.
-        ['center', 'zoom', 'bearing', 'pitch'].forEach(function (key) { delete style[key]; });
-        return style;
-      });
-  }
-
-  function placeFromHash() {
-    const parts = (window.location.hash || '').replace('#', '').split(',');
-    const lat = parseFloat(parts[0]), lon = parseFloat(parts[1]), zoom = parseFloat(parts[2]);
-    if (!isFinite(lat) || !isFinite(lon)) { return null; }
-    return { center: [lon, lat], zoom: isFinite(zoom) ? zoom : 18 };
-  }
-
-  function writeHash() {
-    const c = map.getCenter();
-    const spot = c.lat.toFixed(5) + ',' + c.lng.toFixed(5) + ',' + map.getZoom().toFixed(1);
-    window.history.replaceState(null, '', '#' + spot);
-    if (els.viewOld) { els.viewOld.href = els.viewOld.href.split('#')[0] + '#' + spot; }
-  }
-
-  function setSource(id, features) {
-    if (!map || !map.getSource(id)) { return; }
-    map.getSource(id).setData({ type: 'FeatureCollection', features: features });
-  }
-
-  // Ширина в метрах → пиксели на широте Ташкента (512-пиксельные тайлы):
-  // 40 075 016 · cos(41,3°) / 512 ≈ 58 807 м на пиксель при зуме 0. Своя
-  // дорога обязана быть той же ширины, что соседняя того же класса.
-  function metersWide(property, extra) {
-    return ['interpolate', ['exponential', 2], ['zoom'],
-            12, ['+', extra + 1, ['*', ['get', property], 4096 / 58807]],
-            22, ['+', extra, ['*', ['get', property], 4194304 / 58807]]];
-  }
-
-  // Свои слои поверх карты. Ставятся на каждую загрузку стиля: смена дня и
-  // ночи пересоздаёт стиль целиком, и слои без этого пропали бы молча.
-  function addOverlay() {
-    const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
-    ['rm-locks', 'rm-areas', 'rm-lines', 'rm-handles', 'rm-cands', 'rm-picks',
-     'rm-held', 'rm-draft', 'rm-sel'].forEach(function (id) {
-      if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); }
-    });
-    const font = ['Noto Sans Regular'];
-    const layers = [
-      { id: 'rm-locks-fill', type: 'fill', source: 'rm-locks',
-        paint: { 'fill-color': '#ffb020', 'fill-opacity': 0.10 } },
-      { id: 'rm-locks-line', type: 'line', source: 'rm-locks',
-        paint: { 'line-color': '#ffb020', 'line-width': 2, 'line-dasharray': [3, 2] } },
-      { id: 'rm-cands-fill', type: 'fill', source: 'rm-cands',
-        paint: { 'fill-color': '#3cdcff', 'fill-opacity': 0.18 } },
-      { id: 'rm-cands-line', type: 'line', source: 'rm-cands',
-        paint: { 'line-color': '#1a9fc0', 'line-width': 1.5, 'line-dasharray': [2, 1] } },
-      { id: 'rm-areas-fill', type: 'fill', source: 'rm-areas',
-        paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.55 } },
-      { id: 'rm-areas-line', type: 'line', source: 'rm-areas',
-        paint: { 'line-color': ['get', 'colour'], 'line-width': 2, 'line-dasharray': [3, 2] } },
-      // Своя дорога — ДОРОГОЙ, тем же полотном своей ширины, а не ниткой:
-      // иначе между «нарисовал» и «увидел» лежала бы неделя до пересборки.
-      { id: 'rm-lines-case', type: 'line', source: 'rm-lines',
-        filter: ['==', ['get', 'what'], 'road'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#8b8f96', 'line-width': metersWide('w', 3) } },
-      { id: 'rm-lines-body', type: 'line', source: 'rm-lines',
-        filter: ['==', ['get', 'what'], 'road'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-width': metersWide('w', 0) } },
-      { id: 'rm-lines-state', type: 'line', source: 'rm-lines',
-        filter: ['==', ['get', 'what'], 'road'],
-        paint: { 'line-color': ['get', 'colour'], 'line-width': 3, 'line-dasharray': [4, 2] } },
-      { id: 'rm-lines-removed', type: 'line', source: 'rm-lines',
-        filter: ['==', ['get', 'what'], 'removed'],
-        paint: { 'line-color': '#e5484d', 'line-width': 4, 'line-dasharray': [2, 1.5],
-                 'line-opacity': 0.9 } },
-      { id: 'rm-sel-line', type: 'line', source: 'rm-sel',
-        paint: { 'line-color': '#3cdcff', 'line-width': 6, 'line-opacity': 0.55 } },
-      { id: 'rm-picks-line', type: 'line', source: 'rm-picks',
-        layout: { 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'colour'], 'line-width': 7, 'line-opacity': 0.8 } },
-      { id: 'rm-held-line', type: 'line', source: 'rm-held',
-        paint: { 'line-color': '#ffb020', 'line-width': 3, 'line-opacity': 0.7,
-                 'line-dasharray': [2, 1.5] } },
-      { id: 'rm-draft-fill', type: 'fill', source: 'rm-draft',
-        filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'fill-color': '#38e58c', 'fill-opacity': 0.25 } },
-      { id: 'rm-draft-ring', type: 'line', source: 'rm-draft',
-        filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'line-color': '#1f9d5c', 'line-width': 3 } },
-      { id: 'rm-draft-case', type: 'line', source: 'rm-draft',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#8b8f96', 'line-width': metersWide('w', 3), 'line-opacity': 0.95 } },
-      { id: 'rm-draft-body', type: 'line', source: 'rm-draft',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-width': metersWide('w', 0), 'line-opacity': 0.95 } },
-      { id: 'rm-draft-dash', type: 'line', source: 'rm-draft',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        paint: { 'line-color': '#ffb020', 'line-width': 2, 'line-dasharray': [3, 2] } },
-      { id: 'rm-handles', type: 'circle', source: 'rm-handles',
-        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 3, 18, 7],
-                 'circle-color': ['get', 'colour'],
-                 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
-      { id: 'rm-handles-label', type: 'symbol', source: 'rm-handles', minzoom: 17,
-        layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11,
-                  'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true },
-        paint: { 'text-color': '#1d2026', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } },
-    ];
-    layers.forEach(function (layer) { if (!map.getLayer(layer.id)) { map.addLayer(layer); } });
-    // Своё полотно — тона асфальта темы: белая лента на ночной карте читалась
-    // бы как подсветка, а не как дорога.
-    const day = daylight();
-    ['rm-lines-body', 'rm-draft-body'].forEach(function (id) {
-      map.setPaintProperty(id, 'line-color', day ? '#ffffff' : '#3b3f46');
-    });
-    ['rm-lines-case', 'rm-draft-case'].forEach(function (id) {
-      map.setPaintProperty(id, 'line-color', day ? '#8b8f96' : '#5b6069');
-    });
-    map.setPaintProperty('rm-handles-label', 'text-color', day ? '#1d2026' : '#e6e9ee');
-    map.setPaintProperty('rm-handles-label', 'text-halo-color', day ? '#ffffff' : '#16181c');
-    renderEdits();
-    renderCandidates();
-    renderDrawing();
-  }
-
-  // --- Своя работа на карте ------------------------------------------------
-
-  function renderEdits() {
-    const locks = [], areas = [], lines = [], handles = [];
-    editsInFrame.forEach(function (edit) {
-      const state = stateOf(edit);
-      const props = edit.props || {};
-      const drawn = edit.draw || {};
-      if (edit.kind === 'lock') {
-        locks.push({ type: 'Feature', properties: { id: edit.id },
-                     geometry: { type: 'Polygon', coordinates: [circle(edit.geom, props.radius || 120)] } });
-        return;
-      }
-      if (drawn.shape === 'ring' && Array.isArray(edit.geom) && edit.geom.length >= 3) {
-        const ring = edit.geom.concat([edit.geom[0]]);
-        areas.push({ type: 'Feature', properties: { id: edit.id, colour: state.colour,
-                                                    fill: AREA_FILL[props.area] || '#cfc8bd' },
-                     geometry: { type: 'Polygon', coordinates: [ring] } });
-      } else if (drawn.shape === 'line' && Array.isArray(edit.geom) && edit.geom.length >= 2) {
-        lines.push({ type: 'Feature',
-                     properties: { id: edit.id, colour: state.colour,
-                                   what: edit.kind === 'geometry' ? 'road' : 'removed',
-                                   w: drawn.width || classWidth(drawn.cls || 6) },
-                     geometry: { type: 'LineString', coordinates: edit.geom } });
-      }
-      if (drawn.point) {
-        handles.push({ type: 'Feature',
-                       properties: { id: edit.id, colour: state.colour, label: editLabel(edit) },
-                       geometry: { type: 'Point', coordinates: drawn.point } });
-      }
-    });
-    setSource('rm-locks', locks);
-    setSource('rm-areas', areas);
-    setSource('rm-lines', lines);
-    setSource('rm-handles', handles);
-  }
-
-  function renderCandidates() {
-    setSource('rm-cands', candidatesOn ? candidatesInFrame.map(function (house, index) {
-      return { type: 'Feature', properties: { index: index },
-               geometry: { type: 'Polygon', coordinates: [house.points.concat([house.points[0]])] } };
-    }) : []);
-  }
-
-  // Правки, кандидаты и очередь — на затишье карты, одним поколением: ответ
-  // прошлой рамки, пришедший позже, не должен перерисовать нынешнюю.
-  function scheduleLoad() {
-    clearTimeout(loadTimer);
-    loadTimer = setTimeout(reloadEdits, 300);
-  }
-
-  function reloadEdits() {
-    if (!map) { return Promise.resolve(); }
-    if (loadFlight && loadFlight.abort) { loadFlight.abort(); }
-    loadFlight = window.AbortController ? new AbortController() : null;
-    const signal = loadFlight ? loadFlight.signal : undefined;
-    if (map.getZoom() < EDITS_MIN_ZOOM) {
-      editsInFrame = [];
-      known = {};
-      renderEdits();
-      renderTodoMessage('Приблизьте карту — правки и работа видны с района.');
-      return Promise.resolve();
-    }
-    const box = frameBox(0.3);
-    const edits = get('/api/edits' + boxQuery(box), signal).then(function (data) {
-      if (!data || data.aborted) { return; }
-      known = {};
-      editsInFrame = data.edits || [];
-      editsInFrame.forEach(function (edit) { known[edit.id] = edit; });
-      renderEdits();
-      reloadMine();
-    });
-    if (candidatesOn && map.getZoom() >= 16) {
-      get('/api/candidates' + boxQuery(box), signal).then(function (data) {
-        if (!data || data.aborted) { return; }
-        candidatesInFrame = data.houses || [];
-        renderCandidates();
-        hint(candidatesInFrame.length
-          ? 'Кандидатов в кадре: ' + candidatesInFrame.length + '. Щёлкните по контуру, чтобы принять.'
-          : 'Кандидатов здесь нет — либо всё уже обведено.');
-      });
-    }
-    reloadTodo(signal);
-    return edits;
-  }
-
-  // --- Мои правки ----------------------------------------------------------
-  //
-  // «Что я сегодня наделал и как это вернуть» — списком, а не памятью: у
-  // каждой правки переход к месту и снять/вернуть одной кнопкой. Снятые тоже
-  // здесь, зачёркнутыми, — вернуть можно и их.
-
-  function editLabel(edit) {
-    const props = edit.props || {};
-    if (edit.kind === 'point') { return POINTS[props.point] || 'Обстановка'; }
-    if (edit.kind === 'area') { return AREAS[props.area] || 'Местность'; }
-    if (edit.kind === 'geometry') { return className(props.cls) + (props.replace ? ' (поправлена)' : ''); }
-    return (NAMES[edit.kind] || edit.kind) + (props.lanes ? ' · ' + props.lanes : '');
-  }
-
-  function ago(seconds) {
-    const minutes = Math.max(0, Math.round((Date.now() / 1000 - seconds) / 60));
-    if (minutes < 1) { return 'только что'; }
-    if (minutes < 60) { return minutes + ' мин назад'; }
-    const hours = Math.round(minutes / 60);
-    if (hours < 24) { return hours + ' ч назад'; }
-    return Math.round(hours / 24) + ' дн назад';
-  }
-
-  function reloadMine() {
-    if (!els.minebox || !els.minebox.open) { return; }
-    get('/api/edits/mine').then(function (data) {
-      if (data && !data.aborted) { renderMine(data.edits || []); }
-    });
-  }
-
-  function renderMine(list) {
-    els.mine.innerHTML = '';
-    if (els.minesum) { els.minesum.textContent = 'Мои правки' + (list.length ? ' · ' + list.length : ''); }
-    if (!list.length) { els.mine.appendChild(node('div', 'Своих правок пока нет.', 'muted')); return; }
-    list.forEach(function (edit) {
-      const gone = edit.status === 3;
-      const row = node('div', '', 'mine-row');
-      const open = node('button', '#' + edit.id + ' · ' + editLabel(edit) + ' · ' + ago(edit.updated),
-                        'todo-row' + (gone ? ' gone' : ''));
-      open.title = gone ? 'Снята' : stateOf(edit).what;
-      open.addEventListener('click', function () { showEdit(edit); });
-      row.appendChild(open);
-      row.appendChild(button(gone ? 'Вернуть' : 'Снять', 'act ghost', function () {
-        if (gone) { restoreEdit(edit); } else { dropEdit(edit); }
-      }));
-      els.mine.appendChild(row);
-    });
-  }
-
-  function showEdit(edit) {
-    known[edit.id] = edit;
-    const at = (edit.draw && edit.draw.point) || edit.raw;
-    if (at) { map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), 18) }); }
-    if (edit.status === 3) { hint('#' + edit.id + ' снята. «Вернуть» — поставить её обратно.'); return; }
-    setTimeout(function () { select(edit.id); }, 400);
-  }
-
-  function restoreEdit(edit) {
-    post('/api/edit', Object.assign({}, edit, { status: ACCEPTED })).then(function (result) {
-      if (result.error) { hint('Не вернулась: ' + result.error); return; }
-      hint('#' + edit.id + ' возвращена.');
-      offerUndo('Возвращена #' + edit.id, function () {
-        return post('/api/edit/withdraw', { id: result.id, version: result.version });
-      });
-      reloadEdits();
-    });
-  }
-
-  function dropEdit(edit) {
-    post('/api/edit/withdraw', { id: edit.id, version: edit.version }).then(function (result) {
-      if (result.error) { hint(result.error); return; }
-      hint('#' + edit.id + ' снята. История не удаляется.');
-      offerUndo('Снята #' + edit.id, function () {
-        return post('/api/edit', Object.assign({}, edit, { version: edit.version + 1, status: ACCEPTED }));
-      });
-      if (current && current.id === edit.id) { closeCard(); }
-      reloadEdits();
-    });
-  }
-
-  // --- Очередь работы -----------------------------------------------------
-
-  function renderTodoMessage(text) {
-    if (!els.todo) { return; }
-    queue = [];
-    els.todo.innerHTML = '';
-    els.todo.appendChild(node('div', text, 'muted'));
-    if (els.worksum) { els.worksum.textContent = 'Здесь работать'; }
-  }
-
-  function reloadTodo(signal) {
-    if (walking || !els.todo) { renderTodo(); return; }
-    if (map.getZoom() < TODO_MIN_ZOOM) {
-      renderTodoMessage('Очередь считается вблизи — приблизьте до улиц.');
-      return;
-    }
-    get('/api/todo' + boxQuery(frameBox(0)), signal).then(function (data) {
-      if (!data || data.aborted) { return; }
-      const drafts = (data.drafts || []).map(function (item) {
-        return { title: 'Черновик #' + item.id + ' · ' + (NAMES[item.kind] || item.kind),
-                 point: item.point, draft: true, id: item.id };
-      });
-      const lanes = (data.lanes || []).map(function (item) {
-        return { title: (item.name || item.heading) + ' · класс ' + item.cls + ' · ' + item.meters + ' м',
-                 point: item.point };
-      });
-      // Кривые перекрёстки — сразу за черновиками: клякса видна каждому
-      // водителю, а недостающие полосы — только на подходе.
-      const junctions = (data.junctions || []).map(function (item) {
-        return { title: 'Перекрёсток · ' + item.why +
-                        (item.legs ? ' · ' + item.legs + ' подходов' : '') +
-                        (item.area ? ' · ' + item.area + ' м²' : ''),
-                 point: item.point, junction: item };
-      });
-      queue = drafts.concat(junctions, lanes);
-      queueAt = -1;
-      renderTodo();
-    });
-  }
-
-  function renderTodo() {
-    if (!els.todo) { return; }
-    els.todo.innerHTML = '';
-    if (els.worksum) {
-      els.worksum.textContent = queue.length
-        ? 'Здесь работать · ' + queue.length + (coarse ? '' : '   ( ] дальше, [ назад )')
-        : 'В этой рамке размечено всё';
-    }
-    if (!queue.length) {
-      els.todo.appendChild(node('div', 'Отодвиньте карту — работа найдётся рядом.', 'muted'));
-      return;
-    }
-    queue.slice(0, 12).forEach(function (item, index) {
-      const row = node('button', item.title, 'todo-row' + (item.draft ? ' draft' : '') +
-                                             (item.junction ? ' junction' : '') +
-                                             (index === queueAt ? ' on' : ''));
-      row.addEventListener('click', function () { goTo(index); });
-      els.todo.appendChild(row);
-    });
-  }
-
-  function goTo(index) {
-    if (!queue.length) { return; }
-    queueAt = (index + queue.length) % queue.length;
-    const item = queue[queueAt];
-    walking = true;
-    clearTimeout(walkTimer);
-    walkTimer = setTimeout(function () { walking = false; }, 1200);
-    map.jumpTo({ center: item.point, zoom: Math.max(map.getZoom(), 18) });
-    hint(item.title);
-    renderTodo();
-    if (coarse && els.work) { els.work.open = false; }
-    if (item.draft) { setTimeout(function () { select(item.id); }, 500); }
-    if (item.junction) { setTimeout(function () { showJunctionCard(item.junction); }, 500); }
-  }
-
-  // --- Перекрёсток: контур руками -------------------------------------------
-
-  function showJunctionCard(spot) {
-    openCard('Перекрёсток', spot.why + '. Если асфальт на карте кривой — обведите его заново: '
-             + 'сборка поставит ваш контур вместо своего.');
-    els.card.appendChild(button('Обвести контур', '', function () { startJunction(spot.point); }));
-    els.card.appendChild(button('Нормальный', 'ghost', function () {
-      post('/api/junction/review', { lat: spot.point[1], lon: spot.point[0] }).then(function (result) {
-        if (result.error) { hint(result.error); return; }
-        closeCard();
-        hint('Отмечен как нормальный — из очереди ушёл.');
-        queue = queue.filter(function (item) { return item.junction !== spot; });
-        queueAt = Math.min(queueAt, queue.length - 1);
-        renderTodo();
-      });
-    }));
-    els.card.appendChild(button('Закрыть', 'ghost', closeCard));
-  }
-
-  function startJunction(at) {
-    clickTool('[data-area="' + JUNCTION_AREA + '"]');
-    if (!takeJunction(map.project(at))) {
-      hint('Контура на карте здесь нет — обведите асфальт щелчками, Enter — замкнуть.');
-    }
-  }
-
-  // Контур узла с карты: рисованный сборкой асфальт под щелчком становится
-  // вершинами, которые остаётся потянуть. Обводить развязку с нуля — минута,
-  // поправить готовый контур — секунды.
-  function takeJunction(point) {
-    if (!drawing || drawing.area !== JUNCTION_AREA || drawing.points.length || !map.getLayer('radar-junction')) {
-      return false;
-    }
-    const box = [[point.x - 10, point.y - 10], [point.x + 10, point.y + 10]];
-    const at = map.unproject(point);
-    let best = null, bestArea = 0;
-    map.queryRenderedFeatures(box, { layers: ['radar-junction'] }).forEach(function (feature) {
-      const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates]
-                     : feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [];
-      polygons.forEach(function (polygon) {
-        const ring = polygon[0];
-        const size = ringArea(ring);
-        const inside = pointInRing([at.lng, at.lat], ring);
-        if ((inside ? size * 10 : size) > bestArea) { bestArea = inside ? size * 10 : size; best = ring; }
-      });
-    });
-    if (!best) { return false; }
-    let ring = best.slice(0, best.length - 1);
-    let tolerance = 1.0;
-    let simple = simplifyRing(ring, tolerance);
-    while (simple.length > 40 && tolerance < 8) { tolerance *= 1.6; simple = simplifyRing(ring, tolerance); }
-    drawing.points = simple;
-    drawing.joins = simple.map(function () { return []; });
-    renderDrawing();
-    hint('Контур взят с карты: тяните вершины, середины — добавить, Delete — убрать, Enter — сохранить.');
-    return true;
-  }
-
   function ringArea(ring) {
     const k = Math.cos(ring[0][1] * Math.PI / 180) * 111320;
     let total = 0;
@@ -884,8 +567,8 @@
     return inside;
   }
 
-  // Упрощение по Дугласу — Пекеру в метрах: тайловый контур несёт вершину на
-  // каждый метр дуги, а тянуть их по одной никто не станет.
+  // Упрощение по Дугласу — Пекеру в метрах: контур из тайла несёт вершину на
+  // каждый метр дуги, тянуть их по одной никто не станет.
   function simplifyRing(ring, meters) {
     if (ring.length <= 4) { return ring.slice(); }
     const k = Math.cos(ring[0][1] * Math.PI / 180);
@@ -904,8 +587,6 @@
       if (far <= meters) { return [points[0], points[points.length - 1]]; }
       return walk(points.slice(0, at + 1)).slice(0, -1).concat(walk(points.slice(at)));
     }
-    // Кольцо режем в самой дальней от первой вершине — иначе обе половины
-    // начинались бы в одной точке и упрощение схлопнуло бы контур.
     let split = 1, far = 0;
     for (let i = 1; i < ring.length; i++) {
       const d = metersApart(ring[0], ring[i]);
@@ -932,6 +613,605 @@
     return false;
   }
 
+  // --- Карта --------------------------------------------------------------
+
+  const DAY_KEY = 'rm.editor.day';
+  function daylight() {
+    try { return window.localStorage.getItem(DAY_KEY) !== '0'; } catch (e) { return true; }
+  }
+  function setDaylight(on) {
+    try { window.localStorage.setItem(DAY_KEY, on ? '1' : '0'); } catch (e) { /* приватное окно */ }
+  }
+
+  function absolute(url) {
+    return typeof url === 'string' && url.charAt(0) === '/' ? window.location.origin + url : url;
+  }
+
+  function fetchStyle() {
+    return fetch(base + '/api/style?theme=' + (daylight() ? 'light' : 'dark'),
+                 { credentials: 'same-origin' })
+      .then(answer, offline)
+      .then(function (style) {
+        if (!style || style.error || !style.sources) {
+          throw new Error((style && style.error) || 'стиль карты не загрузился');
+        }
+        Object.keys(style.sources).forEach(function (name) {
+          const source = style.sources[name];
+          if (Array.isArray(source.tiles)) { source.tiles = source.tiles.map(absolute); }
+          if (source.url) { source.url = absolute(source.url); }
+        });
+        if (style.glyphs) { style.glyphs = absolute(style.glyphs); }
+        if (typeof style.sprite === 'string') { style.sprite = absolute(style.sprite); }
+        ['center', 'zoom', 'bearing', 'pitch'].forEach(function (key) { delete style[key]; });
+        return style;
+      });
+  }
+
+  function placeFromHash() {
+    const parts = (window.location.hash || '').replace('#', '').split(',');
+    const lat = parseFloat(parts[0]), lon = parseFloat(parts[1]), zoom = parseFloat(parts[2]);
+    if (!isFinite(lat) || !isFinite(lon)) { return null; }
+    return { center: [lon, lat], zoom: isFinite(zoom) ? zoom : 18 };
+  }
+
+  function writeHash() {
+    const c = map.getCenter();
+    const spot = c.lat.toFixed(5) + ',' + c.lng.toFixed(5) + ',' + map.getZoom().toFixed(1);
+    window.history.replaceState(null, '', '#' + spot);
+    if (els.viewOld) { els.viewOld.href = els.viewOld.href.split('#')[0] + '#' + spot; }
+  }
+
+  function setSource(id, features) {
+    if (!map || !map.getSource(id)) { return; }
+    map.getSource(id).setData({ type: 'FeatureCollection', features: features });
+  }
+
+  // Метры → пиксели на широте Ташкента (512-пиксельные тайлы): 58 807 м на
+  // пиксель при зуме 0. Своя дорога — той же ширины, что соседняя.
+  function metersWide(property, extra) {
+    return ['interpolate', ['exponential', 2], ['zoom'],
+            12, ['+', extra + 1, ['*', ['get', property], 4096 / 58807]],
+            22, ['+', extra, ['*', ['get', property], 4194304 / 58807]]];
+  }
+
+  function addOverlay() {
+    const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+    ['rm-locks', 'rm-areas', 'rm-lines', 'rm-handles', 'rm-cands', 'rm-picks', 'rm-cams',
+     'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg'].forEach(function (id) {
+      if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); }
+    });
+    const font = ['Noto Sans Regular'];
+    const day = daylight();
+    const ink = day ? '#1d2026' : '#e6e9ee', halo = day ? '#ffffff' : '#16181c';
+    const layers = [
+      { id: 'rm-locks-fill', type: 'fill', source: 'rm-locks',
+        paint: { 'fill-color': '#ffb020', 'fill-opacity': 0.10 } },
+      { id: 'rm-locks-line', type: 'line', source: 'rm-locks',
+        paint: { 'line-color': '#ffb020', 'line-width': 2, 'line-dasharray': [3, 2] } },
+      { id: 'rm-cands-fill', type: 'fill', source: 'rm-cands',
+        paint: { 'fill-color': '#3cdcff', 'fill-opacity': 0.18 } },
+      { id: 'rm-cands-line', type: 'line', source: 'rm-cands',
+        paint: { 'line-color': '#1a9fc0', 'line-width': 1.5, 'line-dasharray': [2, 1] } },
+      { id: 'rm-areas-fill', type: 'fill', source: 'rm-areas',
+        paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.55 } },
+      { id: 'rm-areas-line', type: 'line', source: 'rm-areas',
+        paint: { 'line-color': ['get', 'colour'], 'line-width': 2, 'line-dasharray': [3, 2] } },
+      { id: 'rm-lines-case', type: 'line', source: 'rm-lines',
+        filter: ['==', ['get', 'what'], 'road'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': day ? '#8b8f96' : '#5b6069', 'line-width': metersWide('w', 3) } },
+      { id: 'rm-lines-body', type: 'line', source: 'rm-lines',
+        filter: ['==', ['get', 'what'], 'road'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': day ? '#ffffff' : '#3b3f46', 'line-width': metersWide('w', 0) } },
+      { id: 'rm-lines-state', type: 'line', source: 'rm-lines',
+        filter: ['==', ['get', 'what'], 'road'],
+        paint: { 'line-color': ['get', 'colour'], 'line-width': 3, 'line-dasharray': [4, 2] } },
+      { id: 'rm-lines-removed', type: 'line', source: 'rm-lines',
+        filter: ['==', ['get', 'what'], 'removed'],
+        paint: { 'line-color': '#e5484d', 'line-width': 4, 'line-dasharray': [2, 1.5],
+                 'line-opacity': 0.9 } },
+      { id: 'rm-sel-line', type: 'line', source: 'rm-sel',
+        paint: { 'line-color': '#0b62d0', 'line-width': 7, 'line-opacity': 0.35 } },
+      { id: 'rm-picks-line', type: 'line', source: 'rm-picks', layout: { 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'colour'], 'line-width': 7, 'line-opacity': 0.8 } },
+      { id: 'rm-held-line', type: 'line', source: 'rm-held',
+        paint: { 'line-color': '#ffb020', 'line-width': 3, 'line-opacity': 0.7,
+                 'line-dasharray': [2, 1.5] } },
+      { id: 'rm-draft-fill', type: 'fill', source: 'rm-draft',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': PENDING_COLOUR, 'fill-opacity': 0.18 } },
+      { id: 'rm-draft-ring', type: 'line', source: 'rm-draft',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'line-color': PENDING_COLOUR, 'line-width': 3 } },
+      { id: 'rm-draft-case', type: 'line', source: 'rm-draft',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': day ? '#8b8f96' : '#5b6069', 'line-width': metersWide('w', 3) } },
+      { id: 'rm-draft-body', type: 'line', source: 'rm-draft',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': day ? '#ffffff' : '#3b3f46', 'line-width': metersWide('w', 0) } },
+      { id: 'rm-draft-dash', type: 'line', source: 'rm-draft',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        paint: { 'line-color': PENDING_COLOUR, 'line-width': 2, 'line-dasharray': [3, 2] } },
+      { id: 'rm-cams', type: 'circle', source: 'rm-cams', minzoom: 11,
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 17, 8],
+                 'circle-color': ['get', 'colour'],
+                 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+      { id: 'rm-cams-label', type: 'symbol', source: 'rm-cams', minzoom: 16,
+        layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11,
+                  'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true },
+        paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.5 } },
+      { id: 'rm-sugg', type: 'circle', source: 'rm-sugg', minzoom: 14,
+        paint: { 'circle-radius': 10, 'circle-color': '#ffffff', 'circle-stroke-color': '#7c3aed',
+                 'circle-stroke-width': 2, 'circle-opacity': 0.95 } },
+      { id: 'rm-sugg-label', type: 'symbol', source: 'rm-sugg', minzoom: 14,
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 11,
+                  'text-allow-overlap': true },
+        paint: { 'text-color': '#7c3aed' } },
+      { id: 'rm-handles', type: 'circle', source: 'rm-handles',
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 3, 18, 7],
+                 'circle-color': ['get', 'colour'],
+                 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+      { id: 'rm-handles-label', type: 'symbol', source: 'rm-handles', minzoom: 17,
+        layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11,
+                  'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true },
+        paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.5 } },
+    ];
+    layers.forEach(function (layer) { if (!map.getLayer(layer.id)) { map.addLayer(layer); } });
+    applyLayerToggles();
+    renderEdits();
+    renderCameras();
+    renderCandidates();
+    renderSuggestions();
+    renderDrawing();
+  }
+
+  // --- Умные полосы --------------------------------------------------------
+  //
+  // Сервер предлагает число полос куску улицы без полос — по соседним кускам
+  // той же улицы, где полосы размечены. На карте — фиолетовые кружки «4?».
+
+  function renderSuggestions() {
+    setSource('rm-sugg', suggestionsOn ? suggestions.map(function (item, index) {
+      return { type: 'Feature', properties: { index: index, label: item.lanes + '?' },
+               geometry: { type: 'Point', coordinates: item.point } };
+    }) : []);
+  }
+
+  function suggestionStep(item) {
+    return editStep('Полосы ' + item.lanes + ' · ' + item.name,
+                    { kind: 'lanes', geom: item.point, raw: item.raw, anchor: item.anchor,
+                      fingerprint: item.fingerprint, props: { lanes: item.lanes },
+                      note: 'подсказка: как у соседних кусков улицы', status: ACCEPTED }, null);
+  }
+
+  function acceptAllSuggestions() {
+    if (!suggestions.length) { return; }
+    stage(chain('Полосы по подсказкам · ' + suggestions.length, suggestions.map(suggestionStep)));
+    suggestions = [];
+    renderSuggestions();
+    renderTodo();
+  }
+
+  function showSuggestion(index) {
+    const item = suggestions[index];
+    if (!item) { return; }
+    closeCard();
+    current = { kind: 'lanes', geom: item.point, raw: item.raw, anchor: item.anchor,
+                fingerprint: item.fingerprint, props: { lanes: item.lanes }, note: '' };
+    showLanesCard(item.anchor, null);
+    els.card.insertBefore(node('div', 'Подсказка: у соседних кусков «' + item.name + '» — ' + item.lanes +
+                               ' полос. Проверьте и нажмите Enter.', 'muted'), els.card.children[2] || null);
+    suggestions.splice(index, 1);
+    renderSuggestions();
+  }
+
+  function applyLayerToggles() {
+    if (!map) { return; }
+    const camsOn = !els.lyrCams || els.lyrCams.checked;
+    const mineOn = !els.lyrMine || els.lyrMine.checked;
+    ['rm-cams', 'rm-cams-label'].forEach(function (id) {
+      if (map.getLayer(id)) { map.setLayoutProperty(id, 'visibility', camsOn ? 'visible' : 'none'); }
+    });
+    ['rm-locks-fill', 'rm-locks-line', 'rm-areas-fill', 'rm-areas-line', 'rm-lines-case',
+     'rm-lines-body', 'rm-lines-state', 'rm-lines-removed', 'rm-handles', 'rm-handles-label']
+      .forEach(function (id) {
+        if (map.getLayer(id)) { map.setLayoutProperty(id, 'visibility', mineOn ? 'visible' : 'none'); }
+      });
+  }
+
+  // --- Своя работа на карте ------------------------------------------------
+
+  function editLabel(edit) {
+    const props = edit.props || {};
+    if (edit.kind === 'point') { return POINTS[props.point] || 'Обстановка'; }
+    if (edit.kind === 'point_hide') { return 'Скрыт: ' + (POINTS[props.point] || 'объект'); }
+    if (edit.kind === 'area') { return AREAS[props.area] || 'Местность'; }
+    if (edit.kind === 'geometry') { return className(props.cls) + (props.replace ? ' (поправлена)' : ''); }
+    return (NAMES[edit.kind] || edit.kind) + (props.lanes ? ' · ' + props.lanes : '');
+  }
+
+  // Как правка выглядит, пока она в черновике: те же фигуры, синим.
+  function previewOf(payload) {
+    return { kind: payload.kind, geom: payload.geom, props: payload.props || {},
+             label: editLabel(payload) };
+  }
+
+  function featuresOf(item, colour, id, label) {
+    const out = { areas: [], lines: [], handles: [], locks: [] };
+    const geom = item.geom, props = item.props || {};
+    if (item.kind === 'lock' && Array.isArray(geom) && !Array.isArray(geom[0])) {
+      out.locks.push({ type: 'Feature', properties: { id: id },
+                       geometry: { type: 'Polygon', coordinates: [circle(geom, props.radius || 120)] } });
+      return out;
+    }
+    if (item.kind === 'area' && Array.isArray(geom) && geom.length >= 3) {
+      out.areas.push({ type: 'Feature', properties: { id: id, colour: colour,
+                                                      fill: AREA_FILL[props.area] || '#cfc8bd' },
+                       geometry: { type: 'Polygon', coordinates: [geom.concat([geom[0]])] } });
+    } else if ((item.kind === 'geometry' || item.kind === 'remove') && Array.isArray(geom) && geom.length >= 2) {
+      out.lines.push({ type: 'Feature',
+                       properties: { id: id, colour: colour,
+                                     what: item.kind === 'geometry' ? 'road' : 'removed',
+                                     w: classWidth(props.cls || 6, props.lanes) },
+                       geometry: { type: 'LineString', coordinates: geom } });
+    }
+    const at = Array.isArray(geom) && Array.isArray(geom[0])
+      ? (item.kind === 'area' ? centroid(geom) : geom[0]) : geom;
+    if (at && isFinite(at[0])) {
+      out.handles.push({ type: 'Feature', properties: { id: id, colour: colour, label: label },
+                         geometry: { type: 'Point', coordinates: at } });
+    }
+    return out;
+  }
+
+  function renderEdits() {
+    const all = { areas: [], lines: [], handles: [], locks: [] };
+    const hidden = {};
+    pending.forEach(function (step) { if (step.hides) { hidden[step.hides] = true; } });
+    function add(parts) { Object.keys(all).forEach(function (k) { all[k] = all[k].concat(parts[k]); }); }
+    editsInFrame.forEach(function (edit) {
+      if (hidden[edit.id]) { return; }
+      add(featuresOf(edit, stateOf(edit).colour, edit.id, editLabel(edit)));
+    });
+    pending.forEach(function (step) {
+      [].concat(step.preview || []).forEach(function (p) {
+        if (p) { add(featuresOf(p, PENDING_COLOUR, 0, p.label + ' · не сохранено')); }
+      });
+    });
+    setSource('rm-locks', all.locks);
+    setSource('rm-areas', all.areas);
+    setSource('rm-lines', all.lines);
+    setSource('rm-handles', all.handles);
+  }
+
+  function renderCandidates() {
+    const on = els.lyrCand && els.lyrCand.checked;
+    setSource('rm-cands', on ? candidatesInFrame.map(function (house, index) {
+      return { type: 'Feature', properties: { index: index },
+               geometry: { type: 'Polygon', coordinates: [house.points.concat([house.points[0]])] } };
+    }) : []);
+  }
+
+  function scheduleLoad() {
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(reloadEdits, 300);
+  }
+
+  function reloadEdits() {
+    if (!map) { return Promise.resolve(); }
+    if (loadFlight && loadFlight.abort) { loadFlight.abort(); }
+    loadFlight = window.AbortController ? new AbortController() : null;
+    const signal = loadFlight ? loadFlight.signal : undefined;
+    if (map.getZoom() < EDITS_MIN_ZOOM) {
+      editsInFrame = [];
+      renderEdits();
+      renderTodoMessage('Приблизьте карту — работа и правки видны с района.');
+      return Promise.resolve();
+    }
+    const box = frameBox(0.3);
+    const edits = get('/api/edits' + boxQuery(box), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      editsInFrame = data.edits || [];
+      editsInFrame.forEach(function (edit) { known[edit.id] = edit; });
+      renderEdits();
+      if (sideTab === 'mine') { reloadMine(); }
+    });
+    if (els.lyrCand && els.lyrCand.checked && map.getZoom() >= 16) {
+      get('/api/candidates' + boxQuery(box), signal).then(function (data) {
+        if (!data || data.aborted) { return; }
+        candidatesInFrame = data.houses || [];
+        renderCandidates();
+      });
+    }
+    reloadTodo(signal);
+    return edits;
+  }
+
+  // --- Камеры -------------------------------------------------------------
+
+  function loadCameras() {
+    return get('/api/cameras').then(function (data) {
+      camerasAll = (data && data.cameras) || [];
+      renderCameras();
+    });
+  }
+
+  function renderCameras() {
+    setSource('rm-cams', camerasAll.map(function (c) {
+      const look = CAMERA_STATE[c[3]] || CAMERA_STATE[0];
+      return { type: 'Feature', properties: { id: c[0], colour: look[1], label: 'камера #' + c[0] },
+               geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
+    }));
+  }
+
+  function showCamera(id) {
+    get('/api/camera/' + id).then(function (cam) {
+      if (!cam || !cam.id) { hint('Камеры #' + id + ' нет.'); return; }
+      closeCard();
+      const limit = cam.maxMeters || CAMERA_MAX_MOVE;
+      const origin = [cam.origin[1], cam.origin[0]];
+      const at = cam.moved ? [cam.moved[1], cam.moved[0]] : origin;
+      const state = cam.hidden ? 'скрыта, ждёт публикации' : cam.moved ? 'перенесена, ждёт публикации'
+                  : cam.complaints ? 'жалоб «стоит не там»: ' + cam.complaints : 'на месте';
+      openCard('Камера #' + cam.id, cam.title);
+      els.card.appendChild(node('div', 'Состояние: ' + state, 'sub'));
+      els.card.appendChild(node('div', 'Профиль дороги: ' + cam.profile, 'muted'));
+      const note = node('div', 'Потяните красную ручку — до ' + limit + ' м. После переноса камера теряет '
+                        + 'измеренный профиль дороги и начнёт предупреждать в обе стороны.', 'muted');
+      note.style.marginTop = '8px';
+      els.card.appendChild(note);
+      current = { camera: cam.id };
+      if (dragger) { dragger.remove(); }
+      const element = node('div', '', 'handle pin');
+      element.title = 'Тянуть — перенести камеру';
+      dragger = new maplibregl.Marker({ element: element, draggable: true }).setLngLat(at).addTo(map);
+      dragger.on('drag', function () {
+        const p = dragger.getLngLat();
+        hint('Сдвиг ' + Math.round(metersApart(origin, [p.lng, p.lat])) + ' м от места в базе', true);
+      });
+      dragger.on('dragend', function () {
+        const p = dragger.getLngLat();
+        const to = [p.lng, p.lat];
+        const far = metersApart(origin, to);
+        if (far > limit) {
+          hint('Дальше ' + limit + ' м телефоны перенос не примут — верните ближе.');
+          dragger.setLngLat(at);
+          return;
+        }
+        stage({ label: 'Перенести камеру #' + cam.id + ' на ' + Math.round(far) + ' м', at: to, camera: true,
+                preview: null,
+                run: function () { return post('/api/move', { id: cam.id, lat: to[1], lon: to[0] }); },
+                revert: function () { return post('/api/undo', { id: cam.id }); } });
+      });
+      const row = actions();
+      if (!cam.hidden) {
+        row.appendChild(button('Скрыть', 'danger', function () {
+          if (!window.confirm('Скрыть камеру #' + cam.id + ' у всех водителей? Она перестанет предупреждать.')) {
+            return;
+          }
+          stage({ label: 'Скрыть камеру #' + cam.id, at: at, camera: true, preview: null,
+                  run: function () { return post('/api/camera/act', { id: cam.id, action: 'hide' }); },
+                  revert: function () { return post('/api/camera/act', { id: cam.id, action: 'restore' }); } });
+          closeCard();
+        }));
+      }
+      if (cam.hidden || cam.moved) {
+        row.appendChild(button('Вернуть как в базе', '', function () {
+          stage({ label: 'Вернуть камеру #' + cam.id, at: origin, camera: true, preview: null,
+                  run: function () { return post('/api/camera/act', { id: cam.id, action: 'restore' }); },
+                  revert: function () { return Promise.resolve({}); } });
+          closeCard();
+        }));
+      }
+      if (cam.complaints) {
+        row.appendChild(button('Жалобы не подтверждаю', 'ghost', function () {
+          stage({ label: 'Отклонить жалобы на #' + cam.id, at: at, camera: true, preview: null,
+                  run: function () { return post('/api/camera/act', { id: cam.id, action: 'reject' }); },
+                  revert: function () { return Promise.resolve({}); } });
+          closeCard();
+        }));
+      }
+      row.appendChild(button('Закрыть', 'ghost', closeCard));
+    });
+  }
+
+  // --- Очередь работы и «Мои правки» ---------------------------------------
+
+  function renderTodoMessage(text) {
+    queue = [];
+    els.todo.innerHTML = '';
+    els.todo.appendChild(node('div', text, 'muted'));
+    els.worksum.textContent = 'Здесь работать';
+  }
+
+  function reloadTodo(signal) {
+    if (walking) { renderTodo(); return; }
+    if (map.getZoom() < TODO_MIN_ZOOM) {
+      renderTodoMessage('Очередь считается вблизи — приблизьте до улиц.');
+      return;
+    }
+    get('/api/todo' + boxQuery(frameBox(0)), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      const drafts = (data.drafts || []).map(function (item) {
+        return { title: 'Черновик #' + item.id + ' · ' + (NAMES[item.kind] || item.kind),
+                 point: item.point, draft: true, id: item.id };
+      });
+      const junctions = (data.junctions || []).map(function (item) {
+        return { title: 'Перекрёсток · ' + item.why + (item.legs ? ' · ' + item.legs + ' подходов' : '') +
+                        (item.area ? ' · ' + item.area + ' м²' : ''),
+                 point: item.point, junction: item };
+      });
+      const lanes = (data.lanes || []).map(function (item) {
+        return { title: 'Полосы: ' + (item.name || item.heading) + ' · класс ' + item.cls + ' · ' + item.meters + ' м',
+                 point: item.point };
+      });
+      queue = drafts.concat(junctions, lanes);
+      queueAt = -1;
+      renderTodo();
+    });
+    get('/api/lanes/suggest' + boxQuery(frameBox(0.1)), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      suggestions = data.suggestions || [];
+      renderSuggestions();
+      renderTodo();
+    });
+  }
+
+  function renderTodo() {
+    els.todo.innerHTML = '';
+    els.worksum.textContent = queue.length ? 'Здесь работать · ' + queue.length : 'Здесь работать';
+    if (!queue.length && !suggestions.length) {
+      els.todo.appendChild(node('div', 'В этой рамке всё размечено. Отодвиньте карту — работа найдётся рядом.', 'muted'));
+      return;
+    }
+    if (suggestions.length) {
+      const box = node('div', '', 'card');
+      box.style.margin = '0 0 10px';
+      box.appendChild(node('b', 'Подсказки полос · ' + suggestions.length));
+      box.appendChild(node('div', 'Фиолетовые «4?» на карте: число полос как у соседних кусков той же улицы. '
+                           + 'Щелчок по кружку — проверить один.', 'muted'));
+      const row = node('div', '', 'acts');
+      row.appendChild(button('Принять все в кадре', 'primary', acceptAllSuggestions));
+      row.appendChild(button(suggestionsOn ? 'Скрыть' : 'Показать', 'ghost', function () {
+        suggestionsOn = !suggestionsOn;
+        renderSuggestions();
+        renderTodo();
+      }));
+      box.appendChild(row);
+      els.todo.appendChild(box);
+    }
+    if (!coarse) { els.todo.appendChild(node('div', 'Клавиши ] и [ — по очереди.', 'muted')); }
+    queue.slice(0, 20).forEach(function (item, index) {
+      els.todo.appendChild(button(item.title, 'todo-row' + (item.draft ? ' draft' : '') +
+                                  (item.junction ? ' junction' : '') + (index === queueAt ? ' on' : ''),
+                                  function () { goTo(index); }));
+    });
+  }
+
+  function goTo(index) {
+    if (!queue.length) { return; }
+    queueAt = (index + queue.length) % queue.length;
+    const item = queue[queueAt];
+    walking = true;
+    clearTimeout(walkTimer);
+    walkTimer = setTimeout(function () { walking = false; }, 1200);
+    map.jumpTo({ center: item.point, zoom: Math.max(map.getZoom(), 18) });
+    hint(item.title);
+    renderTodo();
+    if (item.draft) { setTimeout(function () { select(item.id); }, 500); }
+    if (item.junction) { setTimeout(function () { showJunctionCard(item.junction); }, 500); }
+  }
+
+  function ago(seconds) {
+    const minutes = Math.max(0, Math.round((Date.now() / 1000 - seconds) / 60));
+    if (minutes < 1) { return 'только что'; }
+    if (minutes < 60) { return minutes + ' мин назад'; }
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) { return hours + ' ч назад'; }
+    return Math.round(hours / 24) + ' дн назад';
+  }
+
+  function reloadMine() {
+    get('/api/edits/mine').then(function (data) {
+      if (data && !data.aborted) { renderMine(data.edits || []); }
+    });
+  }
+
+  function renderMine(list) {
+    els.mine.innerHTML = '';
+    els.minesum.textContent = 'Мои правки' + (list.length ? ' · ' + list.length : '');
+    if (!list.length) { els.mine.appendChild(node('div', 'Своих правок пока нет.', 'muted')); return; }
+    list.forEach(function (edit) {
+      const gone = edit.status === 3;
+      const row = node('div', '', 'mine-row');
+      row.appendChild(button('#' + edit.id + ' · ' + editLabel(edit) + ' · ' + ago(edit.updated),
+                             'todo-row' + (gone ? ' gone' : ''), function () { showEdit(edit); }));
+      row.appendChild(button(gone ? 'Вернуть' : 'Снять', 'act ghost', function () {
+        if (gone) {
+          stage(editStep('Вернуть #' + edit.id, Object.assign({}, edit, { status: ACCEPTED }), null));
+        } else {
+          stage(withdrawStep(edit));
+        }
+      }));
+      els.mine.appendChild(row);
+    });
+  }
+
+  function showEdit(edit) {
+    known[edit.id] = edit;
+    const at = (edit.draw && edit.draw.point) || pointOf(edit.geom);
+    if (at) { map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), 18) }); }
+    if (edit.status === 3) { hint('#' + edit.id + ' снята. «Вернуть» — поставить обратно.'); return; }
+    setTimeout(function () { select(edit.id); }, 400);
+  }
+
+  function setTab(name) {
+    sideTab = name;
+    els.worksum.classList.toggle('on', name === 'work');
+    els.minesum.classList.toggle('on', name === 'mine');
+    els.todo.hidden = name !== 'work';
+    els.mine.hidden = name !== 'mine';
+    if (name === 'mine') { reloadMine(); }
+  }
+
+  // --- Перекрёсток: контур руками -------------------------------------------
+
+  function showJunctionCard(spot) {
+    openCard('Перекрёсток', spot.why + '. Если асфальт на карте кривой — обведите его заново: '
+             + 'сборка поставит ваш контур вместо своего.');
+    const row = actions();
+    row.appendChild(button('Обвести контур', 'primary', function () { startJunction(spot.point); }));
+    row.appendChild(button('Нормальный', '', function () {
+      post('/api/junction/review', { lat: spot.point[1], lon: spot.point[0] }).then(function (result) {
+        if (result.error) { hint(result.error); return; }
+        closeCard();
+        hint('Отмечен как нормальный — из очереди ушёл.');
+        queue = queue.filter(function (item) { return item.junction !== spot; });
+        queueAt = Math.min(queueAt, queue.length - 1);
+        renderTodo();
+      });
+    }));
+    row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  function startJunction(at) {
+    setTool('area:' + JUNCTION_AREA);
+    if (!takeJunction(map.project(at))) {
+      hint('Контура на карте здесь нет — обведите асфальт щелчками, Enter — замкнуть.');
+    }
+  }
+
+  function takeJunction(point) {
+    if (!drawing || drawing.area !== JUNCTION_AREA || drawing.points.length || !map.getLayer('radar-junction')) {
+      return false;
+    }
+    const box = [[point.x - 10, point.y - 10], [point.x + 10, point.y + 10]];
+    const at = map.unproject(point);
+    let best = null, bestScore = 0;
+    map.queryRenderedFeatures(box, { layers: ['radar-junction'] }).forEach(function (feature) {
+      const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates]
+                     : feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [];
+      polygons.forEach(function (polygon) {
+        const ring = polygon[0];
+        const score = ringArea(ring) * (pointInRing([at.lng, at.lat], ring) ? 10 : 1);
+        if (score > bestScore) { bestScore = score; best = ring; }
+      });
+    });
+    if (!best) { return false; }
+    const ring = best.slice(0, best.length - 1);
+    let tolerance = 1.0;
+    let simple = simplifyRing(ring, tolerance);
+    while (simple.length > 40 && tolerance < 8) { tolerance *= 1.6; simple = simplifyRing(ring, tolerance); }
+    drawing.points = simple;
+    drawing.joins = simple.map(function () { return []; });
+    renderDrawing();
+    hint('Контур взят с карты: тяните вершины, середины — добавить, Delete — убрать, Enter — готово.', true);
+    return true;
+  }
+
   // --- Магнит и выбор дороги ---------------------------------------------
 
   function snapAt(ll, extra) {
@@ -943,7 +1223,7 @@
   }
 
   function clearPicks() {
-    pickShown = false;
+    pickHandler = null;
     setSource('rm-picks', []);
   }
 
@@ -952,7 +1232,7 @@
       if (snap.error) { problem(snap.error, ll, function () { place(ll, existing); }); return; }
       const list = snap.candidates || [];
       if (!list.length) { hint('Вне дороги. Щёлкните по проезжей части.'); return; }
-      if (kind === 'select' && !existing) {
+      if (tool === 'select' && !existing) {
         if (snap.ambiguous) { offerChoice(ll, list, snap, existing, signature(list)); return; }
         askReshape(list[0]);
         return;
@@ -967,45 +1247,35 @@
     });
   }
 
-  // Обе дороги на карте разными цветами и выбор из двух-трёх строк: там, где
-  // магнит не имеет права решать сам, отвечает человек.
   function offerChoice(ll, list, snap, existing, key) {
-    const colours = ['#1a9fc0', '#e08a00', '#e5484d'];
-    pickShown = true;
+    const colours = ['#0b62d0', '#e08a00', '#e5484d'];
     setSource('rm-picks', list.map(function (candidate, index) {
       return { type: 'Feature', properties: { colour: colours[index], index: index },
                geometry: { type: 'LineString', coordinates: candidate.points } };
     }));
-    openCard('Какая дорога?', 'Две проезжие части рядом. Магнит не выбирает за вас — '
-             + 'выбор запомнится до конца сеанса.');
+    openCard('Какая дорога?', 'Здесь рядом несколько проезжих частей. Выберите цифрой или щелчком по '
+             + 'цветной линии — выбор запомнится до конца сеанса.');
     list.forEach(function (candidate, index) {
-      const pick = button((index + 1) + ' · класс ' + candidate.cls +
-                          (candidate.name ? ' · ' + candidate.name : '') +
-                          ' · ' + candidate.meters + ' м', 'pick', function () {
+      const pick = button((index + 1) + ' · ' + (candidate.name || className(candidate.cls)) +
+                          ' · класс ' + candidate.cls + ' · ' + candidate.meters + ' м', 'pick', function () {
         remembered[key] = index;
         adopt(ll, candidate, snap, existing, 'выбор');
       });
-      pick.style.borderColor = colours[index];
+      pick.style.borderLeftColor = colours[index];
       els.card.appendChild(pick);
     });
-    els.card.appendChild(button('Отмена', 'ghost', closeCard));
-    pickShown = list;
-    hint('Выберите дорогу: 1–' + list.length + ' или щелчок по цветной линии.');
+    actions().appendChild(button('Отмена', 'ghost', closeCard));
     pickHandler = function (index) {
       remembered[key] = index;
       adopt(ll, list[index], snap, existing, 'выбор');
     };
   }
-  let pickHandler = null;
 
   function adopt(ll, candidate, snap, existing, source) {
     clearPicks();
-    if (kind === 'select' && !existing) { askReshape(candidate); return; }
-    hint(source === 'память'
-      ? 'Сторона выбрана как в прошлый раз. Esc — выбрать другую.'
-      : 'Класс ' + candidate.cls + (candidate.name ? ' · ' + candidate.name : '') +
-        ' · ' + candidate.meters + ' м от щелчка.');
-    current = existing ? Object.assign({}, existing) : { kind: kind, props: {}, note: '' };
+    if (tool === 'select' && !existing) { askReshape(candidate); return; }
+    if (source === 'память') { hint('Сторона выбрана как в прошлый раз. Esc — выбрать другую.'); }
+    current = existing ? Object.assign({}, existing) : { kind: tool, props: {}, note: '' };
     current.raw = ll;
     current.geom = candidate.point;
     current.anchor = candidate.anchor;
@@ -1013,29 +1283,28 @@
     setSource('rm-sel', [{ type: 'Feature', properties: {},
                            geometry: { type: 'LineString', coordinates: candidate.points } }]);
     showLanesCard(candidate.anchor, candidate);
-    attachDragger();
+    attachDragger(function (to) { place(to, current); });
   }
 
-  // Перетаскивание выбранной правки: магнит работает так же, как при щелчке.
-  function attachDragger() {
+  function attachDragger(onDrop) {
     if (dragger) { dragger.remove(); }
     const element = node('div', '', 'handle pin');
     element.title = 'Тянуть — переставить';
     dragger = new maplibregl.Marker({ element: element, draggable: true })
-      .setLngLat(current.geom).addTo(map);
+      .setLngLat(pointOf(current.geom)).addTo(map);
     dragger.on('dragend', function () {
       const at = dragger.getLngLat();
-      place([at.lng, at.lat], current);
+      onDrop([at.lng, at.lat]);
     });
   }
 
-  // --- Карточка полос, направлений, разворота -----------------------------
+  // --- Полосы, направления, разворот --------------------------------------
 
   function showLanesCard(anchor, road) {
     const where = anchor
-      ? 'Класс ' + anchor.cls + (anchor.name ? ' · ' + anchor.name : '') + ' · азимут ' + anchor.bearing + '°'
+      ? className(anchor.cls) + (anchor.name ? ' · ' + anchor.name : '') + ' · азимут ' + anchor.bearing + '°'
       : 'Вне дороги';
-    openCard(NAMES[current.kind] || current.kind, where);
+    openCard((NAMES[current.kind] || current.kind) + (current.id ? ' · #' + current.id : ''), where);
     if (road && road.lanes) {
       els.card.appendChild(node('div', 'Сейчас на карте: ' + road.lanes + ' полос · ' + road.width + ' м', 'muted'));
     }
@@ -1046,60 +1315,50 @@
     function drawTurns() {
       const count = Math.max(0, Math.min(8, parseInt(lanes.input.value, 10) || 0));
       const before = turnPickers.map(function (p) { return p.value; });
-      const saved = ((current.props && current.props.turns) || '').split('|');
+      const was = ((current.props && current.props.turns) || '').split('|');
       turnRow.innerHTML = '';
       turnPickers = [];
       for (let i = 0; i < count; i += 1) {
-        const pick = picker('', TURNS, before[i] || saved[i] || 'through').input;
-        pick.title = 'Полоса ' + (i + 1) + ' слева';
-        turnRow.appendChild(pick);
-        turnPickers.push(pick);
+        const pick = picker('Полоса ' + (i + 1) + ' слева', TURNS, before[i] || was[i] || 'through');
+        turnRow.appendChild(pick.label);
+        turnPickers.push(pick.input);
       }
     }
     function turnsNow() {
-      return current.kind === 'turn_lanes'
-        ? turnPickers.map(function (p) { return p.value; }).join('|') : null;
+      return current.kind === 'turn_lanes' ? turnPickers.map(function (p) { return p.value; }).join('|') : null;
     }
     if (current.kind === 'turn_lanes') {
-      els.card.appendChild(node('div', 'Направления, слева направо по ходу', 'muted'));
       els.card.appendChild(turnRow);
       lanes.input.addEventListener('input', drawTurns);
       drawTurns();
     }
-    const note = field('Почему', 'text', current.note || '');
+    const note = field('Почему (необязательно)', 'text', current.note || '');
     els.card.appendChild(note.label);
-    function save() { commitLanes(parseInt(lanes.input.value, 10), note.input.value, turnsNow()); }
-    // Enter в поле полос СОХРАНЯЕТ: число уже введено, других вопросов нет.
+    function done() { commitLanes(parseInt(lanes.input.value, 10), note.input.value, turnsNow()); }
     [lanes.input, note.input].forEach(function (input) {
-      input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); save(); }
-      });
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); done(); } });
     });
-    els.card.appendChild(button(current.id ? 'Сохранить' : 'Принять', '', save));
-    // Полосы — свойство УЛИЦЫ, а не куска: сто длинных улиц — это 808 правок
-    // поштучно и 100 целиком.
+    const row = actions();
+    row.appendChild(button(current.id ? 'Применить' : 'Добавить', 'primary', done));
     if (!current.id && current.kind === 'lanes' && current.raw) {
-      const whole = button('На всю улицу', 'ghost', function () {
+      row.appendChild(button('На всю улицу', '', function () {
         const count = parseInt(lanes.input.value, 10);
         if (!(count >= 1 && count <= 15)) { hint('Полос от 1 до 15.'); return; }
-        whole.disabled = true;
         const at = current.raw;
-        post('/api/edit/street', { lat: at[1], lon: at[0], lanes: count }).then(function (result) {
-          whole.disabled = false;
-          if (result.error) { problem('Улица НЕ размечена: ' + result.error, at, null); return; }
-          closeCard();
-          hint('«' + (result.name || 'улица') + '»: размечено кусков ' + result.made + ' из ' +
-               result.pieces + (result.failed ? ' · не село ' + result.failed : '') +
-               '. Публикует владелец со своей машины.');
-          reloadEdits();
-        });
-      });
-      els.card.appendChild(whole);
+        stage({ label: 'Полосы ' + count + ' на всю улицу', at: at, preview: null,
+                run: function () { return post('/api/edit/street', { lat: at[1], lon: at[0], lanes: count }); },
+                revert: function () {
+                  return Promise.resolve({ error: 'улицу целиком снимают в «Моих правках»' });
+                } });
+        closeCard();
+      }));
     }
-    if (current.id) { els.card.appendChild(button('Снять', 'ghost', withdrawCurrent)); }
-    els.card.appendChild(button('Отмена', 'ghost', closeCard));
-    els.card.appendChild(node('div', current.id ? 'Enter — сохранить · Delete — снять · Esc — закрыть'
-                                                : 'Введите число и Enter · Esc — закрыть', 'muted keys'));
+    if (current.id) {
+      const id = current.id;
+      row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(known[id])); closeCard(); }));
+    }
+    row.appendChild(button('Отмена', 'ghost', closeCard));
+    els.card.appendChild(node('div', 'Число и Enter · Esc — закрыть · красную ручку можно тянуть', 'muted keys'));
     lanes.input.focus();
     lanes.input.select();
   }
@@ -1113,87 +1372,118 @@
                       anchor: current.anchor, fingerprint: current.fingerprint,
                       props: props, note: note || '', status: ACCEPTED };
     if (current.id) { payload.id = current.id; payload.version = current.version; }
-    const at = current.geom;
-    post('/api/edit', payload).then(function (result) {
-      if (result.error) { problem('НЕ сохранено: ' + result.error, at, null); return; }
-      closeCard();
-      hint('Принято. Публикует владелец со своей машины.');
-      walking = false;
-      if (before) {
-        offerUndo('Правка #' + result.id, function () {
-          return post('/api/edit', Object.assign({}, before, { id: result.id, version: result.version,
-                                                              status: before.status }));
-        });
-      } else {
-        offerUndo(NAMES[payload.kind] + ' · ' + lanes, function () {
-          return post('/api/edit/withdraw', { id: result.id, version: result.version });
-        });
-      }
-      reloadEdits();
-    });
+    const step = editStep((NAMES[payload.kind] || payload.kind) + ' · ' + lanes, payload, before);
+    if (before) { step.hides = before.id; }
+    stage(step);
+    closeCard();
   }
 
-  function withdrawCurrent() {
-    if (!current || !current.id) { return; }
-    const snapshot = known[current.id];
-    const id = current.id, version = current.version;
-    post('/api/edit/withdraw', { id: id, version: version }).then(function (result) {
-      if (result.error) { hint(result.error); return; }
-      closeCard();
-      cancelDrawing(true);
-      hint('Снято. История не удаляется.');
-      if (snapshot) {
-        offerUndo('Снята правка #' + id, function () {
-          return post('/api/edit', Object.assign({}, snapshot, { id: id, version: version + 1,
-                                                                status: ACCEPTED }));
-        });
-      }
-      reloadEdits();
-    });
-  }
-
-  // --- Обстановка и размеченная область -----------------------------------
+  // --- Обстановка и точки --------------------------------------------------
 
   function placePoint(ll, code) {
     snapAt(ll, { preferNode: code === 1 || code === 3 }).then(function (snap) {
       if (snap.error) { problem(snap.error, ll, function () { placePoint(ll, code); }); return; }
-      if (!snap.onRoad) { hint('Вне дороги. Обстановка ставится на проезжей части.'); return; }
-      post('/api/edit', { kind: 'point', geom: snap.point, raw: ll, anchor: snap.anchor,
-                          fingerprint: snap.fingerprint, props: { point: code },
-                          status: ACCEPTED }).then(function (result) {
-        if (result.error) {
-          problem(POINTS[code] + ' НЕ поставлен: ' + result.error, ll,
-                  function () { placePoint(ll, code); });
-          return;
-        }
-        hint(POINTS[code] + ' поставлен. Публикует владелец со своей машины.');
-        offerUndo(POINTS[code], function () {
-          return post('/api/edit/withdraw', { id: result.id, version: result.version });
-        });
-        walking = false;
-        reloadEdits();
-      });
+      // Шлагбаум стоит и на въезде во двор, где дороги в сети может не быть.
+      if (!snap.onRoad && code !== 7) { hint('Вне дороги. ' + POINTS[code] + ' ставится на проезжей части.'); return; }
+      stage(editStep(POINTS[code], {
+        kind: 'point', geom: snap.onRoad ? snap.point : ll, raw: ll, anchor: snap.anchor || null,
+        fingerprint: snap.fingerprint, props: { point: code }, status: ACCEPTED }, null));
     });
   }
 
-  function markArea(ll) {
-    post('/api/edit', { kind: 'lock', geom: ll, raw: ll, props: { radius: 120 },
-                        status: ACCEPTED }).then(function (result) {
-      if (result.error) { problem(result.error, ll, function () { markArea(ll); }); return; }
-      hint('Область размечена: автоматика здесь больше ничего не двигает.');
-      offerUndo('Размеченная область', function () {
-        return post('/api/edit/withdraw', { id: result.id, version: result.version });
+  function hideStep(code, at) {
+    return editStep('Скрыть: ' + POINTS[code],
+                    { kind: 'point_hide', geom: at, raw: at, props: { point: code }, status: ACCEPTED }, null);
+  }
+
+  // Точка с карты приложения (из OSM): сдвинуть, скрыть, заменить.
+  function showBasePoint(code, at) {
+    closeCard();
+    openCard(POINTS[code], 'С карты (из OSM). Изменение уйдёт в карту со следующей сборкой; сам OSM не меняется.');
+    current = { base: code, at: at };
+    setSource('rm-sel', [{ type: 'Feature', properties: {},
+                           geometry: { type: 'LineString', coordinates: circle(at, 6) } }]);
+    if (dragger) { dragger.remove(); }
+    const element = node('div', '', 'handle pin');
+    element.title = 'Тянуть — сдвинуть';
+    dragger = new maplibregl.Marker({ element: element, draggable: true }).setLngLat(at).addTo(map);
+    dragger.on('dragend', function () {
+      const p = dragger.getLngLat();
+      const to = [p.lng, p.lat];
+      snapAt(to, { preferNode: code === 1 || code === 3 }).then(function (snap) {
+        const spot = snap.onRoad ? snap.point : to;
+        stage(chain('Сдвинуть: ' + POINTS[code] + ' на ' + Math.round(metersApart(at, spot)) + ' м', [
+          hideStep(code, at),
+          editStep(POINTS[code], { kind: 'point', geom: spot, raw: to, anchor: snap.anchor || null,
+                                   fingerprint: snap.fingerprint, props: { point: code }, status: ACCEPTED }, null),
+        ]));
+        closeCard();
       });
-      walking = false;
-      reloadEdits();
     });
+    els.card.appendChild(node('div', 'Потяните красную ручку, чтобы сдвинуть.', 'muted'));
+    const swap = picker('Заменить на', SWAPPABLE.filter(function (c) { return c !== code; })
+      .map(function (c) { return [c, POINTS[c]]; }), null);
+    els.card.appendChild(swap.label);
+    const row = actions();
+    row.appendChild(button('Скрыть', 'danger', function () { stage(hideStep(code, at)); closeCard(); }));
+    row.appendChild(button('Заменить', '', function () {
+      const next = parseInt(swap.input.value, 10);
+      stage(chain(POINTS[code] + ' → ' + POINTS[next], [
+        hideStep(code, at),
+        editStep(POINTS[next], { kind: 'point', geom: at, raw: at, props: { point: next }, status: ACCEPTED }, null),
+      ]));
+      closeCard();
+    }));
+    row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  // Своя поставленная точка: тянуть, сменить тип, снять.
+  function showOwnPoint(edit) {
+    const props = edit.props || {};
+    const code = props.point;
+    openCard(editLabel(edit) + ' · #' + edit.id, stateOf(edit).what + (edit.author ? ' · ' + edit.author : ''));
+    if (edit.kind === 'point') {
+      attachDragger(function (to) {
+        snapAt(to, { preferNode: code === 1 || code === 3 }).then(function (snap) {
+          const spot = snap.onRoad ? snap.point : to;
+          const step = editStep('Сдвинуть #' + edit.id, Object.assign({}, edit, {
+            geom: spot, raw: to, anchor: snap.anchor || edit.anchor, fingerprint: snap.fingerprint,
+            status: ACCEPTED }), edit);
+          step.hides = edit.id;
+          stage(step);
+          closeCard();
+        });
+      });
+      els.card.appendChild(node('div', 'Потяните красную ручку, чтобы сдвинуть.', 'muted'));
+      const swap = picker('Тип', SWAPPABLE.map(function (c) { return [c, POINTS[c]]; }), code);
+      els.card.appendChild(swap.label);
+      swap.input.addEventListener('change', function () {
+        const next = parseInt(swap.input.value, 10);
+        const step = editStep('#' + edit.id + ' → ' + POINTS[next], Object.assign({}, edit, {
+          props: Object.assign({}, props, { point: next }), status: ACCEPTED }), edit);
+        step.hides = edit.id;
+        stage(step);
+        closeCard();
+      });
+    }
+    const row = actions();
+    row.appendChild(button(edit.kind === 'point_hide' ? 'Вернуть точку на карту' : 'Снять', 'danger', function () {
+      stage(withdrawStep(edit));
+      closeCard();
+    }));
+    row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  function markArea(ll) {
+    stage(editStep('Размеченная область', { kind: 'lock', geom: ll, raw: ll, props: { radius: 120 },
+                                            status: ACCEPTED }, null));
   }
 
   // --- Правки маршрута ----------------------------------------------------
 
   function placeRoute(ll) {
-    current = { kind: kind, geom: ll, raw: ll, props: {}, note: '' };
-    if (kind === 'turn_ban') {
+    current = { kind: tool, geom: ll, raw: ll, props: {}, note: '' };
+    if (tool === 'turn_ban') {
       const pad = 0.0006;
       roadsAround([ll[1] - pad, ll[0] - pad, ll[1] + pad, ll[0] + pad]).then(function (roads) {
         const arms = armsAt(ll, roads);
@@ -1207,7 +1497,7 @@
       });
       return;
     }
-    if (kind === 'unbarrier') { showRouteCard(); return; }
+    if (tool === 'unbarrier') { showRouteCard(); return; }
     snapAt(ll).then(function (snap) {
       if (!snap.onRoad || !snap.anchor) {
         hint('Вне дороги или две дороги рядом — щёлкните точнее по нужной улице.');
@@ -1223,20 +1513,18 @@
 
   function showRouteCard() {
     const props = current.props || {};
-    openCard(NAMES[current.kind] || current.kind, 'В граф маршрутов, не в тайлы. Опору в OSM найдёт '
-             + 'еженедельная сборка; неоднозначно — правка подождёт проверки.');
+    openCard((NAMES[current.kind] || current.kind) + (current.id ? ' · #' + current.id : ''),
+             'В граф маршрутов, не в картинку. Опору в OSM найдёт еженедельная сборка.');
     let fields = {};
     if (current.kind === 'turn_ban') {
       const arms = current.arms || [];
       const options = arms.map(function (b) { return [Math.round(b), compass(b) + ' (' + Math.round(b) + '°)']; });
       const fromArm = props.from_bearing !== undefined ? Math.round((props.from_bearing + 180) % 360) : null;
-      const from = picker('Откуда едут (ветвь подхода)', options.length ? options : [[fromArm, compass(fromArm)]], fromArm);
-      const to = picker('Куда нельзя (ветвь выезда)',
-                        options.length ? options : [[props.to_bearing, compass(props.to_bearing)]], props.to_bearing);
+      const from = picker('Откуда едут', options.length ? options : [[fromArm, compass(fromArm)]], fromArm);
+      const to = picker('Куда нельзя', options.length ? options : [[props.to_bearing, compass(props.to_bearing)]],
+                        props.to_bearing);
       const restriction = picker('Запрет', RESTRICTIONS, props.restriction || 'no_left_turn');
-      function guess() {
-        restriction.input.value = turnKind(Number(from.input.value), Number(to.input.value));
-      }
+      const guess = function () { restriction.input.value = turnKind(Number(from.input.value), Number(to.input.value)); };
       from.input.addEventListener('change', guess);
       to.input.addEventListener('change', guess);
       [from, to, restriction].forEach(function (f) { els.card.appendChild(f.label); });
@@ -1248,19 +1536,15 @@
       fields.bearing = picker(current.kind === 'no_entry' ? 'Въезд запрещён в сторону' : 'Едут только в сторону',
                               [[b, compass(b) + ' (' + b + '°)'], [back, compass(back) + ' (' + back + '°)']], b);
       els.card.appendChild(fields.bearing.label);
-      els.card.appendChild(node('div', current.kind === 'no_entry'
-        ? 'Квартал от перекрёстка у знака до следующего станет односторонним — выезд остаётся.'
-        : 'Квартал улицы до ближайших перекрёстков станет односторонним.', 'muted'));
     } else {
-      els.card.appendChild(node('div', 'Ближайший барьер (до 15 м), который перекрывает проезд, '
-        + 'будет снят в графе: бордюр на оси, «barrier=yes» посреди улицы.', 'muted'));
+      els.card.appendChild(node('div', 'Ближайший барьер (до 15 м), перекрывающий проезд, будет снят в графе.', 'muted'));
     }
     const evidence = picker('Чем проверено', EVIDENCE, props.evidence || 'survey');
     els.card.appendChild(evidence.label);
-    els.card.appendChild(node('div', 'По Яндексу — только в наш граф: в OSM такую правку не отдают.', 'muted'));
-    const note = field('Почему', 'text', current.note || '');
+    const note = field('Почему (необязательно)', 'text', current.note || '');
     els.card.appendChild(note.label);
-    els.card.appendChild(button(current.id ? 'Сохранить' : 'Принять', '', function () {
+    const row = actions();
+    row.appendChild(button(current.id ? 'Применить' : 'Добавить', 'primary', function () {
       const out = { evidence: evidence.input.value };
       if (fields.from) {
         const fromArm = Number(fields.from.input.value), toArm = Number(fields.to.input.value);
@@ -1273,88 +1557,63 @@
         out.restriction = fields.restriction.input.value;
       }
       if (fields.bearing) { out.bearing = Number(fields.bearing.input.value); }
-      commitRoute(out, note.input.value);
-    }));
-    if (current.id) { els.card.appendChild(button('Снять', 'ghost', withdrawCurrent)); }
-    els.card.appendChild(button('Отмена', 'ghost', closeCard));
-  }
-
-  function commitRoute(props, note) {
-    const kept = current.props || {};
-    if (kept.path) { props.path = kept.path; props.path_at = kept.path_at; props.junction = kept.junction; }
-    const payload = { kind: current.kind, geom: current.geom, raw: current.raw,
-                      anchor: current.anchor || null, props: props, note: note || '', status: ACCEPTED };
-    if (current.id) { payload.id = current.id; payload.version = current.version; }
-    post('/api/edit', payload).then(function (result) {
-      if (result.error) { hint(result.error); return; }
+      const kept = current.props || {};
+      if (kept.path) { out.path = kept.path; out.path_at = kept.path_at; out.junction = kept.junction; }
+      const payload = { kind: current.kind, geom: current.geom, raw: current.raw, anchor: current.anchor || null,
+                        props: out, note: note.input.value || '', status: ACCEPTED };
+      const before = current.id ? known[current.id] : null;
+      if (current.id) { payload.id = current.id; payload.version = current.version; }
+      const step = editStep(NAMES[payload.kind], payload, before);
+      if (before) { step.hides = before.id; }
+      stage(step);
       closeCard();
-      hint('Принято. В граф маршрутов — со следующей еженедельной сборкой.');
-      offerUndo(NAMES[payload.kind], function () {
-        return post('/api/edit/withdraw', { id: result.id, version: result.version });
-      });
-      reloadEdits();
-    });
+    }));
+    if (current.id) {
+      const id = current.id;
+      row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(known[id])); closeCard(); }));
+    }
+    row.appendChild(button('Отмена', 'ghost', closeCard));
   }
 
-  // --- Взять улицу: поправить, назвать, убрать ---------------------------
+  // --- Улица: поправить, назвать, убрать ----------------------------------
 
-  // Геометрия копируется в рисовалку как есть; при сохранении старая уходит —
-  // поправивший улицу ждёт, что на карте останется ОДНА дорога, а не две.
   function askReshape(road) {
     const points = road.points.map(function (p) { return [p[0], p[1]]; });
-    drawing = { points: points, cls: road.cls, replace: true, lanes: road.lanes,
-                oneWay: road.oneWay, joined: {}, joins: points.map(function () { return []; }) };
+    drawing = { points: points, cls: road.cls, replace: true, lanes: road.lanes, oneWay: road.oneWay,
+                joined: {}, joins: points.map(function () { return []; }) };
     chosenVertex = -1;
     renderDrawing();
-    // Соседи по узлам — отдельным запросом маленькой рамкой: за общий конец
-    // держатся другие улицы, и сдвинуть узел без них значит разорвать
-    // перекрёсток молча.
     roadsAround(boxAround(points, 0.0002)).then(function (roads) {
       if (!drawing || drawing.points !== points) { return; }
       drawing.joins = points.map(function (p) { return heldAt(p, road.points, roads); });
       renderDrawing();
-      const nodes = drawing.joins.filter(function (j) { return j.length; }).length;
-      hint('Тяни вершины · середину отрезка — добавить · Enter — сохранить'
-           + (nodes ? ' · узлов ' + nodes + ': соседние улицы поедут вместе' : ''));
     });
-    openCard('Дорога класса ' + road.cls, (road.name || 'без имени') + ' · ' + road.lanes +
-             ' полос · ' + road.width + ' м');
+    openCard(road.name || className(road.cls), className(road.cls) + ' · ' + road.lanes + ' полос · ' +
+             road.width + ' м' + (road.oneWay ? ' · одностороннее' : ''));
+    els.card.appendChild(node('div', 'Тяните вершины на карте, середину отрезка — чтобы добавить; '
+                              + 'Enter — применить форму. Соседние улицы на общих узлах поедут вместе.', 'muted'));
+    const title = field('Название', 'text', road.name || '');
+    els.card.appendChild(title.label);
     const why = picker('Если убрать — почему', REMOVE_WHYS.map(function (t) { return [t, t]; }), REMOVE_WHYS[0]);
     els.card.appendChild(why.label);
-    const title = field('Название (пусто — не менять)', 'text', road.name || '');
-    els.card.appendChild(title.label);
-    els.card.appendChild(button('Назвать', '', function () {
+    const row = actions();
+    row.appendChild(button('Применить форму', 'primary', finishDrawing));
+    row.appendChild(button('Назвать', '', function () {
       const text = title.input.value.trim();
       if (!text) { hint('Введите название.'); return; }
-      post('/api/edit', { kind: 'name', geom: road.points[Math.floor(road.points.length / 2)],
-                          raw: road.points[0], props: { name: text }, status: ACCEPTED })
-        .then(function (result) {
-          if (result.error) { hint(result.error); return; }
-          cancelDrawing(true);
-          closeCard();
-          hint('Название сохранено: ' + text);
-          offerUndo('Название · ' + text, function () {
-            return post('/api/edit/withdraw', { id: result.id, version: result.version });
-          });
-          reloadEdits();
-        });
+      cancelDrawing(true);
+      stage(editStep('Название · ' + text, { kind: 'name', geom: road.points[Math.floor(road.points.length / 2)],
+                                             raw: road.points[0], props: { name: text }, status: ACCEPTED }, null));
+      closeCard();
     }));
-    els.card.appendChild(button('Сохранить геометрию', '', finishDrawing));
-    els.card.appendChild(button('Убрать дорогу', 'ghost', function () {
-      post('/api/edit', { kind: 'remove', geom: road.points, raw: road.points[0],
-                          props: { why: why.input.value, cls: road.cls }, status: ACCEPTED })
-        .then(function (result) {
-          if (result.error) { hint(result.error); return; }
-          cancelDrawing(true);
-          closeCard();
-          hint('Дорога убрана. С карты она уйдёт после публикации.');
-          offerUndo('Убрана дорога класса ' + road.cls, function () {
-            return post('/api/edit/withdraw', { id: result.id, version: result.version });
-          });
-          reloadEdits();
-        });
+    row.appendChild(button('Убрать дорогу', 'danger', function () {
+      cancelDrawing(true);
+      stage(editStep('Убрать: ' + (road.name || className(road.cls)),
+                     { kind: 'remove', geom: road.points, raw: road.points[0],
+                       props: { why: why.input.value, cls: road.cls }, status: ACCEPTED }, null));
+      closeCard();
     }));
-    els.card.appendChild(button('Отмена', 'ghost', function () { cancelDrawing(true); closeCard(); }));
+    row.appendChild(button('Отмена', 'ghost', function () { cancelDrawing(true); closeCard(); }));
   }
 
   function heldAt(point, own, roads) {
@@ -1385,7 +1644,6 @@
     return drawing.joined[key];
   }
 
-  // Подвинуть узел: вершина едет, и с ней ВСЕ, кто за неё держится.
   function weld(index, to) {
     (drawing.joins[index] || []).forEach(function (hold) {
       heldCopy(hold.road).points[hold.at] = [to[0], to[1]];
@@ -1400,17 +1658,9 @@
     drawing = { points: [], cls: cls, area: areaCode || 0, joined: {}, joins: [] };
     hint(areaCode === JUNCTION_AREA
       ? 'Щелчок по перекрёстку — взять его контур с карты; по пустому месту — обводить с нуля.'
-      : areaCode
-      ? 'Обведите контур: щелчок — вершина, Enter — замкнуть, Esc — отменить.'
-      : 'Щелчок — вершина, Enter — закончить, Backspace — снять последнюю, Esc — отменить.');
+      : areaCode ? 'Обведите контур: щелчок — вершина, Enter — замкнуть, Esc — отменить.'
+      : 'Щелчок — вершина, Enter — закончить, Backspace — снять последнюю, Esc — отменить.', true);
     renderDrawing();
-  }
-
-  // Инструмент НЕ сбрасывается после одного объекта: дома и улицы рисуют
-  // подряд, и возвращаться к плитке за каждой следующей значит платить
-  // щелчком за каждую. Без этого следующий щелчок уходил в «полосы».
-  function keepTool(cls, area) {
-    drawing = { points: [], cls: cls, area: area || 0, joined: {}, joins: [] };
   }
 
   function cancelDrawing(quiet) {
@@ -1424,8 +1674,6 @@
   function handle(cls, at, title) {
     const element = node('div', '', 'handle ' + cls);
     element.title = title;
-    // Щелчок по ручке — не щелчок по карте: иначе каждая попытка взять
-    // вершину ставила бы новую.
     element.addEventListener('click', function (e) { e.stopPropagation(); });
     const marker = new maplibregl.Marker({ element: element, draggable: true }).setLngLat(at).addTo(map);
     drawMarkers.push(marker);
@@ -1449,26 +1697,21 @@
     if (drawing.points.length >= 2) {
       if (drawing.area) {
         features.push({ type: 'Feature', properties: {},
-                        geometry: { type: 'Polygon',
-                                    coordinates: [drawing.points.concat([drawing.points[0]])] } });
+                        geometry: { type: 'Polygon', coordinates: [drawing.points.concat([drawing.points[0]])] } });
       } else {
         features.push({ type: 'Feature', properties: { w: classWidth(drawing.cls, drawing.lanes) },
                         geometry: { type: 'LineString', coordinates: drawing.points } });
       }
     }
     setSource('rm-draft', features);
-
-    // Вершины ТЯНУТСЯ: диалог «изменить точку №3» объяснять пришлось бы, а
-    // перетаскивание — нет. Щелчок выбирает вершину, Delete её убирает.
     drawing.points.forEach(function (point, index) {
       const held = (drawing.joins[index] || []).length;
       const marker = handle((held ? 'node' : '') + (index === chosenVertex ? ' on' : ''), point,
-        held ? 'Узел · за него держатся ещё ' + held + ' · поедут вместе'
-             : 'Вершина ' + (index + 1) + ' · Delete — убрать');
+        held ? 'Узел · держатся ещё ' + held + ' · поедут вместе' : 'Вершина ' + (index + 1) + ' · Delete — убрать');
       marker.getElement().addEventListener('click', function () {
         chosenVertex = index;
-        hint('Вершина ' + (index + 1) + ' выбрана · Delete — убрать');
         renderDrawing();
+        hint('Вершина ' + (index + 1) + ' выбрана · Delete — убрать');
       });
       marker.on('dragend', function () {
         const at = marker.getLngLat();
@@ -1476,9 +1719,10 @@
         renderDrawing();
       });
     });
-    // Середины отрезков: потянул — там появилась вершина.
-    for (let i = 1; i < drawing.points.length; i++) {
-      const a = drawing.points[i - 1], b = drawing.points[i];
+    const count = drawing.points.length;
+    const segments = drawing.area ? count : count - 1;
+    for (let i = 1; i <= segments && count >= 2; i++) {
+      const a = drawing.points[i - 1], b = drawing.points[i % count];
       const marker = handle('mid', [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 'Потянуть — добавить вершину');
       marker.on('dragend', (function (at) {
         return function () {
@@ -1489,12 +1733,8 @@
         };
       })(i));
     }
-    // Ручка переноса всей линии — отдельной точкой: таскать саму линию значило
-    // бы отобрать у карты панораму, самое частое движение в работе.
-    if (drawing.points.length >= 2) {
-      const first = drawing.points[0], last = drawing.points[drawing.points.length - 1];
-      const marker = handle('move', [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2],
-                            'Потянуть — перенести всю дорогу');
+    if (count >= 2) {
+      const marker = handle('move', centroid(drawing.points), 'Потянуть — перенести целиком');
       let from = null;
       marker.on('dragstart', function () { const p = marker.getLngLat(); from = [p.lng, p.lat]; });
       marker.on('dragend', function () {
@@ -1504,19 +1744,15 @@
         renderDrawing();
       });
     }
-    hint((drawing.area ? AREAS[drawing.area] : className(drawing.cls)) + ' · вершин ' +
-         drawing.points.length + ' · ' + drawnMeters(drawing.points) + ' м · Enter — готово');
   }
 
-  // Прилипают только КОНЦЫ линии: дорога, нарисованная рядом с существующей,
-  // а не в неё, — тупик; середину притягивать нельзя — съезд не нарисовать.
   function attachEnd(ll) {
     return snapAt(ll).then(function (snap) {
       const near = (snap.candidates || [])[0];
       if (near && !snap.ambiguous && near.meters <= ATTACH_METERS) {
         lastAttach = { at: ll, to: near.point };
-        hint('Конец примкнул к «' + (near.name || 'дороге класса ' + near.cls) + '», ' +
-             near.meters + ' м · Ctrl+D — не примыкать');
+        hint('Конец примкнул к «' + (near.name || className(near.cls)) + '», ' + near.meters +
+             ' м · Ctrl+D — не примыкать');
         return near.point;
       }
       lastAttach = null;
@@ -1558,199 +1794,156 @@
     renderDrawing();
   }
 
+  // Инструмент не сбрасывается после одного объекта: дома и улицы рисуют подряд.
+  function keepTool(cls, area) {
+    drawing = { points: [], cls: cls, area: area || 0, joined: {}, joins: [] };
+  }
+
   function finishDrawing() {
-    if (drawing && drawing.area) {
+    if (!drawing) { return; }
+    if (drawing.area) {
       if (drawing.points.length < 3) { hint('Для контура нужно хотя бы три вершины.'); return; }
-      if (selfCrossing(drawing.points)) {
-        hint('Контур пересекает сам себя — переставьте вершины, потом Enter.');
-        return;
-      }
+      if (selfCrossing(drawing.points)) { hint('Контур пересекает сам себя — переставьте вершины.'); return; }
       const ring = drawing.points.slice();
       const code = drawing.area;
+      const edit = drawing.areaEdit;
       cancelDrawing(true);
+      if (edit) {
+        const step = editStep(AREAS[code] + ' #' + edit.id + ' — новый контур',
+                              Object.assign({}, edit, { geom: ring, raw: ring[0], status: ACCEPTED }), edit);
+        step.hides = edit.id;
+        stage(step);
+        return;
+      }
       keepTool(6, code);
-      saveArea(ring, code, null);
+      stage(editStep(AREAS[code], { kind: 'area', geom: ring, raw: ring[0], props: { area: code },
+                                    status: ACCEPTED }, null));
       return;
     }
-    if (!drawing || drawing.points.length < 2) { hint('Нужно хотя бы две вершины.'); return; }
-    const cls = drawing.cls;
+    if (drawing.points.length < 2) { hint('Нужно хотя бы две вершины.'); return; }
     const was = drawing;
     const last = drawing.points[drawing.points.length - 1];
-    // Последнюю вершину притягиваем на выходе: пока рисуешь, неизвестно,
-    // какая из них последняя.
     attachEnd(last).then(function (point) {
       const points = was.points.slice(0, -1).concat([point]);
+      const cls = was.cls;
       cancelDrawing(true);
+      const meters = drawnMeters(points);
       if (was.editId) {
         const edit = known[was.editId];
-        current = { id: edit.id, version: edit.version, kind: 'geometry', geom: points,
-                    raw: points[0], props: Object.assign({}, edit.props), note: edit.note || '' };
-        saveRoad(points, edit.props.cls || cls, was, current.props);
+        const step = editStep(className(cls) + ' #' + edit.id + ' — новая форма',
+                              Object.assign({}, edit, { geom: points, raw: points[0], status: ACCEPTED }), edit);
+        step.hides = edit.id;
+        stage(step);
         return;
       }
-      if (!was.replace) { keepTool(cls, 0); }
-      current = { kind: 'geometry', geom: points, raw: points[0], props: { cls: cls }, note: '' };
-      // Сохраняем СРАЗУ: класс выбран в палитре, причина следует из ситуации,
-      // полосы — по классу. Уточнение — после и по желанию.
-      saveRoad(points, cls, was, { cls: cls, oneway: false, bridge: false,
-                                   why: was.replace ? 'OSM неверен' : 'нет в OSM' });
-    });
-  }
-
-  function saveArea(ring, code, existing) {
-    const payload = { kind: 'area', geom: ring, raw: ring[0],
-                      props: Object.assign({}, existing ? existing.props : {}, { area: code }),
-                      status: ACCEPTED };
-    if (existing) { payload.id = existing.id; payload.version = existing.version; }
-    post('/api/edit', payload).then(function (result) {
-      if (result.error) {
-        problem(AREAS[code] + ' НЕ сохранён: ' + result.error, ring[0],
-                function () { saveArea(ring, code, existing); });
-        return;
-      }
-      hint(AREAS[code] + (existing ? ' поправлен.' : ' обведён. Публикует владелец со своей машины.'));
-      if (code === HOUSE_AREA && !existing) {
-        offerRefine(AREAS[code] + ' обведён · адрес?', function () { askAddress(result, ring); },
-          function () { return post('/api/edit/withdraw', { id: result.id, version: result.version }); });
-      } else if (!existing) {
-        offerUndo(AREAS[code], function () {
-          return post('/api/edit/withdraw', { id: result.id, version: result.version });
-        });
-      }
-      walking = false;
-      reloadEdits();
-    });
-  }
-
-  // Адрес нарисованного дома едет в тот же адресный файл, что и адреса из OSM:
-  // дом обязан находиться поиском так же, как пришедший из экстракта.
-  function askAddress(made, ring, props) {
-    openCard('Адрес дома', 'Без адреса дом всё равно будет на карте — просто его не найдёт поиск.');
-    const street = field('Улица', 'text', (props && props.street) || '');
-    const house = field('Номер', 'text', (props && props.house) || '');
-    els.card.appendChild(street.label);
-    els.card.appendChild(house.label);
-    els.card.appendChild(button('Сохранить адрес', '', function () {
-      const name = street.input.value.trim(), number = house.input.value.trim();
-      if (!name || !number) { hint('Нужны и улица, и номер.'); return; }
-      post('/api/edit', { id: made.id, version: made.version, kind: 'area', geom: ring, raw: ring[0],
-                          props: Object.assign({}, props || {}, { area: HOUSE_AREA, street: name, house: number }),
-                          status: ACCEPTED }).then(function (result) {
-        if (result.error) { hint(result.error); return; }
-        closeCard();
-        hint('Адрес сохранён: ' + name + ', ' + number);
-        reloadEdits();
-      });
-    }));
-    els.card.appendChild(button('Без адреса', 'ghost', closeCard));
-  }
-
-  function saveRoad(points, cls, was, props) {
-    const held = Object.keys((was && was.joined) || {});
-    if (was && was.replace) { props.replace = true; }
-    current.props = props;
-    current.status = ACCEPTED;
-    const payload = current;
-    post('/api/edit', payload).then(function (result) {
-      if (result.error) {
-        // Геометрия стоила десятка щелчков — терять её из-за обрыва нельзя.
-        problem('Дорога НЕ сохранена: ' + result.error, points[0],
-                function () { current = payload; saveRoad(points, cls, was, props); });
-        return;
-      }
-      const also = held.map(function (key) {
+      const props = { cls: cls, oneway: !!(was.replace && was.oneWay), bridge: false,
+                      why: was.replace ? 'OSM неверен' : 'нет в OSM' };
+      if (was.replace) { props.replace = true; }
+      const steps = [editStep(className(cls) + ' · ' + meters + ' м',
+                              { kind: 'geometry', geom: points, raw: points[0], props: props, status: ACCEPTED }, null)];
+      Object.keys(was.joined || {}).forEach(function (key) {
         const road = was.joined[key];
-        return post('/api/edit', { kind: 'geometry', geom: road.points, raw: road.points[0],
-                                   props: { cls: road.cls, oneway: !!road.oneWay, bridge: false,
-                                            why: 'OSM неверен', replace: true },
-                                   status: ACCEPTED });
+        steps.push(editStep('Сосед по узлу', { kind: 'geometry', geom: road.points, raw: road.points[0],
+                                               props: { cls: road.cls, oneway: !!road.oneWay, bridge: false,
+                                                        why: 'OSM неверен', replace: true }, status: ACCEPTED }, null));
       });
-      Promise.all(also).then(function (results) {
-        const made = [result].concat(results.filter(function (r) { return r && !r.error; }));
-        const lost = results.filter(function (r) { return !r || r.error; });
-        closeCard();
-        hint(lost.length
-          ? className(cls) + ' сохранён, но ' + lost.length + ' соседних по узлу не сохранились. Проверьте перекрёсток.'
-          : className(cls) + ' · ' + drawnMeters(points) + ' м · сохранено' +
-            (made.length > 1 ? ', с узлами: ' + made.length : '') + '. Публикует владелец со своей машины.');
-        if (payload.id) { reloadEdits(); return; }
-        offerRefine(className(cls) + ' · ' + drawnMeters(points) + ' м',
-          function () { refineRoad(result, points, cls, props); },
-          function () {
-            return Promise.all(made.map(function (item) {
-              return post('/api/edit/withdraw', { id: item.id, version: item.version });
-            }));
-          });
-        walking = false;
-        reloadEdits();
-      });
+      if (!was.replace) { keepTool(cls, 0); }
+      stage(steps.length > 1 ? chain((was.replace ? 'Форма улицы' : className(cls)) + ' · ' + meters +
+                                     ' м, с узлами: ' + (steps.length - 1), steps) : steps[0]);
+      closeCard();
     });
   }
 
-  function refineRoad(result, points, cls, props) {
-    current = { id: result.id, version: result.version, kind: 'geometry', geom: points,
-                raw: points[0], props: props, note: '' };
-    showRoadCard(points, cls, props);
-  }
-
-  function showRoadCard(points, cls, filled) {
-    const known2 = filled || {};
-    const reshaping = !!known2.replace;
-    openCard(className(cls) + ' · уточнить',
-             'Дорога уже сохранена. Здесь — то, что нужно редко: полосы, односторонняя, мост.');
-    if (reshaping) { els.card.appendChild(node('div', 'Старая линия уйдёт с карты при публикации.', 'muted')); }
-    els.card.appendChild(node('div', 'Вершин ' + points.length + ' · ' + drawnMeters(points) + ' м', 'muted'));
-    const klass = picker('Класс дороги', CLASSES.map(function (c) { return [c.code, c.code + ' · ' + c.name]; }), cls);
+  function showRoadCard(edit) {
+    const props = edit.props || {};
+    const cls = props.cls || 6;
+    openCard(className(cls) + ' · #' + edit.id, stateOf(edit).what + ' · ' + drawnMeters(edit.geom) + ' м');
+    const klass = picker('Класс', CLASSES.map(function (c) { return [c.code, c.name]; }), cls);
     els.card.appendChild(klass.label);
-    const lanes = field('Полос всего (пусто — по классу)', 'number', known2.lanes || '');
+    const lanes = field('Полос всего (пусто — по классу)', 'number', props.lanes || '');
     els.card.appendChild(lanes.label);
-    const oneway = check('Односторонняя', known2.oneway);
-    const bridge = check('Мост', known2.bridge);
+    const oneway = check('Одностороннее', props.oneway);
+    const bridge = check('Мост', props.bridge);
     els.card.appendChild(oneway.label);
     els.card.appendChild(bridge.label);
-    const why = picker('Почему дорога своя', WHYS.map(function (t) { return [t, t]; }),
-                       known2.why || (reshaping ? 'OSM неверен' : 'нет в OSM'));
+    const why = picker('Почему дорога своя', WHYS.map(function (t) { return [t, t]; }), props.why || 'нет в OSM');
     els.card.appendChild(why.label);
-    els.card.appendChild(button('Сохранить уточнение', '', function () {
+    const row = actions();
+    row.appendChild(button('Применить', 'primary', function () {
       const count = parseInt(lanes.input.value, 10);
-      current.props = { cls: parseInt(klass.input.value, 10), oneway: oneway.input.checked,
-                        bridge: bridge.input.checked, why: why.input.value };
-      if (reshaping) { current.props.replace = true; }
-      if (count >= 1 && count <= 15) { current.props.lanes = count; }
-      current.status = ACCEPTED;
-      const saved = className(current.props.cls);
-      post('/api/edit', current).then(function (result) {
-        if (result.error) { hint(result.error); return; }
-        closeCard();
-        hint(saved + ' уточнён.');
-        reloadEdits();
-      });
+      const next = { cls: parseInt(klass.input.value, 10), oneway: oneway.input.checked,
+                     bridge: bridge.input.checked, why: why.input.value };
+      if (props.replace) { next.replace = true; }
+      if (count >= 1 && count <= 15) { next.lanes = count; }
+      const step = editStep(className(next.cls) + ' #' + edit.id,
+                            Object.assign({}, edit, { props: next, status: ACCEPTED }), edit);
+      step.hides = edit.id;
+      stage(step);
+      closeCard();
     }));
-    if (current && current.id) {
-      els.card.appendChild(button('Править вершины', 'ghost', function () {
-        const id = current.id;
-        closeCard();
-        drawing = { points: points.map(function (p) { return [p[0], p[1]]; }), cls: cls,
-                    lanes: known2.lanes, editId: id, joined: {},
-                    joins: points.map(function () { return []; }) };
-        renderDrawing();
-      }));
-      const give = node('a', 'Отправить в OSM (файл для JOSM)', 'muted');
-      give.href = base + '/api/edit/' + current.id + '/osm';
-      give.style.display = 'block';
-      give.style.marginTop = '10px';
-      els.card.appendChild(give);
-      els.card.appendChild(button('Снять', 'ghost', withdrawCurrent));
-    }
-    els.card.appendChild(button('Отмена', 'ghost', closeCard));
+    row.appendChild(button('Править вершины', '', function () {
+      closeCard();
+      drawing = { points: edit.geom.map(function (p) { return [p[0], p[1]]; }), cls: cls, lanes: props.lanes,
+                  editId: edit.id, joined: {}, joins: edit.geom.map(function () { return []; }) };
+      renderDrawing();
+      hint('Тяните вершины, Enter — применить.', true);
+    }));
+    row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(edit)); closeCard(); }));
+    const give = node('a', 'Файл для JOSM (отдать в OSM)');
+    give.href = base + '/api/edit/' + edit.id + '/osm';
+    give.style.display = 'block';
+    give.style.marginTop = '12px';
+    els.card.appendChild(give);
   }
 
-  // --- Выбор своей правки ---------------------------------------------------
+  function showAreaCard(edit) {
+    const props = edit.props || {};
+    openCard((AREAS[props.area] || 'Местность') + ' · #' + edit.id, stateOf(edit).what +
+             (props.street ? ' · ' + props.street + ', ' + props.house : ''));
+    let street = null, house = null;
+    if (props.area === HOUSE_AREA) {
+      street = field('Улица', 'text', props.street || '');
+      house = field('Номер дома', 'text', props.house || '');
+      els.card.appendChild(street.label);
+      els.card.appendChild(house.label);
+    }
+    const row = actions();
+    if (street) {
+      row.appendChild(button('Применить адрес', 'primary', function () {
+        const name = street.input.value.trim(), number = house.input.value.trim();
+        if (!name || !number) { hint('Нужны и улица, и номер.'); return; }
+        const step = editStep('Адрес · ' + name + ', ' + number, Object.assign({}, edit, {
+          props: Object.assign({}, props, { street: name, house: number }), status: ACCEPTED }), edit);
+        step.hides = edit.id;
+        stage(step);
+        closeCard();
+      }));
+    }
+    row.appendChild(button('Править контур', '', function () {
+      closeCard();
+      drawing = { points: edit.geom.map(function (p) { return [p[0], p[1]]; }), cls: 6, area: props.area || 2,
+                  joined: {}, joins: edit.geom.map(function () { return []; }), areaEdit: edit };
+      renderDrawing();
+      hint('Тяните вершины, Enter — применить.', true);
+    }));
+    row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(edit)); closeCard(); }));
+  }
+
+  function showInfoCard(edit) {
+    const props = edit.props || {};
+    let detail = stateOf(edit).what;
+    if (edit.kind === 'name') { detail = '«' + (props.name || '') + '» · ' + detail; }
+    if (edit.kind === 'remove') { detail = (props.why || '') + ' · ' + detail; }
+    if (edit.kind === 'lock') { detail = 'радиус ' + (props.radius || 120) + ' м · ' + detail; }
+    openCard(editLabel(edit) + ' · #' + edit.id, detail + (edit.author ? ' · ' + edit.author : ''));
+    const row = actions();
+    row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(edit)); closeCard(); }));
+    row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
 
   function select(id) {
     const edit = known[id];
     if (!edit) {
-      // Правка за рамкой (поиск «#12», очередь): спросить у сервера по номеру.
       get('/api/edits?id=' + id).then(function (data) {
         const found = (data.edits || [])[0];
         if (!found) { hint('Правки #' + id + ' нет.'); return; }
@@ -1760,11 +1953,9 @@
       return;
     }
     cancelDrawing(true);
-    current = { id: edit.id, version: edit.version, kind: edit.kind, geom: edit.geom,
-                raw: edit.raw, anchor: edit.anchor, fingerprint: edit.fingerprint,
-                props: edit.props || {}, note: edit.note || '' };
-    const state = stateOf(edit).what;
-    hint('Правка #' + id + ' · ' + state + '. Delete — снять, Esc — закрыть.');
+    closeCard();
+    current = { id: edit.id, version: edit.version, kind: edit.kind, geom: edit.geom, raw: edit.raw,
+                anchor: edit.anchor, fingerprint: edit.fingerprint, props: edit.props || {}, note: edit.note || '' };
     if (ROUTE[edit.kind]) {
       if (edit.kind === 'turn_ban') {
         const ll = edit.raw, pad = 0.0006;
@@ -1778,51 +1969,18 @@
       showRouteCard();
       return;
     }
-    if (edit.kind === 'geometry') { showRoadCard(edit.geom, (edit.props || {}).cls || 6, edit.props); return; }
+    if (edit.kind === 'geometry') { showRoadCard(edit); return; }
     if (edit.kind === 'area') { showAreaCard(edit); return; }
+    if (edit.kind === 'point' || edit.kind === 'point_hide') { showOwnPoint(edit); return; }
     if (edit.kind === 'lanes' || edit.kind === 'turn_lanes' || edit.kind === 'u_turn') {
       showLanesCard(edit.anchor, null);
-      attachDragger();
+      attachDragger(function (to) { place(to, current); });
       return;
     }
     showInfoCard(edit);
   }
 
-  function showAreaCard(edit) {
-    const props = edit.props || {};
-    openCard((AREAS[props.area] || 'Местность') + ' · #' + edit.id, stateOf(edit).what +
-             (props.street ? ' · ' + props.street + ', ' + props.house : ''));
-    if (props.area === HOUSE_AREA) {
-      els.card.appendChild(button('Адрес', '', function () {
-        const made = { id: edit.id, version: edit.version };
-        askAddress(made, edit.geom, props);
-      }));
-    }
-    els.card.appendChild(button('Править контур', 'ghost', function () {
-      closeCard();
-      drawing = { points: edit.geom.map(function (p) { return [p[0], p[1]]; }), cls: 6,
-                  area: props.area || 2, joined: {}, joins: edit.geom.map(function () { return []; }),
-                  areaEdit: edit };
-      renderDrawing();
-    }));
-    els.card.appendChild(button('Снять', 'ghost', withdrawCurrent));
-    els.card.appendChild(button('Закрыть', 'ghost', closeCard));
-  }
-
-  function showInfoCard(edit) {
-    const props = edit.props || {};
-    let detail = stateOf(edit).what;
-    if (edit.kind === 'point') { detail = (POINTS[props.point] || 'Обстановка') + ' · ' + detail; }
-    if (edit.kind === 'name') { detail = '«' + (props.name || '') + '» · ' + detail; }
-    if (edit.kind === 'remove') { detail = (props.why || '') + ' · ' + detail; }
-    if (edit.kind === 'lock') { detail = 'радиус ' + (props.radius || 120) + ' м · ' + detail; }
-    openCard((NAMES[edit.kind] || edit.kind) + ' · #' + edit.id, detail);
-    if (edit.author) { els.card.appendChild(node('div', 'Автор: ' + edit.author, 'muted')); }
-    els.card.appendChild(button('Снять', 'ghost', withdrawCurrent));
-    els.card.appendChild(button('Закрыть', 'ghost', closeCard));
-  }
-
-  // --- Поиск места --------------------------------------------------------
+  // --- Поиск --------------------------------------------------------------
 
   const COORDS = /^\s*(-?\d{1,3}[.,]\d+)\s*[, ]\s*(-?\d{1,3}[.,]\d+)\s*$/;
 
@@ -1836,6 +1994,7 @@
         walking = false;
         map.jumpTo({ center: item.center, zoom: item.zoom || 18 });
         if (item.select) { setTimeout(function () { select(item.select); }, 500); }
+        if (item.camera) { setTimeout(function () { showCamera(item.camera); }, 300); }
       }));
     });
   }
@@ -1843,15 +2002,20 @@
   function search(text) {
     const query = (text || '').trim();
     if (!query) { return; }
-    const byId = query.match(/^#?(\d{1,7})$/);
-    if (byId && query.charAt(0) === '#') {
-      get('/api/edits?id=' + byId[1]).then(function (data) {
+    if (/^#\d{1,7}$/.test(query)) {
+      const id = query.slice(1);
+      get('/api/edits?id=' + id).then(function (data) {
         const edit = (data.edits || [])[0];
-        if (!edit) { hint('Правки #' + byId[1] + ' нет.'); return; }
-        known[edit.id] = edit;
-        const at = (edit.draw && edit.draw.point) || edit.raw;
-        showFound([{ title: 'Правка #' + edit.id + ' · ' + (NAMES[edit.kind] || edit.kind),
-                     center: at, zoom: 19, select: edit.id }]);
+        const items = [];
+        if (edit) {
+          known[edit.id] = edit;
+          items.push({ title: 'Правка #' + edit.id + ' · ' + editLabel(edit),
+                       center: (edit.draw && edit.draw.point) || pointOf(edit.geom), zoom: 19, select: edit.id });
+        }
+        const cam = camerasAll.filter(function (c) { return String(c[0]) === id; })[0];
+        if (cam) { items.push({ title: 'Камера #' + cam[0], center: [cam[2], cam[1]], zoom: 18, camera: cam[0] }); }
+        if (!items.length) { hint('Ни правки, ни камеры #' + id + '.'); return; }
+        showFound(items);
       });
       return;
     }
@@ -1864,176 +2028,195 @@
         return;
       }
     }
-    // Сначала СВОЙ адресный индекс: без ключа и без чужого сервиса. Геокодер
-    // Яндекса — запасной; его ошибка — «ничего не нашлось», а не авария.
     const c = map.getCenter();
     function places(data) {
       return ((data && data.places) || []).map(function (place) {
         return { title: place.title, center: [place.lon, place.lat], zoom: 18 };
       });
     }
-    get('/api/address?q=' + encodeURIComponent(query) + '&lat=' + c.lat.toFixed(5) +
-        '&lon=' + c.lng.toFixed(5))
-      .then(function (data) {
-        const own = places(data);
-        if (own.length) { showFound(own); return null; }
-        const b = frameBox(0);
-        return get('/api/geocode?q=' + encodeURIComponent(query) + '&' + boxQuery(b).slice(1));
-      })
-      .then(function (data) {
-        if (data === null) { return; }
-        const items = data && !data.error ? places(data) : [];
-        if (!items.length) { hint('Ничего не нашлось.'); return; }
-        showFound(items);
-      }, function () { hint('Поиск недоступен — нет связи с сервером.'); });
+    Promise.all([
+      get('/api/address?q=' + encodeURIComponent(query) + '&lat=' + c.lat.toFixed(5) + '&lon=' + c.lng.toFixed(5)),
+      get('/api/search?q=' + encodeURIComponent(query)),
+    ]).then(function (both) {
+      const items = places(both[0]);
+      ((both[1] && both[1].found) || []).slice(0, 3).forEach(function (cam) {
+        const at = camerasAll.filter(function (row) { return row[0] === cam.id; })[0];
+        if (at) { items.push({ title: 'Камера #' + cam.id + ' · ' + cam.title, center: [at[2], at[1]], zoom: 18, camera: cam.id }); }
+      });
+      if (items.length) { showFound(items); return; }
+      const b = frameBox(0);
+      get('/api/geocode?q=' + encodeURIComponent(query) + '&' + boxQuery(b).slice(1)).then(function (data) {
+        const more = data && !data.error ? places(data) : [];
+        if (!more.length) { hint('Ничего не нашлось.'); return; }
+        showFound(more);
+      });
+    });
   }
 
   // --- Щелчок по карте ----------------------------------------------------
 
-  function featureAt(point, layers) {
+  function featureAt(point, layers, pad) {
     const present = layers.filter(function (id) { return map.getLayer(id); });
     if (!present.length) { return null; }
-    const box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
-    return map.queryRenderedFeatures(box, { layers: present })[0] || null;
+    const r = pad || 7;
+    return map.queryRenderedFeatures([[point.x - r, point.y - r], [point.x + r, point.y + r]],
+                                     { layers: present })[0] || null;
+  }
+
+  function basePointAt(point) {
+    const feature = featureAt(point, Object.keys(BASE_POINT_LAYERS), 9);
+    if (!feature) { return null; }
+    const code = BASE_POINT_LAYERS[feature.layer.id](feature);
+    const g = feature.geometry;
+    let at = null;
+    if (g.type === 'Point') { at = g.coordinates; }
+    else if (g.type === 'LineString') { at = g.coordinates[Math.floor(g.coordinates.length / 2)]; }
+    else if (g.type === 'Polygon') { at = centroid(g.coordinates[0]); }
+    else if (g.type === 'MultiLineString') { at = g.coordinates[0][0]; }
+    if (!at) { return null; }
+    return { code: code, at: at };
   }
 
   function acceptCandidate(house) {
     const ring = house.points.slice();
-    post('/api/edit', { kind: 'area', geom: ring, raw: ring[0],
-                        props: { area: HOUSE_AREA, source: 'ml' }, status: ACCEPTED })
-      .then(function (result) {
-        if (result.error) { hint(result.error); return; }
-        candidatesInFrame = candidatesInFrame.filter(function (other) { return other !== house; });
-        renderCandidates();
-        offerRefine('Дом принят · адрес?', function () { askAddress(result, ring); },
-          function () { return post('/api/edit/withdraw', { id: result.id, version: result.version }); });
-        reloadEdits();
-      });
+    stage(editStep('Дом (нейросеть)', { kind: 'area', geom: ring, raw: ring[0],
+                                         props: { area: HOUSE_AREA, source: 'ml' }, status: ACCEPTED }, null));
+    candidatesInFrame = candidatesInFrame.filter(function (other) { return other !== house; });
+    renderCandidates();
   }
 
   function onMapClick(e) {
     const ll = [e.lngLat.lng, e.lngLat.lat];
+    hideMenus();
     if (drawing) {
       if (drawing.area === JUNCTION_AREA && !drawing.points.length && takeJunction(e.point)) { return; }
-      // Правка готового контура — только вершинами; новая вершина в конец
-      // замкнутого кольца легла бы не туда.
-      if (!drawing.areaEdit) { addVertex(ll); }
+      if (!drawing.areaEdit && !drawing.editId) { addVertex(ll); }
       return;
     }
-    if (pickShown && pickHandler) {
+    if (pickHandler) {
       const pick = featureAt(e.point, ['rm-picks-line']);
       if (pick) { pickHandler(pick.properties.index); return; }
     }
-    if (candidatesOn && !markingArea && !pointCode) {
-      const cand = featureAt(e.point, ['rm-cands-fill']);
-      if (cand && candidatesInFrame[cand.properties.index]) {
-        acceptCandidate(candidatesInFrame[cand.properties.index]);
-        return;
-      }
+    if (els.lyrCand && els.lyrCand.checked && tool === 'select') {
+      const cand = featureAt(e.point, ['rm-cands-fill'], 1);
+      if (cand && candidatesInFrame[cand.properties.index]) { acceptCandidate(candidatesInFrame[cand.properties.index]); return; }
     }
-    // Своя правка под курсором берётся раньше дороги: её правят чаще, чем
-    // ставят рядом вторую.
-    if (kind === 'select' || (!pointCode && !markingArea && !ROUTE[kind])) {
+    if (tool === 'select' || tool === 'lanes') {
+      const sugg = featureAt(e.point, ['rm-sugg'], 4);
+      if (sugg) { showSuggestion(sugg.properties.index); return; }
+    }
+    if (tool === 'select') {
+      // Порядок — от своего и редкого к общему: своя правка, камера, точка
+      // с карты, и только потом улица.
       const mine = featureAt(e.point, ['rm-handles', 'rm-lines-body', 'rm-lines-removed', 'rm-areas-fill']);
       if (mine && mine.properties && mine.properties.id) { select(mine.properties.id); return; }
+      const cam = featureAt(e.point, ['rm-cams'], 9);
+      if (cam) { showCamera(cam.properties.id); return; }
+      const basePoint = basePointAt(e.point);
+      if (basePoint) { showBasePoint(basePoint.code, basePoint.at); return; }
+      if (current) { closeCard(); return; }
+      place(ll, null);
+      return;
     }
-    if (markingArea) { markArea(ll); return; }
-    if (pointCode) { placePoint(ll, pointCode); return; }
-    if (ROUTE[kind]) { placeRoute(ll); return; }
-    if (current && current.id) { closeCard(); return; }
+    if (tool === 'lock') { markArea(ll); return; }
+    if (tool.indexOf('point:') === 0) { placePoint(ll, parseInt(tool.slice(6), 10)); return; }
+    if (ROUTE[tool]) { placeRoute(ll); return; }
     place(ll, null);
   }
 
-  // Контур местности правят вершинами, как дорогу; Enter сохраняет ту же
-  // правку, а не заводит вторую.
-  function finishAreaEdit() {
-    const edit = drawing.areaEdit;
-    if (drawing.points.length < 3) { hint('Для контура нужно хотя бы три вершины.'); return; }
-    if (selfCrossing(drawing.points)) {
-      hint('Контур пересекает сам себя — переставьте вершины, потом Enter.');
-      return;
-    }
-    const ring = drawing.points.slice();
-    cancelDrawing(true);
-    saveArea(ring, (edit.props || {}).area || 2, edit);
+  // --- Инструменты и клавиши ------------------------------------------------
+
+  function hideMenus() {
+    document.querySelectorAll('.menu').forEach(function (m) { m.hidden = true; });
   }
 
-  // --- Палитра и клавиши ----------------------------------------------------
+  const TOOL_HINTS = {
+    select: 'Щелчок — выбрать: своя правка, камера, светофор, переход или улица.',
+    lanes: 'Щелчок по дороге — указать число полос.',
+    turn_lanes: 'Щелчок по подходу к перекрёстку — направления полос.',
+    u_turn: 'Щелчок по дороге — разворот.',
+    lock: 'Щелчок — разметить область: автоматика здесь перестанет двигать.',
+    turn_ban: 'Щелчок в центр перекрёстка — откуда и куда нельзя.',
+    no_entry: 'Щелчок по улице у знака «въезд запрещён».',
+    oneway: 'Щелчок по кварталу одностороннего движения.',
+    unbarrier: 'Щелчок у барьера, которого на деле нет.',
+  };
+
+  function setTool(name) {
+    hideMenus();
+    closeCard();
+    cancelDrawing(true);
+    document.querySelectorAll('.ri').forEach(function (b) {
+      const own = b.getAttribute('data-tool');
+      const menu = b.getAttribute('data-menu');
+      const inMenu = menu && document.querySelector('.menu[data-for="' + menu + '"] [data-tool="' + name + '"]');
+      b.classList.toggle('on', own === name || !!inMenu);
+    });
+    try { window.localStorage.setItem('rm.editor.tool', name); } catch (e) { /* приватное окно */ }
+    if (name.indexOf('road:') === 0) { tool = 'geometry'; startDrawing(parseInt(name.slice(5), 10)); return; }
+    if (name.indexOf('area:') === 0) { tool = 'area'; startDrawing(6, parseInt(name.slice(5), 10)); return; }
+    tool = name;
+    if (name.indexOf('point:') === 0) { hint('Щелчок по дороге — ' + POINTS[parseInt(name.slice(6), 10)] + '.', true); return; }
+    hint(TOOL_HINTS[name] || '', true);
+  }
 
   function setupTools() {
-    const buttons = Array.prototype.slice.call(document.querySelectorAll('.tool'));
-    const LAST_TOOL = 'radarmap.tool';
-    buttons.forEach(function (b) {
-      b.dataset.tool = [b.getAttribute('data-kind'), b.getAttribute('data-cls'),
-                        b.getAttribute('data-area'), b.getAttribute('data-point')]
-                       .filter(Boolean).join(':');
-      b.addEventListener('click', function () {
-        try { window.localStorage.setItem(LAST_TOOL, b.dataset.tool); } catch (e) { /* приватное окно */ }
-        buttons.forEach(function (other) { other.classList.remove('on'); });
-        b.classList.add('on');
-        kind = b.getAttribute('data-kind');
-        const cls = b.getAttribute('data-cls');
-        const area = b.getAttribute('data-area');
-        const code = b.getAttribute('data-point');
-        pointCode = code ? parseInt(code, 10) : 0;
-        markingArea = kind === 'lock';
-        closeCard();
-        if (area) { startDrawing(6, parseInt(area, 10)); return; }
-        if (cls) { startDrawing(parseInt(cls, 10)); return; }
-        cancelDrawing(true);
-        if (markingArea) { hint('Щелчок — разметить область: автоматика здесь перестанет двигать.'); }
-        else if (pointCode) { hint('Щелчок по дороге — ' + POINTS[pointCode] + '.'); }
-        else if (ROUTE[kind]) {
-          hint({ turn_ban: 'Щелчок в центр перекрёстка — откуда и куда нельзя.',
-                 no_entry: 'Щелчок по улице у знака «въезд запрещён».',
-                 oneway: 'Щелчок по кварталу одностороннего движения.',
-                 unbarrier: 'Щелчок у барьера, которого на деле нет.' }[kind]);
-        } else if (kind === 'select') { hint('Щелчок по улице — взять её: тянуть, назвать, убрать.'); }
-        else { hint('Щелчок по дороге — ' + (NAMES[kind] || kind).toLowerCase() + '.'); }
+    document.querySelectorAll('[data-tool]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); setTool(b.getAttribute('data-tool')); });
+    });
+    document.querySelectorAll('.ri[data-menu]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const menu = document.querySelector('.menu[data-for="' + b.getAttribute('data-menu') + '"]');
+        const open = menu.hidden;
+        hideMenus();
+        if (open) {
+          menu.style.top = b.getBoundingClientRect().top + 'px';
+          menu.hidden = false;
+        }
       });
     });
-    let want = '';
-    try { want = window.localStorage.getItem(LAST_TOOL) || ''; } catch (e) { want = ''; }
-    const found = buttons.filter(function (b) { return b.dataset.tool === want; })[0];
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.menu') && !e.target.closest('.ri')) { hideMenus(); }
+    });
+    let want = 'select';
+    try { want = window.localStorage.getItem('rm.editor.tool') || 'select'; } catch (e) { want = 'select'; }
     // Рисование не возвращаем само: открыть страницу посреди новой линии —
     // не то, чего ждут.
-    if (found && want !== 'select' && !found.getAttribute('data-cls') && !found.getAttribute('data-area')) {
-      found.click();
-    }
+    if (/^(road|area):/.test(want)) { want = 'select'; }
+    setTool(document.querySelector('[data-tool="' + want + '"]') ? want : 'select');
   }
 
-  function clickTool(selector) {
-    const b = document.querySelector(selector);
-    if (b) { b.click(); }
-  }
+  const KEYS = { v: 'select', м: 'select', a: 'point:1', ф: 'point:1', s: 'point:5', ы: 'point:5',
+                 d: 'point:3', в: 'point:3', g: 'point:2', п: 'point:2', f: 'point:4', а: 'point:4',
+                 b: 'point:7', и: 'point:7', q: 'road:3', й: 'road:3', w: 'road:4', ц: 'road:4',
+                 e: 'road:6', у: 'road:6', r: 'road:7', к: 'road:7', h: 'area:6', р: 'area:6',
+                 i: 'area:9', ш: 'area:9', j: 'area:8', о: 'area:8', z: 'lock', я: 'lock',
+                 '1': 'lanes', '2': 'turn_lanes', '3': 'u_turn' };
 
   function onKey(e) {
     if (e.metaKey || e.ctrlKey) {
       if (e.key === 'z' || e.key === 'я') { e.preventDefault(); undo(); }
+      if (e.key === 's' || e.key === 'ы') { e.preventDefault(); saveAll(); }
       if (e.key === 'd' || e.key === 'в') { e.preventDefault(); detachEnd(); }
       return;
     }
     const tag = e.target && e.target.tagName;
     const inField = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
-    if (pickShown && /^[1-9]$/.test(e.key) && pickHandler) {
-      const picks = document.querySelectorAll('#card .pick');
+    if (pickHandler && /^[1-9]$/.test(e.key)) {
+      const picks = els.card.querySelectorAll('.pick');
       if (picks[Number(e.key) - 1]) { picks[Number(e.key) - 1].click(); }
       return;
     }
     if (e.key === 'Escape') {
+      hideMenus();
       if (drawing) {
         cancelDrawing();
-        // Рисование отменено — и инструмент тоже: иначе следующий щелчок
-        // по карте ушёл бы мимо, в выбор дороги под чужим видом правки.
-        if (kind === 'geometry' || kind === 'area') { clickTool('[data-kind="select"]'); }
+        if (tool === 'geometry' || tool === 'area') { setTool('select'); }
       } else { closeCard(); }
       return;
     }
-    if (drawing && e.key === 'Enter' && !inField) {
-      e.preventDefault();
-      if (drawing.areaEdit) { finishAreaEdit(); } else { finishDrawing(); }
-      return;
-    }
+    if (drawing && e.key === 'Enter' && !inField) { e.preventDefault(); finishDrawing(); return; }
     if (drawing && e.key === 'Backspace' && !inField) {
       e.preventDefault();
       drawing.points.pop();
@@ -2045,10 +2228,7 @@
     if (drawing && e.key === 'Delete' && !inField) {
       e.preventDefault();
       if (chosenVertex < 0) { hint('Сначала щёлкните по вершине.'); return; }
-      if (drawing.points.length <= (drawing.area ? 3 : 2)) {
-        hint('Вершин останется слишком мало.');
-        return;
-      }
+      if (drawing.points.length <= (drawing.area ? 3 : 2)) { hint('Вершин останется слишком мало.'); return; }
       if ((drawing.joins[chosenVertex] || []).length) {
         hint('Это узел: за него держатся другие улицы. Сдвинуть можно, убрать — нет.');
         return;
@@ -2060,74 +2240,43 @@
       return;
     }
     if (inField) { return; }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && current && current.id) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && current && current.id && known[current.id]) {
       e.preventDefault();
-      withdrawCurrent();
+      stage(withdrawStep(known[current.id]));
+      closeCard();
       return;
     }
     const key = e.key.toLowerCase();
-    if (key === '?' || key === '/' || key === ',') { e.preventDefault(); toggleKeys(); return; }
+    if (key === '?' || key === ',') { e.preventDefault(); toggleKeys(); return; }
     if (key === '\\' || key === 'ё') { openID(); return; }
     if (key === ']' || key === 'ъ') { goTo(queueAt + 1); return; }
     if (key === '[' || key === 'х') { goTo(queueAt - 1); return; }
     if (key === 'y' || key === 'н') { toggleDay(); return; }
-    const letters = { q: 3, й: 3, w: 4, ц: 4, e: 6, у: 6, r: 7, к: 7 };
-    if (letters[key]) { clickTool('.draw [data-cls="' + letters[key] + '"]'); return; }
-    if (key === 'h' || key === 'р') { clickTool('[data-area="6"]'); return; }
-    if (key === 'i' || key === 'ш') { clickTool('[data-area="9"]'); return; }
-    if (key === 'j' || key === 'о') { clickTool('[data-area="' + JUNCTION_AREA + '"]'); return; }
-    if (key === 'c' || key === 'с') {
-      candidatesOn = !candidatesOn;
-      if (!candidatesOn) { candidatesInFrame = []; }
-      renderCandidates();
-      hint(candidatesOn ? 'Кандидаты нейросети включены (видны с 16-го масштаба).' : 'Кандидаты выключены.');
-      reloadEdits();
-      return;
-    }
-    if (key === 'z' || key === 'я') { clickTool('[data-kind="lock"]'); return; }
-    const marks = { a: 1, ф: 1, s: 5, ы: 5, d: 3, в: 3, f: 4, а: 4, g: 2, п: 2 };
-    if (marks[key]) { clickTool('[data-point="' + marks[key] + '"]'); return; }
-    const kinds = { '1': 'lanes', '2': 'turn_lanes', '3': 'u_turn', v: 'select', м: 'select' };
-    if (kinds[key]) { clickTool('[data-kind="' + kinds[key] + '"]'); }
+    if (key === 'c' || key === 'с') { els.lyrCand.checked = !els.lyrCand.checked; onCandToggle(); return; }
+    if (KEYS[key]) { setTool(KEYS[key]); }
   }
-
-  const KEYS = [
-    ['Инструменты', [['V', 'взять улицу'], ['1', 'полосы'], ['2', 'направления полос'],
-                     ['3', 'разворот'], ['Z', 'разметить область']]],
-    ['Нарисовать', [['Q', 'проспект'], ['W', 'улица'], ['E', 'жилая'], ['R', 'проезд'],
-                    ['H', 'обвести дом'], ['I', 'островок'], ['J', 'контур перекрёстка']]],
-    ['Обстановка', [['A', 'светофор'], ['S', 'пешеходный переход'], ['D', 'стоп-линия'],
-                    ['F', 'разворот'], ['G', 'лежачий полицейский']]],
-    ['Во время рисования', [['Enter', 'закончить'], ['Esc', 'отменить'],
-                            ['Backspace', 'убрать последнюю вершину'],
-                            ['Delete', 'убрать выбранную вершину'], ['Ctrl+D', 'не примыкать концом']]],
-    ['Прочее', [['\\', 'снимок в iD'], ['Y', 'день и ночь'], ['C', 'кандидаты нейросети'],
-                ['[ ]', 'по очереди работы'], ['Ctrl+Z', 'отменить последнее'], ['?', 'этот список']]],
-  ];
 
   function toggleKeys() {
-    if (!els.card.hidden && els.card.dataset.keys === '1') {
-      els.card.dataset.keys = '';
-      closeCard();
-      return;
-    }
     openCard('Горячие клавиши', 'Буквы работают и в русской раскладке.');
-    els.card.dataset.keys = '1';
-    KEYS.forEach(function (group) {
-      els.card.appendChild(node('div', group[0], 'muted'));
-      group[1].forEach(function (pair) {
-        const row = node('div');
-        row.style.display = 'flex';
-        row.style.justifyContent = 'space-between';
-        row.appendChild(node('b', pair[0]));
-        row.appendChild(node('span', pair[1], 'muted'));
-        els.card.appendChild(row);
-      });
+    [['V', 'выбрать: тянуть, скрыть, заменить'],
+     ['A S D G F B', 'светофор, переход, стоп-линия, лежачий, разворот, шлагбаум'],
+     ['Q W E R', 'нарисовать проспект, улицу, жилую, проезд'], ['1 2 3', 'полосы, направления, разворот'],
+     ['J', 'контур перекрёстка'], ['H I', 'дом, островок'], ['Z', 'разметить область'],
+     ['Enter / Esc', 'закончить / отменить рисование'], ['Backspace / Delete', 'убрать вершину'],
+     ['Ctrl+S', 'сохранить'], ['Ctrl+Z', 'отменить шаг'], ['] [', 'по очереди работы'],
+     ['Y', 'день и ночь'], ['C', 'кандидаты нейросети'], ['\\', 'снимок в iD']].forEach(function (pair) {
+      const row = node('div');
+      row.style.display = 'flex';
+      row.style.justifyContent = 'space-between';
+      row.style.gap = '12px';
+      row.style.margin = '6px 0';
+      row.appendChild(node('b', pair[0]));
+      row.appendChild(node('span', pair[1], 'muted'));
+      els.card.appendChild(row);
     });
+    actions().appendChild(button('Закрыть', 'ghost', closeCard));
   }
 
-  // Снимок — только в iD: обводить по спутнику Яндекса для своей карты нельзя
-  // (их условия), а в iD снимки Bing и Esri разрешены для правок OSM.
   function openID() {
     const c = map.getCenter();
     const zoom = Math.max(17, Math.round(map.getZoom()));
@@ -2144,19 +2293,23 @@
   function toggleDay() {
     setDaylight(!daylight());
     markDay();
-    fetchStyle().then(function (style) {
-      map.setStyle(style, { diff: false });
-    }, function (error) { hint('Карта не переключилась: ' + error.message); });
+    fetchStyle().then(function (style) { map.setStyle(style, { diff: false }); },
+                      function (error) { hint('Карта не переключилась: ' + error.message); });
+  }
+
+  function onCandToggle() {
+    if (!els.lyrCand.checked) { candidatesInFrame = []; }
+    renderCandidates();
+    hint(els.lyrCand.checked ? 'Кандидаты нейросети — видны с 16-го масштаба. Щелчок по контуру — принять дом.'
+                             : 'Кандидаты выключены.');
+    reloadEdits();
   }
 
   // --- Запуск -------------------------------------------------------------
 
-  if (els.cover) {
-    els.cover.textContent = 'Своё поверх карты: серым — черновик, жёлтым — ждёт публикации, '
-      + 'зелёным — уже у водителей. Карта — та же, что в приложении.';
-  }
   markDay();
-  hint('Загружаю карту…');
+  hint('Загружаю карту…', true);
+  renderPending();
   fetchStyle().then(function (style) {
     const start = placeFromHash() || { center: [69.280, 41.311], zoom: 17 };
     map = new maplibregl.Map({
@@ -2165,57 +2318,62 @@
       attributionControl: { compact: true },
     });
     map.touchZoomRotate.disableRotation();
-    // Двойной щелчок НЕ приближает: контур обводят быстрыми щелчками подряд,
-    // и приближение съедало бы каждую вторую вершину.
+    // Двойной щелчок не приближает: контур обводят быстрыми щелчками подряд.
     map.doubleClickZoom.disable();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
-    // Значки приложения (свой светофор и прочее) ставятся в телефоне кодом;
-    // здесь вместо них — пустое место, а не красная строка в консоли.
     map.on('styleimagemissing', function (e) {
       if (!map.hasImage(e.id)) { map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); }
     });
     map.on('style.load', addOverlay);
+    // Работа грузится, как только готов стиль, а не по «load»: тот ждёт все
+    // тайлы первого кадра, и на медленной сети очередь опаздывала бы.
+    map.once('style.load', function () {
+      hint(coarse ? 'Нажмите на объект, чтобы выбрать его · инструменты — внизу.'
+                  : 'Щелчок — выбрать объект · инструменты слева · ? — клавиши.');
+      // Ссылка «Подвинуть на карте» из списка камер: #широта,долгота,зум,cНОМЕР.
+      const wanted = ((window.location.hash || '').split(',')[3] || '').match(/^c(\d+)$/);
+      writeHash();
+      reloadEdits();
+      loadCameras().then(function () { if (wanted) { showCamera(parseInt(wanted[1], 10)); } });
+    });
     map.on('error', function (e) {
       const message = e && e.error && e.error.message;
-      // Пустые клетки выпуска (вне страны) — норма, а не беда.
       if (message && !/404|AJAXError/.test(message)) { hint('Карта: ' + message); }
     });
     map.on('click', onMapClick);
-    map.on('dblclick', function (e) {
-      if (drawing) { e.preventDefault(); if (drawing.areaEdit) { finishAreaEdit(); } else { finishDrawing(); } }
-    });
+    map.on('dblclick', function (e) { if (drawing) { e.preventDefault(); finishDrawing(); } });
     map.on('moveend', function () { writeHash(); scheduleLoad(); });
-    // Работа грузится, как только стиль готов, а не по «load»: тот ждёт все
-    // тайлы, спрайт и шрифты первого кадра, и на медленной сети очередь и
-    // правки появлялись бы через полминуты.
-    map.once('style.load', function () {
-      hint('Щелчок по улице — взять её · своя правка — открыть · ? — клавиши. Панель ничего не публикует.');
-      writeHash();
-      reloadEdits();
-    });
-    // Пока тянут правку, курсор — «рука» над своим, чтобы было видно, что
-    // это можно взять.
-    ['rm-handles', 'rm-lines-body', 'rm-areas-fill', 'rm-cands-fill', 'rm-picks-line'].forEach(function (id) {
-      map.on('mouseenter', id, function () { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', id, function () { map.getCanvas().style.cursor = ''; });
-    });
+    ['rm-handles', 'rm-lines-body', 'rm-areas-fill', 'rm-cands-fill', 'rm-picks-line', 'rm-cams']
+      .concat(Object.keys(BASE_POINT_LAYERS)).forEach(function (id) {
+        map.on('mouseenter', id, function () { if (tool === 'select') { map.getCanvas().style.cursor = 'pointer'; } });
+        map.on('mouseleave', id, function () { map.getCanvas().style.cursor = ''; });
+      });
     window.addEventListener('hashchange', function () {
       const target = placeFromHash();
       if (target) { map.jumpTo(target); }
     });
   }, function (error) {
-    hint('Карта не загрузилась: ' + error.message + '. Старый конструктор — кнопка «Старый».');
+    hint('Карта не загрузилась: ' + error.message + '. Есть старый конструктор — ссылка справа внизу.', true);
   });
 
   setupTools();
-  if (els.minebox) { els.minebox.addEventListener('toggle', reloadMine); }
+  els.save.addEventListener('click', saveAll);
+  els.discard.addEventListener('click', discardAll);
   if (els.viewDay) { els.viewDay.addEventListener('click', toggleDay); }
   if (els.viewSat) { els.viewSat.addEventListener('click', openID); }
+  [els.lyrCams, els.lyrMine].forEach(function (box) { if (box) { box.addEventListener('change', applyLayerToggles); } });
+  if (els.lyrCand) { els.lyrCand.addEventListener('change', onCandToggle); }
+  els.worksum.addEventListener('click', function () { setTab('work'); });
+  els.minesum.addEventListener('click', function () { setTab('mine'); });
   els.find.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); search(els.find.value); }
     if (e.key === 'Escape') { els.find.value = ''; els.found.hidden = true; els.find.blur(); }
     e.stopPropagation();
   });
   document.addEventListener('keydown', onKey);
+  // Уйти со страницы с несохранённым — только переспросив.
+  window.addEventListener('beforeunload', function (e) {
+    if (pending.length) { e.preventDefault(); e.returnValue = ''; }
+  });
 })();

@@ -2551,6 +2551,34 @@ class SurfaceTests(unittest.TestCase):
             [(69.25, 41.30), (69.26, 41.30)], 0), [])
 
 
+class HiddenPointsTests(unittest.TestCase):
+    """Скрыть и сдвинуть точку из OSM в конструкторе (14.12.2026)."""
+
+    def points(self):
+        light = (build_roads.POINT_TRAFFIC_LIGHT, 0, [(69.2500, 41.3000)])
+        bump = (build_roads.POINT_SPEED_BUMP, 0, [(69.2501, 41.3000)])
+        far_light = (build_roads.POINT_TRAFFIC_LIGHT, 0, [(69.2600, 41.3000)])
+        return [light, bump, far_light]
+
+    def test_hide_takes_only_that_kind_nearby(self):
+        edits = [{"kind": "point_hide", "geom": [69.25005, 41.30001],
+                  "props": {"point": build_roads.POINT_TRAFFIC_LIGHT}}]
+        kept = build_roads.hide_points(self.points(), edits)
+        self.assertEqual([p[0] for p in kept],
+                         [build_roads.POINT_SPEED_BUMP, build_roads.POINT_TRAFFIC_LIGHT])
+        self.assertEqual(kept[1][2], [(69.2600, 41.3000)], "дальний светофор не тронут")
+
+    def test_no_hides_keep_everything(self):
+        points = self.points()
+        self.assertIs(build_roads.hide_points(points, [{"kind": "point", "geom": [69.25, 41.3]}]), points)
+
+    def test_gate_from_the_constructor_is_a_point(self):
+        made = build_roads.drawn_points([{"kind": "point", "geom": [69.25, 41.3],
+                                          "props": {"point": build_roads.POINT_GATE}}])
+        self.assertEqual(made[0][0], build_roads.POINT_GATE)
+        self.assertEqual(made[0][2], [(69.25, 41.3)])
+
+
 class JunctionTests(unittest.TestCase):
     """Перекрёсток — площадь между кромками, а не круг и не заглушка."""
 

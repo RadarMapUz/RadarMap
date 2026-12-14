@@ -3512,9 +3512,14 @@ POINT_TRAFFIC_LIGHT, POINT_SPEED_BUMP, POINT_STOP_LINE, POINT_U_TURN = 1, 2, 3, 
 # такое руками было бы повторением ошибки со светофорами (закон 4 плана).
 POINT_CROSSING = 5
 
+# Шлагбаум (barrier=lift_gate). Ставится и в конструкторе: въезд во двор,
+# на парковку, на территорию — то, что навигатор обязан знать о тупике.
+POINT_GATE = 7
+
 POINT_TAGS = {("highway", "traffic_signals"): POINT_TRAFFIC_LIGHT,
               ("highway", "stop"): POINT_STOP_LINE,
-              ("highway", "crossing"): POINT_CROSSING}
+              ("highway", "crossing"): POINT_CROSSING,
+              ("barrier", "lift_gate"): POINT_GATE}
 
 # --- Азимут и ширина в битах записи точки.
 #
@@ -3793,7 +3798,40 @@ def point_kind(properties):
 # конвейером — привязка к узлу, сведение, посадка на ось с расчётом азимута и
 # ширины. На телефоне не меняется ничего.
 DRAWN_POINT_KINDS = {POINT_TRAFFIC_LIGHT, POINT_SPEED_BUMP, POINT_STOP_LINE,
-                     POINT_U_TURN, POINT_CROSSING, POINT_LANE_ARROWS}
+                     POINT_U_TURN, POINT_CROSSING, POINT_LANE_ARROWS, POINT_GATE}
+
+# Скрытая в конструкторе точка из OSM: всё того же вида ближе этого к месту,
+# где её взяли, не едет в тайлы. 20 м — светофоры одного узла уже собраны в
+# кластер этого размера, и «скрыть светофор» значит скрыть его целиком.
+HIDE_POINT_METERS = 20.0
+
+
+def hide_points(points, edits):
+    """Точки из OSM минус скрытые в конструкторе (правка point_hide).
+
+    Сдвиг точки — это две правки разом: скрыть на старом месте и поставить на
+    новом; новая приходит через drawn_points и сюда не попадает."""
+    hidden = []
+    for edit in edits:
+        if edit.get("kind") != "point_hide":
+            continue
+        geom = edit.get("geom") or []
+        try:
+            spot = (float(geom[0]), float(geom[1]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        code = (edit.get("props") or {}).get("point")
+        hidden.append((spot, code if isinstance(code, int) else None))
+    if not hidden:
+        return points
+    kept = []
+    for point in points:
+        code, spot = point[0], point[2][0]
+        if any((want is None or want == code)
+               and meters_between(spot, at) <= HIDE_POINT_METERS for at, want in hidden):
+            continue
+        kept.append(point)
+    return kept
 
 
 def drawn_points(edits):
@@ -9172,7 +9210,7 @@ def main():
     # Точки садим ПОСЛЕ генерализации: сажать надо на ту геометрию, которая
     # поедет на телефон, а не на сырую.
     far = build_far(roads)
-    raw_points = collect_points(args.points)
+    raw_points = hide_points(collect_points(args.points), edits)
     # Стрелки полос — такой же точечный объект, и идут они тем же путём: снап
     # посадит их на нарисованную ось и посчитает азимут с шириной. Направления
     # приезжают в старших битах и посадкой не стираются.

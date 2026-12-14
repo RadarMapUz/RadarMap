@@ -1,289 +1,163 @@
-// Базовый префикс панели: на общем домене она живёт под /radarmap/admin, и
-// абсолютный '/api/cameras' ушёл бы в корень чужого сайта. Значение — в
-// атрибуте <body data-base>: встроенный <script>window.RM_BASE…> политика
-// страницы не выполняла, и карта камер оставалась пустой (14.12).
-var BASE = (document.body && document.body.getAttribute('data-base')) || '';
-
-// Модерация положения камер: одна карта на всю страну.
+// Очередь со списком слева и картой справа: камеры, кандидаты, метки.
 //
-// Прежний экран стоил семи действий и двух перезагрузок на одну камеру —
-// список, страница камеры, перетаскивание, возврат. Здесь работа идёт на
-// месте: клик выбирает, перетаскивание двигает, сохранение не перезагружает
-// страницу, и район, в котором работаешь, никуда не уезжает.
-//
-// Без сборки и зависимостей: это один экран, а не приложение. ObjectManager
-// Яндекса взят намеренно — 3467 точек он кластеризует сам и рисует только
-// видимое, тогда как отдельные метки на такой объём кладут вкладку.
-'use strict';
+// Карта — наша, как у водителя (/api/style). Щелчок по карточке показывает
+// объект на карте, щелчок по точке на карте — карточку в списке. Решения
+// уходят без перезагрузки страницы: место в очереди не теряется, а карточка
+// гаснет и говорит, что сделано.
+(function () {
+  'use strict';
+  const main = document.getElementById('qmain');
+  if (!main || typeof maplibregl === 'undefined') { return; }
+  const BASE = document.body.getAttribute('data-base') || '';
+  const kind = main.getAttribute('data-kind') || '';
+  let items = [];
+  try { items = JSON.parse(main.getAttribute('data-items') || '[]'); } catch (e) { items = []; }
+  const TONES = { bad: '#c62828', warn: '#d39a00', ok: '#177a41', plain: '#5b616b' };
+  // Куда уходит решение по виду очереди.
+  const ACT_URL = { cameras: '/api/camera/act', candidates: '/api/candidate/act', mobile: '/api/mobile/act' };
+  const DONE = { hide: 'Скрыта — ждёт публикации', restore: 'Возвращена как в базе', reject: 'Жалобы отклонены',
+                 resolve: 'Разобрано', snooze: 'Отложено на 30 дней', kill: 'Метка снята',
+                 extend: 'Метка продлена', block: 'Источник заблокирован', unblock: 'Источник разблокирован' };
+  let map = null;
+  let selected = null;
 
-ymaps.ready(function () {
-  // Состояния камеры = цвета. Цвет и есть очередь работы: отдельный список
-  // не нужен, если видно, где чинить.
-  const PRESET = [
-    'islands#grayCircleDotIcon',    // 0 обычная
-    'islands#yellowCircleDotIcon',  // 1 снап под вопросом
-    'islands#redCircleDotIcon',     // 2 жалоба «стоит не там»
-    'islands#greenCircleDotIcon',   // 3 перенесена, ждёт публикации
-  ];
-  const STATE_DECIDED = 3;
+  function absolute(url) {
+    return typeof url === 'string' && url.charAt(0) === '/' ? window.location.origin + url : url;
+  }
 
-  const map = new ymaps.Map('map', {
-    center: [41.311, 69.279], zoom: 11, type: 'yandex#hybrid',
-    controls: ['zoomControl', 'typeSelector', 'fullscreenControl'],
-  });
+  function card(id) { return document.querySelector('.card[data-id="' + id + '"]'); }
+  function itemOf(id) { return items.filter(function (it) { return String(it.id) === String(id); })[0]; }
 
-  const objects = new ymaps.ObjectManager({
-    clusterize: true, gridSize: 64,
-    clusterIconLayout: 'default#pieChart',
-  });
-  map.geoObjects.add(objects);
-
-  const side = document.getElementById('side');
-  const els = {
-    title: document.getElementById('s-title'),
-    profile: document.getElementById('s-profile'),
-    complaints: document.getElementById('s-complaints'),
-    dist: document.getElementById('s-dist'),
-    coords: document.getElementById('s-coords'),
-    save: document.getElementById('s-save'),
-    reset: document.getElementById('s-reset'),
-    close: document.getElementById('s-close'),
-    toast: document.getElementById('toast'),
-    toastText: document.getElementById('toast-text'),
-    toastUndo: document.getElementById('toast-undo'),
-    query: document.getElementById('q'),
-    found: document.getElementById('found'),
-  };
-
-  let editor = null;     // перетаскиваемая метка выбранной камеры
-  let circle = null;     // предел переноса
-  let current = null;    // подробности выбранной камеры
-  let lastSaved = null;  // для отмены
-
-  // --- загрузка ------------------------------------------------------------
-
-  function load() {
-    fetch(BASE + '/api/cameras', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        objects.add({
-          type: 'FeatureCollection',
-          features: data.cameras.map(function (c) {
-            return {
-              type: 'Feature', id: c[0],
-              geometry: { type: 'Point', coordinates: [c[1], c[2]] },
-              properties: { state: c[3] },
-              options: { preset: PRESET[c[3]] },
-            };
-          }),
-        });
-        const hash = parseInt(location.hash.slice(1), 10);
-        if (hash) select(hash, true);
+  function features() {
+    return items.filter(function (it) { return it.lat !== null && it.lat !== undefined && !it.gone; })
+      .map(function (it) {
+        return { type: 'Feature', properties: { id: String(it.id), colour: TONES[it.tone] || TONES.plain },
+                 geometry: { type: 'Point', coordinates: [it.lon, it.lat] } };
       });
   }
 
-  // --- выбор ---------------------------------------------------------------
-
-  objects.objects.events.add('click', function (e) {
-    select(e.get('objectId'), false);
-  });
+  function setData(id, list) {
+    if (map && map.getSource(id)) { map.getSource(id).setData({ type: 'FeatureCollection', features: list }); }
+  }
 
   function select(id, fly) {
-    fetch(BASE + '/api/camera/' + id, { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) {
-        if (!data) return;
-        current = data;
-        const at = data.moved || data.origin;
-        els.title.textContent = data.title;
-        els.profile.textContent = data.profile;
-        els.complaints.textContent = data.complaints
-          ? 'жалоб «стоит не там»: ' + data.complaints : '';
-        side.classList.add('on');
-        if (fly) map.setCenter(at, 18);
-
-        clearEditor();
-        // Метка становится подвижной ТОЛЬКО после выбора: иначе случайное
-        // протаскивание по карте с тремя тысячами точек двигало бы камеры.
-        editor = new ymaps.Placemark(at, { hintContent: 'Тянуть' },
-          { preset: 'islands#redIcon', draggable: true });
-        editor.events.add(['drag', 'dragend'], refresh);
-        map.geoObjects.add(editor);
-        circle = new ymaps.Circle([data.origin, data.maxMeters], {}, {
-          fillColor: '#3cdcff10', strokeColor: '#3cdcff', strokeWidth: 1,
-        });
-        map.geoObjects.add(circle);
-        objects.objects.setObjectOptions(id, { iconOpacity: 0.25 });
-        refresh();
-      });
+    selected = String(id);
+    document.querySelectorAll('.card.on').forEach(function (c) { c.classList.remove('on'); });
+    const element = card(id);
+    if (element) {
+      element.classList.add('on');
+      if (!fly) { element.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    }
+    const it = itemOf(id);
+    if (!it || !map) { return; }
+    setData('q-sel', it.lat === null ? [] : [{ type: 'Feature', properties: {},
+                                              geometry: { type: 'Point', coordinates: [it.lon, it.lat] } }]);
+    setData('q-points', (it.points || []).map(function (p) {
+      return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } };
+    }));
+    if (fly && it.lat !== null) {
+      const zoom = Math.max(map.getZoom(), 16.5);
+      map.easeTo({ center: [it.lon, it.lat], zoom: zoom, duration: 500 });
+    }
   }
 
-  function clearEditor() {
-    if (editor) { map.geoObjects.remove(editor); editor = null; }
-    if (circle) { map.geoObjects.remove(circle); circle = null; }
-    if (current) { objects.objects.setObjectOptions(current.id, { iconOpacity: 1 }); }
-  }
-
-  function close() {
-    clearEditor();
-    current = null;
-    side.classList.remove('on');
-  }
-
-  function refresh() {
-    if (!current || !editor) return;
-    const point = editor.geometry.getCoordinates();
-    const moved = ymaps.coordSystem.geo.getDistance(current.origin, point);
-    els.dist.textContent = Math.round(moved);
-    els.dist.className = moved > current.maxMeters ? 'far' : '';
-    els.coords.textContent = point[0].toFixed(6) + ', ' + point[1].toFixed(6);
-    els.save.disabled = moved < 1 || moved > current.maxMeters;
-    els.save.textContent = moved > current.maxMeters
-      ? 'Дальше ' + current.maxMeters + ' м нельзя' : 'Сохранить';
-  }
-
-  // --- сохранение и отмена -------------------------------------------------
-
-  function save() {
-    if (!current || !editor || els.save.disabled) return;
-    const point = editor.geometry.getCoordinates();
-    const id = current.id;
-    post(BASE + '/api/move', { id: id, lat: point[0], lon: point[1] }, function (data) {
-      objects.objects.setObjectOptions(id, {
-        preset: PRESET[STATE_DECIDED], iconOpacity: 1,
-      });
-      objects.objects.setObjectGeometry(id, { type: 'Point', coordinates: point });
-      setPending(data.pending);
-      lastSaved = id;
-      toast('перенесено на ' + data.moved + ' м', true);
-      close();
+  function addLayers() {
+    const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+    ['q-items', 'q-sel', 'q-points'].forEach(function (id) {
+      if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); }
     });
+    map.addLayer({ id: 'q-points', type: 'circle', source: 'q-points',
+                   paint: { 'circle-radius': 4, 'circle-color': '#5b616b', 'circle-opacity': 0.7,
+                            'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } });
+    map.addLayer({ id: 'q-sel', type: 'circle', source: 'q-sel',
+                   paint: { 'circle-radius': 15, 'circle-color': '#0b62d0', 'circle-opacity': 0.18,
+                            'circle-stroke-color': '#0b62d0', 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'q-items', type: 'circle', source: 'q-items',
+                   paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 4, 17, 8],
+                            'circle-color': ['get', 'colour'],
+                            'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+    setData('q-items', features());
+    if (selected) { select(selected, false); }
   }
 
-  function undo() {
-    if (!lastSaved) return;
-    const id = lastSaved;
-    post(BASE + '/api/undo', { id: id }, function (data) {
-      if (data.origin && data.origin[0]) {
-        objects.objects.setObjectGeometry(id, {
-          type: 'Point', coordinates: data.origin,
-        });
-      }
-      objects.objects.setObjectOptions(id, { preset: PRESET[0] });
-      setPending(data.pending);
-      lastSaved = null;
-      els.toast.classList.remove('on');
+  function bounds() {
+    const placed = items.filter(function (it) { return it.lat !== null && it.lat !== undefined; });
+    if (!placed.length) { return null; }
+    const b = new maplibregl.LngLatBounds();
+    placed.forEach(function (it) { b.extend([it.lon, it.lat]); });
+    return b;
+  }
+
+  fetch(BASE + '/api/style?theme=light', { credentials: 'same-origin' })
+    .then(function (r) { return r.json(); })
+    .then(function (style) {
+      if (!style || !style.sources) { throw new Error((style && style.error) || 'нет стиля'); }
+      Object.keys(style.sources).forEach(function (name) {
+        const source = style.sources[name];
+        if (Array.isArray(source.tiles)) { source.tiles = source.tiles.map(absolute); }
+      });
+      if (style.glyphs) { style.glyphs = absolute(style.glyphs); }
+      if (typeof style.sprite === 'string') { style.sprite = absolute(style.sprite); }
+      ['center', 'zoom', 'bearing', 'pitch'].forEach(function (key) { delete style[key]; });
+      map = new maplibregl.Map({ container: 'qmap', style: style, center: [69.28, 41.31], zoom: 11,
+                                 dragRotate: false, attributionControl: { compact: true } });
+      map.touchZoomRotate.disableRotation();
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+      map.on('styleimagemissing', function (e) {
+        if (!map.hasImage(e.id)) { map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); }
+      });
+      map.once('style.load', function () {
+        addLayers();
+        const b = bounds();
+        if (b) { map.fitBounds(b, { padding: 60, maxZoom: 15, duration: 0 }); }
+      });
+      map.on('click', 'q-items', function (e) {
+        const f = e.features && e.features[0];
+        if (f) { select(f.properties.id, false); }
+      });
+      map.on('mouseenter', 'q-items', function () { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'q-items', function () { map.getCanvas().style.cursor = ''; });
+    })
+    .catch(function (error) {
+      document.getElementById('qmap').innerHTML =
+        '<div class="empty">Карта не загрузилась: ' + String(error.message || error) + '</div>';
     });
-  }
 
-  // Ошибка обязана называть себя. Раньше здесь на ЛЮБУЮ неудачу писалось
-  // «нет связи» — и когда истекала сессия, и когда сервер отказывал по делу,
-  // и когда панель просто перезапускалась. Такое сообщение отправляет чинить
-  // интернет вместо настоящей причины.
-  function post(url, body, done) {
-    fetch(url, {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(function (r) {
-      if (r.status === 401 || r.status === 403) {
-        toast('сессия истекла — войдите заново', false);
-        setTimeout(function () { location.href = BASE + '/login'; }, 1500);
-        return null;
-      }
-      return r.text().then(function (text) {
-        try {
-          return JSON.parse(text);
-        } catch (e) {
-          // Сервер ответил не JSON — это ошибка панели, а не сети.
-          toast('панель ответила неожиданным (' + r.status + ')', false);
-          return null;
+  // Щелчок по карточке — показать на карте; по кнопке — решение.
+  document.getElementById('qlist').addEventListener('click', function (e) {
+    const target = e.target.closest('button[data-act]');
+    const holder = e.target.closest('.card[data-id]');
+    if (!holder) { return; }
+    if (!target) {
+      if (!e.target.closest('a, button, summary, input, select')) { select(holder.getAttribute('data-id'), true); }
+      return;
+    }
+    e.preventDefault();
+    const text = target.getAttribute('data-confirm');
+    if (text && !window.confirm(text)) { return; }
+    const action = target.getAttribute('data-act');
+    const id = holder.getAttribute('data-id');
+    target.disabled = true;
+    fetch(BASE + (ACT_URL[kind] || ACT_URL.cameras), {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id, action: action }),
+    }).then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (answer) {
+        if (!answer.ok || answer.body.error) {
+          target.disabled = false;
+          window.alert('Не получилось: ' + (answer.body.error || 'сервер не ответил'));
+          return;
         }
+        const it = itemOf(id);
+        if (it) { it.gone = true; }
+        setData('q-items', features());
+        const acts = holder.querySelector('.acts');
+        if (acts) { acts.innerHTML = '<span class="tag ok">' + (DONE[action] || 'Готово') + '</span>'; }
+        holder.classList.add('done');
+        holder.style.opacity = '0.55';
+      }, function () {
+        target.disabled = false;
+        window.alert('Нет связи с сервером.');
       });
-    }).then(function (data) {
-      if (!data) return;
-      if (data.error) { toast(data.error, false); return; }
-      done(data);
-    }).catch(function (error) {
-      // Сюда доходит только настоящий обрыв связи.
-      toast('нет связи с панелью', false);
-      console.error('move/undo:', error);
-    });
-  }
-
-  let toastTimer = null;
-  function toast(text, undoable) {
-    els.toastText.textContent = text;
-    els.toastUndo.style.display = undoable ? '' : 'none';
-    els.toast.classList.add('on');
-    clearTimeout(toastTimer);
-    // Пять секунд на отмену: промах мышью неизбежен при работе по сотне точек,
-    // и заметить его надо сразу, а не при публикации.
-    toastTimer = setTimeout(function () { els.toast.classList.remove('on'); }, 5000);
-  }
-
-  function setPending(count) {
-    const chip = document.querySelector('[data-filter="done"]');
-    if (chip && typeof count === 'number') chip.textContent = 'Правки · ' + count;
-  }
-
-  // --- фильтры и поиск -----------------------------------------------------
-
-  document.querySelectorAll('.chip').forEach(function (chip) {
-    chip.addEventListener('click', function () {
-      document.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('on'); });
-      chip.classList.add('on');
-      const filter = chip.dataset.filter;
-      objects.setFilter(function (obj) {
-        const state = obj.properties.state;
-        if (filter === 'work') return state === 1 || state === 2;
-        if (filter === 'done') return state === 3;
-        return true;
-      });
-    });
   });
-
-  let searchTimer = null;
-  els.query.addEventListener('input', function () {
-    clearTimeout(searchTimer);
-    const value = els.query.value.trim();
-    if (value.length < 2) { els.found.style.display = 'none'; return; }
-    searchTimer = setTimeout(function () {
-      fetch(BASE + '/api/search?q=' + encodeURIComponent(value), { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          els.found.innerHTML = '';
-          data.found.forEach(function (item) {
-            const row = document.createElement('div');
-            row.textContent = item.title;
-            row.addEventListener('click', function () {
-              els.found.style.display = 'none';
-              els.query.value = '';
-              map.setCenter(item.point, 18);
-              select(item.id, true);
-            });
-            els.found.appendChild(row);
-          });
-          els.found.style.display = data.found.length ? 'block' : 'none';
-        });
-    }, 250);
-  });
-
-  // --- управление ----------------------------------------------------------
-
-  els.save.addEventListener('click', save);
-  els.close.addEventListener('click', close);
-  els.reset.addEventListener('click', function () {
-    if (!current || !editor) return;
-    editor.geometry.setCoordinates(current.origin);
-    refresh();
-  });
-  els.toastUndo.addEventListener('click', undo);
-  // Клавиши: при потоковой работе они экономят больше, чем кажется.
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') close();
-    if (e.key === 'Enter' && !els.save.disabled && side.classList.contains('on')) save();
-  });
-
-  load();
-});
+})();

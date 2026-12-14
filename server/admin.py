@@ -268,6 +268,15 @@ ACTION_LABELS = {
 }
 
 
+def human_detail(detail):
+    """«point_hide #7» → «Скрыта точка #7»: в журнале вид правки словом."""
+    text = str(detail or "")
+    head = text.split(" ", 1)
+    if head and head[0] in map_edits.KIND_NAMES:
+        return map_edits.kind_name(head[0]) + (" " + head[1] if len(head) > 1 else "")
+    return text
+
+
 def action_label(action):
     """Решение словами: в журнале стояли «hide», «mobile_kill», «edit-save»."""
     return ACTION_LABELS.get(action, action)
@@ -317,144 +326,176 @@ def camera_point(camera_id):
 # --------------------------------------------------------------------------
 
 CSS = """
-/* Панель модератора. Один язык с приложением: тот же тёмный фон, тот же
-   акцентный голубой, те же скруглённые карточки — человек ходит между ними
-   в один день и не должен переключаться.
+/* Панель модератора — светлая, в цветах приложения днём (палитра А «Синий
+   навигатор»): тот же синий акцент, тот же жёлтый на одной главной кнопке,
+   та же светлая карта. Тёмная панель поверх светлой карты читалась как два
+   разных продукта (владелец, 14.12: «интерфейс непонятный»).
 
-   Мобильная вёрстка не украшение: очередь разбирают с телефона (в дороге, в
-   перерыве), а таблицы уезжали за экран, и «Убрать с карты» приходилось
-   искать горизонтальной прокруткой. */
+   Правила (аудит 14.12):
+   * у карточки одно главное действие — синяя кнопка, остальные — тихие;
+     опасное (скрыть, снять) — красным текстом, не заливкой;
+   * пространственные очереди (камеры, кандидаты, метки) — список слева,
+     карта справа: решение о камере без карты не принимается;
+   * никакого текста для разработчика на экране модератора.
+
+   Мобильная вёрстка не украшение: очередь разбирают с телефона. */
 :root {
-  color-scheme: dark;
-  --bg:#05070c; --surface:#0c1017; --surface-2:#101725; --stroke:#1b2231;
-  --text:#e8ecf3; --text-2:#8ea0bb; --text-3:#5f6c80;
-  --accent:#3cdcff; --ok:#38e58c; --warn:#ffb527; --bad:#ff4560;
-  --r:14px;
+  color-scheme: light;
+  --bg:#f2f1ee; --surface:#ffffff; --surface-2:#f6f6f4; --hover:#eef2f8;
+  --stroke:#e3e2de; --stroke-2:#d2d1cc;
+  --text:#1c1c1e; --text-2:#5b616b; --text-3:#8a9099;
+  --accent:#0b62d0; --accent-soft:#e6effb; --action:#ffd43b; --on-action:#1c1c1e;
+  --ok:#177a41; --ok-soft:#e5f3ea; --warn:#9a5800; --warn-soft:#fdf1dc;
+  --bad:#c62828; --bad-soft:#fbe9e9;
+  --r:12px; --shadow:0 1px 2px rgba(20,24,30,.06), 0 4px 14px rgba(20,24,30,.05);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--text);
-       font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+       font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
        padding-bottom:40px; -webkit-text-size-adjust:100%; }
 
 /* Шапка: шесть разделов сверху, подразделы активного — второй строкой.
-   Четырнадцать вкладок в одну строку уезжали за край ноутбука («Пульт» и
-   «Выход» не было видно), и по ним не было понятно, что главное (14.12).
-   Высота каждой строки фиксирована: карта и конструктор считают от неё
-   свой отступ (--hdr). */
+   Высота строк фиксирована: карты считают от неё свой отступ (--hdr). */
 :root { --hdr:53px; }
 body.two { --hdr:95px; }
-header { position:sticky; top:0; z-index:5; background:rgba(11,15,24,.95);
-         backdrop-filter:saturate(160%) blur(12px);
+header { position:sticky; top:0; z-index:5; background:var(--surface);
          border-bottom:1px solid var(--stroke); }
-header nav { display:flex; gap:4px; align-items:center; padding:0 10px;
+header nav { display:flex; gap:2px; align-items:center; padding:0 12px;
              overflow-x:auto; scrollbar-width:none; }
 header nav::-webkit-scrollbar { display:none; }
 header nav.sec { height:52px; }
-header nav.sub { height:42px; border-top:1px solid var(--stroke); background:rgba(8,11,18,.6); }
+header nav.sub { height:42px; border-top:1px solid var(--stroke); background:var(--surface-2); }
 header a { color:var(--text-2); text-decoration:none; padding:7px 11px;
-           border-radius:10px; font-size:14px; white-space:nowrap;
+           border-radius:8px; font-size:14px; white-space:nowrap;
            display:inline-flex; align-items:center; gap:6px; }
 header nav.sub a { font-size:13px; padding:6px 10px; }
-header a:hover { background:var(--surface-2); }
-header a.on { background:#0e2434; color:var(--accent); font-weight:600; }
+header a:hover { background:var(--hover); color:var(--text); }
+header a.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
 header nav.sub a.on { background:transparent; box-shadow:inset 0 -2px 0 var(--accent);
                       border-radius:0; }
-header .brand { color:var(--text); font-weight:700; margin-right:6px; padding-left:2px; }
+header .brand { color:var(--text); font-weight:700; margin-right:8px; padding-left:2px; }
 header form.find { margin-left:auto; display:flex; }
-header form.find input { width:190px; padding:7px 10px; font-size:13px;
-                         background:#0b111a; border-radius:10px; }
+header form.find input { width:200px; padding:7px 10px; font-size:13px; }
 header a.out { color:var(--text-3); }
-/* Счётчик необработанного прямо на вкладке: иначе про очередь узнаёшь,
-   только если в неё зайти. */
+/* Счётчик необработанного прямо на вкладке. */
 header .n { background:var(--bad); color:#fff; border-radius:999px;
-            padding:1px 6px; font-size:11px; font-weight:700; line-height:1.5; }
-header a.on .n { background:var(--accent); color:#04222c; }
+            padding:0 6px; font-size:11px; font-weight:700; line-height:17px; }
+header a.on .n { background:var(--accent); }
 
-main { padding:14px; max-width:920px; margin:0 auto; }
-h1 { font-size:19px; margin:18px 0 10px; letter-spacing:-.2px; }
-h1:first-child { margin-top:4px; }
+main { padding:18px; max-width:1100px; margin:0 auto; }
+h1 { font-size:20px; margin:18px 0 12px; letter-spacing:-.2px; font-weight:650; }
+h1:first-child { margin-top:2px; }
+h2 { font-size:15px; margin:18px 0 8px; font-weight:650; }
 
 .card { background:var(--surface); border:1px solid var(--stroke);
-        border-radius:var(--r); padding:13px 15px; margin-bottom:10px; }
-.card:hover { border-color:#243044; }
+        border-radius:var(--r); padding:14px 16px; margin-bottom:10px; }
+.card.on { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }
 .row { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
 .muted { color:var(--text-2); font-size:13px; }
 .big { font-size:26px; font-weight:650; letter-spacing:-.5px; }
 
 /* Плитки сводки: то, ради чего панель открывают, — сверху и крупно. */
 .tiles { display:grid; gap:10px; margin-bottom:14px;
-         grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+         grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
 .tile { background:var(--surface); border:1px solid var(--stroke);
-        border-radius:var(--r); padding:12px 14px; text-decoration:none;
-        color:inherit; display:block; }
-.tile:hover { border-color:#243044; }
-.tile .k { color:var(--text-2); font-size:12px; text-transform:uppercase;
-           letter-spacing:.4px; }
-.tile .v { font-size:27px; font-weight:650; letter-spacing:-.6px; margin-top:3px; }
+        border-radius:var(--r); padding:14px 16px; text-decoration:none;
+        color:inherit; display:block; box-shadow:var(--shadow); }
+.tile:hover { border-color:var(--stroke-2); }
+.tile .k { color:var(--text-2); font-size:12px; font-weight:600; }
+.tile .v { font-size:28px; font-weight:700; letter-spacing:-.6px; margin-top:4px; }
 .tile .s { color:var(--text-3); font-size:12px; margin-top:2px; }
-.tile.idle { opacity:.55; }
-.tile.idle:hover { opacity:.9; }
+.tile.idle { opacity:.6; box-shadow:none; }
+.tile.idle:hover { opacity:1; }
 
 .tag { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px;
-       background:var(--surface-2); color:var(--text-2); white-space:nowrap; }
-.warn { background:#3a2410; color:var(--warn); }
-.bad  { background:#3a1220; color:var(--bad); }
-.ok   { background:#0f2f1e; color:var(--ok); }
-/* Тон для крупной цифры: только цвет текста — заливка тега на числе
-   превращается в непрочитываемый прямоугольник. */
+       font-weight:600; background:var(--surface-2); color:var(--text-2); white-space:nowrap; }
+.tag.warn { background:var(--warn-soft); color:var(--warn); }
+.tag.bad  { background:var(--bad-soft); color:var(--bad); }
+.tag.ok   { background:var(--ok-soft); color:var(--ok); }
 .t-warn { color:var(--warn); }
 .t-bad  { color:var(--bad); }
 .t-ok   { color:var(--ok); }
+/* Плашка-предупреждение на странице (не тег). */
+div.warn { background:var(--warn-soft); border:1px solid #f1d8a6; border-radius:10px;
+           padding:10px 12px; margin:10px 0; font-size:13px; color:#6b4300;
+           display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 
+/* Кнопки. Одна главная (синяя), остальные — тихие, опасное — красным текстом. */
 form.inline { display:inline; }
-button { font:inherit; padding:9px 13px; border-radius:10px;
-         border:1px solid #263349; background:var(--surface-2); color:#cfe0f5;
-         cursor:pointer; margin:4px 4px 0 0; min-height:38px; }
-button:hover { background:#16202f; border-color:#2f3f58; }
+button, .btn { font:inherit; font-size:13px; font-weight:600; padding:8px 14px;
+         border-radius:9px; border:1px solid var(--stroke-2); background:var(--surface);
+         color:var(--text); cursor:pointer; margin:4px 4px 0 0; min-height:36px;
+         text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+button:hover, .btn:hover { background:var(--hover); }
 button:active { transform:translateY(1px); }
-button.danger { border-color:#5a2030; color:#ff8092; }
-button.danger:hover { background:#2a1119; }
-button.primary { border-color:#1d4a5e; color:var(--accent); }
-input, select, textarea { font:inherit; background:#0b111a; color:var(--text);
-       border:1px solid #263349; border-radius:10px; padding:8px 10px;
+button.primary, .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+button.primary:hover { background:#0a56b8; }
+button.action { background:var(--action); border-color:#e9bf22; color:var(--on-action); }
+button.danger { color:var(--bad); border-color:#efc9c9; }
+button.danger:hover { background:var(--bad-soft); }
+button.ghost { background:transparent; color:var(--text-2); border-color:var(--stroke); }
+button:disabled { opacity:.45; cursor:default; }
+input, select, textarea { font:inherit; background:var(--surface); color:var(--text);
+       border:1px solid var(--stroke-2); border-radius:9px; padding:8px 10px;
        max-width:100%; }
-input:focus, textarea:focus { outline:none; border-color:#2f6f88; }
+input:focus, textarea:focus, select:focus { outline:none; border-color:var(--accent);
+       box-shadow:0 0 0 3px var(--accent-soft); }
 a.map { color:var(--accent); font-size:13px; }
 a { color:var(--accent); }
-.empty { color:var(--text-3); padding:26px 0; text-align:center; }
+.empty { color:var(--text-3); padding:28px 0; text-align:center; }
 
-/* Очередь изменений OSM. Строка — это решение, которое надо принять, поэтому
-   действия стоят В НЕЙ, а не за переходом на отдельную страницу: очередь
-   разбирают подряд, и каждый переход стоил бы возврата и потери места. */
+/* «Ещё» — редкие действия карточки прячутся за одну кнопку. */
+details.more { display:inline-block; position:relative; }
+details.more > summary { list-style:none; cursor:pointer; font-size:13px; font-weight:600;
+        padding:8px 12px; border-radius:9px; border:1px solid var(--stroke);
+        color:var(--text-2); margin:4px 4px 0 0; }
+details.more > summary::-webkit-details-marker { display:none; }
+details.more[open] > div { position:absolute; z-index:6; left:0; top:100%; min-width:220px;
+        background:var(--surface); border:1px solid var(--stroke); border-radius:10px;
+        box-shadow:var(--shadow); padding:6px; }
+details.more[open] > div button, details.more[open] > div .btn { width:100%;
+        justify-content:flex-start; border:0; margin:0; }
+
+/* Список слева, карта справа — для очередей, у которых есть место на земле. */
+body.split main { max-width:none; padding:0; display:grid;
+        grid-template-columns:minmax(360px,440px) 1fr; height:calc(100vh - var(--hdr)); }
+body.split .list { overflow:auto; padding:14px 14px 40px; border-right:1px solid var(--stroke); }
+body.split .mapcol { position:relative; }
+body.split #qmap { position:absolute; inset:0; }
+body.split { padding-bottom:0; overflow:hidden; }
+.card.pick { cursor:pointer; }
+.card.pick:hover { border-color:var(--stroke-2); }
+
+/* Очередь изменений OSM: действия в строке, без перехода на страницу. */
 .chg { border:1px solid var(--stroke); border-radius:12px; padding:10px 12px;
-       margin:8px 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+       margin:8px 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+       background:var(--surface); }
 .chg b { font-size:14px; }
 .chg .muted { flex-basis:100%; font-size:12px; }
 .chg a { margin-left:auto; }
 .past { flex-basis:100%; }
-.past summary { cursor:pointer; font-size:12px; color:var(--muted); }
+.past summary { cursor:pointer; font-size:12px; color:var(--text-2); }
 .past .muted { font-size:12px; padding-left:14px; }
-.chg .pick { width:16px; height:16px; margin:0 6px 0 0; accent-color:#3cdcff; }
-/* Поиск и пачка. Очередь читают, ища конкретное, а не подряд: без поиска
-   двадцатая строка находится только глазами. */
+.chg .pick { width:16px; height:16px; margin:0 6px 0 0; accent-color:var(--accent); }
 .bulk { display:flex; gap:8px; align-items:center; margin:0 0 12px; flex-wrap:wrap; }
-.bulk .find { flex:1 1 220px; padding:9px 11px; border-radius:10px;
-  border:1px solid #2b3038; background:#12161d; color:#e7e9ee; font-size:14px; }
-form.inline { display:inline; }
-form.inline button { margin:0; padding:6px 12px; font-size:13px; }
-button.ghost { background:transparent; color:var(--text-2);
-               border:1px solid var(--stroke); }
-.warn { background:#2a2013; border:1px solid #6b5320; border-radius:10px;
-        padding:9px 12px; margin:10px 0; font-size:13px; color:#e3c07b;
-        display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.bulk .find { flex:1 1 220px; padding:9px 11px; font-size:14px; }
+form.inline button { margin:0; padding:6px 12px; }
 
+@media (max-width:820px) {
+  /* На телефоне карта сверху и держится при прокрутке списка: карточку
+     выбирают пальцем, и камера тут же видна на карте. */
+  body.split main { display:flex; flex-direction:column; height:auto; }
+  body.split { overflow:auto; padding-bottom:40px; }
+  body.split .mapcol { order:-1; height:38vh; position:sticky; top:var(--hdr); z-index:2;
+                       border-bottom:1px solid var(--stroke); }
+  body.split .list { border-right:0; }
+}
 @media (max-width:520px) {
   main { padding:10px; }
-  .card { padding:11px 12px; border-radius:12px; }
+  .card { padding:12px; }
   .tile .v { font-size:23px; }
-  button { width:100%; margin:5px 0 0 0; }
-  button + button { margin-top:6px; }
-  form.inline { display:block; }
+  header form.find input { width:140px; }
 }
 """
 
@@ -465,16 +506,17 @@ button.ghost { background:transparent; color:var(--text-2);
 # «Перекрёстки»; «Люди» и «Пробки» — не модерация, а аналитика.
 SECTIONS = (
     ("Входящие", (("/", "Входящие"),)),
-    ("Камеры", (("/cameras", "Жалобы"), ("/map", "Карта положения"),
-                ("/candidates", "Кандидаты"), ("/mobile", "Метки водителей"))),
+    ("Камеры", (("/cameras", "Камеры"), ("/candidates", "Кандидаты"),
+                ("/mobile", "Метки водителей"))),
     ("Карта", (("/editor", "Конструктор"), ("/junctions", "Перекрёстки"),
                ("/changes", "Изменения OSM"))),
     ("Обращения", (("/feedback", "Обращения"),)),
     ("Аналитика", (("/usage", "Люди"), ("/traffic", "Пробки"))),
-    ("Система", (("/status", "Пульт"), ("/journal", "Журнал"))),
+    ("Система", (("/status", "Пульт"), ("/publish", "Публикация"), ("/journal", "Журнал"))),
 )
 # Старые адреса, которые живут внутри другого подраздела.
-SECTION_ALIASES = {"/turns": "/junctions", "/health": "/status", "/search": "/cameras"}
+SECTION_ALIASES = {"/turns": "/junctions", "/health": "/status", "/search": "/cameras",
+                   "/map": "/cameras"}
 # Плоский список — для старых проверок и ссылок по разделам.
 TABS = tuple(item for _title, items in SECTIONS for item in items)
 
@@ -592,6 +634,128 @@ def page(active, title, body, counts=None):
 <main>{body}</main>
 <script src="{esc(static_url("panel.js"))}" defer></script></body></html>"""
 
+
+
+# Воскресная пересборка дорог (crontab.txt: 17 4 * * 0), время Ташкента.
+ROADS_BUILD_WEEKDAY, ROADS_BUILD_HOUR, ROADS_BUILD_MINUTE = 6, 4, 17
+TASHKENT_OFFSET = 5 * 3600
+
+
+def next_roads_build(now=None):
+    """Когда следующая воскресная сборка дорог — для ответа «когда моя правка
+    будет у водителей». Время Ташкента (UTC+5, без перехода на летнее)."""
+    now = time.time() if now is None else now
+    local = now + TASHKENT_OFFSET
+    day = int(local // DAY)
+    weekday = (day + 3) % 7          # 1970-01-01 — четверг; 0 = понедельник
+    target = (day + (ROADS_BUILD_WEEKDAY - weekday) % 7) * DAY \
+        + ROADS_BUILD_HOUR * 3600 + ROADS_BUILD_MINUTE * 60
+    if target <= local:
+        target += 7 * DAY
+    return target - TASHKENT_OFFSET
+
+
+def release_time(version):
+    """Номер выпуска тайлов — это дата и время сборки: ГГММДДЧЧММ."""
+    try:
+        text = f"{int(version):010d}"
+        return f"{text[4:6]}.{text[2:4]}.20{text[0:2]} {text[6:8]}:{text[8:10]}"
+    except (TypeError, ValueError):
+        return "неизвестно"
+
+
+def publish_page(conn):
+    """Что ждёт публикации и как оно дойдёт до водителей (14.12).
+
+    Модератор сохраняет правку и не знает, что дальше: «у водителей» она
+    оказывается только после сборки и подписи владельцем. Здесь это видно
+    целиком: сколько, чьё, когда ближайшая сборка и какой выпуск сейчас на
+    телефонах."""
+    map_edits.ensure_tables(conn)
+    accepted = conn.execute(
+        "SELECT * FROM map_edits WHERE status = ? ORDER BY updated DESC", (map_edits.ACCEPTED,)).fetchall()
+    cameras_waiting = conn.execute(
+        "SELECT * FROM overrides WHERE published_at IS NULL ORDER BY decided_at DESC").fetchall()
+    by_kind = {}
+    for row in accepted:
+        by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + 1
+    version = tile_release()
+    nxt = next_roads_build()
+    tiles = [
+        ("Правки карты", len(accepted), "войдут в ближайшую сборку дорог"),
+        ("Решения по камерам", len(cameras_waiting), "уйдут с публикацией решений"),
+        ("Ближайшая сборка", time.strftime("%d.%m %H:%M", time.gmtime(nxt + TASHKENT_OFFSET)),
+         "воскресенье, затем подпись владельцем"),
+        ("Карта у водителей", release_time(version) if version else "—", "выпуск, который сейчас на телефонах"),
+    ]
+    tiles_html = "".join(
+        f'<div class="tile"><div class="k">{esc(k)}</div><div class="v">{esc(str(v))}</div>'
+        f'<div class="s">{esc(s_)}</div></div>' for k, v, s_ in tiles)
+    kinds = " · ".join(f"{esc(map_edits.kind_name(k))}: {n}" for k, n in
+                       sorted(by_kind.items(), key=lambda kv: -kv[1]))
+    rows = []
+    for row in accepted[:60]:
+        edit = map_edits.row_to_dict(row)
+        point = (edit.get("draw") or {}).get("point")
+        link = (f'<a href="{esc(u("/editor"))}#{point[1]:.5f},{point[0]:.5f},18.5">на карте</a>'
+                if point else "")
+        rows.append(f'<div class="card"><div class="row"><b>#{edit["id"]} · '
+                    f'{esc(map_edits.kind_name(edit["kind"]))}</b>'
+                    f'<span class="muted">{esc(edit.get("author") or "—")} · {esc(ago(edit["updated"]))}</span>'
+                    f'{link}</div></div>')
+    cams = []
+    for row in cameras_waiting[:60]:
+        op = {"hide": "скрыть", "move": "перенести", "retype": "сменить тип"}.get(row["op"], row["op"])
+        cams.append(f'<div class="card"><div class="row"><b>{esc(op)}: {esc(camera_title(row["camera_id"]))}</b>'
+                    f'<span class="muted">#{row["camera_id"]} · {esc(ago(row["decided_at"]))}</span></div></div>')
+    how = ('<details class="card"><summary><b>Как правка доходит до водителей</b></summary>'
+           '<ol class="muted" style="margin:10px 0 0 18px;line-height:1.7">'
+           '<li>Модератор сохраняет правку в конструкторе или решение по камере.</li>'
+           '<li>Правки карты: в воскресенье в 04:17 сервер пересобирает дороги и вшивает их в тайлы.</li>'
+           '<li>Владелец подписывает выпуск своим ключом и публикует: карта — publish_roads.sh, '
+           'решения по камерам — publish_overrides.sh.</li>'
+           '<li>Телефоны берут новый выпуск при следующей проверке (раз в несколько часов).</li>'
+           '</ol></details>')
+    edits_html = "".join(rows) or '<div class="empty">Всё уже у водителей</div>'
+    cams_html = "".join(cams) or '<div class="empty">Нет решений, ждущих публикации</div>'
+    body = (f'<h1>Публикация</h1><div class="tiles">{tiles_html}</div>{how}'
+            f"<h2>Правки карты · {len(accepted)}</h2>"
+            f'<div class="muted" style="margin-bottom:8px">{kinds or "нет"}</div>'
+            f"{edits_html}<h2>Решения по камерам · {len(cameras_waiting)}</h2>{cams_html}")
+    return page("/publish", "Публикация", body)
+
+
+def split_page(active, title, listing, data_json="[]", counts=None):
+    """Список слева, карта справа (наша, как у водителя) — для очередей, у
+    которых есть место на земле: камеры, кандидаты, метки. Решение о камере
+    без карты не принимается, а таскать её из списка в другую вкладку —
+    потерять место в очереди. Карту и действия ведёт static/moderate.js."""
+    header, two = nav(active, counts)
+    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{esc(title)} · RadarMap</title>
+<link rel="stylesheet" href="{static_url("vendor/maplibre-gl.css")}">
+<style>{CSS}
+.list .tabsrow{{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--stroke)}}
+.list .tabsrow a{{padding:8px 10px;text-decoration:none;color:var(--text-2);font-size:13px;font-weight:600}}
+.list .tabsrow a.on{{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}}
+.list .card{{padding:12px 14px}}
+.list .card .head{{display:flex;gap:8px;align-items:flex-start}}
+.list .card .head b{{flex:1;font-size:14px;line-height:1.35}}
+.list .card .acts{{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}}
+.list .card .acts button,.list .card .acts .btn{{margin:0}}
+.list .card.gone{{opacity:.45;pointer-events:none}}
+.camchip{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}}
+.maplibregl-popup-content{{border-radius:10px;font-size:13px;box-shadow:var(--shadow)}}
+</style></head>
+<body class="{"two" if two else ""} split" data-base="{esc(BASE)}">{header}
+<main id="qmain" data-items="{esc(data_json)}" data-kind="{esc(active.strip('/'))}">
+<section class="list" id="qlist">{listing}</section>
+<section class="mapcol"><div id="qmap"></div></section></main>
+<script src="{static_url("vendor/maplibre-gl.js")}"></script>
+<script src="{static_url("moderate.js")}"></script>
+</body></html>"""
 
 
 def login_page(message="", secure=True, configured=True):
@@ -1093,6 +1257,11 @@ stroke-width="3" stroke-linecap="round"/></svg>""",
 }
 
 
+GATE_ICON = """<svg viewBox="0 0 48 28"><rect x="7" y="6" width="5" height="18" rx="1.5"
+fill="#3a4250"/><rect x="11" y="9" width="32" height="5" rx="2.5" fill="#fff" stroke="#c62828"
+stroke-width="1.2"/><path d="M17 9v5M25 9v5M33 9v5" stroke="#c62828" stroke-width="3"/></svg>"""
+
+
 SELECT_ICON = """<svg viewBox="0 0 48 28"><path d="M20 5l11 16h-6l-2 5z"
 fill="#cfd6e3" stroke="#0b0e13" stroke-width="1.2"
 stroke-linejoin="round"/></svg>"""
@@ -1139,68 +1308,209 @@ def mvt_stamp():
 def render_editor_ml(drafts):
     """Конструктор на MapLibre — на той же карте, что у водителя.
 
-    Подложка — стиль приложения (make_style.py --app) и тайлы текущего
-    выпуска: что видно здесь, то увидит телефон. Прежний конструктор рисовал
-    сеть своим холстом поверх пустой карты Яндекса и на каждый сдвиг качал
-    2 МБ дорог и местности — это и был «лаг» (замер 14.12: 3 с на кадр).
-    Теперь карту рисует видеокарта из тех же тайлов, а сервер отвечает только
-    за правки и магнит.
+    Устроен вокруг ОБЪЕКТОВ, а не видов правок (владелец, 14.12: «где
+    сохранить, нет передвигания и скрытия»): слева узкая колонка инструментов,
+    справа — свойства выбранного объекта с «Сдвинуть / Скрыть / Тип», сверху —
+    «Сохранить (N)». Правки копятся черновиком и уходят на сервер одним
+    нажатием, как в iD и JOSM; рядом видно, сколько ждёт публикации.
     """
     header, two = nav("/editor")
+
+    def ri(tool, icon, title, key, menu=""):
+        chip = f'<span class="rk">{esc(key)}</span>' if key else ""
+        data = f' data-menu="{menu}"' if menu else f' data-tool="{tool}"'
+        return (f'<button class="ri"{data} title="{esc(title)}{" (" + key + ")" if key else ""}">'
+                f'<span class="ico">{icon}</span>{chip}</button>')
+
+    rail = "".join([
+        ri("select", SELECT_ICON, "Выбрать, двигать, скрыть", "V"),
+        '<div class="sep"></div>',
+        ri("point:1", POINT_ICONS[1], "Светофор", "A"),
+        ri("point:5", POINT_ICONS[5], "Пешеходный переход", "S"),
+        ri("point:3", POINT_ICONS[3], "Стоп-линия", "D"),
+        ri("point:2", POINT_ICONS[2], "Лежачий полицейский", "G"),
+        ri("point:4", POINT_ICONS[4], "Разворот", "F"),
+        ri("point:7", GATE_ICON, "Шлагбаум", "B"),
+        '<div class="sep"></div>',
+        ri("", ROAD_ICONS[4], "Нарисовать дорогу", "W", menu="road"),
+        ri("lanes", PROP_ICONS["lanes"], "Полосы", "1"),
+        ri("turn_lanes", PROP_ICONS["turn_lanes"], "Направления полос", "2"),
+        ri("u_turn", PROP_ICONS["u_turn"], "Разворот на дороге", "3"),
+        '<div class="sep"></div>',
+        ri("area:8", AREA_ICONS[8], "Контур перекрёстка", "J"),
+        ri("", AREA_ICONS[6], "Обвести дом и местность", "H", menu="area"),
+        ri("", ROUTE_ICONS["turn_ban"], "Запреты для маршрута", "", menu="route"),
+        ri("lock", LOCK_ICON, "Разметить область «руками»", "Z"),
+    ])
+    menus = {
+        "road": [("road:3", ROAD_ICONS[3], "Проспект", "Q"), ("road:4", ROAD_ICONS[4], "Улица", "W"),
+                 ("road:6", ROAD_ICONS[6], "Жилая", "E"), ("road:7", ROAD_ICONS[7], "Проезд", "R")],
+        "area": [("area:6", AREA_ICONS[6], "Дом", "H"), ("area:9", AREA_ICONS[9], "Островок", "I"),
+                 ("area:2", AREA_ICONS[2], "Зелень", ""), ("area:1", AREA_ICONS[1], "Вода", ""),
+                 ("area:4", AREA_ICONS[4], "Квартал", "")],
+        "route": [("turn_ban", ROUTE_ICONS["turn_ban"], "Запрет поворота", ""),
+                  ("no_entry", ROUTE_ICONS["no_entry"], "Кирпич", ""),
+                  ("oneway", ROUTE_ICONS["oneway"], "Одностороннее", ""),
+                  ("unbarrier", ROUTE_ICONS["unbarrier"], "Убрать барьер", "")],
+    }
+    menu_html = "".join(
+        f'<div class="menu" data-for="{name}" hidden>' + "".join(
+            f'<button class="mi" data-tool="{tool}"><span class="ico">{icon}</span>'
+            f'<span>{esc(label)}</span>{f"<span class=rk>{key}</span>" if key else ""}</button>'
+            for tool, icon, label, key in items) + "</div>"
+        for name, items in menus.items())
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Конструктор · RadarMap</title>
 <link rel="stylesheet" href="{static_url("vendor/maplibre-gl.css")}">
 <style>{CSS}
-body{{overflow:hidden}}
-#map{{position:absolute;inset:var(--hdr) 0 0 0;background:#e9ebee}}
-{editor_panel_css()}
-.views a.view{{text-align:center;text-decoration:none}}
-/* Своя правка поверх карты: ручка, за которую её берут. */
-.handle{{width:14px;height:14px;border-radius:50%;border:2px solid #fff;
-background:#ffb020;box-shadow:0 0 0 1px #0006;cursor:grab}}
-.handle.node{{background:#9b7bff}}
-.handle.mid{{width:10px;height:10px;opacity:.6;background:#8a8f98}}
-.handle.move{{background:#3cdcff;width:16px;height:16px}}
-.handle.pin{{background:#ff4d4f;width:16px;height:16px}}
-.handle.on{{box-shadow:0 0 0 3px #3cdcff}}
-.mine-row{{display:flex;gap:6px;align-items:center;margin-top:4px}}
-.mine-row .todo-row{{margin:0;flex:1 1 auto}}
-.mine-row button.act{{flex:0 0 auto;margin:0;padding:5px 9px;min-height:0;font-size:12px}}
+body{{overflow:hidden;padding:0}}
+#map{{position:absolute;inset:var(--hdr) 340px 0 0;background:#e9ebee}}
+/* Инструменты — узкой колонкой: карта и есть рабочее место. */
+.rail{{position:absolute;left:12px;top:calc(var(--hdr) + 64px);z-index:4;width:52px;
+  background:var(--surface);border:1px solid var(--stroke);border-radius:14px;
+  box-shadow:var(--shadow);padding:5px;display:flex;flex-direction:column;gap:3px;
+  max-height:calc(100vh - var(--hdr) - 84px);overflow:auto;scrollbar-width:none}}
+.rail .sep{{height:1px;background:var(--stroke);margin:3px 4px}}
+.ri,.mi{{position:relative;margin:0;padding:0;min-height:0;border:0;border-radius:9px;
+  background:transparent;width:42px;height:38px;justify-content:center}}
+.ri:hover,.mi:hover{{background:var(--hover)}}
+.ri.on{{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}}
+.ri .ico svg{{width:32px;height:19px;display:block}}
+.ri .rk{{position:absolute;right:2px;bottom:1px;font-size:9px;color:var(--text-3);font-weight:600}}
+.menu{{position:absolute;z-index:6;left:70px;background:var(--surface);border:1px solid var(--stroke);
+  border-radius:12px;box-shadow:var(--shadow);padding:5px;min-width:200px}}
+.mi{{width:100%;justify-content:flex-start;gap:10px;padding:6px 8px;height:auto;font-weight:500}}
+.mi .ico svg{{width:36px;height:21px;display:block}}
+.mi .rk{{margin-left:auto;font-size:11px;color:var(--text-3)}}
+/* Верх: поиск, слои, вид — и строка сохранения. */
+[hidden]{{display:none!important}}
+.topbar{{position:absolute;left:12px;right:352px;top:calc(var(--hdr) + 12px);z-index:5;
+  display:flex;gap:8px;align-items:center;pointer-events:none}}
+.topbar > *{{pointer-events:auto}}
+.topbar .find{{width:280px;padding:9px 12px;border-radius:10px;box-shadow:var(--shadow)}}
+.found{{position:absolute;top:44px;left:0;width:280px;background:var(--surface);
+  border:1px solid var(--stroke);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}}
+.found button{{display:block;width:100%;margin:0;border:0;border-radius:0;text-align:left;
+  font-weight:500;border-bottom:1px solid var(--stroke)}}
+.chips{{display:flex;gap:6px;background:var(--surface);border:1px solid var(--stroke);
+  border-radius:10px;padding:4px;box-shadow:var(--shadow)}}
+.chips label{{display:flex;gap:6px;align-items:center;font-size:13px;padding:4px 8px;
+  border-radius:7px;cursor:pointer;color:var(--text-2);white-space:nowrap}}
+.chips label:hover{{background:var(--hover)}}
+.chips input{{margin:0;accent-color:var(--accent)}}
+.chips button{{margin:0;min-height:0;padding:5px 9px;border:0;font-weight:500;color:var(--text-2)}}
+/* Сохранение — наверху правой колонки, всегда на виду. */
+.savebar{{position:sticky;top:-14px;z-index:2;margin:-14px -14px 12px;padding:12px 14px 10px;
+  display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;
+  background:var(--surface-2);border-bottom:1px solid var(--stroke)}}
+.savebar .txt{{font-size:14px;color:var(--text-2)}}
+.savebar .txt b{{color:var(--text)}}
+.savebar button{{margin:0;min-height:36px}}
+.savebar .links{{grid-column:1 / -1;display:flex;gap:14px;align-items:center;font-size:12px}}
+.savebar button.link{{border:0;background:none;padding:0;min-height:0;color:var(--bad);font-size:12px;font-weight:600}}
+.savebar.dirty{{background:var(--accent-soft)}}
+/* Справа — свойства выбранного или работа рядом. */
+.inspector{{position:absolute;right:0;top:var(--hdr);bottom:0;width:340px;z-index:4;
+  background:var(--surface);border-left:1px solid var(--stroke);overflow:auto;padding:14px}}
+.inspector h3{{margin:0 0 2px;font-size:16px}}
+.inspector .sub{{color:var(--text-2);font-size:13px;margin-bottom:10px}}
+.inspector label{{display:block;margin:10px 0 0;font-size:12px;color:var(--text-2);font-weight:600}}
+.inspector input:not([type=checkbox]),.inspector select{{width:100%;margin-top:4px}}
+.inspector .acts{{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}}
+.inspector .acts button{{margin:0}}
+.inspector .pick{{display:block;width:100%;margin-top:6px;text-align:left;border-left-width:4px}}
+.inspector .keys{{margin-top:14px;padding-top:10px;border-top:1px solid var(--stroke);font-size:12px}}
+.tabs{{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--stroke)}}
+.tabs button{{margin:0;border:0;border-radius:0;background:transparent;min-height:34px;
+  color:var(--text-2);box-shadow:none}}
+.tabs button.on{{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}}
+.todo-row{{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;
+  border:1px solid var(--stroke);border-radius:9px;background:var(--surface);color:var(--text);
+  font-size:13px;font-weight:500;cursor:pointer;line-height:1.35}}
+.todo-row:hover{{background:var(--hover)}}
+.todo-row.on{{border-color:var(--accent)}}
+.todo-row.draft{{border-left:3px solid var(--warn)}}
+.todo-row.junction{{border-left:3px solid var(--bad)}}
 .todo-row.gone{{opacity:.55;text-decoration:line-through}}
-.todo-row.junction{{border-left:3px solid #e5484d}}
-.maplibregl-popup-content{{background:#12161d;color:#e7e9ee;border:1px solid #2b3038;
-border-radius:10px;font-size:13px}}
-.maplibregl-popup-tip{{display:none}}
+.mine-row{{display:flex;gap:6px;align-items:center}}
+.mine-row .todo-row{{flex:1 1 auto}}
+.mine-row button.act{{margin:0 0 6px;padding:5px 9px;min-height:0;font-size:12px}}
+.legend-line{{font-size:12px;color:var(--text-3);margin-top:12px;line-height:1.5}}
+.dot{{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 8px;vertical-align:middle}}
+.hintbar{{position:absolute;left:76px;right:352px;bottom:12px;z-index:4;pointer-events:none;
+  display:flex;justify-content:center}}
+.hintbar span{{background:rgba(28,28,30,.82);color:#fff;font-size:13px;padding:7px 12px;
+  border-radius:9px;max-width:720px}}
+.hintbar span:empty{{display:none}}
+.toast{{position:absolute;left:50%;transform:translateX(-50%);bottom:56px;z-index:6;display:none;
+  gap:10px;align-items:center;background:var(--text);color:#fff;border-radius:10px;padding:8px 8px 8px 14px;
+  font-size:13px;box-shadow:var(--shadow)}}
+.toast.on{{display:flex}}
+.toast button{{margin:0;min-height:30px;background:transparent;color:#fff;border-color:#ffffff55}}
+.handle{{width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:#ffb020;
+  box-shadow:0 0 0 1px #0006;cursor:grab}}
+.handle.node{{background:#9b7bff}}
+.handle.mid{{width:10px;height:10px;opacity:.65;background:#8a8f98}}
+.handle.move{{background:var(--accent);width:16px;height:16px}}
+.handle.pin{{background:#e5484d;width:18px;height:18px}}
+.handle.on{{box-shadow:0 0 0 3px var(--accent)}}
+.maplibregl-popup-content{{border-radius:10px;font-size:13px;box-shadow:var(--shadow)}}
 .maplibregl-ctrl-attrib{{font-size:10px}}
+@media (max-width:820px){{
+  #map{{right:0;bottom:36vh}}
+  .inspector{{top:auto;height:36vh;width:auto;left:0;border-left:0;border-top:1px solid var(--stroke)}}
+  .rail{{top:auto;bottom:calc(36vh + 8px);left:8px;right:8px;width:auto;flex-direction:row;
+    overflow-x:auto;max-height:none}}
+  .rail .sep{{width:1px;height:auto;margin:4px 3px}}
+  .menu{{left:8px;bottom:calc(36vh + 62px);top:auto!important}}
+  .topbar{{right:12px;flex-wrap:wrap}}
+  .topbar .find{{width:100%}}
+  .chips{{display:none}}
+  .hintbar{{left:8px;right:8px;top:calc(var(--hdr) + 60px);bottom:auto}}
+  .maplibregl-ctrl-bottom-right{{bottom:56px}}
+}}
 </style></head>
 <body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
-<div class="tools" data-base="{esc(u(''))}" data-drafts="{drafts}">
-  <input id="find" class="find" placeholder="Место, «41.31, 69.28» или «#12»"
-         autocomplete="off" enterkeyhint="search">
-  <div class="found" id="found" hidden></div>
-  <div class="views">
-    <button id="viewday" class="view day" title="Дневная и ночная карта (Y)">Ночь</button>
-    <button id="viewsat" class="view" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
-    <a id="viewold" class="view" href="{esc(u("/editor/old"))}" title="Прежний конструктор на Яндексе — на время перехода">Старый</a>
+<div class="topbar" data-base="{esc(u(''))}" data-drafts="{drafts}">
+  <div style="position:relative">
+    <input id="find" class="find" placeholder="Адрес, «41.31, 69.28», «#12» или камера"
+           autocomplete="off" enterkeyhint="search">
+    <div class="found" id="found" hidden></div>
   </div>
-{editor_palette(drafts)}
-  <details class="work" id="junctionbox" open>
-    <summary>Перекрёсток</summary>
-    <div class="toolrow draw">
-      {tool_button(AREA_ICONS[8], "Контур перекрёстка", "J", 'data-kind="area" data-area="8"')}
-    </div>
-    <div class="legend">Щелчок по кривому перекрёстку берёт его контур с карты —
-      тяните вершины, Enter сохраняет. Сборка поставит ваш контур вместо своего.</div>
-  </details>
-  <details class="work" id="minebox">
-    <summary id="minesum">Мои правки</summary>
-    <div class="todo" id="mine"></div>
-  </details>
+  <div class="chips">
+    <label title="Камеры с жалобами и решениями"><input type="checkbox" id="lyr-cams" checked>Камеры</label>
+    <label title="Свои правки поверх карты"><input type="checkbox" id="lyr-mine" checked>Своё</label>
+    <label title="Дома от нейросети, которых нет в OSM (C)"><input type="checkbox" id="lyr-cand">Кандидаты</label>
+    <button id="viewday" title="Дневная и ночная карта (Y)">Ночь</button>
+    <button id="viewsat" title="Это место в iD по снимкам Bing/Esri — правка в OSM (\\)">Снимок → iD</button>
+  </div>
 </div>
-<aside class="card" id="card" hidden></aside>
+<div class="rail" id="rail">{rail}</div>
+{menu_html}
+<aside class="inspector" id="inspector">
+  <div class="savebar" id="savebar">
+    <span class="txt" id="pendingtext">Всё сохранено</span>
+    <button id="save" class="primary" disabled title="Сохранить (Ctrl+S)">Сохранить</button>
+    <div class="links"><button id="discard" class="link" hidden>Отменить всё</button>
+      <a id="publink" href="{esc(u("/publish"))}" title="Что уйдёт водителям со следующей публикацией">Что ждёт публикации →</a></div>
+  </div>
+  <div id="card" hidden></div>
+  <div id="side">
+    <div class="tabs"><button data-tab="work" class="on" id="worksum">Здесь работать</button>
+      <button data-tab="mine" id="minesum">Мои правки</button></div>
+    <div id="todo"></div>
+    <div id="mine" hidden></div>
+    <div class="legend-line">Цвет своего на карте:<br>
+      <span class="dot" style="background:#3b82f6"></span>не сохранено
+      <span class="dot" style="background:#ffb020"></span>ждёт публикации
+      <span class="dot" style="background:#2fb36b"></span>у водителей<br>
+      Карта — та же, что в приложении. <a href="{esc(u("/editor/old"))}" id="viewold">Старый конструктор</a></div>
+  </div>
+</aside>
+<div class="hintbar"><span id="hint"></span></div>
 <div class="toast" id="toast"></div>
 <script src="{static_url("vendor/maplibre-gl.js")}"></script>
 <script src="{static_url("editor_gl.js")}"></script>
@@ -1622,6 +1932,81 @@ def render_camera_item(item, override):
 </div>"""
 
 
+def editor_link(camera_id, lat, lon, primary=False):
+    """«Подвинуть на карте» — в конструкторе, где камеру тянут ручкой."""
+    if lat is None:
+        return ""
+    href = u("/editor") + f"#{lat:.5f},{lon:.5f},18.5,c{camera_id}"
+    return f'<a class="btn{" primary" if primary else ""}" href="{esc(href)}">Подвинуть на карте</a>'
+
+
+def camera_card(camera_id, tags, extra, actions):
+    return (f'<div class="card pick" data-id="{camera_id}"><div class="head">'
+            f'<b>{esc(camera_title(camera_id))}</b></div>'
+            f'<div class="row" style="margin-top:4px"><span class="muted">#{camera_id}</span> {tags}</div>'
+            f'{extra}<div class="acts">{"".join(a for a in actions if a)}</div></div>')
+
+
+def complaint_card(item, override, lat, lon):
+    """Жалоба: одно главное действие по сути сигнала, остальное — «Ещё»."""
+    counts = item["counts"]
+    camera_id = item["camera_id"]
+    tags = []
+    if item["suggest_hide"]:
+        tags.append('<span class="tag bad">дозрело: скрыть?</span>')
+    if item["disputed"]:
+        tags.append('<span class="tag warn">спорное</span>')
+    if override:
+        tags.append('<span class="tag ok">решение уже принято</span>')
+    facts = []
+    if counts["gone"]:
+        facts.append(f'«камеры нет» — {counts["gone"]} ({len(item["gone_ips"])} адр.)')
+    if counts["wrong_location"]:
+        facts.append(f'«стоит не там» — {counts["wrong_location"]}')
+    if counts["still_here"]:
+        facts.append(f'«на месте» — {counts["still_here"]}')
+    where = ""
+    if item["points"] and lat is not None:
+        mid_lat = sum(p[0] for p in item["points"]) / len(item["points"])
+        mid_lon = sum(p[1] for p in item["points"]) / len(item["points"])
+        where = f" · телефоны в {haversine(lat, lon, mid_lat, mid_lon):.0f} м"
+    extra = (f'<div class="muted" style="margin-top:4px">{esc(" · ".join(facts))}</div>'
+             f'<div class="muted">первая {esc(ago(item["oldest"]))}{esc(where)}</div>')
+    hide = ('<button class="danger" data-act="hide" data-confirm="Скрыть камеру у всех водителей? '
+            'Она перестанет предупреждать.">Скрыть камеру</button>')
+    if item["suggest_hide"]:
+        main_actions = [hide, '<button data-act="reject">Камера на месте</button>']
+        more = ['<button data-act="snooze">Отложить на 30 дней</button>',
+                '<button data-act="resolve">Разобрано</button>']
+    elif counts["wrong_location"]:
+        main_actions = [editor_link(camera_id, lat, lon, primary=True),
+                        '<button data-act="reject">Стоит верно</button>']
+        more = ['<button data-act="snooze">Отложить на 30 дней</button>', hide]
+    else:
+        main_actions = ['<button class="primary" data-act="resolve">Разобрано</button>',
+                        '<button data-act="reject">Не подтверждаю</button>']
+        more = ['<button data-act="snooze">Отложить на 30 дней</button>',
+                editor_link(camera_id, lat, lon), hide]
+    actions = main_actions + [f'<details class="more"><summary>Ещё</summary><div>{"".join(m for m in more if m)}</div></details>']
+    return camera_card(camera_id, " ".join(tags), extra, actions)
+
+
+def suspect_cameras(overrides):
+    """Камеры, чьи данные вызывают сомнение, — бывшая очередь «Карты
+    положения»: снап на не-проезжей части, затем без куска дороги."""
+    out = []
+    for camera_id, camera in cameras().items():
+        if camera_id in overrides:
+            continue
+        cls = camera.get("cls") or ""
+        if cls and cls not in VEHICLE_ROAD_CLASSES:
+            out.append((0, camera_id, f"снап на «{cls}» — не проезжая часть"))
+        elif not camera.get("road"):
+            out.append((1, camera_id, "нет куска дороги"))
+    out.sort()
+    return [(camera_id, why) for _rank, camera_id, why in out]
+
+
 def haversine(lat1, lon1, lat2, lon2):
     import math
     r = 6371000.0
@@ -1940,9 +2325,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 return self._send(200, self.dashboard(conn))
             if path == "/cameras":
-                return self._send(200, self.cameras_page(conn))
+                return self._send(200, self.cameras_page(conn), csp=self.csp_gl())
             if path == "/mobile":
-                return self._send(200, self.mobile_page(conn))
+                return self._send(200, self.mobile_page(conn), csp=self.csp_gl())
             if path == "/feedback":
                 return self._send(200, self.feedback_page(conn))
             if path == "/usage":
@@ -1970,9 +2355,10 @@ class Handler(BaseHTTPRequestHandler):
                 query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 return self._send(200, junction_turns_page(conn, query))
             if path == "/map":
-                return self.moderation_map(conn)
+                # «Карта положения» влилась в «Камеры»: список с картой (14.12).
+                return self._redirect(u("/cameras?tab=suspect"))
             if path == "/candidates":
-                return self._send(200, self.candidates_page(conn))
+                return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
                 return self._json({"cameras": cameras_payload(conn)})
             if path.startswith("/api/camera/"):
@@ -1998,12 +2384,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.candidates_json()
             if path == "/api/roads":
                 return self.roads_json()
+            if path == "/publish":
+                return self._send(200, publish_page(conn))
             if path == "/journal":
                 return self._send(200, self.journal_page(conn))
             if path == "/changes":
                 return self._send(200, self.changes_page(conn))
             if path == "/api/todo":
                 return self.todo_json(conn)
+            if path == "/api/lanes/suggest":
+                box = self._bbox()
+                if box is None:
+                    return self._json({"error": "нужна рамка карты"}, 400)
+                roads = map_edits.load_roads(edits_tiles_dir(), *box)
+                edits = map_edits.in_bbox(conn, *box)
+                return self._json({"suggestions": map_edits.lane_suggestions(roads, edits)})
             if path == "/api/points":
                 return self.points_json(conn)
             if path == "/api/geocode":
@@ -2089,6 +2484,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.street_lanes_json(conn, self._json_body(raw))
             if path == "/api/edit/withdraw":
                 return self.edit_withdraw_json(conn, self._json_body(raw))
+            if path == "/api/candidate/act":
+                body = self._json_body(raw)
+                values = {"candidate_id": str(body.get("id") or ""), "action": str(body.get("action") or ""),
+                          "note": str(body.get("note") or "")}
+                if values["action"] != "reject":
+                    return self._json({"error": "неизвестное действие"}, 400)
+                self.candidate_action(conn, lambda name: values.get(name, ""))
+                return self._json({"ok": True})
+            if path == "/api/mobile/act":
+                body = self._json_body(raw)
+                values = {"id": str(body.get("id") or "0"), "action": str(body.get("action") or "")}
+                if values["action"] not in ("kill", "extend", "block"):
+                    return self._json({"error": "неизвестное действие"}, 400)
+                self.mobile_action(conn, lambda name: values.get(name, ""))
+                return self._json({"ok": True})
+            if path == "/api/camera/act":
+                return self.camera_act_json(conn, self._json_body(raw))
             if path == "/api/junction/review":
                 return self.junction_review_json(conn, self._json_body(raw))
             if path == "/changes/act":
@@ -2302,10 +2714,10 @@ class Handler(BaseHTTPRequestHandler):
 
         publish_hint = ""
         if unpublished:
-            publish_hint = (f'<div class="card"><b>Решений ждёт публикации: {unpublished}</b>'
-                            '<div class="muted">До публикации они не действуют ни у кого. '
-                            'На своей машине: <code>bash server/publish_overrides.sh &lt;версия&gt;</code>'
-                            ' — ключ подписи есть только там.</div></div>')
+            publish_hint = (f'<div class="card"><b>Решений по камерам ждёт публикации: {unpublished}</b>'
+                            '<div class="muted">До публикации они не действуют ни у кого — публикует '
+                            f'владелец своим ключом. <a href="{esc(u("/publish"))}">Что ждёт публикации →</a>'
+                            '</div></div>')
         candidates = len(candidate_queue(conn)[0])
         junctions = junction_pending_count(conn)
         oldest_days = int((now - oldest) // DAY) if oldest else 0
@@ -2474,12 +2886,14 @@ class Handler(BaseHTTPRequestHandler):
                  f'наборы портала открытых данных (CC BY-SA 4.0). Отклонённых: {rejected}. '
                  f'Здесь ничего не публикуется: подтверждённую камеру добавляет владелец '
                  f'через snap_cameras.py и deploy_db.sh.</div>')
+        intro = (f'<div class="muted" style="margin-bottom:10px">Точки дальше 300 м от любой камеры '
+                 f'базы — из OSM и областных наборов портала открытых данных. Отклонено: {rejected}. '
+                 f'Здесь ничего не публикуется: подтверждённую камеру добавляет владелец.</div>')
         if not items:
             body = intro + '<div class="empty">Кандидатов нет'
             if not os.path.exists(CANDIDATES_PATH):
-                body += (f' — файла {esc(os.path.basename(CANDIDATES_PATH))} нет; '
-                         f'его строит build_camera_candidates.py')
-            return page("/candidates", "Кандидаты", body + "</div>")
+                body += ' — сборка кандидатов ещё не запускалась'
+            return split_page("/candidates", "Кандидаты", body + "</div>")
         query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
         sources = sorted({item["source"] for item in items if item["source"]})
         want = query.get("src", "")
@@ -2497,8 +2911,9 @@ class Handler(BaseHTTPRequestHandler):
                    '<button type="submit" class="ghost">Показать</button></form>')
         total = len(items)
         items = items[start:start + size]
-        rows = []
+        rows, points = [], []
         for item in items:
+            points.append({"id": item["id"], "lat": item["lat"], "lon": item["lon"], "tone": "warn"})
             extra = []
             if item.get("maxspeed"):
                 extra.append(f'лимит {esc(item["maxspeed"])}')
@@ -2509,20 +2924,16 @@ class Handler(BaseHTTPRequestHandler):
             if item.get("also"):
                 extra.append("ещё: " + esc(", ".join(item["also"])))
             tail = (" · " + " · ".join(extra)) if extra else ""
-            rows.append(f"""<div class="card">
-  <div class="row"><b>{esc(item['type'] or 'камера')}</b>
-    <span class="tag">{esc(item['source'])}</span>
-    <code>{item['lat']:.5f}, {item['lon']:.5f}</code>
-    {osm_link(item['lat'], item['lon'])}</div>
-  <div class="muted">{esc(item['note'] or 'без заметки')}{tail}</div>
-  <form method="post" action="{act}">
-    <input type="hidden" name="candidate_id" value="{esc(item['id'])}">
-    <input type="text" name="note" placeholder="почему (необязательно)" maxlength="200">
-    <button class="danger" name="action" value="reject">Отклонить</button>
-  </form></div>""")
+            look = u("/editor") + f"#{item['lat']:.5f},{item['lon']:.5f},18"
+            rows.append(f"""<div class="card pick" data-id="{esc(item['id'])}">
+  <div class="head"><b>{esc(item['type'] or 'камера')}</b><span class="tag">{esc(item['source'])}</span></div>
+  <div class="muted" style="margin-top:4px">{esc(item['note'] or 'без заметки')}{tail}</div>
+  <div class="acts"><button class="danger" data-act="reject">Отклонить</button>
+    <a class="btn" href="{esc(look)}">Посмотреть в конструкторе</a></div></div>""")
         nav_ = pager("/candidates", total, start, size, {"src": want})
-        return page("/candidates", "Кандидаты",
-                    f"{intro}<h1>Кандидаты ({total})</h1>{filters}{''.join(rows)}{nav_}")
+        return split_page("/candidates", "Кандидаты",
+                          f"<h1>Кандидаты · {total}</h1>{intro}{filters}{''.join(rows)}{nav_}",
+                          json.dumps(points))
 
     def candidate_action(self, conn, field):
         candidate_id = field("candidate_id")[:120]
@@ -3066,6 +3477,22 @@ class Handler(BaseHTTPRequestHandler):
         conn.commit()
         self._json({"id": int(edit_id), "version": version + 1})
 
+    def camera_act_json(self, conn, data):
+        """Решение по камере без перезагрузки страницы — для списка с картой и
+        конструктора. Та же логика, что у формы /cameras/act."""
+        action = str(data.get("action") or "")
+        if action not in ("hide", "restore", "reject", "resolve", "snooze"):
+            return self._json({"error": "неизвестное действие"}, 400)
+        try:
+            camera_id = int(data["id"])
+        except (KeyError, TypeError, ValueError):
+            return self._json({"error": "нужен номер камеры"}, 400)
+        if camera_id not in cameras():
+            return self._json({"error": "нет такой камеры"}, 404)
+        values = {"camera_id": str(camera_id), "action": action}
+        self.camera_action(conn, lambda name: values.get(name, ""))
+        self._json({"ok": True, "pending": self.pending_count(conn)})
+
     def junction_review_json(self, conn, field):
         """«Перекрёсток нормальный» — узел уходит из очереди кривых."""
         try:
@@ -3396,29 +3823,55 @@ class Handler(BaseHTTPRequestHandler):
                             "WHERE published_at IS NULL").fetchone()["n"]
 
     def cameras_page(self, conn):
-        cameras_act = u("/cameras/act")
+        """Камеры: список слева, карта справа (14.12). Три вкладки — жалобы
+        водителей, подозрительные по данным, принятые решения. Действия идут
+        без перезагрузки (/api/camera/act), перенос — в конструкторе, где
+        камеру тянут по карте."""
+        query = parse_qs(urlparse(self.path).query)
+        tab = query.get("tab", ["queue"])[0]
         queue = camera_queue(conn)
-        overrides = {row["camera_id"]: row for row in
-                     conn.execute("SELECT * FROM overrides").fetchall()}
-        if not queue:
-            body = '<div class="empty">Нерешённых репортов нет</div>'
+        overrides = {row["camera_id"]: row for row in conn.execute("SELECT * FROM overrides").fetchall()}
+        suspects = suspect_cameras(overrides)
+        tabs = (("queue", "Жалобы", len(queue)), ("suspect", "Под вопросом", len(suspects)),
+                ("decided", "Решения", len(overrides)))
+        tabs_html = '<div class="tabsrow">' + "".join(
+            f'<a href="{esc(u("/cameras?tab=" + key))}" class="{"on" if key == tab else ""}">'
+            f'{esc(name)} · {count}</a>' for key, name, count in tabs) + "</div>"
+        items, cards = [], []
+        if tab == "suspect":
+            for camera_id, why in suspects[:80]:
+                lat, lon = camera_point(camera_id)
+                items.append({"id": camera_id, "lat": lat, "lon": lon, "tone": "warn"})
+                cards.append(camera_card(camera_id, f'<span class="tag warn">{esc(why)}</span>', "",
+                                         [editor_link(camera_id, lat, lon, primary=True)]))
+            intro = ('<div class="muted" style="margin-bottom:10px">Камеры, у которых данные '
+                     'вызывают сомнение: снап лёг не на проезжую часть или куска дороги нет. '
+                     'Откройте в конструкторе и поставьте на свою дорогу.</div>')
+            body = intro + ("".join(cards) or '<div class="empty">Подозрительных нет</div>')
+        elif tab == "decided":
+            for camera_id, row in overrides.items():
+                lat, lon = camera_point(camera_id)
+                if row["op"] == "move" and row["lat"]:
+                    lat, lon = row["lat"], row["lon"]
+                items.append({"id": camera_id, "lat": lat, "lon": lon, "tone": "ok"})
+                op = {"hide": "скрыта", "move": "перенесена", "retype": "тип изменён"}.get(row["op"], row["op"])
+                state = "опубликовано" if row["published_at"] else "ждёт публикации"
+                cards.append(camera_card(
+                    camera_id, f'<span class="tag ok">{esc(op)}</span>',
+                    f'<div class="muted">{esc(ago(row["decided_at"]))} · {state}</div>',
+                    ['<button data-act="restore">Вернуть как в базе</button>',
+                     editor_link(camera_id, lat, lon)]))
+            body = "".join(cards) or '<div class="empty">Решений нет</div>'
         else:
-            body = "".join(render_camera_item(item, overrides.get(item["camera_id"]))
-                           for item in queue)
-
-        applied = ""
-        if overrides:
-            rows = "".join(f"""<div class="card"><div class="row">
-                <b>{esc(camera_title(row['camera_id']))}</b>
-                <span class="tag warn">{esc({"hide": "скрыта", "move": "перенесена", "retype": "тип изменён"}.get(row['op'], row['op']))}</span>
-                <span class="muted">{esc(ago(row['decided_at']))}
-                {'· опубликовано' if row['published_at'] else '· ЖДЁТ ПУБЛИКАЦИИ'}</span></div>
-                <form method="post" action="{cameras_act}" class="inline">
-                  <input type="hidden" name="camera_id" value="{row['camera_id']}">
-                  <button name="action" value="restore">Вернуть камеру</button>
-                </form></div>""" for row in overrides.values())
-            applied = f"<h1>Действующие правки ({len(overrides)})</h1>{rows}"
-        return page("/cameras", "Камеры", f"<h1>Очередь ({len(queue)})</h1>{body}{applied}")
+            for item in queue:
+                camera_id = item["camera_id"]
+                lat, lon = camera_point(camera_id)
+                items.append({"id": camera_id, "lat": lat, "lon": lon,
+                              "tone": "bad" if item["suggest_hide"] else "warn",
+                              "points": [[round(p[1], 6), round(p[0], 6)] for p in item["points"][:30]]})
+                cards.append(complaint_card(item, overrides.get(camera_id), lat, lon))
+            body = "".join(cards) or '<div class="empty">Нерешённых жалоб нет</div>'
+        return split_page("/cameras", "Камеры", tabs_html + body, json.dumps(items))
 
     def mobile_quality(self, conn, now, days=1):
         """Качество краудсорса за окно: сколько отметок дошло до подтверждения
@@ -3491,9 +3944,10 @@ class Handler(BaseHTTPRequestHandler):
             blocked_html = f'<div class="card"><b>Блокировки ({len(blocks)})</b>{items}</div>'
 
         if not rows:
-            return page("/mobile", "Передвижные",
-                        f'{summary}{blocked_html}<div class="empty">Живых отметок нет</div>')
-        cards = []
+            return split_page("/mobile", "Метки водителей",
+                              f'<h1>Метки водителей</h1>{summary}{blocked_html}'
+                              '<div class="empty">Живых отметок нет</div>')
+        cards, points = [], []
         for row in rows:
             # Голоса с одного адреса — это один человек, а не кворум. Показываем
             # оба числа рядом: расхождение и есть признак накрутки.
@@ -3510,23 +3964,26 @@ class Handler(BaseHTTPRequestHandler):
                 flags += f'<span class="tag bad">стоит не там: {misplaced}</span>'
             if from_ip >= 5:
                 flags += f'<span class="tag bad">с этого адреса за сутки: {from_ip}</span>'
-            cards.append(f"""<div class="card">
+            points.append({"id": row["id"], "lat": row["lat"], "lon": row["lon"],
+                           "tone": "bad" if (suspicious or pass_no or misplaced) else "warn"})
+            cards.append(f"""<div class="card pick" data-id="{row['id']}">
   <div class="row"><b>{esc(row['type'] or 'radar')}</b>
     <span class="tag">+{row['up']} / −{row['down']}</span>
     <span class="tag {'bad' if suspicious else ''}">адресов среди голосов: {row['vote_ips']}</span>
     {'<span class="tag bad">похоже на накрутку</span>' if suspicious else ''}{flags}</div>
   <div class="muted">поставлена {esc(ago(row['created']))} ·
     исчезнет через {int(max(0, row['expires'] - now) // 60)} мин ·
-    {esc(row['cls'] or 'класс дороги неизвестен')} · {osm_link(row['lat'], row['lon'])}</div>
-  <form method="post" action="{mobile_act}">
-    <input type="hidden" name="id" value="{row['id']}">
-    <button class="danger" name="action" value="kill">Убрать с карты</button>
-    <button name="action" value="extend">Продлить на 3 ч</button>
-    <button class="danger" name="action" value="block">Заблокировать источник на сутки</button>
-  </form></div>""")
-        return page("/mobile", "Передвижные",
-                    f"{summary}{blocked_html}<h1>Живые отметки ({len(rows)})</h1>"
-                    f"{''.join(cards)}")
+    {esc(row['cls'] or 'класс дороги неизвестен')}</div>
+  <div class="acts">
+    <button class="danger" data-act="kill">Убрать с карты</button>
+    <button data-act="extend">Продлить на 3 ч</button>
+    <details class="more"><summary>Ещё</summary><div>
+      <button class="danger" data-act="block" data-confirm="Заблокировать источник на сутки? Его живые отметки уйдут с карты.">Заблокировать источник на сутки</button>
+    </div></details>
+  </div></div>""")
+        return split_page("/mobile", "Метки водителей",
+                          f"<h1>Живые отметки · {len(rows)}</h1>{summary}{blocked_html}"
+                          f"{''.join(cards)}", json.dumps(points))
 
     def feedback_page(self, conn):
         feedback_act = u("/feedback/act")
@@ -3696,7 +4153,7 @@ class Handler(BaseHTTPRequestHandler):
             when = time.strftime("%d.%m.%Y %H:%M", time.localtime(item["at"]))
             return (f'<div class="chg"><b>{esc(action_label(item["action"]))}</b>'
                     f'<span class="muted">{esc(when)}{place} · '
-                    f'{esc(item["detail"] or "")}</span></div>')
+                    f'{esc(human_detail(item["detail"]))}</span></div>')
 
         found = "".join(row(item) for item in rows)
         if not found:
@@ -3742,7 +4199,7 @@ class Handler(BaseHTTPRequestHandler):
   <span class="tag {'warn' if hangs else 'ok'}">зависаний: {hangs}</span>
   <span class="tag">устройств с метриками: {count(
       "SELECT COUNT(DISTINCT device) FROM metrics WHERE received > ?", (now - 7 * DAY,))}</span>
-</div><div class="muted">Подробности: <code>python3 report_metrics.py --days 7</code></div></div>
+</div></div>
 <div class="card"><div class="row">
   <span class="tag">репортов о камерах за неделю: {count(
       "SELECT COUNT(*) FROM camera_reports WHERE received > ?", (now - 7 * DAY,))}</span>
@@ -3756,13 +4213,13 @@ class Handler(BaseHTTPRequestHandler):
 <div class="card"><div class="muted">
   База камер на сервере: {base} точек ·
   reports.db: {db_size:.1f} МБ ·
-  правок принято: {count("SELECT COUNT(*) FROM overrides")}
-  (ждут публикации: {count("SELECT COUNT(*) FROM overrides WHERE published_at IS NULL")})
+  решений по камерам: {count("SELECT COUNT(*) FROM overrides")},
+  из них ждут публикации {count("SELECT COUNT(*) FROM overrides WHERE published_at IS NULL")}
 </div></div>
 <h1>Последние решения</h1>
 {''.join(f'<div class="card"><div class="row"><b>{esc(action_label(row["action"]))}</b>'
          f'<span class="muted">{esc(camera_title(row["camera_id"])) if row["camera_id"] else ""}'
-         f' · {esc(ago(row["at"]))} {esc(row["detail"])}</span></div></div>'
+         f' · {esc(ago(row["at"]))} {esc(human_detail(row["detail"]))}</span></div></div>'
          for row in conn.execute(
              "SELECT at, camera_id, action, detail FROM moderation_log "
              "ORDER BY id DESC LIMIT 20"))
@@ -3788,10 +4245,10 @@ def traffic_area(lat, lon):
 def traffic_density(now=None, path=None):
     """(строки плотности, None) или (None, почему нет данных)."""
     if traffic_build is None:
-        return None, "сборщик пробок (traffic_build.py) не установлен — deploy_traffic.sh"
+        return None, "сбор пробок на сервере не включён"
     path = path or TRAFFIC_DB_PATH
     if not os.path.exists(path):
-        return None, "traffic.db ещё нет — сборщик не запускался"
+        return None, "пробки ещё не собирались"
     now = now or time.time()
     try:
         # Только чтение: сборщик пишет сюда каждые 2 минуты.
@@ -3890,10 +4347,10 @@ def turn_queue(conn, now=None, path=None):
     """(подсказки, None) или (None, почему нет данных): traffic.db только
     чтением, без решённых."""
     if traffic_build is None or not hasattr(traffic_build, "turn_hints"):
-        return None, "сборщик пробок (traffic_build.py) не установлен или старый — выкладка пробок"
+        return None, "сбор пробок на сервере не включён или устарел"
     path = path or TRAFFIC_DB_PATH
     if not os.path.exists(path):
-        return None, "traffic.db ещё нет — сборщик не запускался"
+        return None, "пробки ещё не собирались"
     now = now or time.time()
     try:
         tconn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
@@ -4471,9 +4928,8 @@ def status_page(now=None, extra=""):
             report = json.load(f)
     except (OSError, ValueError):
         return page("/status", "Пульт", '''<h1>Пульт состояния</h1>
-<div class="empty">Отчёта ещё нет. На сервере:
-<code>python3 /opt/radarmap/api/status.py</code> и строка в crontab
-(см. docstring status.py).</div>''' + extra)
+<div class="empty">Проверка состояния сервера ещё не запускалась —
+здесь появятся API, маршруты, база камер и место на диске.</div>''' + extra)
     strips = status_history(now)
     age_min = (now - report.get("at", 0)) / 60
     stale = age_min > 15

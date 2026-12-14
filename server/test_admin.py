@@ -388,7 +388,10 @@ class AdminTest(unittest.TestCase):
             conn.commit()
             conn.close()
             _status, body = _get(self.port, "/mobile")
-            self.assertIn('action="/radarmap/admin/mobile/act"', body)
+            # Решения по меткам уходят без перезагрузки — адрес для них берётся
+            # из data-base страницы, а он с префиксом панели.
+            self.assertIn('data-base="/radarmap/admin"', body)
+            self.assertIn('data-act="kill"', body)
         finally:
             admin.BASE = original
 
@@ -533,16 +536,16 @@ class AdminTest(unittest.TestCase):
     def test_pages_allow_own_script_files(self):
         """Подтверждения и фильтры живут в static/panel.js — политика обязана
         его пускать, иначе они снова отключатся молча."""
-        for path in ("/", "/cameras", "/changes"):
+        for path, script in (("/", "panel.js"), ("/changes", "panel.js"), ("/cameras", "moderate.js")):
             _code, body, headers = _get_full(self.port, path)
             self.assertIn("script-src 'self'", headers.get("Content-Security-Policy", ""), path)
-            self.assertIn("/static/panel.js", body.decode(), path)
+            self.assertIn("/static/" + script, body.decode(), path)
             self.assertEqual(headers.get("Cache-Control"), "no-store", path)
 
     def test_hide_asks_for_confirmation(self):
         self.add_report()
         _, body = _get(self.port, "/cameras")
-        self.assertIn('data-confirm="Скрыть камеру у всех пользователей?', body)
+        self.assertIn('data-confirm="Скрыть камеру у всех водителей?', body)
 
     def test_search_finds_camera_by_id_and_address(self):
         for query in ("7", "Юнусабад"):
@@ -595,13 +598,14 @@ class AdminTest(unittest.TestCase):
     def test_candidates_page_lists_points_not_in_the_db(self):
         code, body = _get(self.port, "/candidates")
         self.assertEqual(code, 200)
-        self.assertIn("Кандидаты (2)", body)
-        self.assertIn("41.35010, 69.28010", body)
+        self.assertIn("Кандидаты · 2", body)
+        # Координаты — точкой на карте справа и ссылкой в конструктор.
+        self.assertIn("&quot;lat&quot;: 41.3501", body)
+        self.assertIn("#41.35010,69.28010,18", body)
         self.assertIn("egov-buxoro", body)
         self.assertIn("Камера у ТРЦ", body)
         self.assertIn("лимит 70", body)
-        self.assertIn("openstreetmap.org/?mlat=41.3501", body)
-        self.assertIn("Отклонить", body)
+        self.assertIn('data-act="reject"', body)
 
     def test_reject_hides_the_candidate_and_publishes_nothing(self):
         """Решение ложится в candidate_decisions и переживает пересборку файла;
@@ -613,9 +617,9 @@ class AdminTest(unittest.TestCase):
         self.assertEqual([(r["candidate_id"], r["decision"], r["note"]) for r in rows],
                          [("osm:555", "reject", "это знак")])
         _, body = _get(self.port, "/candidates")
-        self.assertIn("Кандидаты (1)", body)
+        self.assertIn("Кандидаты · 1", body)
         self.assertNotIn("Камера у ТРЦ", body)
-        self.assertIn("Отклонённых: 1", body)
+        self.assertIn("Отклонено: 1", body)
         conn = admin.db()
         try:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM overrides").fetchone()[0], 0)
@@ -641,19 +645,10 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.decisions(), [])
 
     def test_map_screen_links_to_the_open_candidates(self):
-        """Экран «Положение» — это карта; раздел виден с неё и несёт счётчик
-        открытых, а не всех."""
+        """Кандидаты — подраздел «Камер» со своим списком и картой; отклонённый
+        уходит из счётчика."""
         _post(self.port, "/candidates/act", {"candidate_id": "osm:555", "action": "reject"})
-        conf = admin_auth.read_config(self.conf.name)
-        conf["yandex_key"] = "test-key"
-        with open(self.conf.name, "w", encoding="utf-8") as handle:
-            handle.writelines(f"{k}={v}\n" for k, v in conf.items())
-        try:
-            code, body = _get(self.port, "/map")
-        finally:
-            conf.pop("yandex_key", None)
-            with open(self.conf.name, "w", encoding="utf-8") as handle:
-                handle.writelines(f"{k}={v}\n" for k, v in conf.items())
+        code, body = _get(self.port, "/candidates")
         self.assertEqual(code, 200)
         self.assertIn("Кандидаты · 1", body)
         self.assertIn('href="/candidates"', body)
@@ -667,7 +662,7 @@ class AdminTest(unittest.TestCase):
             admin.CANDIDATES_PATH = saved
         self.assertEqual(code, 200)
         self.assertIn("Кандидатов нет", body)
-        self.assertIn("build_camera_candidates.py", body)
+        self.assertIn("сборка кандидатов ещё не запускалась", body)
 
     # --- Вход ---
 
@@ -923,25 +918,14 @@ class AdminTest(unittest.TestCase):
             json.loads(_get(self.port, "/api/search?q=" + urllib.parse.quote("юнусабад"))[1])["found"][0]["id"], 7)
         self.assertEqual(json.loads(_get(self.port, "/api/search?q=")[1])["found"], [])
 
-    def test_map_needs_key_and_states_the_cost(self):
-        """Без ключа — честное объяснение. С ключом — цена переноса на экране."""
-        code, body = _get(self.port, "/map")
+    def test_map_screen_moved_into_cameras(self):
+        """«Карта положения» влилась в «Камеры» (14.12): старый адрес ведёт на
+        вкладку подозрительных камер со списком и картой."""
+        code, body, headers = _get_full(self.port, "/map")
         self.assertEqual(code, 200)
-        self.assertIn("yandex_key", body)
-
-        conf = admin_auth.read_config(self.conf.name)
-        conf["yandex_key"] = "test-key"
-        with open(self.conf.name, "w", encoding="utf-8") as handle:
-            handle.writelines(f"{k}={v}\n" for k, v in conf.items())
-        try:
-            code, body = _get(self.port, "/map")
-            self.assertEqual(code, 200)
-            self.assertIn("теряет измеренный профиль", body)
-            self.assertIn("/static/moderate.js", body)
-        finally:
-            conf.pop("yandex_key")
-            with open(self.conf.name, "w", encoding="utf-8") as handle:
-                handle.writelines(f"{k}={v}\n" for k, v in conf.items())
+        text = body.decode()
+        self.assertIn("Под вопросом", text)
+        self.assertIn('id="qmap"', text)
 
     def test_map_csp_allows_its_own_data(self):
         """Карта берёт камеры и сохраняет правки со своего же сервера. Без
@@ -1185,7 +1169,7 @@ class PaletteTests(AdminTest):
         with open(self.conf.name, "w", encoding="utf-8") as handle:
             handle.writelines(f"{k}={v}\n" for k, v in conf.items())
         try:
-            code, body = _get(self.port, "/editor")
+            code, body = _get(self.port, "/editor/old")
         finally:
             conf.pop("yandex_key", None)
             with open(self.conf.name, "w", encoding="utf-8") as handle:
@@ -1206,6 +1190,16 @@ class PaletteTests(AdminTest):
         for height in ('height="20"', 'height="14"', 'height="10"',
                        'height="6"'):
             self.assertIn(height, body)
+
+    def test_new_editor_has_tools_inspector_and_save(self):
+        """Новый конструктор (14.12): инструменты слева с клавишами, свойства
+        справа и «Сохранить» сверху — правки копятся черновиком."""
+        body = _get(self.port, "/editor")[1]
+        for key in ("V", "A", "S", "D", "G", "F", "B", "W", "J", "Z"):
+            self.assertIn(f'<span class="rk">{key}</span>', body)
+        for piece in ('id="save"', 'id="inspector"', 'id="rail"', 'data-tool="point:7"',
+                      'id="lyr-cams"', 'Мои правки'):
+            self.assertIn(piece, body)
 
     def test_keys_are_shown_next_to_the_tool(self):
         # Конструктором работают двумя руками; подсмотреть букву надо там же,
@@ -1395,6 +1389,40 @@ class EditorApiTests(AdminTest):
         self.assertEqual(_get(self.port, "/api/roads")[0], 400)
 
     SQUARE = [[69.2500, 41.3000], [69.2505, 41.3000], [69.2505, 41.3004], [69.2500, 41.3004]]
+
+    def test_camera_decisions_go_without_reload(self):
+        """Решение по камере из списка с картой и из конструктора — JSON-ручка
+        с той же логикой, что у формы; неизвестное действие — отказ."""
+        self.assertEqual(_post_json(self.port, "/api/camera/act", {"id": 7, "action": "взорвать"})[0], 400)
+        self.assertEqual(_post_json(self.port, "/api/camera/act", {"id": 999999, "action": "hide"})[0], 404)
+        code, body = _post_json(self.port, "/api/camera/act", {"id": 7, "action": "hide"})
+        self.assertEqual(code, 200, body)
+        conn = admin.db()
+        try:
+            self.assertEqual(conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone()["op"], "hide")
+        finally:
+            conn.close()
+        self.assertEqual(_post_json(self.port, "/api/camera/act", {"id": 7, "action": "restore"})[0], 200)
+        conn = admin.db()
+        try:
+            self.assertIsNone(conn.execute("SELECT op FROM overrides WHERE camera_id = 7").fetchone())
+        finally:
+            conn.close()
+
+    def test_publish_page_shows_what_waits(self):
+        _post_json(self.port, "/api/edit", {"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
+                                            "props": {"point": 7}, "status": 1})
+        code, body = _get(self.port, "/publish")
+        self.assertEqual(code, 200)
+        self.assertIn("Правки карты · 1", body)
+        self.assertIn("Ближайшая сборка", body)
+        self.assertIn("Обстановка", body)
+
+    def test_next_roads_build_is_sunday_morning_tashkent(self):
+        # Среда, 16.12.2026 12:00 по Ташкенту → воскресенье 20.12 04:17.
+        wednesday = 1797404400 - 5 * 3600
+        nxt = admin.next_roads_build(wednesday)
+        self.assertEqual(time.strftime("%a %d.%m %H:%M", time.gmtime(nxt + 5 * 3600)), "Sun 20.12 04:17")
 
     def test_crossed_junction_contour_is_refused(self):
         """Самопересечённый контур сборка выбросила бы молча — панель говорит
@@ -1981,7 +2009,7 @@ class TrafficDensityTests(unittest.TestCase):
     def test_without_a_database_the_page_says_so(self):
         status, body = _get(self.port, "/traffic")
         self.assertEqual(status, 200)
-        self.assertIn("traffic.db ещё нет", body)
+        self.assertIn("пробки ещё не собирались", body)
 
     def test_counts_by_city_and_threshold(self):
         self.fill(2)
@@ -2016,7 +2044,7 @@ class TrafficDensityTests(unittest.TestCase):
         finally:
             admin.traffic_build = saved
         self.assertEqual(status, 200)
-        self.assertIn("не установлен", body)
+        self.assertIn("не включён", body)
 
     def test_highway_is_grouped_by_nearest_city(self):
         self.assertEqual(admin.traffic_area(41.31, 69.28), "Ташкент")

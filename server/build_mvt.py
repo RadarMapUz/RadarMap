@@ -4572,7 +4572,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                     _put(buckets, zoom, LAYER_POINTS, mvt.POINT, list(spot),
                          point_properties(code, flags))
                 continue
-            if not slim or code == 2:
+            # Лежачий и шлагбаум — значки на самой карте, их везём и в лёгких тайлах.
+            if not slim or code in (2, 7):
                 _put(buckets, zoom, LAYER_POINTS, mvt.POINT, list(spot),
                      point_properties(code, flags))
             if code not in (1, 3):

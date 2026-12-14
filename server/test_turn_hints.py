@@ -396,7 +396,7 @@ class TurnsPanelTest(unittest.TestCase):
     def test_without_traffic_db_the_page_says_so(self):
         status, body = _get(self.port, "/turns")
         self.assertEqual(status, 200)
-        self.assertIn("traffic.db ещё нет", body)
+        self.assertIn("пробки ещё не собирались", body)
 
     def test_queue_shows_the_suspicion_with_a_scheme(self):
         self.suspect()

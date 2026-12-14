@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS route_checks(
 # запекание, и «панель завела новый вид раньше сборки» здесь невозможно —
 # в отличие от точек, где такое допускается намеренно.
 KINDS = {"lanes", "turn_lanes", "u_turn", "geometry", "point", "remove",
-         "lock", "name", "area"}
+         "lock", "name", "area", "point_hide"}
 
 # Правки маршрута (91). Едут не в тайлы, а в граф OSRM: сборка на маке
 # забирает их чтением (admin.py --export-route-patches) и накладывает на
@@ -133,6 +133,7 @@ KIND_NAMES = {"lanes": "Полосы", "turn_lanes": "Направления п�
               "point": "Обстановка", "remove": "Убрана дорога",
               "lock": "Размеченная область", "name": "Название",
               "area": "Местность", "turn_ban": "Запрет поворота",
+              "point_hide": "Скрыта точка",
               "no_entry": "Кирпич", "oneway": "Одностороннее",
               "unbarrier": "Убран барьер"}
 
@@ -165,7 +166,8 @@ MAX_LOCK_METERS = 600.0
 # заводит объект того же вида, а не параллельный, поэтому на телефоне он
 # рисуется тем же кодом и ничего добавлять не надо.
 POINT_NAMES = {1: "Светофор", 2: "Лежачий полицейский", 3: "Стоп-линия",
-               4: "Разворот", 5: "Пешеходный переход", 6: "Стрелки полос"}
+               4: "Разворот", 5: "Пешеходный переход", 6: "Стрелки полос",
+               7: "Шлагбаум"}
 
 
 def kind_name(kind):
@@ -1087,6 +1089,89 @@ def todo(roads, edits, limit=40):
     # метров, и разметив её, закрываешь больше карты за то же время.
     out.sort(key=lambda item: -item["meters"])
     return out
+
+
+def lane_suggestions(roads, edits, limit=200, passes=4):
+    """Подсказки полос: кусок улицы без полос получает число полос СОСЕДНИХ
+    кусков той же улицы — тех, что примыкают к его концам, — если они
+    согласны между собой.
+
+    Не угадывание по ширине: ширина в наших тайлах сама выведена из полос, и
+    это был бы круг. И не «как у улицы в среднем»: проспект по длине меняет
+    число полос (замер по центру Ташкента: у 180 из 240 неразмеченных кусков
+    размеченные куски той же улицы расходятся). Опора — непосредственное
+    продолжение: та же улица (имя), то же направление движения, класс не дальше
+    одного. Подсказка распространяется по цепочке неразмеченных кусков, но не
+    дальше `passes` шагов от размеченного. Модератор принимает пачкой или
+    правит по одной.
+    """
+    done = []
+    for edit in edits:
+        if edit.get("kind") not in ("lanes", "turn_lanes"):
+            continue
+        point = (edit.get("draw") or draw_of(edit)).get("point")
+        if point:
+            done.append((float(point[0]), float(point[1])))
+
+    def end_key(point):
+        return (round(point[0], 5), round(point[1], 5))
+
+    def street(road):
+        return ((road.get("name") or "").strip(), bool(road.get("flags", 0) & FLAG_ONEWAY))
+
+    known = {}       # индекс дороги → (полос, класс)
+    for index, road in enumerate(roads):
+        if street(road)[0] and road.get("flags", 0) & FLAG_LANES_TAGGED:
+            known[index] = (road_lanes_of(road.get("flags", 0), road["cls"]), road["cls"])
+    ends = {}
+    for index, road in enumerate(roads):
+        points = road.get("points") or []
+        if len(points) < 2 or not street(road)[0]:
+            continue
+        for point in (points[0], points[-1]):
+            ends.setdefault((street(road), end_key(point)), []).append(index)
+
+    guessed = {}
+    for _step in range(passes):
+        fresh = {}
+        for index, road in enumerate(roads):
+            if index in known or index in guessed or road.get("cls", 99) > TODO_MAX_CLASS:
+                continue
+            points = road.get("points") or []
+            if len(points) < 2 or not street(road)[0]:
+                continue
+            values = set()
+            for point in (points[0], points[-1]):
+                for other in ends.get((street(road), end_key(point)), ()):
+                    if other == index:
+                        continue
+                    source = known.get(other) or guessed.get(other)
+                    if source and abs(source[1] - road["cls"]) <= 1:
+                        values.add(source[0])
+            if len(values) == 1:
+                fresh[index] = (values.pop(), road["cls"])
+        if not fresh:
+            break
+        guessed.update(fresh)
+
+    out = []
+    for index, (lanes, _cls) in guessed.items():
+        road = roads[index]
+        if road_lanes_of(road.get("flags", 0), road["cls"]) == lanes:
+            continue      # по классу и так столько — подсказывать нечего
+        points = road["points"]
+        spot = middle_of(points)
+        if spot is None or any(meters_between(spot, mark) <= DONE_METERS for mark in done):
+            continue
+        found = snap((spot[0], spot[1]), roads)
+        if found.road is None:
+            continue
+        out.append({"point": list(found.point), "raw": [spot[0], spot[1]], "lanes": lanes,
+                    "name": street(road)[0], "cls": road["cls"], "anchor": found.anchor,
+                    "fingerprint": fingerprint((spot[0], spot[1]), roads),
+                    "meters": round(polyline_meters(points))})
+    out.sort(key=lambda item: -item["meters"])
+    return out[:limit]
 
 
 def polyline_meters(points):

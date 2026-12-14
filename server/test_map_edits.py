@@ -693,15 +693,15 @@ class ClientTablesTests(unittest.TestCase):
     def test_every_kind_has_a_word_in_the_panel(self):
         # Неназванный вид показывался кодом — «point», «area», — а код на
         # экране читается как недоделка, а не как объект.
-        source = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                              "static", "editor.js")
-        with open(source, encoding="utf-8") as handle:
-            text = handle.read()
-        match = re.search(r"const NAMES = \{(.*?)\};", text, re.S)
-        self.assertIsNotNone(match)
-        named = set(re.findall(r"(\w+):", match.group(1)))
-        self.assertEqual(named, set(map_edits.KIND_NAMES),
-                         "виды правок в панели и на сервере разошлись")
+        for name in ("editor.js", "editor_gl.js"):
+            source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name)
+            with open(source, encoding="utf-8") as handle:
+                text = handle.read()
+            match = re.search(r"const NAMES = \{(.*?)\};", text, re.S)
+            self.assertIsNotNone(match, name)
+            named = set(re.findall(r"(\w+):", match.group(1)))
+            self.assertEqual(named, set(map_edits.KIND_NAMES),
+                             f"{name}: виды правок в панели и на сервере разошлись")
 
     def test_every_class_is_covered(self):
         for cls in map_edits.OSM_HIGHWAY:
@@ -1819,3 +1819,31 @@ class FrameTouchTests(unittest.TestCase):
 
     def test_an_empty_line_is_not_a_hit(self):
         self.assertFalse(map_edits.touches_box([], *self.BOX))
+
+
+class LaneSuggestionTests(unittest.TestCase):
+    """Подсказки полос: только непосредственное продолжение той же улицы."""
+
+    def road(self, points, lanes=None, name="Navoiy", cls=3):
+        flags = 0
+        if lanes:
+            flags = map_edits.FLAG_LANES_TAGGED | (lanes << map_edits.FLAG_LANES_SHIFT)
+        return {"cls": cls, "name": name, "flags": flags, "points": points}
+
+    def test_untagged_piece_takes_its_neighbours_lanes(self):
+        a, b, c, d = (69.250, 41.300), (69.252, 41.300), (69.254, 41.300), (69.256, 41.300)
+        roads = [self.road([a, b], lanes=4), self.road([b, c]), self.road([c, d], lanes=4)]
+        out = map_edits.lane_suggestions(roads, [])
+        self.assertEqual([item["lanes"] for item in out], [4])
+        self.assertEqual(out[0]["name"], "Navoiy")
+
+    def test_disagreeing_neighbours_give_no_hint(self):
+        a, b, c, d = (69.250, 41.300), (69.252, 41.300), (69.254, 41.300), (69.256, 41.300)
+        roads = [self.road([a, b], lanes=4), self.road([b, c]), self.road([c, d], lanes=6)]
+        self.assertEqual(map_edits.lane_suggestions(roads, []), [])
+
+    def test_other_street_is_not_a_neighbour(self):
+        a, b, c = (69.250, 41.300), (69.252, 41.300), (69.254, 41.300)
+        roads = [self.road([a, b], lanes=4, name="Bobur"), self.road([b, c])]
+        self.assertEqual(map_edits.lane_suggestions(roads, []), [])
+

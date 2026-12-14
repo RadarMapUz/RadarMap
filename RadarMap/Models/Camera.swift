@@ -498,13 +498,25 @@ nonisolated struct Camera: Identifiable, Codable, Hashable {
 
     /// Камера с исправленным типом. Нарушения выводятся из типа, поэтому
     /// пересобираются: иначе «радар» остался бы со списком нарушений камеры.
+    ///
+    /// Проверки, зона и часы работы описывают стационарное устройство: при смене
+    /// на другой стационарный тип они остаются (камера с «красный» не вернёт
+    /// себе «скорость»), при смене на треногу, передвижной радар или пост — сбрасываются.
     func retyped(to newType: String) -> Camera {
-        Camera(id: id, region: region, city: city, location: location,
+        let keepsDevice: Bool
+        switch CameraType(raw: newType) {
+        case .stationaryCamera, .stationaryRadar, .intelligentRadar: keepsDevice = true
+        default: keepsDevice = false
+        }
+        return Camera(id: id, region: region, city: city, location: location,
                lat: lat, lon: lon, type: newType,
                violations: Self.defaultViolations(forType: newType),
                needsReview: needsReview, axis: axis, dir: dir, lanes: lanes,
                cls: cls, road: road, split: split, twin: twin,
-               speedLimit: speedLimit, covers: covers)
+               speedLimit: speedLimit, covers: covers,
+               checks: keepsDevice ? checks : nil,
+               zone: keepsDevice ? zone : nil,
+               hours: keepsDevice ? hours : nil)
     }
 
     // Равенство/хеш по id — координаты вычисляемые и в синтез не должны попадать.

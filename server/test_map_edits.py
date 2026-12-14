@@ -1847,3 +1847,313 @@ class LaneSuggestionTests(unittest.TestCase):
         roads = [self.road([a, b], lanes=4, name="Bobur"), self.road([b, c])]
         self.assertEqual(map_edits.lane_suggestions(roads, []), [])
 
+
+
+class QueueOrderTests(unittest.TestCase):
+    """Д4: очередь «что поправить» режется ПОСЛЕ сортировки по длине."""
+
+    def test_longest_roads_survive_the_cut(self):
+        roads = []
+        for index in range(60):
+            # Чем больше номер, тем длиннее дорога; короткие найдены первыми.
+            roads.append({"cls": 3, "flags": 0, "name": f"улица {index}",
+                          "points": [(69.25 + index * 0.01, 41.30),
+                                     (69.25 + index * 0.01, 41.30 + 0.0005 * (index + 1))]})
+        work = map_edits.todo(roads, [], limit=40)
+        self.assertEqual(len(work), 40)
+        self.assertEqual(work[0]["name"], "улица 59")
+        self.assertNotIn("улица 0", [item["name"] for item in work])
+        meters = [item["meters"] for item in work]
+        self.assertEqual(meters, sorted(meters, reverse=True))
+
+
+class BboxIndexTests(unittest.TestCase):
+    """Этап 6: правки в рамке выбираются по индексу рамок, а не разбором JSON."""
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+
+    def add(self, geom, kind="point", **kw):
+        return map_edits.create(self.conn, kind, raw=geom, snapped=geom, **kw)
+
+    def test_point_inside_and_outside(self):
+        near = self.add([69.25, 41.30])
+        self.add([70.5, 42.0])
+        got = map_edits.in_bbox(self.conn, 41.29, 69.24, 41.31, 69.26)
+        self.assertEqual([e["id"] for e in got], [near])
+
+    def test_line_crossing_the_frame_is_found(self):
+        # Начало линии за рамкой, середина её пересекает: раньше такая линия
+        # терялась, потому что смотрели только первую вершину.
+        crossing = self.add([[69.20, 41.30], [69.30, 41.30]], kind="geometry")
+        got = map_edits.in_bbox(self.conn, 41.29, 69.24, 41.31, 69.26)
+        self.assertEqual([e["id"] for e in got], [crossing])
+
+    def test_withdrawn_is_not_shown(self):
+        edit = self.add([69.25, 41.30])
+        map_edits.withdraw(self.conn, edit, 1)
+        self.assertEqual(map_edits.in_bbox(self.conn, 41.29, 69.24, 41.31, 69.26), [])
+
+    def test_update_moves_the_box(self):
+        edit = self.add([69.25, 41.30])
+        self.assertTrue(map_edits.update(self.conn, edit, 1, geom=[70.0, 42.0]))
+        self.assertEqual(map_edits.in_bbox(self.conn, 41.29, 69.24, 41.31, 69.26), [])
+        self.assertEqual(len(map_edits.in_bbox(self.conn, 41.9, 69.9, 42.1, 70.1)), 1)
+
+    def test_old_table_is_migrated_and_filled(self):
+        old = sqlite3.connect(":memory:")
+        old.row_factory = sqlite3.Row
+        old.executescript("""CREATE TABLE map_edits(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status INTEGER NOT NULL DEFAULT 0,
+            geom TEXT NOT NULL, raw TEXT NOT NULL, anchor TEXT, props TEXT, fingerprint TEXT,
+            note TEXT DEFAULT '', author TEXT NOT NULL DEFAULT '', created REAL NOT NULL,
+            updated REAL NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+            INSERT INTO map_edits(kind, status, geom, raw, created, updated)
+            VALUES('point', 1, '[69.25,41.3]', '[69.25,41.3]', 1, 1);""")
+        map_edits.ensure_tables(old)
+        map_edits.ensure_tables(old)       # повторный вызов — безвреден
+        got = map_edits.in_bbox(old, 41.29, 69.24, 41.31, 69.26)
+        self.assertEqual(len(got), 1)
+        self.assertIsNone(got[0]["built_at"])
+
+    def test_malformed_geometry_does_not_break_the_query(self):
+        self.conn.execute("INSERT INTO map_edits(kind, status, geom, raw, created, updated) "
+                          "VALUES('point', 1, 'ерунда', '[]', 1, 1)")
+        self.conn.commit()
+        map_edits.ensure_tables(self.conn)
+        self.assertEqual(map_edits.in_bbox(self.conn, 41.29, 69.24, 41.31, 69.26), [])
+
+
+class BuildReportTests(unittest.TestCase):
+    """Этап 0: отчёт сборки → статусы по факту, «не легла» — в очередь."""
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+        self.good = map_edits.create(self.conn, "point", [69.25, 41.3], [69.25, 41.3], status=map_edits.ACCEPTED)
+        self.bad = map_edits.create(self.conn, "point", [69.26, 41.3], [69.26, 41.3], status=map_edits.ACCEPTED)
+
+    def test_report_marks_built_and_reason(self):
+        counts = map_edits.ingest_build_report(self.conn, [
+            {"id": self.good, "version": 1, "applied": True, "reason": ""},
+            {"id": self.bad, "version": 1, "applied": False, "reason": "дальше 25 м от дороги"},
+            {"id": 999, "version": 1, "applied": True}])
+        self.assertEqual(counts, (1, 1, 1))
+        good, bad = map_edits.by_id(self.conn, self.good), map_edits.by_id(self.conn, self.bad)
+        self.assertIsNotNone(good["built_at"])
+        self.assertEqual(good["build_reason"], "")
+        self.assertEqual(bad["build_reason"], "дальше 25 м от дороги")
+        self.assertEqual([e["id"] for e in map_edits.not_laid(self.conn)], [self.bad])
+
+    def test_failure_without_reason_still_gets_words(self):
+        map_edits.ingest_build_report(self.conn, [{"id": self.bad, "version": 1, "applied": False}])
+        self.assertEqual(map_edits.by_id(self.conn, self.bad)["build_reason"], map_edits.NOT_LAID)
+
+    def test_broken_report_is_refused(self):
+        with self.assertRaises(ValueError):
+            map_edits.ingest_build_report(self.conn, [{"id": 1}])
+        with self.assertRaises(ValueError):
+            map_edits.ingest_build_report(self.conn, "не список")
+
+    def test_edited_after_build_is_no_longer_not_laid(self):
+        map_edits.ingest_build_report(self.conn, [{"id": self.bad, "version": 1, "applied": False, "reason": "x"}])
+        map_edits.update(self.conn, self.bad, 1, geom=[69.261, 41.3])
+        self.assertEqual(map_edits.not_laid(self.conn), [], "отчёт про прошлую версию не должен висеть")
+
+    def test_no_report_means_nothing_published(self):
+        self.assertEqual(map_edits.mark_published_by_report(self.conn, 5), 0)
+        self.assertEqual(map_edits.by_id(self.conn, self.good)["status"], map_edits.ACCEPTED)
+
+    def test_only_laid_and_unchanged_edits_are_published(self):
+        map_edits.ingest_build_report(self.conn, [
+            {"id": self.good, "version": 1, "applied": True},
+            {"id": self.bad, "version": 1, "applied": False, "reason": "x"}])
+        late = map_edits.create(self.conn, "point", [69.27, 41.3], [69.27, 41.3], status=map_edits.ACCEPTED)
+        map_edits.ingest_build_report(self.conn, [{"id": late, "version": 1, "applied": True}])
+        map_edits.update(self.conn, late, 1, note="поправил после сборки")
+        self.assertEqual(map_edits.mark_published_by_report(self.conn, 5), 1)
+        good = map_edits.by_id(self.conn, self.good)
+        self.assertEqual((good["status"], good["release_id"]), (map_edits.PUBLISHED, 5))
+        self.assertEqual(map_edits.by_id(self.conn, self.bad)["status"], map_edits.ACCEPTED)
+        self.assertEqual(map_edits.by_id(self.conn, late)["status"], map_edits.ACCEPTED)
+        self.assertEqual([e["id"] for e in map_edits.release_edits(self.conn, 5)], [self.good])
+
+    def test_route_and_limit_edits_are_not_marked_by_map_release(self):
+        ban = map_edits.create(self.conn, "turn_ban", [69.25, 41.3], [69.25, 41.3], status=map_edits.ACCEPTED,
+                               props={"restriction": "no_left_turn", "from_bearing": 0, "to_bearing": 90})
+        map_edits.ingest_build_report(self.conn, [{"id": ban, "version": 1, "applied": True}])
+        map_edits.mark_published_by_report(self.conn, 5)
+        self.assertEqual(map_edits.by_id(self.conn, ban)["status"], map_edits.ACCEPTED)
+
+
+class LimitRangeTests(unittest.TestCase):
+    def test_limit_range_matches_the_app(self):
+        for value in (5, 10, 15, 135, 140, 150, 22, True, "60", None):
+            self.assertIsNotNone(map_edits.limit_props_problem("maxspeed", {"limit": value}), value)
+        for value in (20, 60, 130):
+            self.assertIsNone(map_edits.limit_props_problem("maxspeed", {"limit": value}), value)
+
+
+class NewKindsValidationTests(unittest.TestCase):
+    PT = [69.25, 41.3]
+    LINE = [[69.25, 41.3], [69.251, 41.3]]
+
+    def bad(self, kind, props, geom=None):
+        self.assertIsNotNone(map_edits.new_props_problem(kind, props, geom or self.PT), (kind, props))
+
+    def good(self, kind, props, geom=None):
+        self.assertIsNone(map_edits.new_props_problem(kind, props, geom or self.PT), (kind, props))
+
+    def test_every_new_kind_is_known_and_named(self):
+        for kind in map_edits.NEW_KINDS:
+            self.assertIn(kind, map_edits.KINDS)
+            self.assertIn(kind, map_edits.KIND_NAMES)
+
+    def test_u_turn_contract(self):
+        self.good("u_turn", {"allow": True, "gap_m": 12, "pocket": True})
+        self.good("u_turn", {"allow": False})
+        self.good("u_turn", {"point": 4})            # старая точка обстановки без allow
+        self.bad("u_turn", {"allow": True})
+        self.bad("u_turn", {"allow": True, "gap_m": 7})
+        self.bad("u_turn", {"allow": True, "gap_m": 41})
+        self.bad("u_turn", {"allow": "да", "gap_m": 12})
+        self.bad("u_turn", {"allow": True, "gap_m": 12}, self.LINE)
+
+    def test_road_attrs(self):
+        self.good("road_attrs", {"cls": 3, "oneway": -1, "bridge": True, "surface": "paved", "name": "Навои"}, self.LINE)
+        self.bad("road_attrs", {}, self.LINE)
+        self.bad("road_attrs", {"cls": 9}, self.LINE)
+        self.bad("road_attrs", {"oneway": 2}, self.LINE)
+        self.bad("road_attrs", {"oneway": True}, self.LINE)
+        self.bad("road_attrs", {"surface": "gravel"}, self.LINE)
+        self.bad("road_attrs", {"colour": "red"}, self.LINE)
+        self.bad("road_attrs", {"cls": 3}, self.PT)
+
+    def test_lane_layout(self):
+        lanes = [{"turns": "left", "bus": False, "line_left": "solid"}, {"turns": "through;right"}]
+        self.good("lane_layout", {"fwd": lanes, "bwd": lanes[:1], "centre": "double"}, self.LINE)
+        self.good("lane_layout", {"fwd": [{"bus": True}], "bus_hours": {"from": "07:00", "to": "20:00", "days": [1, 2, 3]}}, self.LINE)
+        self.bad("lane_layout", {}, self.LINE)
+        self.bad("lane_layout", {"fwd": [{"turns": "налево"}]}, self.LINE)
+        self.bad("lane_layout", {"fwd": [{"line_left": "wavy"}]}, self.LINE)
+        self.bad("lane_layout", {"fwd": [{}] * 13}, self.LINE)
+        self.bad("lane_layout", {"fwd": [{}], "centre": "triple"}, self.LINE)
+        self.bad("lane_layout", {"fwd": [{}], "bus_hours": {"from": "7", "to": "20:00"}}, self.LINE)
+
+    def test_hide_generated_and_area_hide(self):
+        self.good("hide_generated", {"what": "light"})
+        self.bad("hide_generated", {"what": "tree"})
+        self.good("area_hide", {"what": "building"})
+        self.bad("area_hide", {"what": "light"})
+
+    def test_address(self):
+        self.good("address", {"street": "Навои", "number": "12А", "entrance": [41.3, 69.25]})
+        self.good("address", {"street": "Навои", "number": "12"})
+        self.bad("address", {"street": "", "number": "12"})
+        self.bad("address", {"street": "Навои", "number": ""})
+        self.bad("address", {"street": "Навои", "number": "12", "entrance": [69.25, 41.3]})
+        self.bad("address", {"street": "Навои", "number": "12", "entrance": [41.3]})
+
+    def test_venue(self):
+        self.good("venue", {"op": "add", "kind": 3, "name": "Аптека"})
+        self.good("venue", {"op": "move", "ref": "abc123"})
+        self.good("venue", {"op": "rename", "ref": "abc123", "name": "Новое", "alts": ["старое"], "olds": []})
+        self.bad("venue", {"op": "add", "kind": 99, "name": "Аптека"})
+        self.bad("venue", {"op": "add", "kind": 3})
+        self.bad("venue", {"op": "move"})
+        self.bad("venue", {"op": "fly", "ref": "a"})
+        self.bad("venue", {"op": "rename", "ref": "a", "name": "x", "alts": "не список"})
+
+    def test_street_alias(self):
+        self.good("street_alias", {"street": "Навои", "alias": "Навоий", "old": True}, self.LINE)
+        self.bad("street_alias", {"street": "Навои"}, self.LINE)
+        self.bad("street_alias", {"street": "Навои", "alias": "Н"}, self.PT)
+
+
+class UTurnExportTests(unittest.TestCase):
+    """Разворот по контракту едет и в правки маршрута: {kind, point, allow, gap_m, id, version}."""
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+
+    def test_u_turn_with_allow_is_exported_for_the_route(self):
+        edit = map_edits.create(self.conn, "u_turn", [69.25, 41.3], [69.25, 41.3], status=map_edits.ACCEPTED,
+                                props={"allow": True, "gap_m": 14, "pocket": True})
+        old = map_edits.create(self.conn, "u_turn", [69.26, 41.3], [69.26, 41.3], status=map_edits.ACCEPTED,
+                               props={"point": 4})
+        draft = map_edits.create(self.conn, "u_turn", [69.27, 41.3], [69.27, 41.3],
+                                 props={"allow": False})
+        items = map_edits.export_route_patches(self.conn)["items"]
+        ids = [item["id"] for item in items]
+        self.assertEqual(ids, [edit])
+        self.assertNotIn(old, ids)
+        self.assertNotIn(draft, ids)
+        item = items[0]
+        self.assertEqual((item["kind"], item["point"], item["allow"], item["gap_m"], item["version"]),
+                         ("u_turn", [69.25, 41.3], True, 14, 1))
+        self.assertTrue(item["pocket"])
+
+    def test_u_turn_stays_in_the_map_export(self):
+        edit = map_edits.create(self.conn, "u_turn", [69.25, 41.3], [69.25, 41.3], status=map_edits.ACCEPTED,
+                                props={"allow": True, "gap_m": 14})
+        self.assertIn(edit, [e["id"] for e in map_edits.export_accepted(self.conn)])
+
+
+class TileCacheBudgetTests(unittest.TestCase):
+    """Этап 6: кэш разобранных тайлов держит больше двух, но в пределах бюджета памяти."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = (map_edits.TILE_CACHE_BYTES, dict(map_edits._TILE_CACHE),
+                      list(map_edits._TILE_ORDER), dict(map_edits._TILE_COST))
+        map_edits._TILE_CACHE.clear()
+        map_edits._TILE_ORDER.clear()
+        map_edits._TILE_COST.clear()
+        self.paths = []
+        for row in range(260, 266):
+            path = os.path.join(self.dir, f"tile_{row}_498.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"version": 1, "roads": [[3, 0, [4_130_000, 6_925_000, 100, 0]]]}, handle)
+            self.paths.append(path)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+        map_edits.TILE_CACHE_BYTES = self.saved[0]
+        map_edits._TILE_CACHE.clear()
+        map_edits._TILE_CACHE.update(self.saved[1])
+        map_edits._TILE_ORDER[:] = self.saved[2]
+        map_edits._TILE_COST.clear()
+        map_edits._TILE_COST.update(self.saved[3])
+
+    def test_more_than_two_tiles_stay_cached(self):
+        for path in self.paths:
+            map_edits._tile_roads(path)
+        self.assertGreater(map_edits.TILE_CACHE_SIZE, 2)
+        self.assertEqual(len(map_edits._TILE_CACHE), len(self.paths))
+
+    def test_budget_in_bytes_evicts_the_oldest(self):
+        one = os.path.getsize(self.paths[0]) * map_edits.TILE_DECODE_FACTOR
+        map_edits.TILE_CACHE_BYTES = one * 3 + 1
+        for path in self.paths:
+            map_edits._tile_roads(path)
+        self.assertEqual(len(map_edits._TILE_CACHE), 3)
+        self.assertNotIn(self.paths[0], map_edits._TILE_CACHE)
+        self.assertIn(self.paths[-1], map_edits._TILE_CACHE)
+
+    def test_one_oversized_tile_is_still_served_and_kept(self):
+        map_edits.TILE_CACHE_BYTES = 1
+        roads = map_edits._tile_roads(self.paths[0])
+        self.assertEqual(len(roads), 1)
+        self.assertEqual(list(map_edits._TILE_CACHE), [self.paths[0]])
+
+    def test_changed_file_is_reread(self):
+        map_edits._tile_roads(self.paths[0])
+        with open(self.paths[0], "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "roads": []}, handle)
+        os.utime(self.paths[0], (os.path.getmtime(self.paths[0]) + 5,) * 2)
+        self.assertEqual(map_edits._tile_roads(self.paths[0]), [])

@@ -171,6 +171,10 @@ def init_db():
         author TEXT DEFAULT '', updated REAL NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',   -- pending | released
         base_version INTEGER)""")
+    try:
+        conn.execute("ALTER TABLE camera_edits ADD COLUMN clear_limit INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass  # колонка уже есть
     # Места треног на месяц (14.12): модератор знает, что здесь ставят треногу
     # в разные дни. К телефонам идут в подписанном hotspots.json как зона
     # «здесь часто ставят треногу» (build_hotspots.py), не как живая метка.
@@ -575,6 +579,8 @@ form.inline button { margin:0; padding:6px 12px; }
 .pipe span.done{background:var(--ok-soft);color:var(--ok)}
 .pipe span.now{background:var(--accent);color:#fff;font-weight:700}
 .pipe-note{font-size:12px;color:var(--text-2);margin-bottom:6px}
+.pipe-note.bad{color:var(--bad);font-weight:600}
+.pipe-link{display:inline-block;font-size:12px;margin-bottom:8px}
 code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12px}
 /* Кнопки карты MapLibre — не наши кнопки: общий стиль button (рамка, отступ,
    скругление, минимальная высота) ломал «+/−» (14.12). */
@@ -923,7 +929,8 @@ def ready_items(conn):
         for row in conn.execute("SELECT * FROM camera_edits WHERE status = 'pending' ORDER BY camera_id"):
             side = "в одну сторону" if row["dir"] is not None else "в обе стороны"
             items.append(f'изменить #{row["camera_id"]}: {NEW_CAMERA_TYPES.get(row["type"], "")}, {side}'
-                         + (f', лимит {row["speed_limit"]}' if row["speed_limit"] else ""))
+                         + (f', лимит {row["speed_limit"]}' if row["speed_limit"] else "")
+                         + (", лимит снят" if row["clear_limit"] else ""))
     except sqlite3.OperationalError:
         pass
     out["camdb"] = items
@@ -1039,6 +1046,89 @@ def release_next(conn, now=None):
     return {"id": row["id"], "kind": row["kind"], "of": row["of_id"], "by": row["by"], "channels": channels}
 
 
+def ingest_build_report(conn, report, now=None):
+    """Отчёт сборки карты → статусы правок. Зовёт `admin.py --ingest-build-report`
+    (офисный компьютер везёт edits_report.json вместе с кандидатом)."""
+    map_edits.ensure_tables(conn)
+    laid, failed, unknown = map_edits.ingest_build_report(conn, report)
+    meta_set(conn, "build_report_at", now or time.time())
+    log_action(conn, None, "build-report",
+               f"отчёт сборки: легло {laid}, не легло {failed}, неизвестных {unknown}", who="сборка")
+    conn.commit()
+    return {"laid": laid, "failed": failed, "unknown": unknown}
+
+
+def release_map_built(conn, release_id):
+    """Карта опубликована: правкам, вошедшим в эту сборку (по отчёту), —
+    PUBLISHED и номер выпуска. Нет отчёта — ничего не ставим и не врём."""
+    map_edits.ensure_tables(conn)
+    marked = map_edits.mark_published_by_report(conn, release_id)
+    failed = [e["id"] for e in map_edits.not_laid(conn)]
+    meta_set(conn, f"rel{int(release_id)}_notlaid", json.dumps(failed))
+    meta_set(conn, f"rel{int(release_id)}_marked", marked)
+    log_action(conn, None, "release-map-built",
+               f"выпуск №{int(release_id)}: у водителей {marked} правок, не легло {len(failed)}", who="выкатка")
+    conn.commit()
+    return {"marked": marked, "notLaid": len(failed)}
+
+
+FRAME_DEGREES = 0.01      # ≈ 1 км: кусок карты, который хватает на один предпросмотр
+
+
+def release_frames(conn, limit=12):
+    """Участки с правками, которые уйдут в карту: [{lat, lon, count, kinds}].
+
+    Группируются по клеткам ~1 км — на каждую предпросмотр собирается
+    отдельно, а переключатель «было / стало» уже есть в конструкторе."""
+    since = max(last_channel_done(conn, "map"), release_time_ts(tile_release()) or 0)
+    map_edits.ensure_tables(conn)
+    cells = {}
+    skip = map_edits.ROUTE_KINDS | map_edits.LIMIT_KINDS
+    for row in conn.execute("SELECT kind, geom, min_lat, max_lat, min_lon, max_lon FROM map_edits "
+                            "WHERE status = ? AND updated > ? AND min_lat IS NOT NULL",
+                            (map_edits.ACCEPTED, since)):
+        if row["kind"] in skip:
+            continue
+        lat, lon = (row["min_lat"] + row["max_lat"]) / 2, (row["min_lon"] + row["max_lon"]) / 2
+        key = (int(lat // FRAME_DEGREES), int(lon // FRAME_DEGREES))
+        cell = cells.setdefault(key, {"n": 0, "lat": 0.0, "lon": 0.0, "kinds": {}})
+        cell["n"] += 1
+        cell["lat"] += lat
+        cell["lon"] += lon
+        name = map_edits.kind_name(row["kind"])
+        cell["kinds"][name] = cell["kinds"].get(name, 0) + 1
+    frames = [{"lat": c["lat"] / c["n"], "lon": c["lon"] / c["n"], "count": c["n"], "kinds": c["kinds"]}
+              for c in cells.values()]
+    frames.sort(key=lambda f: -f["count"])
+    return frames[:limit]
+
+
+def editor_spot(lat, lon, token="", zoom=18):
+    return u("/editor") + f"#{lat:.5f},{lon:.5f},{zoom}" + (f",{token}" if token else "")
+
+
+def release_edits_html(conn, release_id):
+    """Правки карты, вошедшие в выпуск, и «не легли: N» — со ссылками в конструктор."""
+    map_edits.ensure_tables(conn)
+    edits = map_edits.release_edits(conn, release_id)
+    failed_ids = _json_or(meta_get(conn, f"rel{int(release_id)}_notlaid"), [])
+    parts = []
+    if edits:
+        items = []
+        for e in edits[:60]:
+            point = (e["draw"] or {}).get("point") or [0, 0]
+            href = editor_spot(point[1], point[0], "e%d" % e["id"])
+            items.append(f'<li><a href="{esc(href)}">#{e["id"]} · {esc(map_edits.kind_name(e["kind"]))}</a></li>')
+        rows = "".join(items)
+        more = f'<li class="muted">…и ещё {len(edits) - 60}</li>' if len(edits) > 60 else ""
+        parts.append(f'<details><summary>Правки карты в выпуске: {len(edits)}</summary>'
+                     f'<ul class="rel-items">{rows}{more}</ul></details>')
+    if failed_ids:
+        parts.append(f'<div class="muted">Не легли на дорогу: <b>{len(failed_ids)}</b> — '
+                     f'<a href="{esc(u("/editor"))}">показать в «Что поправить»</a></div>')
+    return "".join(parts)
+
+
 def release_report(conn, body, now=None):
     try:
         release_id = int(body["release"])
@@ -1066,6 +1156,8 @@ def release_report(conn, body, now=None):
          str(body.get("message") or "")[:300], str(body.get("error") or "")[:800], 1 if body.get("gate") else 0,
          before, after, now or time.time(), release_id, channel))
     conn.commit()
+    if channel == "map" and state == "done" and kind == "release" and row["state"] != "done":
+        release_map_built(conn, release_id)
     return {"ok": True}
 
 
@@ -1244,8 +1336,24 @@ def release_page(conn, who):
         form = ('<div class="muted rel-wait">Пока идёт выпуск №%d, новые изменения копятся здесь и уйдут '
                 'следующим выпуском. Страница обновится сама, когда он закончится.</div>' % current["id"])
     info = ('<div class="muted rel-info">Не входят в выпуск: <b>ограничения скорости</b> — собираются 2-го числа '
-            'каждого месяца; <b>запреты для маршрута</b> — со сборкой графа маршрутов; <b>тренога на сегодня</b> — '
-            'видна водителям сразу.</div>')
+            'каждого месяца; <b>запреты для маршрута</b> — со сборкой графа маршрутов (раз в месяц, в первый '
+            'понедельник); <b>тренога на сегодня</b> — видна водителям сразу.</div>')
+    before_after = ""
+    if not current:
+        failed_now = map_edits.not_laid(conn)
+        if failed_now:
+            before_after += (f'<div class="warnline-card"><b>Не легли на дорогу: {len(failed_now)}</b> — '
+                             f'сборка не нашла для них места, на карте их не будет. '
+                             f'<a href="{esc(u("/editor"))}">Показать в конструкторе</a></div>')
+        frames = release_frames(conn)
+        if frames:
+            rows = "".join(
+                f'<li><b>{f["count"]}</b> · {esc(", ".join(f"{k}: {n}" for k, n in f["kinds"].items()))} · '
+                f'<a class="btn small" href="{esc(editor_spot(f["lat"], f["lon"], "p", 17))}">Показать было / стало</a></li>'
+                for f in frames)
+            before_after += (f'<details class="rel-frames"><summary>Что изменится на карте: участков {len(frames)}</summary>'
+                             f'<div class="muted">Конструктор соберёт квартал с правками и покажет его так, как увидит водитель; '
+                             f'кнопка в панели переключает «было / стало».</div><ul class="rel-items">{rows}</ul></details>')
     history = []
     rolled = {r["of_id"] for r in conn.execute(
         "SELECT of_id FROM releases WHERE kind = 'rollback' AND state IN ('done', 'partial')")}
@@ -1272,13 +1380,16 @@ def release_page(conn, who):
                     f'<input type="hidden" name="release" value="{row["id"]}"><div class="rel-boxes">{boxes}</div>'
                     f'<div class="dialog-acts"><button type="submit" class="danger">Откатить</button>'
                     f'<button type="button" class="ghost" @click="hide">Отмена</button></div></form></div></div>')
-        history.append(f'<tr><td>{esc(kind)}</td><td><span class="tag {tone}">{esc(label)}</span></td>'
-                       f'<td>{esc(what)}</td><td class="muted">{esc(row["by"] or "—")}</td>'
+        included = (release_edits_html(conn, row["id"])
+                    if row["kind"] == "release" and any(c["channel"] == "map" and c["state"] == "done"
+                                                         for c in chans) else "")
+        history.append(f'<tr id="rel-{row["id"]}"><td>{esc(kind)}</td><td><span class="tag {tone}">{esc(label)}</span></td>'
+                       f'<td>{esc(what)}{included}</td><td class="muted">{esc(row["by"] or "—")}</td>'
                        f'<td class="muted">{esc(ago(row["created"]))}</td><td>{back}</td></tr>')
     hist = ('<h2>Журнал выпусков</h2><table class="rel-hist"><tbody>' + "".join(history) + '</tbody></table>'
             if history else "")
     body = (f'<h1>Выкатка к водителям</h1>{live}'
-            f'<h2>Готово к выкатке{" · " + str(total) if not current else ""}</h2>{form}{info}{hist}')
+            f'<h2>Готово к выкатке{" · " + str(total) if not current else ""}</h2>{form}{before_after}{info}{hist}')
     head = (f'<script src="{esc(static_url("vendor/htmx.min.js"))}" defer></script>'
             f'<script src="{esc(static_url("ui.js"))}" defer></script>'
             f'<script src="{esc(static_url("vendor/alpine-csp.min.js"))}" defer></script>')
@@ -1483,7 +1594,7 @@ CAMERA_TYPE_CODES = {"Стационар радар": "r", "Statsionar radar": "
                      "Передвижной радар": "t"}
 
 
-def cameras_payload(conn):
+def cameras_payload(conn, box=None):
     """Компактная выдача для карты: [id, lat, lon, состояние, тип].
 
     Тип — буква (r радар, c камера, i интеллектуальная, t тренога): по ней
@@ -1491,6 +1602,9 @@ def cameras_payload(conn):
 
     Массивами, а не объектами: 3467 камер с именами полей — это лишние 200 КБ
     на каждом открытии панели, и через ssh-туннель это заметно.
+
+    box = (юг, запад, север, восток) — только камеры в рамке (по месту с
+    учётом переноса): конструктору вблизи не нужна вся страна.
     """
     reported = wrong_location_reports(conn)
     overrides = pending_overrides(conn)
@@ -1500,6 +1614,8 @@ def cameras_payload(conn):
         row = overrides.get(camera_id)
         lat = row["lat"] if row and row["op"] == "move" and row["lat"] else camera["lat"]
         lon = row["lon"] if row and row["op"] == "move" and row["lon"] else camera["lon"]
+        if box is not None and not (box[0] <= lat <= box[2] and box[1] <= lon <= box[3]):
+            continue
         # Сторона — только когда база её доказывает (как Camera.allowsDirectionGate
         # в приложении: dir есть и стороны поделены). Перенесённая камера
         # профиль теряет — стороны у неё нет.
@@ -1526,6 +1642,9 @@ def cameras_payload(conn):
 # dir и twin=true («стороны поделены»), и приложение перестаёт предупреждать
 # на встречке. «В обе стороны» — dir нет, приложение предупреждает в обе
 # стороны, как и для любой камеры, о которой это неизвестно.
+# Лимит, который принимает приложение, — 20–150; панель берёт 20–130, как знаки
+# на наших дорогах: всё, что за этим, выбрасывалось бы молча.
+LIMIT_MIN, LIMIT_MAX = map_edits.LIMIT_MIN, map_edits.LIMIT_MAX
 NEW_CAMERA_TYPES = {"r": "Стационар радар", "c": "Стационар камера", "i": "Интеллектуал + радар"}
 OSM_CLASS = {1: "motorway", 2: "trunk", 3: "primary", 4: "secondary", 5: "tertiary",
              6: "residential", 7: "service"}
@@ -1552,8 +1671,8 @@ def camera_addition_problem(body):
             limit = int(limit)
         except (TypeError, ValueError):
             return "лимит — число"
-        if not (5 <= limit <= 130 and limit % 5 == 0):
-            return "лимит 5–130, кратно 5"
+        if not (LIMIT_MIN <= limit <= LIMIT_MAX and limit % 5 == 0):
+            return f"лимит {LIMIT_MIN}–{LIMIT_MAX}, кратно 5"
     return None
 
 
@@ -1771,28 +1890,51 @@ def edit_camera(conn, who, body, now=None):
         except (TypeError, ValueError):
             raise ValueError("направление — число")
     limit = body.get("speedLimit")
-    if limit not in (None, ""):
+    clear_limit = bool(body.get("clearLimit"))
+    if clear_limit:
+        # «Снять лимит»: поле speedLimit убирается из записи базы при выпуске.
+        limit = None
+        if camera.get("speedLimit") is None:
+            clear_limit = False
+    elif limit not in (None, ""):
         limit = int(limit)
-        if not (5 <= limit <= 130 and limit % 5 == 0):
-            raise ValueError("лимит 5–130, кратно 5")
+        if not (LIMIT_MIN <= limit <= LIMIT_MAX and limit % 5 == 0):
+            raise ValueError(f"лимит {LIMIT_MIN}–{LIMIT_MAX}, кратно 5")
     else:
         limit = None
     current_kind = CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")
-    same = (kind == current_kind and direction == proven_dir(camera)
-            and limit == camera.get("speedLimit"))
-    if same:
+    now = now or time.time()
+    # Смена типа едет быстрым путём — решением retype (телефоны берут за 3 ч),
+    # а не выпуском базы (сутки). Решение у камеры одно: если на ней уже
+    # скрытие или перенос, тип остаётся в правке базы.
+    decision = conn.execute("SELECT op FROM overrides WHERE camera_id = ?", (camera_id,)).fetchone()
+    via_decision = False
+    if kind != current_kind and (decision is None or decision["op"] == "retype"):
+        conn.execute("INSERT OR REPLACE INTO overrides(camera_id, op, lat, lon, type, note, decided_at, published_at) "
+                     "VALUES(?, 'retype', NULL, NULL, ?, '', ?, NULL)",
+                     (camera_id, NEW_CAMERA_TYPES[kind], now))
+        via_decision = True
+    elif kind == current_kind and decision is not None and decision["op"] == "retype":
+        conn.execute("DELETE FROM overrides WHERE camera_id = ?", (camera_id,))
+    same_but_type = (direction == proven_dir(camera) and limit == camera.get("speedLimit")
+                     and not clear_limit)
+    same = kind == current_kind and same_but_type
+    if same or (via_decision and same_but_type):
         conn.execute("DELETE FROM camera_edits WHERE camera_id = ? AND status = 'pending'", (camera_id,))
+        if via_decision:
+            log_action(conn, camera_id, "camera_retype", NEW_CAMERA_TYPES[kind], who=who)
         conn.commit()
-        return {"ok": True, "unchanged": True}
+        return {"ok": True, "unchanged": same, "viaDecision": via_decision}
     conn.execute(
-        "INSERT OR REPLACE INTO camera_edits(camera_id, type, sides, dir, speed_limit, author, updated, status) "
-        "VALUES(?,?,?,?,?,?,?, 'pending')",
-        (camera_id, kind, "both" if direction is None else "one", direction, limit, who, now or time.time()))
+        "INSERT OR REPLACE INTO camera_edits(camera_id, type, sides, dir, speed_limit, clear_limit, author, "
+        "updated, status) VALUES(?,?,?,?,?,?,?,?, 'pending')",
+        (camera_id, kind, "both" if direction is None else "one", direction, limit,
+         1 if clear_limit else 0, who, now))
     log_action(conn, camera_id, "camera_edit",
                f"{NEW_CAMERA_TYPES[kind]}, " + ("в обе стороны" if direction is None else f"в одну сторону ({direction}°)")
-               + (f", лимит {limit}" if limit else ""), who=who)
+               + (f", лимит {limit}" if limit else "") + (", лимит снят" if clear_limit else ""), who=who)
     conn.commit()
-    return {"ok": True}
+    return {"ok": True, "viaDecision": via_decision}
 
 
 def pending_camera_edits(conn):
@@ -1801,6 +1943,7 @@ def pending_camera_edits(conn):
     except sqlite3.OperationalError:
         return {}
     return {row["camera_id"]: {"type": row["type"], "dir": row["dir"], "speedLimit": row["speed_limit"],
+                               "clearLimit": bool(row["clear_limit"]),
                                "author": row["author"], "updated": row["updated"]} for row in rows}
 
 
@@ -1819,6 +1962,9 @@ def apply_camera_edit(record, edit):
         out.pop("twin", None)
     if edit.get("speed_limit"):
         out["speedLimit"] = int(edit["speed_limit"])
+    elif edit.get("clear_limit"):
+        # «Снять лимит»: водитель больше не слышит число, которого на дороге нет.
+        out.pop("speedLimit", None)
     return out
 
 
@@ -2419,6 +2565,14 @@ body{{overflow:hidden;padding:0}}
 .todo-row.on{{border-color:var(--accent)}}
 .todo-row.draft{{border-left:3px solid var(--warn)}}
 .todo-row.junction{{border-left:3px solid var(--bad)}}
+.todo-row.failed{{border-left:3px solid var(--bad)}}
+.todo-row.waiting{{border-left:3px solid var(--warn)}}
+.todo-show{{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:var(--accent)}}
+.netbanner{{position:absolute;left:50%;top:calc(var(--hdr) + 64px);transform:translateX(-50%);z-index:7;
+  display:flex;gap:10px;align-items:center;max-width:min(560px,calc(100vw - 24px));background:var(--bad);color:#fff;
+  border-radius:10px;padding:8px 8px 8px 14px;font-size:13px;box-shadow:var(--shadow)}}
+.netbanner[hidden]{{display:none}}
+.netbanner button{{margin:0;min-height:30px;background:transparent;color:#fff;border-color:#ffffff88}}
 .todo-row.gone{{opacity:.55;text-decoration:line-through}}
 .mine-row{{display:flex;gap:6px;align-items:center}}
 .mine-row .todo-row{{flex:1 1 auto}}
@@ -2558,6 +2712,7 @@ body{{overflow:hidden;padding:0}}
 </aside>
 <div class="hintbar"><span id="hint"></span></div>
 <div class="toast" id="toast"></div>
+<div class="netbanner" id="netbanner" role="alert" hidden></div>
 <script src="{static_url("vendor/maplibre-gl.js")}"></script>
 <script src="{static_url("editor_gl.js")}"></script>
 </body></html>"""
@@ -2798,7 +2953,7 @@ def editor_palette(drafts):
       {tool_button(ROUTE_ICONS["oneway"], "Одностороннее", "", 'data-kind="oneway"')}
       {tool_button(ROUTE_ICONS["unbarrier"], "Убрать барьер", "", 'data-kind="unbarrier"')}
     </div>
-    <div class="legend">Идёт в граф маршрутов еженедельной сборкой, не в тайлы.
+    <div class="legend">Идёт в граф маршрутов — его собирают раз в месяц (первый понедельник), не в тайлы.
       Опору в OSM ищет сборка; не нашла однозначно — правка ждёт проверки.</div>
   </details>
   <details class="work" id="areabox">
@@ -3641,7 +3796,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/candidates":
                 return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
-                return self._json({"cameras": cameras_payload(conn)})
+                # Рамка необязательна: список камер и мобильная страница берут
+                # все, конструктор вблизи — только то, что в кадре.
+                return self._json({"cameras": cameras_payload(conn, self._bbox())})
             if path == "/api/camera/edits":
                 return self._json({"edits": {str(k): v for k, v in pending_camera_edits(conn).items()}})
             if path == "/api/camera/additions":
@@ -4660,6 +4817,9 @@ class Handler(BaseHTTPRequestHandler):
                     "lanes": map_edits.road_lanes_of(flags, cls),
                     "width": round(map_edits.road_width_meters(flags, cls), 1),
                     "oneWay": bool(flags & map_edits.FLAG_ONEWAY),
+                    "level": 1 if flags & map_edits.FLAG_BRIDGE
+                             else (-1 if flags & map_edits.FLAG_TUNNEL else 0),
+                    "measured": bool(flags & map_edits.FLAG_LANES_TAGGED),
                     "drawn": bool(flags & map_edits.FLAG_HAND_DRAWN),
                     "anchor": {"cls": road["cls"], "name": road.get("name", ""),
                                "bearing": round(item["bearing"], 1),
@@ -4858,13 +5018,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "нужна рамка карты"}, 400)
         roads = map_edits.load_roads(edits_tiles_dir(), *box)
         edits = map_edits.in_bbox(conn, *box)
-        drafts = [e for e in edits if e["status"] == map_edits.DRAFT]
         map_edits.ensure_tables(conn)
+        who = self.who()
+        drafts = [e for e in edits if e["status"] == map_edits.DRAFT]
+        # Ждущие второго модератора — только чужие: свой черновик «Ваши»,
+        # чужой нечего просить «открыть и сохранить» — его подтверждают.
+        waiting_ids = {int(row["target"]) for row in conn.execute(
+            "SELECT target FROM approvals WHERE kind = 'edit_accept' AND decision IS NULL AND author != ?",
+            (who,))}
+        mine = [e for e in drafts if e["author"] == who and e["id"] not in waiting_ids]
+        waiting = [e for e in drafts if e["id"] in waiting_ids and e["author"] != who]
         drawn = [(sum(p[0] for p in e["geom"]) / len(e["geom"]),
                   sum(p[1] for p in e["geom"]) / len(e["geom"])) for e in edits
                  if e["kind"] == "area" and (e["props"] or {}).get("area") == map_edits.AREA_JUNCTION
                  and e["status"] != map_edits.WITHDRAWN]
         self._json({
+            # Что последняя сборка не положила на дорогу — первой строкой: это
+            # работа, которая иначе молча пропала бы.
+            "failed": [{"id": e["id"], "kind": e["kind"], "reason": e["build_reason"],
+                        "point": (e["draw"] or {}).get("point")} for e in map_edits.not_laid(conn)],
             # Узлы — с запасом вокруг кадра: на зуме улиц центр большой развязки
             # часто лежит за краем экрана, а сама клякса — в нём.
             "limits": limit_doubts(padded(box, 0.004)),
@@ -4874,8 +5046,11 @@ class Handler(BaseHTTPRequestHandler):
             "lanes": map_edits.todo(roads, edits),
             # Черновики — тоже работа: начал и не закончил. Их в очереди
             # ставим первыми, потому что забытый черновик не едет никуда.
-            "drafts": [{"id": e["id"], "kind": e["kind"], "point": e["geom"]}
-                       for e in drafts],
+            "drafts": [{"id": e["id"], "kind": e["kind"], "point": (e["draw"] or {}).get("point") or e["geom"]}
+                       for e in mine],
+            "waiting": [{"id": e["id"], "kind": e["kind"], "author": e["author"],
+                         "point": (e["draw"] or {}).get("point") or e["geom"]}
+                        for e in waiting],
         })
 
     def edit_save_json(self, conn, field):
@@ -4890,8 +5065,10 @@ class Handler(BaseHTTPRequestHandler):
         geom, raw_point = field.get("geom"), field.get("raw")
         if not (isinstance(geom, list) and isinstance(raw_point, list)):
             return self._json({"error": "нужна геометрия"}, 400)
-        problem = (map_edits.route_props_problem(kind, field.get("props") or {})
-                   or map_edits.limit_props_problem(kind, field.get("props") or {}))
+        props = field.get("props") or {}
+        problem = (map_edits.route_props_problem(kind, props)
+                   or map_edits.limit_props_problem(kind, props)
+                   or map_edits.new_props_problem(kind, props, geom))
         if problem:
             return self._json({"error": problem}, 400)
         if kind == "area" and (field.get("props") or {}).get("area") == map_edits.AREA_JUNCTION:
@@ -6203,7 +6380,7 @@ def junctions_page():
 # Аудит 88: у 325 из 415 крупных перекрёстков Ташкента в OSM нет ни одного
 # запрета поворота, а наши маршруты ведут там налево. Карточки строит
 # route_patches.py cards на маке (выгрузка + маршруты аудита), сюда файл
-# привозит владелец. «Нельзя» — правка turn_ban в map_edits: еженедельная
+# привозит владелец. «Нельзя» — правка turn_ban в map_edits: ежемесячная
 # сборка графа забирает её чтением и ставит relation в граф. «Можно» — манёвр
 # проверен. Сами в OSM ничего не пишем.
 JUNCTION_TURNS_PATH = os.environ.get(
@@ -6282,7 +6459,7 @@ def junction_turns_page(conn, query=None):
             'перекрёстков Ташкента в OSM нет ни одного запрета поворота, и маршрут ведёт налево '
             'там, где на деле может стоять знак. Проверьте по спутнику и панораме: можно ли с этого '
             'подхода налево или на разворот. <b>Нельзя</b> — запрет в графе маршрутов со следующей '
-            'еженедельной сборки (это наша правка, в OSM ничего не уходит). <b>Можно</b> — манёвр '
+            'сборки графа — она идёт раз в месяц (это наша правка, в OSM ничего не уходит). <b>Можно</b> — манёвр '
             'проверен. Сверху — где наши маршруты поворачивают налево.</div>')
     if payload is None:
         return page("/junctions", "Перекрёстки без запретов", head +
@@ -6574,6 +6751,24 @@ def main():
         return
     init_db()
     ensure_api_tables()
+    if "--ingest-build-report" in sys.argv:
+        # --ingest-build-report <файл edits_report.json> — отчёт сборки карты
+        # про каждую правку: легла или нет и почему.
+        index = sys.argv.index("--ingest-build-report")
+        if len(sys.argv) <= index + 1:
+            print(json.dumps({"error": "нужен путь к edits_report.json"}, ensure_ascii=False))
+            raise SystemExit(2)
+        conn = db()
+        try:
+            with open(sys.argv[index + 1], encoding="utf-8") as handle:
+                answer = ingest_build_report(conn, json.load(handle))
+        except (OSError, ValueError) as error:
+            print(json.dumps({"error": f"отчёт не принят: {error}"}, ensure_ascii=False))
+            raise SystemExit(1)
+        finally:
+            conn.close()
+        print(json.dumps(answer, ensure_ascii=False))
+        return
     if "--export" in sys.argv:
         index = sys.argv.index("--export")
         version = int(sys.argv[index + 1]) if len(sys.argv) > index + 1 else 1
@@ -6593,7 +6788,8 @@ def main():
             conn.close()
         print(json.dumps({"version": 1, "items": items}, ensure_ascii=False))
         return
-    for flag in ("--release-heartbeat", "--release-next", "--release-report", "--release-finish"):
+    for flag in ("--release-heartbeat", "--release-next", "--release-report", "--release-finish",
+                 "--release-map-built"):
         if flag in sys.argv:
             init_db()
             conn = db()
@@ -6609,6 +6805,8 @@ def main():
                     answer = {"release": release_next(conn)}
                 elif flag == "--release-report":
                     answer = release_report(conn, body)
+                elif flag == "--release-map-built":
+                    answer = release_map_built(conn, int(body["release"]))
                 else:
                     answer = {"state": release_finish(conn, int(body["release"]))}
             except (ValueError, KeyError, TypeError) as error:

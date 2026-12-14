@@ -171,6 +171,23 @@ def init_db():
         author TEXT DEFAULT '', updated REAL NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',   -- pending | released
         base_version INTEGER)""")
+    # Выпуски к водителям (14.12): что вошло, кто нажал, как идёт. Исполняет
+    # служба на маке владельца (release_runner.py) — ключ подписи только там;
+    # панель хранит состав, шаги и то, что было до, — для отката.
+    conn.execute("""CREATE TABLE IF NOT EXISTS releases(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL DEFAULT 'release',   -- release | rollback
+        of_id INTEGER,                          -- какой выпуск откатываем
+        by TEXT DEFAULT '', created REAL NOT NULL, started REAL, finished REAL,
+        state TEXT NOT NULL DEFAULT 'queued')""")   # queued|running|done|partial|failed|cancelled
+    conn.execute("""CREATE TABLE IF NOT EXISTS release_channels(
+        release_id INTEGER NOT NULL, channel TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued',   -- queued|running|done|failed|skipped|cancelled
+        step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
+        message TEXT DEFAULT '', error TEXT DEFAULT '', gate INTEGER DEFAULT 0, waiver TEXT DEFAULT '',
+        items TEXT DEFAULT '[]', ids TEXT DEFAULT '[]', before TEXT DEFAULT '{}', after TEXT DEFAULT '{}',
+        updated REAL, PRIMARY KEY(release_id, channel))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS release_meta(key TEXT PRIMARY KEY, value TEXT)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS overrides(
         camera_id INTEGER PRIMARY KEY,
         op TEXT NOT NULL,                 -- hide | move | retype
@@ -296,6 +313,8 @@ ACTION_LABELS = {
     "undo": "перенос отменён", "publish": "публикация решений",
     "camera_add": "поставлена новая камера", "camera_edit": "камера изменена (тип, сторона, лимит)", "camera_add_withdraw": "новая камера снята",
     "camera_add_restore": "новая камера возвращена", "camera_add_update": "новая камера изменена",
+    "release_start": "выпуск к водителям начат", "release_rollback": "откат выпуска",
+    "release_retry": "повтор канала выпуска", "release_cancel": "выпуск отменён",
     "release_request": "запрошена сборка карты", "mobile_place": "метка поставлена из конструктора", "release_approve": "выпуск разрешён",
     "release_cancel": "выпуск отменён",
     "mobile_kill": "метка снята", "mobile_extend": "метка продлена",
@@ -547,20 +566,6 @@ form.inline button { margin:0; padding:6px 12px; }
 .pipe span.done{background:var(--ok-soft);color:var(--ok)}
 .pipe span.now{background:var(--accent);color:#fff;font-weight:700}
 .pipe-note{font-size:12px;color:var(--text-2);margin-bottom:6px}
-.release .row{display:flex;gap:14px;align-items:center;justify-content:space-between}
-.release .pipe{margin:6px 0 4px}
-.release .row{justify-content:space-between}
-.relbar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin-top:10px;
-  border:1px solid var(--stroke)}
-.relbar i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .6s}
-.relbar.live i{background-image:linear-gradient(90deg,rgba(255,255,255,.0) 0,rgba(255,255,255,.35) 50%,rgba(255,255,255,0) 100%);
-  background-size:200px 100%;background-repeat:no-repeat;animation:relshine 1.6s linear infinite}
-@keyframes relshine{from{background-position:-200px 0}to{background-position:calc(100% + 200px) 0}}
-@media (prefers-reduced-motion:reduce){.relbar.live i{animation:none}}
-.relbar.ok i{background:var(--ok)}
-.relbar.bad i{background:var(--bad)}
-.relform{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
-.relform button{margin:0}
 code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12px}
 /* Кнопки карты MapLibre — не наши кнопки: общий стиль button (рамка, отступ,
    скругление, минимальная высота) ломал «+/−» (14.12). */
@@ -571,6 +576,70 @@ code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12p
 .maplibregl-ctrl button:hover{background-color:var(--hover)}
 /* «Ещё» в карточке списка открывается влево: справа край колонки его резал. */
 .list details.more[open] > div{left:auto;right:0}
+/* --- Компоненты панели (14.12): одна библиотека классов на все разделы. --- */
+[x-cloak]{display:none!important}
+/* Полоса прогресса: .progress > i[style=width]. .live — идёт (блик бежит),
+   .ok — готово, .bad — ошибка, .thin — тонкая для строк. */
+.progress{height:10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--stroke);
+  overflow:hidden;margin:10px 0 6px}
+.progress.thin{height:6px;margin:6px 0 2px}
+.progress i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .6s ease}
+.progress.ok i{background:var(--ok)}
+.progress.bad i{background:var(--bad)}
+.progress.part i{background:#d39a00}
+.rel-wait{background:var(--surface);border:1px dashed var(--stroke-2);border-radius:var(--r);padding:14px 16px}
+.progress.live i{background-image:linear-gradient(90deg,rgba(255,255,255,0) 0,rgba(255,255,255,.4) 50%,rgba(255,255,255,0) 100%);
+  background-size:180px 100%;background-repeat:no-repeat;animation:pshine 1.4s linear infinite}
+@keyframes pshine{from{background-position:-180px 0}to{background-position:calc(100% + 180px) 0}}
+@media (prefers-reduced-motion:reduce){.progress.live i{animation:none}}
+/* Окно подтверждения поверх страницы. */
+.dialog{position:fixed;inset:0;z-index:50;background:rgba(20,24,30,.35);display:flex;align-items:center;justify-content:center;padding:16px}
+.dialog-box{background:var(--surface);border-radius:14px;box-shadow:0 18px 50px rgba(20,24,30,.25);padding:18px 20px;
+  max-width:460px;width:100%;border:1px solid var(--stroke)}
+.dialog-box > b{font-size:16px}
+.dialog-box p{margin:8px 0 12px;line-height:1.45}
+.dialog-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.dialog-acts button{margin:0}
+button.big{font-size:15px;padding:11px 18px;min-height:44px}
+button.small{font-size:12px;padding:4px 10px;min-height:28px;margin:0}
+.warnline-card{background:var(--warn-soft);border:1px solid #f1d8a6;border-radius:10px;padding:10px 12px;
+  margin:0 0 12px;font-size:13px;color:#6b4300}
+/* Выкатка */
+.macline{margin:-4px 0 12px;font-size:13px}
+.macline::first-letter{color:var(--ok)}
+.rel-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rel-head b{font-size:15px}
+.rel-pct{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.rel-ch{padding:10px 0 4px;border-top:1px solid var(--stroke);margin-top:8px}
+.rel-ch-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rel-ch-head .muted{flex:1;min-width:200px}
+.rel-ch.failed .rel-ch-head .muted{color:var(--bad)}
+.rel-retry,.rel-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.rel-retry input{flex:1;min-width:240px}
+.rel-retry button,.rel-acts button{margin:0}
+.chans{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.chan{display:flex;gap:10px;align-items:flex-start;background:var(--surface);border:1px solid var(--stroke);
+  border-radius:var(--r);padding:12px 14px;cursor:pointer}
+.chan:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.chan.empty{opacity:.6;cursor:default}
+.chan input{margin-top:3px;accent-color:var(--accent);width:18px;height:18px}
+.chan-body{flex:1;min-width:0}
+.chan-head{display:flex;gap:8px;align-items:center}
+.chan .count{margin-left:auto;background:var(--accent-soft);color:var(--accent);font-weight:700;border-radius:999px;
+  padding:0 8px;font-size:12px}
+.chan.empty .count{background:var(--surface-2);color:var(--text-3)}
+.chan .when{font-size:12px;margin-top:2px}
+.chan details{margin-top:6px}
+.chan summary{cursor:pointer;font-size:12px;color:var(--accent)}
+.rel-items{margin:6px 0 0 16px;padding:0;font-size:12px;line-height:1.5;max-height:180px;overflow:auto}
+.rel-start{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0 6px}
+.rel-start button{margin:0}
+.rel-start .muted{flex:1;min-width:220px;font-size:12px}
+.rel-info{margin:10px 0 0;font-size:12px}
+.rel-hist{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--stroke);border-radius:var(--r);overflow:hidden}
+.rel-hist td{padding:8px 10px;border-top:1px solid var(--stroke);font-size:13px;vertical-align:middle}
+.rel-hist tr:first-child td{border-top:0}
+.rel-boxes{display:flex;flex-direction:column;gap:6px;margin:6px 0}
 """
 
 # Разделы панели (14.12): шесть дел вместо четырнадцати вкладок. Внутри раздела
@@ -586,11 +655,12 @@ SECTIONS = (
                ("/changes", "Изменения OSM"))),
     ("Обращения", (("/feedback", "Обращения"),)),
     ("Аналитика", (("/usage", "Люди"), ("/traffic", "Пробки"))),
-    ("Система", (("/status", "Пульт"), ("/publish", "Публикация"), ("/journal", "Журнал"))),
+    ("Выкатка", (("/release", "Выкатка"),)),
+    ("Система", (("/status", "Пульт"), ("/journal", "Журнал"))),
 )
 # Старые адреса, которые живут внутри другого подраздела.
 SECTION_ALIASES = {"/turns": "/junctions", "/health": "/status", "/search": "/cameras",
-                   "/map": "/cameras"}
+                   "/map": "/cameras", "/publish": "/release"}
 # Плоский список — для старых проверок и ссылок по разделам.
 TABS = tuple(item for _title, items in SECTIONS for item in items)
 
@@ -717,40 +787,10 @@ def page(active, title, body, counts=None, head=""):
 # 05:18, около 3 ч 40 мин. Сервер в 04:17 только готовит выгрузку OSM.
 ROADS_BUILD_WEEKDAY, ROADS_BUILD_HOUR, ROADS_BUILD_MINUTE = 6, 5, 18
 ROADS_BUILD_MINUTES = 240
-PI_CODE = os.environ.get("RADARMAP_PI_CODE", "/opt/radarmap/pi/code/server/pi")
-_PI = {}
-
-
-def pi_module():
-    """pi_vps.py с VPS — запрос сборки и её этапы. Нет модуля — нет кнопки."""
-    if "mod" not in _PI:
-        _PI["mod"] = None
-        path = os.path.join(PI_CODE, "pi_vps.py")
-        if os.path.isfile(path):
-            try:
-                import importlib.util
-                spec = importlib.util.spec_from_file_location("pi_vps", path)
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                _PI["mod"] = mod
-            except Exception as error:  # noqa: BLE001 — сломанный модуль не должен ронять панель
-                sys.stderr.write(f"pi_vps не загрузился: {error}\n")
-    return _PI["mod"]
-
-
-# --- Выпуск к водителям: от кнопки до телефонов (14.12) ---------------------
-#
-# Ключ подписи живёт только на маке владельца, панель до него не дотягивается.
-# Поэтому «Выпустить» здесь — только разрешение: файл publish-approved.json.
-# Служба на маке (server/publish_watch.py, launchd) раз в несколько минут
-# забирает разрешение, сама запускает publish_roads.sh --auto с теми же
-# воротами и пишет шаги в publish-progress.json — отсюда полоса прогресса.
-# Взломанный сервер может разве что «разрешить» уже собранного кандидата;
-# ворота на маке и подпись остаются за маком.
+# --- Выпуск к водителям: служебное ---------------------------------------
 PI_DIR = os.environ.get("RADARMAP_PI_DIR", "/opt/radarmap/pi")
 CANDIDATE_INDEX = os.environ.get("RADARMAP_ROADS_CANDIDATE_INDEX",
                                  "/opt/radarmap/work/roads_tiles_candidate/index_payload_v2.json")
-PUBLISH_STALE = 45 * 60      # «выпускается» без вестей дольше — мак пропал
 _SHA = {}
 
 
@@ -801,167 +841,421 @@ def live_sha():
     return _file_sha(os.path.join(WEBROOT, "roads_index_v2.json"), decode_envelope=True)
 
 
-def approve_publish(who, waiver="", now=None):
-    """Разрешение выпустить ТЕКУЩЕГО кандидата. Кандидат сменится — разрешение
-    не действует: выпускать надо то, что видели, а не то, что приехало потом."""
-    cand = candidate_sha()
-    if not cand:
-        return None
-    value = {"at": int(now or time.time()), "by": who, "candidate": cand}
-    if waiver:
-        value["allow_big"] = waiver[:200]
-    _write_json(os.path.join(PI_DIR, "publish-approved.json"), value)
-    return value
+TASHKENT_OFFSET = 5 * 3600
 
 
-RELEASE_PERCENT = {"requested": 3, "building": 5, "received": 72, "ready": 75,
-                   "approved": 78, "publishing": 80, "published": 100}
+# --- Выкатка: выпуск к водителям одной кнопкой (14.12) ----------------------
+#
+# Каждое изменение идёт к телефонам своим путём (каналом). Раздел «Выкатка»
+# собирает их в один ВЫПУСК: снимок того, что вошло, шаги по каждому каналу,
+# проверка раздачи и откат. Исполняет служба на маке владельца
+# (server/release_runner.py): ключ подписи только там, панель лишь ставит
+# выпуск в очередь и показывает, как он идёт.
+RELEASE_CHANNELS = (
+    ("cameras", "Решения по камерам", "скрыть, сдвинуть, тип", "минуты · телефоны берут в течение 3 ч"),
+    ("camdb", "База камер", "новые камеры; сторона, тип и лимит у существующих",
+     "минуты · телефоны берут в течение суток"),
+    ("map", "Карта", "точки, дороги, полосы, перекрёстки",
+     "сборка на офисном компьютере ~4 ч · телефоны берут в течение 3 суток"),
+)
+CHANNEL_TITLES = {key: title for key, title, _what, _when in RELEASE_CHANNELS}
+RUNNER_STALE = 20 * 60      # мак молчит дольше — «не на связи»
 
 
-def release_state(progress, now=None):
-    """Одно состояние выпуска из трёх источников: запрос сборки (Pi), разрешение
-    и шаги мака. Возвращает stage, percent, заметку и что можно нажать."""
-    now = now or time.time()
-    approved = _read_json(os.path.join(PI_DIR, "publish-approved.json"))
-    pub = _read_json(os.path.join(PI_DIR, "publish-progress.json")) or {}
-    cand, live = candidate_sha(), live_sha()
-    fresh_pub = now - (pub.get("updated") or 0) < PUBLISH_STALE
-    out = {"stage": "idle", "percent": 0, "candidate": cand, "error": None,
-           "by": None, "step": None, "eta_minutes": None}
-    if pub.get("state") == "publishing" and fresh_pub:
-        step, total = int(pub.get("step") or 0), int(pub.get("total") or 4)
-        out.update(stage="publishing", step=step, by=pub.get("by"),
-                   percent=80 + int(18 * min(step, total) / max(total, 1)))
-        return out
-    if approved and approved.get("candidate") == cand and cand and cand != live:
-        out.update(stage="approved", percent=78, by=approved.get("by"),
-                   waiver=approved.get("allow_big"))
-        return out
-    if pub.get("state") == "failed" and pub.get("candidate") == cand and cand != live:
-        out.update(stage="failed", percent=75, error=pub.get("error"), gate=bool(pub.get("gate")))
-        return out
-    stage = (progress or {}).get("stage") or "idle"
-    if stage in ("requested", "building", "received", "rejected"):
-        out.update(stage=stage, by=progress.get("by"), eta_minutes=progress.get("eta_minutes"),
-                   error=progress.get("error"))
-        if stage == "building":
-            eta = progress.get("eta_minutes") or ROADS_BUILD_MINUTES
-            done = max(0.0, min(1.0, 1 - eta / float(ROADS_BUILD_MINUTES)))
-            out["percent"] = 5 + int(65 * done)
-        else:
-            out["percent"] = RELEASE_PERCENT.get(stage, 0)
-        return out
-    if cand and live and cand != live:
-        out.update(stage="ready", percent=75)
-        return out
-    if pub.get("state") == "published" and now - (pub.get("updated") or 0) < 3 * 86400:
-        out.update(stage="published", percent=100, by=pub.get("by"), at=pub.get("updated"))
-        return out
+def _json_or(value, default):
+    try:
+        return json.loads(value) if value else default
+    except ValueError:
+        return default
+
+
+def meta_get(conn, key):
+    row = conn.execute("SELECT value FROM release_meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def meta_set(conn, key, value):
+    conn.execute("INSERT OR REPLACE INTO release_meta(key, value) VALUES(?, ?)", (key, str(value)))
+
+
+def last_channel_done(conn, channel):
+    row = conn.execute(
+        "SELECT MAX(c.updated) FROM release_channels c JOIN releases r ON r.id = c.release_id "
+        "WHERE c.channel = ? AND c.state = 'done' AND r.kind = 'release'", (channel,)).fetchone()
+    return row[0] or 0
+
+
+def ready_items(conn):
+    """Что сейчас готово к выкатке, по каналам: [{channel, items: [строки]}]."""
+    out = {}
+    rows = conn.execute("SELECT * FROM overrides WHERE published_at IS NULL ORDER BY decided_at").fetchall()
+    ops = {"hide": "скрыть", "move": "сдвинуть", "retype": "сменить тип"}
+    out["cameras"] = [f'{ops.get(row["op"], row["op"])}: #{row["camera_id"]} {camera_title(row["camera_id"])}'
+                      for row in rows]
+    items = []
+    try:
+        for row in conn.execute("SELECT * FROM camera_additions WHERE status = 'added' ORDER BY id"):
+            side = "в одну сторону" if row["dir"] is not None else "в обе стороны"
+            items.append(f'новая: {NEW_CAMERA_TYPES.get(row["type"], row["type"])}, {side}'
+                         + (f' · {row["street"]}' if row["street"] else ""))
+        for row in conn.execute("SELECT * FROM camera_edits WHERE status = 'pending' ORDER BY camera_id"):
+            side = "в одну сторону" if row["dir"] is not None else "в обе стороны"
+            items.append(f'изменить #{row["camera_id"]}: {NEW_CAMERA_TYPES.get(row["type"], "")}, {side}'
+                         + (f', лимит {row["speed_limit"]}' if row["speed_limit"] else ""))
+    except sqlite3.OperationalError:
+        pass
+    out["camdb"] = items
+    since = max(last_channel_done(conn, "map"), release_time_ts(tile_release()) or 0)
+    map_edits.ensure_tables(conn)
+    rows = conn.execute("SELECT kind, COUNT(*) n FROM map_edits WHERE status = ? AND updated > ? "
+                        "AND kind != 'maxspeed' GROUP BY kind ORDER BY n DESC",
+                        (map_edits.ACCEPTED, since)).fetchall()
+    out["map"] = [f'{map_edits.kind_name(row["kind"])}: {row["n"]}' for row in rows]
     return out
 
 
-RELEASE_LABELS = ["Сборка", "Проверка", "Разрешение", "Подпись и выкладка", "У водителей"]
-RELEASE_ACTIVE = {"requested", "building", "received", "approved", "publishing"}
+def release_time_ts(version):
+    """Номер выпуска тайлов ГГММДДЧЧММ → время (Ташкент), или None."""
+    try:
+        text = str(version)
+        moment = time.strptime(text[:10], "%y%m%d%H%M")
+        return calendar_timegm(moment) - TASHKENT_OFFSET
+    except (ValueError, TypeError):
+        return None
 
 
-def _release_form(action, label, primary=True, reason=False):
-    field = ('<input name="reason" required minlength="8" placeholder="Почему выпускаем, хотя ворота '
-             'остановили (уйдёт в журнал)" style="flex:1;min-width:260px">' if reason else "")
-    return (f'<form method="post" action="{esc(u(action))}" class="relform">'
-            f'<input type="hidden" name="what" value="roads">{field}'
-            f'<button class="{"primary" if primary else ""}" type="submit">{esc(label)}</button></form>')
+def calendar_timegm(moment):
+    import calendar
+    return calendar.timegm(moment)
 
 
-def release_block(progress, state=None):
-    """«Выпуск к водителям»: одна полоса от сборки до телефонов и одна кнопка
-    на шаге, где решает человек."""
-    if progress is None and state is None:
-        return ('<div class="card"><b>Выпустить сейчас</b><div class="muted" style="margin-top:6px">'
-                'Сборка по запросу ещё не установлена на сервере — карта соберётся в воскресенье.</div></div>')
-    state = state or release_state(progress)
-    stage = state["stage"]
-    percent = int(state.get("percent") or 0)
-    # Какой из пяти шагов сейчас — для подписей под полосой.
-    step_of = {"requested": 0, "building": 0, "received": 1, "rejected": 1, "ready": 2, "failed": 2,
-               "approved": 3, "publishing": 3, "published": 5, "idle": -1}
-    current = step_of.get(stage, -1)
-    marks = "".join(
-        f'<span class="{"done" if index < current else ("now" if index == current else "")}">{esc(name)}</span>'
-        for index, name in enumerate(RELEASE_LABELS))
-    eta = state.get("eta_minutes")
-    left = ""
-    if eta:
-        hours, minutes = divmod(int(eta), 60)
-        left = f"осталось примерно {hours} ч {minutes} мин" if hours else f"осталось примерно {minutes} мин"
-    who = esc(state.get("by") or "—")
-    action = ""
-    if stage == "idle":
-        title = "Выпустить сейчас, не дожидаясь воскресенья"
-        note = (f"Офисный компьютер соберёт карту со всеми сохранёнными правками примерно за "
-                f"{ROADS_BUILD_MINUTES // 60} ч. Когда соберётся, здесь появится кнопка «Выпустить к водителям».")
-        action = _release_form("/publish/release", "Собрать карту сейчас")
-    elif stage == "requested":
-        title, note = "Сборка запрошена", f"Запросил {who}. Офисный компьютер начнёт в течение 10 минут; {left}."
-    elif stage == "building":
-        title, note = "Карта собирается", f"Запросил {who}. Сборка идёт на офисном компьютере, {left}."
-    elif stage == "received":
-        title, note = "Карта собрана, сервер её проверяет", "Проверка занимает до часа."
-    elif stage == "rejected":
-        title = "Сборка не прошла проверку"
-        note = f'{esc(state.get("error") or "причина в журнале")}. Можно запросить ещё раз.'
-        action = _release_form("/publish/release", "Собрать заново")
-    elif stage == "ready":
-        title = "Карта собрана и проверена — можно выпускать"
-        note = ("Нажмите «Выпустить к водителям»: мак владельца подпишет карту своим ключом и выложит её. "
-                "Мак должен быть включён и в сети — выпуск начнётся в течение 5 минут.")
-        action = _release_form("/publish/approve", "Выпустить к водителям")
-    elif stage == "approved":
-        title = "Выпуск разрешён — ждём мак владельца"
-        note = (f"Разрешил {who}. Мак заберёт выпуск в течение 5 минут. Если мак выключен — "
-                "выпуск начнётся, когда он проснётся.")
-        action = _release_form("/publish/cancel", "Отменить выпуск", primary=False)
-    elif stage == "publishing":
-        title = "Выпускается"
-        note = f'Мак подписывает и выкладывает карту: шаг {state.get("step") or 0} из 4.'
-    elif stage == "failed":
-        title = "Выпуск остановлен"
-        note = esc(state.get("error") or "причина в Телеграме")
-        action = (_release_form("/publish/approve", "Выпустить, пропустив ворота", primary=False, reason=True)
-                  if state.get("gate") else _release_form("/publish/approve", "Попробовать ещё раз"))
-    else:  # published
-        title = "Выпущено"
-        note = ("Новая карта на сервере. Телефоны берут её при плановой проверке (раз в трое суток), "
-                "свежая установка — сразу.")
-        action = _release_form("/publish/release", "Собрать карту снова", primary=False)
-    bar = ""
-    if stage != "idle":
-        cls = " bad" if stage in ("failed", "rejected") else (" ok" if stage == "published" else "")
-        live = " live" if stage in RELEASE_ACTIVE else ""
-        bar = (f'<div class="relbar{cls}{live}"><i style="width:{percent}%"></i></div>'
-               f'<div class="pipe">{marks}</div>')
-    return (f'<div class="card release" id="release"><div class="row"><b>{esc(title)}</b>'
-            f'<span class="muted">{percent}%</span></div>{bar}'
-            f'<div class="muted" style="margin:6px 0">{note}</div>{action}</div>')
+def active_release(conn):
+    return conn.execute("SELECT * FROM releases WHERE state IN ('queued', 'running') "
+                        "ORDER BY id LIMIT 1").fetchone()
 
 
-def owner_commands(edits, cameras, additions=0):
-    """Что владельцу запустить на своём маке, чтобы ждущее ушло к водителям."""
-    lines = []
-    if edits:
-        lines.append(("Карта с правками (после сборки)", "bash server/publish_roads.sh --auto"))
-    if cameras:
-        lines.append(("Решения по камерам", "bash server/publish_overrides.sh"))
-    if additions:
-        lines.append((f"Новые и изменённые камеры ({additions}) — вписать в базу, затем выпустить базу",
-                      "python3 server/add_cameras.py"))
-    if not lines:
-        return ""
-    rows = "".join(f'<div class="row" style="margin-top:6px"><span>{esc(what)}</span>'
-                   f'<code>{esc(cmd)}</code></div>' for what, cmd in lines)
-    return ('<div class="card"><b>Подпись владельцем</b><div class="muted" style="margin-top:4px">'
-            'Ключ подписи есть только на маке владельца — без него до телефонов не дойдёт ничего, '
-            'и взломанный сервер не сможет подменить карту.</div>' + rows + '</div>')
-TASHKENT_OFFSET = 5 * 3600
+def create_release(conn, who, channels, waivers=None, now=None):
+    """Поставить выпуск в очередь. Состав замораживается снимком: то, что
+    сохранят после нажатия, уйдёт следующим выпуском."""
+    if active_release(conn):
+        raise ValueError("уже идёт выпуск — дождитесь его конца")
+    ready = ready_items(conn)
+    wanted = [c for c, *_ in RELEASE_CHANNELS if c in channels and ready.get(c)]
+    if not wanted:
+        raise ValueError("выкатывать нечего")
+    now = now or time.time()
+    cur = conn.execute("INSERT INTO releases(kind, by, created, state) VALUES('release', ?, ?, 'queued')",
+                       (who, now))
+    # Номера камер с решениями — для отката: откат вернёт ровно их.
+    camera_ids = [row["camera_id"] for row in
+                  conn.execute("SELECT camera_id FROM overrides WHERE published_at IS NULL")]
+    for channel in wanted:
+        conn.execute("INSERT INTO release_channels(release_id, channel, items, ids, waiver, updated) "
+                     "VALUES(?, ?, ?, ?, ?, ?)",
+                     (cur.lastrowid, channel, json.dumps(ready[channel], ensure_ascii=False),
+                      json.dumps(camera_ids if channel == "cameras" else []),
+                      (waivers or {}).get(channel, ""), now))
+    log_action(conn, None, "release_start", "выпуск №%d: %s" % (cur.lastrowid, ", ".join(
+        CHANNEL_TITLES[c].lower() for c in wanted)), who=who)
+    conn.commit()
+    return cur.lastrowid
+
+
+def create_rollback(conn, who, release_id, channels, now=None):
+    if active_release(conn):
+        raise ValueError("уже идёт выпуск — дождитесь его конца")
+    rows = conn.execute("SELECT * FROM release_channels WHERE release_id = ? AND state = 'done'",
+                        (release_id,)).fetchall()
+    rows = [row for row in rows if row["channel"] in channels]
+    if not rows:
+        raise ValueError("в этом выпуске нечего откатывать")
+    now = now or time.time()
+    for row in rows:
+        if row["channel"] == "cameras":
+            # Решения этого выпуска снимаем — при выкладке снимок уйдёт без них,
+            # и камеры вернутся как были. Записываем в журнал каждую.
+            for camera_id in _json_or(row["ids"], []):
+                conn.execute("DELETE FROM overrides WHERE camera_id = ?", (camera_id,))
+                log_action(conn, camera_id, "restore", "откат выпуска №%d" % release_id, who=who)
+    cur = conn.execute("INSERT INTO releases(kind, of_id, by, created, state) VALUES('rollback', ?, ?, ?, 'queued')",
+                       (release_id, who, now))
+    for row in rows:
+        conn.execute("INSERT INTO release_channels(release_id, channel, items, before, updated) "
+                     "VALUES(?, ?, ?, ?, ?)",
+                     (cur.lastrowid, row["channel"], row["items"],
+                      json.dumps({"before": _json_or(row["before"], {}), "after": _json_or(row["after"], {})}), now))
+    log_action(conn, None, "release_rollback", "откат выпуска №%d" % release_id, who=who)
+    conn.commit()
+    return cur.lastrowid
+
+
+def release_next(conn, now=None):
+    """Служба мака берёт выпуск в работу."""
+    row = conn.execute("SELECT * FROM releases WHERE state = 'queued' ORDER BY id LIMIT 1").fetchone()
+    if not row:
+        # Выпуск, брошенный посреди работы (мак выключили), подхватываем снова.
+        row = conn.execute("SELECT * FROM releases WHERE state = 'running' ORDER BY id LIMIT 1").fetchone()
+        if not row:
+            return None
+    now = now or time.time()
+    conn.execute("UPDATE releases SET state = 'running', started = COALESCE(started, ?) WHERE id = ?",
+                 (now, row["id"]))
+    conn.commit()
+    channels = []
+    for ch in conn.execute("SELECT * FROM release_channels WHERE release_id = ? ORDER BY rowid", (row["id"],)):
+        if ch["state"] in ("done", "skipped"):
+            continue
+        item = {"channel": ch["channel"], "waiver": ch["waiver"] or ""}
+        if row["kind"] == "rollback":
+            item["rollback"] = _json_or(ch["before"], {})
+        channels.append(item)
+    return {"id": row["id"], "kind": row["kind"], "of": row["of_id"], "by": row["by"], "channels": channels}
+
+
+def release_report(conn, body, now=None):
+    try:
+        release_id = int(body["release"])
+        channel = str(body["channel"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("нужны release и channel")
+    row = conn.execute("SELECT * FROM release_channels WHERE release_id = ? AND channel = ?",
+                       (release_id, channel)).fetchone()
+    if not row:
+        raise ValueError("нет такого канала в выпуске")
+    state = body.get("state") or row["state"]
+    if state not in ("running", "done", "failed", "skipped"):
+        raise ValueError("неизвестное состояние")
+    before = row["before"]
+    after = row["after"]
+    kind = conn.execute("SELECT kind FROM releases WHERE id = ?", (release_id,)).fetchone()["kind"]
+    if body.get("before") and kind == "release":
+        before = json.dumps(body["before"], ensure_ascii=False)
+    if body.get("after"):
+        after = json.dumps(body["after"], ensure_ascii=False)
+    conn.execute(
+        "UPDATE release_channels SET state = ?, step = ?, total = ?, message = ?, error = ?, gate = ?, "
+        "before = ?, after = ?, updated = ? WHERE release_id = ? AND channel = ?",
+        (state, int(body.get("step") or row["step"] or 0), int(body.get("total") or row["total"] or 0),
+         str(body.get("message") or "")[:300], str(body.get("error") or "")[:800], 1 if body.get("gate") else 0,
+         before, after, now or time.time(), release_id, channel))
+    conn.commit()
+    return {"ok": True}
+
+
+def release_finish(conn, release_id, now=None):
+    states = [row["state"] for row in conn.execute(
+        "SELECT state FROM release_channels WHERE release_id = ?", (release_id,))]
+    good = [s for s in states if s in ("done", "skipped")]
+    if states and len(good) == len(states):
+        state = "done"
+    elif good:
+        state = "partial"
+    else:
+        state = "failed"
+    conn.execute("UPDATE releases SET state = ?, finished = ? WHERE id = ?", (state, now or time.time(), release_id))
+    conn.commit()
+    release_notify(conn, release_id, state)
+    return state
+
+
+def release_notify(conn, release_id, state):
+    """Итог выпуска — в Телеграм владельцу. Молча, если канал не настроен."""
+    try:
+        import notify
+        if not notify.is_configured():
+            return
+        row = conn.execute("SELECT * FROM releases WHERE id = ?", (release_id,)).fetchone()
+        lines = []
+        for c in conn.execute("SELECT * FROM release_channels WHERE release_id = ? ORDER BY rowid", (release_id,)):
+            mark = {"done": "✓", "skipped": "—", "failed": "✗"}.get(c["state"], "·")
+            text = c["error"] if c["state"] == "failed" else c["message"]
+            lines.append(f'{mark} {CHANNEL_TITLES.get(c["channel"], c["channel"])}: {text or ""}'.rstrip(": "))
+        title = ("Откат выпуска №%d" % row["of_id"]) if row["kind"] == "rollback" else ("Выпуск №%d" % release_id)
+        verdict = RELEASE_STATE_TAGS.get(state, ("", state))[1]
+        # send_now: зовётся из короткого процесса (ssh от службы мака) — фоновый поток умер бы вместе с ним.
+        notify.send_now(notify.escape(f"{title}: {verdict}\n" + "\n".join(lines)))
+    except Exception as error:  # noqa: BLE001 — уведомление не должно ломать выпуск
+        sys.stderr.write(f"release_notify: {error}\n")
+
+
+def channel_percent(row):
+    if row["state"] in ("done", "skipped", "failed", "cancelled"):
+        return 100
+    if row["state"] == "running" and row["total"]:
+        return max(5, min(97, round(100 * row["step"] / row["total"])))
+    return 3 if row["state"] == "running" else 0
+
+
+def runner_seen(conn, now=None):
+    value = meta_get(conn, "runner_seen")
+    try:
+        return (now or time.time()) - float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _ago(seconds):
+    if seconds is None:
+        return "ни разу"
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return "только что"
+    if minutes < 60:
+        return f"{minutes} мин назад"
+    hours = minutes // 60
+    return f"{hours} ч назад" if hours < 48 else f"{hours // 24} дн назад"
+
+
+RELEASE_STATE_TAGS = {
+    "queued": ("warn", "в очереди"), "running": ("", "идёт"), "done": ("ok", "выпущено"),
+    "partial": ("warn", "выпущено частично"), "failed": ("bad", "не вышло"), "cancelled": ("", "отменён"),
+}
+CHANNEL_STATE_TAGS = {
+    "queued": ("", "ждёт"), "running": ("", "идёт"), "done": ("ok", "готово"),
+    "failed": ("bad", "ошибка"), "skipped": ("", "нечего"), "cancelled": ("", "отменён"),
+}
+
+
+def release_card(conn, release, live=True, mac=""):
+    channels = conn.execute("SELECT * FROM release_channels WHERE release_id = ? ORDER BY rowid",
+                            (release["id"],)).fetchall()
+    percent = round(sum(channel_percent(c) for c in channels) / max(1, len(channels)))
+    active = release["state"] in ("queued", "running")
+    failed = any(c["state"] == "failed" for c in channels)
+    tone, label = RELEASE_STATE_TAGS.get(release["state"], ("", release["state"]))
+    kind = "Откат выпуска №%d" % release["of_id"] if release["kind"] == "rollback" else "Выпуск №%d" % release["id"]
+    head = (f'<div class="rel-head"><b>{esc(kind)}</b><span class="tag {tone}">{esc(label)}</span>'
+            f'<span class="muted">{esc(release["by"] or "—")} · {esc(ago(release["created"]))}</span>'
+            f'<span class="rel-pct">{percent}%</span></div>')
+    bar_cls = {"done": "ok", "partial": "part", "failed": "bad"}.get(release["state"], "")
+    bar = (f'<div class="progress {bar_cls}{" live" if active else ""}" role="progressbar" '
+           f'aria-valuenow="{percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:{percent}%"></i></div>')
+    rows = []
+    for c in channels:
+        ctone, clabel = CHANNEL_STATE_TAGS.get(c["state"], ("", c["state"]))
+        pct = channel_percent(c)
+        detail = c["error"] if c["state"] == "failed" else c["message"]
+        if c["state"] == "queued" and release["state"] == "queued":
+            detail = "ждёт мак владельца"
+        steps = f' · шаг {c["step"]} из {c["total"]}' if c["state"] == "running" and c["total"] else ""
+        extra = ""
+        if c["state"] == "failed" and not active and release["kind"] == "release":
+            reason = ('<input name="waiver" required minlength="8" placeholder="Почему выкатываем, хотя ворота '
+                      'остановили (уйдёт в журнал)">' if c["gate"] else "")
+            extra = (f'<form method="post" action="{esc(u("/release/retry"))}" class="rel-retry">'
+                     f'<input type="hidden" name="release" value="{release["id"]}">'
+                     f'<input type="hidden" name="channel" value="{esc(c["channel"])}">{reason}'
+                     f'<button type="submit" class="{"" if c["gate"] else "primary"}">'
+                     f'{"Выкатить, пропустив ворота" if c["gate"] else "Повторить"}</button></form>')
+        rows.append(
+            f'<div class="rel-ch {esc(c["state"])}"><div class="rel-ch-head"><b>{esc(CHANNEL_TITLES.get(c["channel"], c["channel"]))}</b>'
+            f'<span class="tag {ctone}">{esc(clabel)}</span><span class="muted">{esc(detail or "")}{esc(steps)}</span></div>'
+            f'<div class="progress thin {"bad" if c["state"] == "failed" else ("ok" if c["state"] == "done" else "")}">'
+            f'<i style="width:{pct}%"></i></div>{extra}</div>')
+    actions = ""
+    if release["state"] == "queued":
+        actions = (f'<form method="post" action="{esc(u("/release/cancel"))}" class="rel-acts">'
+                   f'<input type="hidden" name="release" value="{release["id"]}">'
+                   '<button type="submit" class="ghost">Отменить, пока не начался</button></form>')
+    live_attrs = (f' hx-get="{esc(u("/release/live"))}" hx-trigger="every 3s" hx-swap="outerHTML"'
+                  if live and active else "")
+    return (f'<div id="rel-live"{live_attrs}>{mac}<div class="card rel">{head}{bar}{"".join(rows)}{actions}</div></div>')
+
+
+def mac_line(conn, now=None):
+    seen = runner_seen(conn, now)
+    if seen is None or seen > RUNNER_STALE:
+        return (f'<div class="warnline-card"><b>Мак владельца не на связи</b> — последний раз {esc(_ago(seen))}. '
+                'Выпуск встанет в очередь и начнётся, когда мак проснётся.</div>')
+    return f'<div class="muted macline">● Мак владельца на связи — {esc(_ago(seen))}. Подпись и выкладка — на нём.</div>'
+
+
+def release_live(conn):
+    """Кусок страницы с идущим выпуском — его опрашивает htmx раз в 3 с."""
+    current = active_release(conn) or conn.execute(
+        "SELECT * FROM releases ORDER BY id DESC LIMIT 1").fetchone()
+    if not current:
+        return f'<div id="rel-live">{mac_line(conn)}</div>'
+    return release_card(conn, current, mac=mac_line(conn))
+
+
+def release_page(conn, who):
+    current = active_release(conn)
+    last = conn.execute("SELECT * FROM releases ORDER BY id DESC LIMIT 1").fetchone()
+    live = (release_card(conn, current or last, mac=mac_line(conn)) if (current or last)
+            else f'<div id="rel-live">{mac_line(conn)}</div>')
+    ready = ready_items(conn) if not current else {}
+    total = sum(len(v) for v in ready.values())
+    cards = []
+    for key, title, what, when in RELEASE_CHANNELS:
+        items = ready.get(key) or []
+        disabled = "" if items and not current else " disabled"
+        listing = "".join(f"<li>{esc(item)}</li>" for item in items[:40])
+        more = f'<li class="muted">…и ещё {len(items) - 40}</li>' if len(items) > 40 else ""
+        body = (f'<details><summary>Что входит</summary><ul class="rel-items">{listing}{more}</ul></details>'
+                if items else '<div class="muted">Нечего — всё уже у водителей.</div>')
+        cards.append(
+            f'<label class="chan{" empty" if not items else ""}"><input type="checkbox" name="channel" value="{key}"'
+            f'{" checked" if items else ""}{disabled} @change="recount">'
+            f'<div class="chan-body"><div class="chan-head"><b>{esc(title)}</b>'
+            f'<span class="count">{len(items)}</span></div>'
+            f'<div class="muted">{esc(what)}</div><div class="muted when">{esc(when)}</div>{body}</div></label>')
+    start = "" if current else (
+        f'<div x-data="dialog" @keydown.window="onKey">'
+        f'<div class="rel-start"><button type="button" class="primary big" @click="show" :disabled="none">'
+        f'<span x-text="label">Выкатить выбранное</span></button>'
+        f'<span class="muted">Состав замораживается в момент нажатия: что сохранят после — уйдёт следующим выпуском.</span></div>'
+        f'<div class="dialog" x-show="open" x-cloak><div class="dialog-box"><b>Выкатить к водителям?</b>'
+        f'<p class="muted">Мак владельца подпишет и выложит выбранное. Карта собирается около 4 часов — '
+        f'остальное выйдет раньше, не дожидаясь её. Если ворота остановят карту, она не выйдет, '
+        f'а здесь появится причина.</p>'
+        f'<div class="dialog-acts"><button type="submit" class="primary">Выкатить</button>'
+        f'<button type="button" class="ghost" @click="hide">Отмена</button></div></div></div></div>')
+    form = (f'<form method="post" action="{esc(u("/release/start"))}" x-data="picker" @change="recount">'
+            f'<div class="chans">{"".join(cards)}</div>{start}</form>')
+    if current:
+        form = ('<div class="muted rel-wait">Пока идёт выпуск №%d, новые изменения копятся здесь и уйдут '
+                'следующим выпуском. Страница обновится сама, когда он закончится.</div>' % current["id"])
+    info = ('<div class="muted rel-info">Не входят в выпуск: <b>ограничения скорости</b> — собираются 2-го числа '
+            'каждого месяца; <b>запреты для маршрута</b> — со сборкой графа маршрутов; <b>тренога на сегодня</b> — '
+            'видна водителям сразу.</div>')
+    history = []
+    rolled = {r["of_id"] for r in conn.execute(
+        "SELECT of_id FROM releases WHERE kind = 'rollback' AND state IN ('done', 'partial')")}
+    for row in conn.execute("SELECT * FROM releases ORDER BY id DESC LIMIT 30"):
+        tone, label = RELEASE_STATE_TAGS.get(row["state"], ("", row["state"]))
+        if row["id"] in rolled:
+            tone, label = "", "откачен"
+        chans = conn.execute("SELECT channel, state FROM release_channels WHERE release_id = ? ORDER BY rowid",
+                             (row["id"],)).fetchall()
+        what = ", ".join(f'{CHANNEL_TITLES.get(c["channel"], c["channel"]).lower()}'
+                         f'{" ✓" if c["state"] == "done" else " ✗" if c["state"] == "failed" else ""}' for c in chans)
+        kind = f'откат №{row["of_id"]}' if row["kind"] == "rollback" else f'№{row["id"]}'
+        can_back = (row["kind"] == "release" and not current and row["id"] not in rolled
+                    and any(c["state"] == "done" for c in chans))
+        back = ""
+        if can_back:
+            boxes = "".join(f'<label><input type="checkbox" name="channel" value="{esc(c["channel"])}" checked> '
+                            f'{esc(CHANNEL_TITLES.get(c["channel"], c["channel"]))}</label>'
+                            for c in chans if c["state"] == "done")
+            back = (f'<div x-data="dialog" @keydown.window="onKey"><button type="button" class="ghost small" @click="show">'
+                    f'Откатить</button><div class="dialog" x-show="open" x-cloak><form class="dialog-box" method="post" '
+                    f'action="{esc(u("/release/rollback"))}"><b>Откатить выпуск №{row["id"]}?</b>'
+                    f'<p class="muted">Вернём то, что было до него. Телефоны возьмут прежнее при следующей проверке.</p>'
+                    f'<input type="hidden" name="release" value="{row["id"]}"><div class="rel-boxes">{boxes}</div>'
+                    f'<div class="dialog-acts"><button type="submit" class="danger">Откатить</button>'
+                    f'<button type="button" class="ghost" @click="hide">Отмена</button></div></form></div></div>')
+        history.append(f'<tr><td>{esc(kind)}</td><td><span class="tag {tone}">{esc(label)}</span></td>'
+                       f'<td>{esc(what)}</td><td class="muted">{esc(row["by"] or "—")}</td>'
+                       f'<td class="muted">{esc(ago(row["created"]))}</td><td>{back}</td></tr>')
+    hist = ('<h2>Журнал выпусков</h2><table class="rel-hist"><tbody>' + "".join(history) + '</tbody></table>'
+            if history else "")
+    body = (f'<h1>Выкатка к водителям</h1>{live}'
+            f'<h2>Готово к выкатке{" · " + str(total) if not current else ""}</h2>{form}{info}{hist}')
+    head = (f'<script src="{esc(static_url("vendor/htmx.min.js"))}" defer></script>'
+            f'<script src="{esc(static_url("ui.js"))}" defer></script>'
+            f'<script src="{esc(static_url("vendor/alpine-csp.min.js"))}" defer></script>')
+    return page("/release", "Выкатка", body, head=head)
 
 
 def next_roads_build(now=None):
@@ -985,87 +1279,6 @@ def release_time(version):
         return f"{text[4:6]}.{text[2:4]}.20{text[0:2]} {text[6:8]}:{text[8:10]}"
     except (TypeError, ValueError):
         return "неизвестно"
-
-
-def publish_page(conn):
-    """Что ждёт публикации и как оно дойдёт до водителей (14.12).
-
-    Модератор сохраняет правку и не знает, что дальше: «у водителей» она
-    оказывается только после сборки и подписи владельцем. Здесь это видно
-    целиком: сколько, чьё, когда ближайшая сборка и какой выпуск сейчас на
-    телефонах."""
-    map_edits.ensure_tables(conn)
-    accepted = conn.execute(
-        "SELECT * FROM map_edits WHERE status = ? ORDER BY updated DESC", (map_edits.ACCEPTED,)).fetchall()
-    cameras_waiting = conn.execute(
-        "SELECT * FROM overrides WHERE published_at IS NULL ORDER BY decided_at DESC").fetchall()
-    by_kind = {}
-    for row in accepted:
-        by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + 1
-    version = tile_release()
-    nxt = next_roads_build()
-    pi = pi_module()
-    progress = None
-    if pi is not None:
-        try:
-            progress = pi.roads_progress()
-        except Exception as error:  # noqa: BLE001
-            sys.stderr.write(f"roads_progress: {error}\n")
-    try:
-        additions_waiting = conn.execute(
-            "SELECT COUNT(*) FROM camera_additions WHERE status = 'added'").fetchone()[0]
-        additions_waiting += conn.execute(
-            "SELECT COUNT(*) FROM camera_edits WHERE status = 'pending'").fetchone()[0]
-    except sqlite3.OperationalError:
-        additions_waiting = 0
-    tiles = [
-        ("Правки карты", len(accepted), "войдут в ближайшую сборку карты"),
-        ("Решения по камерам", len(cameras_waiting), "уйдут, когда владелец опубликует решения"),
-        ("Новые и изменённые камеры", additions_waiting, "войдут в следующий выпуск базы камер"),
-        ("Сборка по расписанию", time.strftime("%d.%m %H:%M", time.gmtime(nxt + TASHKENT_OFFSET)),
-         f"воскресенье, ~{ROADS_BUILD_MINUTES // 60} ч, затем подпись"),
-        ("Карта у водителей", release_time(version) if version else "—", "выпуск, который сейчас на телефонах"),
-    ]
-    tiles_html = "".join(
-        f'<div class="tile"><div class="k">{esc(k)}</div><div class="v">{esc(str(v))}</div>'
-        f'<div class="s">{esc(s_)}</div></div>' for k, v, s_ in tiles)
-    kinds = " · ".join(f"{esc(map_edits.kind_name(k))}: {n}" for k, n in
-                       sorted(by_kind.items(), key=lambda kv: -kv[1]))
-    rows = []
-    for row in accepted[:60]:
-        edit = map_edits.row_to_dict(row)
-        point = (edit.get("draw") or {}).get("point")
-        link = (f'<a href="{esc(u("/editor"))}#{point[1]:.5f},{point[0]:.5f},18.5">на карте</a>'
-                if point else "")
-        rows.append(f'<div class="card"><div class="row"><b>#{edit["id"]} · '
-                    f'{esc(map_edits.kind_name(edit["kind"]))}</b>'
-                    f'<span class="muted">{esc(edit.get("author") or "—")} · {esc(ago(edit["updated"]))}</span>'
-                    f'{link}</div></div>')
-    cams = []
-    for row in cameras_waiting[:60]:
-        op = {"hide": "скрыть", "move": "перенести", "retype": "сменить тип"}.get(row["op"], row["op"])
-        cams.append(f'<div class="card"><div class="row"><b>{esc(op)}: {esc(camera_title(row["camera_id"]))}</b>'
-                    f'<span class="muted">#{row["camera_id"]} · {esc(ago(row["decided_at"]))}</span></div></div>')
-    how = ('<details class="card"><summary><b>Как правка доходит до водителей</b></summary>'
-           '<ol class="muted" style="margin:10px 0 0 18px;line-height:1.7">'
-           '<li>Модератор сохраняет правку в конструкторе или решение по камере.</li>'
-           '<li>Правки карты собирает офисный компьютер: по воскресеньям в 05:18 или сразу по кнопке '
-           '«Собрать карту сейчас». Сборка идёт около 4 ч.</li>'
-           '<li>Владелец подписывает выпуск своим ключом на маке и публикует: карта — publish_roads.sh, '
-           'решения по камерам — publish_overrides.sh, ограничения скорости — publish_limits.sh.</li>'
-           '<li>Телефоны берут новый выпуск при следующей проверке (раз в несколько часов).</li>'
-           '</ol></details>')
-    edits_html = "".join(rows) or '<div class="empty">Всё уже у водителей</div>'
-    cams_html = "".join(cams) or '<div class="empty">Нет решений, ждущих публикации</div>'
-    state = release_state(progress) if pi is not None else None
-    body = (f'<h1>Выпуск к водителям</h1>{release_block(progress, state)}<div class="tiles">{tiles_html}</div>'
-            f'{owner_commands(len(accepted), len(cameras_waiting), additions_waiting)}{how}'
-            f"<h2>Правки карты · {len(accepted)}</h2>"
-            f'<div class="muted" style="margin-bottom:8px">{kinds or "нет"}</div>'
-            f"{edits_html}<h2>Решения по камерам · {len(cameras_waiting)}</h2>{cams_html}")
-    refresh = ('<meta http-equiv="refresh" content="20">'
-               if state and state["stage"] in RELEASE_ACTIVE else "")
-    return page("/publish", "Публикация", body, head=refresh)
 
 
 def split_page(active, title, listing, data_json="[]", counts=None):
@@ -1201,7 +1414,10 @@ def camera_state(camera_id, camera, reported, overrides):
     водителя перекрывает догадку алгоритма.
     """
     if camera_id in overrides:
-        return STATE_DECIDED
+        # Что именно решено — видно на карте сразу, без щелчка (владелец,
+        # 14.12: «скрыл, а на карте она как была»).
+        op = overrides[camera_id]["op"] if hasattr(overrides[camera_id], "keys") else ""
+        return {"hide": STATE_HIDDEN, "move": STATE_MOVED}.get(op, STATE_DECIDED)
     if reported.get(camera_id):
         return STATE_COMPLAINT
     road_class = camera.get("cls") or ""
@@ -1212,6 +1428,7 @@ def camera_state(camera_id, camera, reported, overrides):
 
 
 STATE_PLAIN, STATE_SUSPECT, STATE_COMPLAINT, STATE_DECIDED = 0, 1, 2, 3
+STATE_HIDDEN, STATE_MOVED, STATE_EDITED = 4, 5, 6
 
 
 def wrong_location_reports(conn):
@@ -1249,6 +1466,7 @@ def cameras_payload(conn):
     """
     reported = wrong_location_reports(conn)
     overrides = pending_overrides(conn)
+    edits = pending_camera_edits(conn)
     items = []
     for camera_id, camera in cameras().items():
         row = overrides.get(camera_id)
@@ -1260,8 +1478,10 @@ def cameras_payload(conn):
         moved = bool(row and row["op"] == "move")
         proven = (camera.get("dir") is not None and not moved
                   and (camera.get("twin") is True or camera.get("split") is False))
-        items.append([camera_id, round(lat, 6), round(lon, 6),
-                      camera_state(camera_id, camera, reported, overrides),
+        state = camera_state(camera_id, camera, reported, overrides)
+        if camera_id in edits and state in (STATE_PLAIN, STATE_SUSPECT):
+            state = STATE_EDITED
+        items.append([camera_id, round(lat, 6), round(lon, 6), state,
                       CAMERA_TYPE_CODES.get(camera.get("type") or "", "c"),
                       int(camera["dir"]) if proven else None])
     return items
@@ -2081,6 +2301,7 @@ body{{overflow:hidden;padding:0}}
 .layers{{display:flex;flex-direction:column;gap:2px;margin:6px 0 12px}}
 .layers label{{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);cursor:pointer}}
 .layers input{{margin:0;accent-color:var(--accent)}}
+.layers select{{margin:2px 0 4px 24px;font-size:13px;padding:5px 8px;max-width:calc(100% - 24px)}}
 .chips button{{margin:0;min-height:0;padding:5px 9px;border:0;font-weight:500;color:var(--text-2)}}
 /* Сохранение — наверху правой колонки, всегда на виду. */
 .savebar{{position:sticky;top:-14px;z-index:2;margin:-14px -14px 12px;padding:12px 14px 10px;
@@ -2219,7 +2440,7 @@ body{{overflow:hidden;padding:0}}
     <span class="txt" id="pendingtext">Всё сохранено</span>
     <button id="save" class="primary" disabled title="Сохранить (Ctrl+S)">Сохранить</button>
     <div class="links"><button id="discard" class="link" hidden>Отменить всё</button>
-      <a id="publink" href="{esc(u("/publish"))}" title="Что уже сохранено и когда дойдёт до водителей">Выпуск к водителям →</a></div>
+      <a id="publink" href="{esc(u("/release"))}" title="Что уже сохранено и когда дойдёт до водителей">Выпуск к водителям →</a></div>
   </div>
   <div id="card" hidden></div>
   <div id="side">
@@ -2230,6 +2451,12 @@ body{{overflow:hidden;padding:0}}
     <div class="legend-line"><b>Что показывать на карте</b>
       <div class="layers">
     <label title="Камеры из базы — их можно двигать и скрывать"><input type="checkbox" id="lyr-cams" checked>Камеры</label>
+    <select id="camfilter" title="Какие камеры показывать">
+      <option value="all">все камеры</option>
+      <option value="attention">с жалобами и под вопросом</option>
+      <option value="changed">изменённые, ждут выпуска</option>
+      <option value="hidden">только скрытые</option>
+    </select>
     <label title="Ваши изменения и изменения других модераторов поверх карты"><input type="checkbox" id="lyr-mine" checked>Изменения</label>
     <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
       </div>
@@ -2238,6 +2465,8 @@ body{{overflow:hidden;padding:0}}
       <div><span class="dot" style="background:#ffb020"></span>сохранено, ждёт выпуска к водителям</div>
       <div><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
       <div><span class="dot" style="background:#fff;border:2px solid #c62828"></span>убрано вами с карты</div>
+      <div><span class="dot" style="background:#9aa0a6"></span>серая перечёркнутая камера — скрыта, ждёт выпуска</div>
+      <div><span class="dot" style="background:#ffb020"></span>жёлтое кольцо у камеры — сдвинута или изменена, ждёт выпуска</div>
       <div class="muted">Наведите на любой значок — подпись скажет, что это и что с ним можно сделать.
         Правая кнопка мыши — все действия.</div></div>
   </div>
@@ -3095,7 +3324,7 @@ class Handler(BaseHTTPRequestHandler):
     # камера скрывалась одним кликом без вопроса (14.12). Встроенный код
     # по-прежнему запрещён: внедрить его через данные камеры нельзя.
     CSP_STRICT = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
-                  "form-action 'self'; frame-ancestors 'none'")
+                  "connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
     # Послабление РОВНО для страницы переноса и ровно до доменов Яндекса.
     # Свой скрипт лежит файлом ('self'), поэтому 'unsafe-inline' для скриптов
     # не нужен — внедрить код через данные камеры нельзя.
@@ -3375,7 +3604,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/roads":
                 return self.roads_json()
             if path == "/publish":
-                return self._send(200, publish_page(conn))
+                return self._redirect(u("/release"))
+            if path == "/release":
+                return self._send(200, release_page(conn, self.who()))
+            if path == "/release/live":
+                # Выпуск кончился — страницу целиком заново: журнал, «готово к
+                # выкатке» и состояние мака тоже поменялись.
+                extra = {"HX-Refresh": "true"} if not active_release(conn) else None
+                return self._send(200, release_live(conn), extra=extra)
             if path == "/approvals":
                 return self._send(200, approvals_page(conn, self.who()))
             if path == "/journal":
@@ -3410,8 +3646,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/edit/") and path.endswith("/history"):
                 return self.edit_history(conn, path)
             if path in ("/static/moderate.js", "/static/editor.js",
-                        "/static/editor_gl.js", "/static/panel.js"):
-                return self.static_file(path.rsplit("/", 1)[1],
+                        "/static/editor_gl.js", "/static/panel.js", "/static/ui.js",
+                        "/static/vendor/htmx.min.js", "/static/vendor/alpine-csp.min.js"):
+                return self.static_file(path[len("/static/"):],
                                         "application/javascript; charset=utf-8")
             if path == "/static/vendor/maplibre-gl.js":
                 return self.static_file("vendor/maplibre-gl.js",
@@ -3574,29 +3811,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/approvals/act":
                 self.approval_action(conn, field)
                 return self._redirect(u("/approvals"))
-            if path in ("/publish/approve", "/publish/cancel"):
-                if path == "/publish/cancel":
-                    try:
-                        os.remove(os.path.join(PI_DIR, "publish-approved.json"))
-                        log_action(conn, 0, "release_cancel", "выпуск отменён", self.who())
-                    except OSError:
-                        pass
-                else:
-                    reason = (field("reason") or "").strip()
-                    if approve_publish(self.who(), reason):
-                        log_action(conn, 0, "release_approve",
-                                   "выпуск разрешён" + (f" с пропуском ворот: {reason}" if reason else ""),
-                                   self.who())
-                return self._redirect(u("/publish"))
-            if path == "/publish/release":
-                pi = pi_module()
-                if pi is not None:
-                    try:
-                        pi.request_roads(self.who())
-                        log_action(conn, 0, "release_request", "сборка карты по запросу", self.who())
-                    except Exception as error:  # noqa: BLE001
-                        sys.stderr.write(f"request_roads: {error}\n")
-                return self._redirect(u("/publish"))
+            if path.startswith("/release/"):
+                return self.release_action(conn, path, field, form)
             if path == "/candidates/act":
                 self.candidate_action(conn, field)
                 return self._redirect(u("/candidates"))
@@ -3805,7 +4021,7 @@ class Handler(BaseHTTPRequestHandler):
         if unpublished:
             publish_hint = (f'<div class="card"><b>Решений по камерам ждёт публикации: {unpublished}</b>'
                             '<div class="muted">До публикации они не действуют ни у кого — публикует '
-                            f'владелец своим ключом. <a href="{esc(u("/publish"))}">Что ждёт публикации →</a>'
+                            f'владелец своим ключом. <a href="{esc(u("/release"))}">Что ждёт публикации →</a>'
                             '</div></div>')
         candidates = len(candidate_queue(conn)[0])
         junctions = junction_pending_count(conn)
@@ -3922,8 +4138,9 @@ class Handler(BaseHTTPRequestHandler):
     def static_file(self, name, content_type):
         """Один каталог, имена из белого списка. Отдавать файлы по имени из URL
         нельзя: так наружу уезжает /etc/passwd."""
-        if name not in ("moderate.js", "editor.js", "editor_gl.js", "panel.js",
-                        "vendor/maplibre-gl.js", "vendor/maplibre-gl.css"):
+        if name not in ("moderate.js", "editor.js", "editor_gl.js", "panel.js", "ui.js",
+                        "vendor/maplibre-gl.js", "vendor/maplibre-gl.css",
+                        "vendor/htmx.min.js", "vendor/alpine-csp.min.js"):
             return self._send(404, page("/", "Не найдено", ""))
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "static", *name.split("/"))
@@ -4027,6 +4244,45 @@ class Handler(BaseHTTPRequestHandler):
         return split_page("/candidates", "Кандидаты",
                           f"<h1>Кандидаты · {total}</h1>{intro}{filters}{''.join(rows)}{nav_}",
                           json.dumps(points))
+
+    def release_action(self, conn, path, field, form):
+        who = self.who()
+        try:
+            if path == "/release/start":
+                channels = form.get("channel", []) if isinstance(form, dict) else []
+                create_release(conn, who, channels)
+            elif path == "/release/cancel":
+                release_id = int(field("release"))
+                conn.execute("UPDATE releases SET state = 'cancelled', finished = ? WHERE id = ? AND state = 'queued'",
+                             (time.time(), release_id))
+                conn.execute("UPDATE release_channels SET state = 'cancelled' WHERE release_id = ?", (release_id,))
+                log_action(conn, None, "release_cancel", "выпуск №%d отменён" % release_id, who=who)
+                conn.commit()
+            elif path == "/release/retry":
+                release_id, channel = int(field("release")), field("channel")
+                waiver = (field("waiver") or "").strip()
+                if active_release(conn):
+                    raise ValueError("уже идёт выпуск")
+                ready = ready_items(conn)
+                now = time.time()
+                cur = conn.execute("INSERT INTO releases(kind, by, created, state) VALUES('release', ?, ?, 'queued')",
+                                   (who, now))
+                conn.execute("INSERT INTO release_channels(release_id, channel, items, waiver, updated) "
+                             "VALUES(?, ?, ?, ?, ?)",
+                             (cur.lastrowid, channel, json.dumps(ready.get(channel) or [], ensure_ascii=False),
+                              waiver, now))
+                log_action(conn, None, "release_retry",
+                           "повтор канала «%s» из №%d" % (CHANNEL_TITLES.get(channel, channel), release_id)
+                           + (f", пропуск ворот: {waiver}" if waiver else ""), who=who)
+                conn.commit()
+            elif path == "/release/rollback":
+                channels = form.get("channel", []) if isinstance(form, dict) else []
+                create_rollback(conn, who, int(field("release")), channels)
+        except (ValueError, TypeError) as error:
+            return self._send(409, page("/release", "Выкатка",
+                                        f'<div class="warnline-card">{esc(str(error))}</div>'
+                                        f'<a class="btn" href="{esc(u("/release"))}">Назад</a>'))
+        return self._redirect(u("/release"))
 
     def candidate_action(self, conn, field):
         candidate_id = field("candidate_id")[:120]
@@ -6217,6 +6473,30 @@ def main():
             conn.close()
         print(json.dumps({"version": 1, "items": items}, ensure_ascii=False))
         return
+    for flag in ("--release-heartbeat", "--release-next", "--release-report", "--release-finish"):
+        if flag in sys.argv:
+            init_db()
+            conn = db()
+            try:
+                raw = "" if flag in ("--release-heartbeat", "--release-next") else sys.stdin.read()
+                body = json.loads(raw) if raw.strip() else {}
+                if flag == "--release-heartbeat":
+                    meta_set(conn, "runner_seen", time.time())
+                    conn.commit()
+                    answer = {"ok": True}
+                elif flag == "--release-next":
+                    meta_set(conn, "runner_seen", time.time())
+                    answer = {"release": release_next(conn)}
+                elif flag == "--release-report":
+                    answer = release_report(conn, body)
+                else:
+                    answer = {"state": release_finish(conn, int(body["release"]))}
+            except (ValueError, KeyError, TypeError) as error:
+                answer = {"error": str(error)}
+            finally:
+                conn.close()
+            print(json.dumps(answer, ensure_ascii=False))
+            return
     if "--export-camera-edits" in sys.argv:
         conn = db()
         try:

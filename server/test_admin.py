@@ -859,7 +859,7 @@ class AdminTest(unittest.TestCase):
                          "VALUES(3,'move',41.55,69.45,NULL,'',?,NULL)", (time.time(),))
             conn.commit()
             payload = {row[0]: row for row in admin.cameras_payload(conn)}
-            self.assertEqual(payload[3][3], admin.STATE_DECIDED, "решение перекрывает всё")
+            self.assertEqual(payload[3][3], admin.STATE_MOVED, "решение перекрывает всё, и видно какое")
             self.assertEqual(payload[3][1], 41.55, "карта должна показывать новое место")
         finally:
             conn.close()
@@ -1460,14 +1460,15 @@ class EditorApiTests(AdminTest):
         self.assertEqual(admin.address_words("Shaxrisabz Ko‘chalari kesishmasi"),
                          admin.address_words("Shahrisabz ko'chasi"))
 
-    def test_publish_page_shows_what_waits(self):
+    def test_release_page_shows_what_is_ready(self):
         _post_json(self.port, "/api/edit", {"kind": "point", "geom": [69.25, 41.3], "raw": [69.25, 41.3],
                                             "props": {"point": 7}, "status": 1})
-        code, body = _get(self.port, "/publish")
+        code, body = _get(self.port, "/release")
         self.assertEqual(code, 200)
-        self.assertIn("Правки карты · 1", body)
-        self.assertIn("Сборка по расписанию", body)
-        self.assertIn("Обстановка", body)
+        self.assertIn("Готово к выкатке", body)
+        self.assertIn("Обстановка: 1", body)
+        self.assertIn("vendor/htmx.min.js", body)
+        self.assertIn("Выкатка к водителям", _get(self.port, "/publish")[1])
 
     def test_next_roads_build_is_sunday_morning_tashkent(self):
         # Среда, 16.12.2026 12:00 по Ташкенту → воскресенье 20.12 05:18 (Pi).
@@ -2423,121 +2424,104 @@ class LoadCardTest(unittest.TestCase):
         self.assertNotIn("9999", html)
 
 
-class ReleaseBlockTests(unittest.TestCase):
-    """«Выпуск к водителям»: одна полоса от сборки до телефонов."""
+class ReleaseCenterTests(unittest.TestCase):
+    """Выкатка: выпуск ставится в очередь снимком, служба мака ведёт его по
+    шагам, итог и откат считает панель."""
 
     def setUp(self):
-        import base64, tempfile
-        self.dir = tempfile.mkdtemp()
-        self.pi = os.path.join(self.dir, "pi")
-        os.makedirs(self.pi)
-        self.cand = os.path.join(self.dir, "cand.json")
-        self.web = os.path.join(self.dir, "www")
-        os.makedirs(self.web)
-        self.saved = (admin.PI_DIR, admin.CANDIDATE_INDEX, admin.WEBROOT)
-        admin.PI_DIR, admin.CANDIDATE_INDEX, admin.WEBROOT = self.pi, self.cand, self.web
-        admin._SHA.clear()
-        self.publish_live(b'{"tiles":{"a":1}}')
-        self.b64 = base64
+        self.saved = (api.DB_PATH, admin.DB_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
 
     def tearDown(self):
-        admin.PI_DIR, admin.CANDIDATE_INDEX, admin.WEBROOT = self.saved
-        admin._SHA.clear()
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH = self.saved
+        os.unlink(self.db)
 
-    def publish_live(self, payload):
-        import base64
-        with open(os.path.join(self.web, "roads_index_v2.json"), "w") as handle:
-            json.dump({"payload": base64.b64encode(payload).decode()}, handle)
-        admin._SHA.clear()
+    def decide(self, camera_id, op="hide"):
+        self.conn.execute("INSERT OR REPLACE INTO overrides(camera_id, op, decided_at) VALUES(?, ?, ?)",
+                          (camera_id, op, time.time()))
+        self.conn.commit()
 
-    def candidate(self, payload):
-        with open(self.cand, "wb") as handle:
-            handle.write(payload)
-        admin._SHA.clear()
+    def test_nothing_ready_means_no_release(self):
+        with self.assertRaises(ValueError):
+            admin.create_release(self.conn, "owner", ["cameras", "camdb", "map"])
 
-    def test_no_pi_module_says_sunday(self):
-        self.assertIn("в воскресенье", admin.release_block(None))
+    def test_release_snapshots_only_channels_with_changes(self):
+        self.decide(7)
+        rid = admin.create_release(self.conn, "owner", ["cameras", "camdb", "map"])
+        chans = [r["channel"] for r in self.conn.execute(
+            "SELECT channel FROM release_channels WHERE release_id = ?", (rid,))]
+        self.assertEqual(chans, ["cameras"])
 
-    def test_idle_offers_build(self):
-        self.candidate(b'{"tiles":{"a":1}}')            # кандидат = то, что у водителей
-        html = admin.release_block({"stage": "idle"})
-        self.assertIn("Собрать карту сейчас", html)
-        self.assertNotIn("relbar", html)
+    def test_one_release_at_a_time(self):
+        self.decide(7)
+        admin.create_release(self.conn, "owner", ["cameras"])
+        with self.assertRaises(ValueError):
+            admin.create_release(self.conn, "owner", ["cameras"])
 
-    def test_building_fills_the_bar_by_time(self):
-        state = admin.release_state({"stage": "building", "by": "owner", "eta_minutes": 120})
-        self.assertEqual(state["stage"], "building")
-        self.assertTrue(30 < state["percent"] < 45, state)
-        self.assertIn("1 ч 0 мин", admin.release_block(None, dict(state, eta_minutes=60)))
+    def test_runner_flow_and_finish(self):
+        self.decide(7)
+        rid = admin.create_release(self.conn, "owner", ["cameras"])
+        job = admin.release_next(self.conn)
+        self.assertEqual((job["id"], job["channels"][0]["channel"]), (rid, "cameras"))
+        admin.release_report(self.conn, {"release": rid, "channel": "cameras", "state": "running",
+                                         "step": 2, "total": 4, "message": "Подписываю",
+                                         "before": {"version": 3}})
+        row = self.conn.execute("SELECT * FROM release_channels WHERE release_id = ?", (rid,)).fetchone()
+        self.assertEqual(admin.channel_percent(row), 50)
+        admin.release_report(self.conn, {"release": rid, "channel": "cameras", "state": "done",
+                                         "after": {"version": 4}})
+        self.assertEqual(admin.release_finish(self.conn, rid), "done")
 
-    def test_new_candidate_offers_publish(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        state = admin.release_state({"stage": "idle"})
-        self.assertEqual(state["stage"], "ready")
-        self.assertIn("Выпустить к водителям", admin.release_block(None, state))
+    def test_abandoned_running_release_is_picked_up_again(self):
+        self.decide(7)
+        rid = admin.create_release(self.conn, "owner", ["cameras"])
+        admin.release_next(self.conn)
+        self.assertEqual(admin.release_next(self.conn)["id"], rid)
 
-    def test_approval_waits_for_the_mac(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        admin.approve_publish("owner")
-        state = admin.release_state({"stage": "idle"})
-        self.assertEqual(state["stage"], "approved")
-        self.assertIn("Отменить выпуск", admin.release_block(None, state))
+    def test_partial_when_one_channel_fails(self):
+        self.decide(7)
+        rid = admin.create_release(self.conn, "owner", ["cameras"])
+        self.conn.execute("INSERT INTO release_channels(release_id, channel) VALUES(?, 'map')", (rid,))
+        admin.release_report(self.conn, {"release": rid, "channel": "cameras", "state": "done"})
+        admin.release_report(self.conn, {"release": rid, "channel": "map", "state": "failed",
+                                         "error": "СТОП: тайлов исчезло", "gate": True})
+        self.assertEqual(admin.release_finish(self.conn, rid), "partial")
+        html = admin.release_card(self.conn, self.conn.execute("SELECT * FROM releases WHERE id = ?", (rid,)).fetchone())
+        self.assertIn("Выкатить, пропустив ворота", html)
+        self.assertIn('name="waiver" required', html)
 
-    def test_approval_of_an_old_candidate_does_not_count(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        admin.approve_publish("owner")
-        self.candidate(b'{"tiles":{"a":3}}')            # приехал другой кандидат
-        self.assertEqual(admin.release_state({"stage": "idle"})["stage"], "ready")
+    def test_rollback_restores_decisions_and_carries_before(self):
+        self.decide(7)
+        rid = admin.create_release(self.conn, "owner", ["cameras"])
+        admin.release_report(self.conn, {"release": rid, "channel": "cameras", "state": "done",
+                                         "before": {"version": 3}, "after": {"version": 4}})
+        admin.release_finish(self.conn, rid)
+        back = admin.create_rollback(self.conn, "owner", rid, ["cameras"])
+        self.assertIsNone(self.conn.execute("SELECT * FROM overrides WHERE camera_id = 7").fetchone())
+        job = admin.release_next(self.conn)
+        self.assertEqual((job["id"], job["kind"], job["of"]), (back, "rollback", rid))
+        self.assertEqual(job["channels"][0]["rollback"]["before"], {"version": 3})
 
-    def test_publishing_shows_step(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
-                          {"state": "publishing", "step": 3, "total": 4, "updated": int(time.time())})
-        state = admin.release_state({"stage": "idle"})
-        self.assertEqual(state["stage"], "publishing")
-        self.assertEqual(state["percent"], 80 + int(18 * 3 / 4))
+    def test_live_card_polls_only_while_active(self):
+        self.decide(7)
+        rid = admin.create_release(self.conn, "owner", ["cameras"])
+        self.assertIn('hx-trigger="every 3s"', admin.release_live(self.conn))
+        admin.release_report(self.conn, {"release": rid, "channel": "cameras", "state": "done"})
+        admin.release_finish(self.conn, rid)
+        self.assertNotIn("hx-trigger", admin.release_live(self.conn))
 
-    def test_stale_publishing_is_not_shown_forever(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
-                          {"state": "publishing", "step": 1, "updated": int(time.time()) - 3 * 3600})
-        self.assertEqual(admin.release_state({"stage": "idle"})["stage"], "ready")
-
-    def test_gate_failure_asks_for_a_reason(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        cand = admin.candidate_sha()
-        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
-                          {"state": "failed", "gate": True, "error": "СТОП: тайлов исчезло: 2",
-                           "candidate": cand, "updated": int(time.time())})
-        html = admin.release_block(None, admin.release_state({"stage": "idle"}))
-        self.assertIn("тайлов исчезло", html)
-        self.assertIn('name="reason" required', html)
-
-    def test_published_is_full_and_green(self):
-        self.candidate(b'{"tiles":{"a":1}}')
-        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
-                          {"state": "published", "updated": int(time.time())})
-        state = admin.release_state({"stage": "idle"})
-        self.assertEqual((state["stage"], state["percent"]), ("published", 100))
-        self.assertIn("relbar ok", admin.release_block(None, state))
-
-    def test_waiver_is_kept_with_the_approval(self):
-        self.candidate(b'{"tiles":{"a":2}}')
-        value = admin.approve_publish("owner", "мелкие краевые тайлы")
-        self.assertEqual(value["allow_big"], "мелкие краевые тайлы")
-
-    def test_owner_commands_only_for_pending(self):
-        self.assertEqual(admin.owner_commands(0, 0), "")
-        html = admin.owner_commands(0, 3)
-        self.assertIn("publish_overrides.sh", html)
-        self.assertNotIn("publish_roads.sh", html)
-
-    def test_next_build_is_sunday_morning_tashkent(self):
-        # Понедельник 14.12.2026 12:00 Ташкента → воскресенье 20.12 05:18.
-        now = 1797152400  # 2026-12-14 07:00 UTC
-        nxt = admin.next_roads_build(now) + admin.TASHKENT_OFFSET
-        self.assertEqual(time.strftime("%a %d.%m %H:%M", time.gmtime(nxt)), "Sun 20.12 05:18")
-
+    def test_mac_heartbeat_shown(self):
+        admin.meta_set(self.conn, "runner_seen", time.time() - 120)
+        self.assertLess(admin.runner_seen(self.conn), 200)
 
 class PlaceMarkTests(unittest.TestCase):
     """«Тренога на сегодня» из конструктора: метка водителям, сразу подтверждённая."""

@@ -168,6 +168,13 @@
   };
 
   function iconSvg(kind) {
+    if (kind === 'x') {
+      // Скрытая камера: серая, перечёркнутая — видно без щелчка.
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 28 28"><g opacity="0.85">' +
+        '<circle cx="14" cy="14" r="12" fill="#9aa0a6" stroke="#fff" stroke-width="2"/>' + GLYPH.c +
+        '</g><path d="M5 23L23 5" stroke="#c62828" stroke-width="3" stroke-linecap="round"/></svg>');
+    }
     const shape = kind === 't'
       ? '<rect x="5" y="5" width="18" height="18" rx="3.5" transform="rotate(45 14 14)" fill="#3D4652" stroke="#fff" stroke-width="2"/>'
       : '<circle cx="14" cy="14" r="12" fill="#D93025" stroke="#fff" stroke-width="2"/>';
@@ -176,7 +183,7 @@
   }
 
   function addAllCameras() {
-    Object.keys(GLYPH).forEach(function (kind) {
+    Object.keys(GLYPH).concat(['x']).forEach(function (kind) {
       const image = new Image(56, 56);
       image.onload = function () { if (!map.hasImage('q-cam-' + kind)) { map.addImage('q-cam-' + kind, image, { pixelRatio: 2 }); } };
       image.src = iconSvg(kind);
@@ -188,9 +195,13 @@
                    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 2.2, 14, 4.5],
                             'circle-color': ['case', ['==', ['get', 'kind'], 't'], '#3D4652', '#D93025'],
                             'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } }, before);
+    // Жёлтое кольцо — сдвинута или изменена, ждёт выпуска.
+    map.addLayer({ id: 'q-all-ring', type: 'circle', source: 'q-all', minzoom: 14, filter: ['==', ['get', 'ring'], true],
+                   paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 10, 18, 19],
+                            'circle-color': '#ffb020', 'circle-opacity': 0.5 } }, before);
     map.addLayer({ id: 'q-all-icon', type: 'symbol', source: 'q-all', minzoom: 14,
-                   layout: { 'icon-image': ['concat', 'q-cam-', ['get', 'kind']], 'icon-allow-overlap': true,
-                             'icon-ignore-placement': true,
+                   layout: { 'icon-image': ['case', ['get', 'hidden'], 'q-cam-x', ['concat', 'q-cam-', ['get', 'kind']]],
+                             'icon-allow-overlap': true, 'icon-ignore-placement': true,
                              'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.55, 18, 0.95] } }, before);
     fetch(BASE + '/api/cameras', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
@@ -198,7 +209,8 @@
         baseCameras = (data && data.cameras) || [];
         renderCones();
         setData('q-all', ((data && data.cameras) || []).map(function (c) {
-          return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c' },
+          return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c', hidden: c[3] === 4,
+                                                  ring: c[3] === 3 || c[3] === 5 || c[3] === 6 },
                    geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
         }));
       });
@@ -226,6 +238,9 @@
     where.textContent = 'загружаю адрес…';
     const row = baseCameras.filter(function (c) { return c[0] === id; })[0] || [];
     const pendingEdit = baseEdits[String(id)];
+    const stateRow = baseCameras.filter(function (c) { return c[0] === id; })[0] || [];
+    if (stateRow[3] === 4) { title.textContent += ' · скрыта, ждёт выпуска'; }
+    if (stateRow[3] === 5) { title.textContent += ' · сдвинута, ждёт выпуска'; }
     const side = el('div', pendingEdit ? 'Есть правка, ждёт выпуска базы: ' + (pendingEdit.dir !== null && pendingEdit.dir !== undefined
                                           ? sideWords(pendingEdit.dir) : 'в обе стороны.')
                            : row[5] !== null && row[5] !== undefined ? sideWords(row[5])
@@ -679,7 +694,8 @@
         setTimeout(hidePanel, 5000);
         getJson('/api/cameras').then(function (data) {
           setData('q-all', ((data && data.cameras) || []).map(function (c) {
-            return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c' },
+            return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c', hidden: c[3] === 4,
+                                                  ring: c[3] === 3 || c[3] === 5 || c[3] === 6 },
                      geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
           }));
         });

@@ -234,7 +234,9 @@
     'radar-zebra': function () { return 5; },
     'radar-stop-line': function (f) { return f.properties.kind === 1 ? 1 : 3; },
   };
-  const CAMERA_STATE = { 0: ['обычная', '#6b7280'], 1: ['снап под вопросом', '#d39a00'],
+  const CAMERA_STATE = { 4: ['скрыта, ждёт выпуска', '#9aa0a6'], 5: ['сдвинута, ждёт выпуска', '#ffb020'],
+                         6: ['изменена, ждёт выпуска базы', '#ffb020'],
+                         0: ['обычная', '#6b7280'], 1: ['снап под вопросом', '#d39a00'],
                          2: ['жалоба «стоит не там»', '#e5484d'], 3: ['решение принято', '#2fb36b'] };
 
   const els = {
@@ -256,6 +258,7 @@
     save: document.getElementById('save'),
     discard: document.getElementById('discard'),
     lyrCams: document.getElementById('lyr-cams'),
+    camFilter: document.getElementById('camfilter'),
     lyrMine: document.getElementById('lyr-mine'),
     lyrCand: document.getElementById('lyr-cand'),
     preview: document.getElementById('preview'),
@@ -1595,7 +1598,14 @@
         if (c.to) { moved[c.id] = c.to; } else { hidden[c.id] = true; }
       });
     });
-    setSource('rm-cams', camerasAll.map(function (c) {
+    const filter = els.camFilter ? els.camFilter.value : 'all';
+    const show = {
+      all: function () { return true; },
+      attention: function (c) { return c[3] === 1 || c[3] === 2; },
+      changed: function (c) { return c[3] >= 3 || moved[c[0]] || hidden[c[0]]; },
+      hidden: function (c) { return c[3] === 4 || hidden[c[0]]; },
+    }[filter] || function () { return true; };
+    setSource('rm-cams', camerasAll.filter(show).map(function (c) {
       const look = CAMERA_STATE[c[3]] || CAMERA_STATE[0];
       const to = moved[c[0]];
       const kind = c[4] || 'c';
@@ -1603,8 +1613,9 @@
                properties: { id: c[0], kind: kind,
                              colour: kind === 't' ? CAM_GRAPHITE : CAM_RED,
                              halo: to ? PENDING_COLOUR : look[1], haloOn: !!to || (c[3] || 0) > 0,
-                             icon: hidden[c[0]] ? 'rm-pt-cam-x' : 'rm-pt-cam-' + kind,
-                             label: CAMERA_KIND[kind] + ' #' + c[0] + (to ? ' · сдвинута' : hidden[c[0]] ? ' · скрыта' : '') },
+                             icon: hidden[c[0]] || c[3] === 4 ? 'rm-pt-cam-x' : 'rm-pt-cam-' + kind,
+                             label: CAMERA_KIND[kind] + ' #' + c[0] + (to ? ' · сдвинута' : hidden[c[0]] ? ' · скрыта'
+                                    : c[3] >= 3 ? ' · ' + look[0] : '') },
                geometry: { type: 'Point', coordinates: to || [c[2], c[1]] } };
     }));
   }
@@ -3264,7 +3275,8 @@
     const cam = featureAt(e.point, ['rm-cams'], 9);
     if (cam) {
       const row = camerasAll.filter(function (r) { return r[0] === cam.properties.id; })[0] || [];
-      showHover(e.point, (CAMERA_KIND[cam.properties.kind] || 'Камера') + ' #' + cam.properties.id + ' · из базы',
+      const stateText = row[3] > 0 ? ' · ' + (CAMERA_STATE[row[3]] || CAMERA_STATE[0])[0] : ' · из базы';
+      showHover(e.point, (CAMERA_KIND[cam.properties.kind] || 'Камера') + ' #' + cam.properties.id + stateText,
                 (row[5] !== null && row[5] !== undefined ? sideWords(row[5]) + ' ' : 'Сторона неизвестна — предупреждает в обе. ') +
                 'Тяните — сдвинуть · щелчок — карточка.');
       return;
@@ -3934,6 +3946,7 @@
   if (els.viewSat) { els.viewSat.addEventListener('click', openID); }
   if (els.preview) { els.preview.addEventListener('click', startPreview); }
   [els.lyrCams, els.lyrMine].forEach(function (box) { if (box) { box.addEventListener('change', applyLayerToggles); } });
+  if (els.camFilter) { els.camFilter.addEventListener('change', function () { renderCameras(); renderCones(); }); }
   if (els.lyrCand) { els.lyrCand.addEventListener('change', onCandToggle); }
   els.worksum.addEventListener('click', function () { setTab('work'); });
   els.minesum.addEventListener('click', function () { setTab('mine'); });

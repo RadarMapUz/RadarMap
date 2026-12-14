@@ -1,0 +1,10 @@
+[Unit]
+Description=RadarMap: опрос запроса «Выпустить сейчас» из панели
+Wants=network-online.target
+After=network-online.target wg-quick@wgrl.service
+
+[Service]
+Type=oneshot
+SyslogIdentifier=radarmap-pi-poll
+ExecStart=/usr/local/sbin/radarmap-pi-build poll
+Nice=19

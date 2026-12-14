@@ -1,0 +1,10 @@
+[Unit]
+Description=RadarMap: опрос панели каждые 10 минут
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -40,7 +40,7 @@ PY
   speedtest-up) [ $# -eq 1 ] || deny; S=$(date +%s.%N); B=$(wc -c); E=$(date +%s.%N); echo "$B $S $E" ;;
 
   # --- сборки на Pi (server/pi/README.md). Всё, кроме put-candidate, — чтение.
-  info|status|get-code|get-roads-pbf|get-edits|get-route-patches)
+  info|status|get-code|get-roads-pbf|get-edits|get-route-patches|want-roads)
     [ $# -eq 1 ] || deny
     tool "$CMD" ;;
   cameras-check)

@@ -108,6 +108,7 @@ Pi стоит в закрытом месте и греется, поэтому �
 | Где | Когда | Что |
 |---|---|---|
 | VPS | вс 04:17 | `update_roads.sh`: свежая выгрузка и экстракты (как было) |
+| Pi | каждые 10 мин | `radarmap-pi-poll.timer`: «Выпустить сейчас» из панели → запуск сборки дорог |
 | Pi | вс 05:15 | `radarmap-pi-roads.timer`: сборка дорог и архив в ящик |
 | VPS | каждый час в :40 | `pi_vps.py accept roads` (если ящик пуст — ничего не делает) |
 | Pi | первый пн месяца, 01:30 | `radarmap-pi-osrm.timer`: граф, аудит, архивы |
@@ -203,6 +204,55 @@ ssh malinka-vpn 'sudo systemctl start radarmap-pi-roads.service; journalctl -fu 
 опубликованы с мака больше 2 дней; в реестре МВД есть радары, которых нет
 в приложении (через неделю совет становится срочным) → «Обновить радары» и шаги
 на маке; реестр резко уменьшился → ничего не трогать, это сбой источника.
+
+## Выпуск по запросу
+
+Модератор нажимает «Выпустить сейчас» в панели, и дороги собираются не в воскресенье, а сразу.
+VPS на Pi по-прежнему не ходит: запрос лежит файлом, Pi сам его опрашивает через шлюз.
+
+1. Панель зовёт `request_roads(by)`: пишет `/opt/radarmap/pi/want-roads.json`
+   (`{"at": ISO8601 с зоной, "by": логин}`, атомарно). Пока прежний запрос не выполнен,
+   повторный возвращает его же; запрос, который отверг приёмщик, заменяется новым.
+2. Pi раз в 10 мин (`radarmap-pi-poll.timer`, `Persistent=false`) зовёт `want-roads`
+   (команда шлюза без аргументов → `{"want": true, "at": …}`). Если запрос есть, а
+   `radarmap-pi-roads.service` не active/activating, запускает его `systemctl start --no-block`.
+   Перегрев и занятость решает сама сборка (замок, термопредохранитель). Если прежняя сборка
+   старше запроса, она пересобирается, даже когда выгрузка и правки те же.
+3. Забор правок (`get-edits`) при висящем запросе фиксирует `picked_at` в `status.json`.
+4. Когда `accept roads` принял кандидата, собранного после запроса **и** из правок, взятых после
+   него, `want-roads.json` удаляется, в Telegram уходит «Карта собрана с правками панели (N правок)
+   и ждёт подписи: bash server/publish_roads.sh --auto». Сборка, начатая до запроса, запрос не снимает:
+   будет ещё одна. Отвергнутый кандидат оставляет запрос и ставит этап `rejected` с причиной.
+
+Панель импортирует функции напрямую (код на VPS лежит в `/opt/radarmap/pi/code/server/pi`):
+
+```python
+sys.path.insert(0, "/opt/radarmap/pi/code/server/pi")
+import pi_vps
+pi_vps.request_roads(by, now=None, path=None)   # -> {"at", "by"}
+pi_vps.roads_progress(now=None)                 # -> dict этапа
+```
+
+`roads_progress()` отдаёт `{"stage": idle|requested|building|received|accepted|rejected,
+"requested_at", "by", "started_at", "received_at", "accepted_at", "error", "eta_minutes"}`;
+оценка по длительности прошлой сборки (`status.json` → `roads.minutes`), без истории 240.
+Этап `accepted` показывается 3 суток. Процесс панели должен иметь право писать в `/opt/radarmap/pi`
+и читать `status.json`; пути берутся из `RADARMAP_BASE`.
+
+Код на VPS обновляется выкладкой из раздела «VPS» (tar в `pi/code/server`): `pi_vps.py`,
+`pi_build.py` и шлюз `radarmap-pi-gate` уже входят в список. Pi код берёт сам при каждой сборке
+(`get-code`), а `radarmap-pi-build poll` использует уже скачанный.
+
+На Pi (после выкладки VPS, иначе шлюз ответит `denied`):
+
+```bash
+scp server/pi/radarmap-pi-build server/pi/systemd/radarmap-pi-poll.* malinka-vpn:/tmp/
+ssh malinka-vpn 'sudo install -m 755 /tmp/radarmap-pi-build /usr/local/sbin/ &&
+  sudo install -m 644 /tmp/radarmap-pi-poll.service /tmp/radarmap-pi-poll.timer /etc/systemd/system/ &&
+  sudo systemctl daemon-reload && sudo systemctl enable --now radarmap-pi-poll.timer'
+```
+
+Отключить: `sudo systemctl disable --now radarmap-pi-poll.timer`.
 
 ## Где смотреть
 

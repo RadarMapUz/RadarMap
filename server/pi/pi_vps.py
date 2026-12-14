@@ -7,7 +7,7 @@ Pi сам ходит на VPS через шлюз radarmap-pi-gate, забира
 логика — дороги в work/roads_tiles_candidate (публикует мак владельца),
 граф в osrm-mld/candidate-Д и ch-candidate-Д (подмена — graph_refresh.py switch).
 
-    pi_vps.py info | status | get-code | get-roads-pbf | get-edits | get-route-patches
+    pi_vps.py info | status | get-code | get-roads-pbf | get-edits | get-route-patches | want-roads
     pi_vps.py osrm-manifest mld|ch | get-osrm-live mld|ch
     pi_vps.py put-candidate ИМЯ SHA256 БАЙТ          архив на stdin
     pi_vps.py cameras-check                          реестр МВД → кандидат базы (как недельный крон)
@@ -44,6 +44,8 @@ INBOX = os.path.join(PI, "inbox")
 # не может подменить файл между проверкой и распаковкой.
 ACCEPTING = os.path.join(PI, "accepting")
 STATUS_FILE = os.path.join(PI, "status.json")
+# Запрос «Выпустить сейчас» из панели: {"at": ISO, "by": логин}. Снимает приём кандидата.
+WANT_ROADS = os.path.join(PI, "want-roads.json")
 WORK = os.environ.get("RADARMAP_WORK", os.path.join(BASE, "work"))
 WEBROOT = os.environ.get("RADARMAP_WEBROOT", os.path.join(BASE, "www"))
 API = os.environ.get("RADARMAP_API", os.path.join(BASE, "api"))
@@ -145,6 +147,81 @@ def parse_iso(value):
         return datetime.datetime.fromisoformat(value)
     except (TypeError, ValueError):
         return None
+
+
+# ------------------------------------------------- «Выпустить сейчас» (панель)
+
+def read_want(path=None):
+    """Запрос на сборку дорог или None (нет файла, битый, без времени)."""
+    try:
+        with open(path or WANT_ROADS) as f:
+            want = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(want, dict) or parse_iso(want.get("at")) is None:
+        return None
+    return want
+
+
+def request_roads(by, now=None, path=None):
+    """Панель просит собрать дороги сейчас. Прежний невыполненный запрос не
+    плодится: возвращается он же. Отвергнутый кандидатом запрос заменяется."""
+    path = path or WANT_ROADS
+    prev = read_want(path)
+    if prev and load_status().get("roads", {}).get("rejected_for") != prev["at"]:
+        return prev
+    at = (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")
+    want = {"at": at, "by": str(by)}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.tmp-{os.getpid()}"
+    with open(tmp, "w") as f:
+        json.dump(want, f, ensure_ascii=False)
+    os.replace(tmp, path)
+    return want
+
+
+def request_satisfied(want, built_at, picked_at):
+    """Кандидат закрывает запрос, только если Pi взял правки уже после запроса
+    и собрал позже запроса: сборка, начатая раньше, правок запроса не знает."""
+    at, built, picked = parse_iso(want.get("at")), parse_iso(built_at), parse_iso(picked_at)
+    if not (at and built and picked):
+        return False
+    return newer(built, at) and newer(picked, at)
+
+
+def mark_picked(want):
+    """Pi забрал правки для сборки (get-edits) при висящем запросе — первый раз."""
+    if want and load_status().get("roads", {}).get("picked_for") != want["at"]:
+        set_status("roads", picked_at=now_iso(), picked_for=want["at"])
+
+
+def roads_progress(now=None):
+    """Этап запроса для панели: idle|requested|building|received|accepted|rejected."""
+    now = now or datetime.datetime.now().astimezone()
+    roads = load_status().get("roads") or {}
+    spent = roads.get("minutes")
+    est = int(spent) if isinstance(spent, (int, float)) and spent > 0 else 240
+    out = {"stage": "idle", "requested_at": None, "by": None, "started_at": None, "received_at": None,
+           "accepted_at": None, "error": None, "eta_minutes": 0}
+    want = read_want()
+    if want:
+        at = want["at"]
+        out.update(stage="requested", requested_at=at, by=want.get("by"), eta_minutes=est + 10)
+        picked = roads.get("picked_at") if roads.get("picked_for") == at else None
+        if picked:
+            elapsed = (now - parse_iso(picked)).total_seconds() / 60
+            out.update(stage="building", started_at=picked, eta_minutes=max(5, int(est - elapsed)))
+            if newer(parse_iso(roads.get("received")), parse_iso(picked)):
+                out.update(stage="received", received_at=roads.get("received"), eta_minutes=60)
+        if roads.get("rejected_for") == at:
+            out.update(stage="rejected", error=roads.get("rejected_reason"), eta_minutes=0)
+        return out
+    last = roads.get("last_request") or {}
+    done = parse_iso(last.get("accepted_at"))
+    if done and (now - done).total_seconds() < 3 * 86400:
+        out.update(stage="accepted", requested_at=last.get("at"), by=last.get("by"), started_at=last.get("picked_at"),
+                   received_at=last.get("received_at"), accepted_at=last.get("accepted_at"))
+    return out
 
 
 # ------------------------------------------------------------------ система
@@ -314,6 +391,14 @@ def cmd_info():
     return 0
 
 
+def cmd_want_roads():
+    """Pi спрашивает, ждёт ли панель сборку дорог: одна строка JSON."""
+    want = read_want()
+    rejected = want and load_status().get("roads", {}).get("rejected_for") == want["at"]
+    print(json.dumps({"want": bool(want and not rejected), "at": want["at"] if want else None}))
+    return 0
+
+
 def cmd_status():
     print(json.dumps(load_status(), ensure_ascii=False, indent=1))
     return 0
@@ -382,6 +467,7 @@ def cmd_get_edits():
     """Правки конструктора для тайлов — как admin.py --export-edits, но
     только чтением (тот зовёт init_db). Таблицы нет — правок нет."""
     import sqlite3
+    mark_picked(read_want())
     me = map_edits_module()
     conn = read_only_db()
     try:
@@ -747,14 +833,34 @@ def accept_roads(args):
         sweep = sweep_edits()
         set_status("roads", accepted=now_iso(), accepted_name=name, built_at=meta.get("built_at"),
                    pbf_md5=meta.get("pbf_md5"), minutes=meta.get("minutes"), peak_mb=meta.get("peak_mb"),
-                   gate_rc=gate_rc, gate=(gate_out or "")[:400], sweep=sweep, rejected=None, waiting=None)
+                   gate_rc=gate_rc, gate=(gate_out or "")[:400], sweep=sweep, rejected=None, waiting=None,
+                   rejected_for=None, rejected_reason=None)
         verdict = "ворота пройдены" if gate_rc == 0 else f"ворота НЕ пройдены: {(gate_out or '')[:200]}"
         log(f"✓ дороги {name}: кандидат на месте ({files} файлов, собран {meta.get('built_at')}); {verdict}")
-        notify(f"дороги — кандидат с Pi принят ({meta.get('built_at')}), {verdict}. "
-               "Публикует мак: publish_roads.sh --auto")
+        if release_request(meta):
+            n = meta.get("edits_count")
+            what = f" ({n} правок)" if isinstance(n, int) else ""
+            notify(f"Карта собрана с правками панели{what} и ждёт подписи: bash server/publish_roads.sh --auto")
+        else:
+            notify(f"дороги — кандидат с Pi принят ({meta.get('built_at')}), {verdict}. "
+                   "Публикует мак: publish_roads.sh --auto")
         return 0
     finally:
         os.close(fd)
+
+
+def release_request(meta):
+    """Принятый кандидат новее запроса панели — запрос снимается. Возвращает его."""
+    want = read_want()
+    roads = load_status().get("roads") or {}
+    if not want or not request_satisfied(want, meta.get("built_at"), roads.get("picked_at")):
+        return None
+    set_status("roads", last_request={"at": want["at"], "by": want.get("by"), "picked_at": roads.get("picked_at"),
+                                      "received_at": roads.get("received"), "accepted_at": now_iso(),
+                                      "built_at": meta.get("built_at")})
+    if read_want() == want:   # новый запрос, пришедший за это время, не трогаем
+        drop(WANT_ROADS)
+    return want
 
 
 def sweep_edits():
@@ -776,7 +882,12 @@ def reject_roads(name, path, why, staging=None):
     if staging:
         rm_tree(staging)
     drop(path)   # копия архива остаётся на Pi
-    set_status("roads", rejected=f"{now_iso()} {name}: {why}")
+    fields = {}
+    want = read_want()
+    picked = parse_iso(load_status().get("roads", {}).get("picked_at"))
+    if want and newer(picked, parse_iso(want["at"])):
+        fields = dict(rejected_for=want["at"], rejected_reason=why[:300])
+    set_status("roads", rejected=f"{now_iso()} {name}: {why}", **fields)
     notify(f"дороги — кандидат {name} отвергнут: {why}. Прежний кандидат цел.")
     return 1
 
@@ -1084,7 +1195,7 @@ def main(argv=None):
         return 1
     cmd = w[0]
     simple = {"info": cmd_info, "status": cmd_status, "get-code": cmd_get_code, "get-edits": cmd_get_edits,
-              "get-route-patches": cmd_get_route_patches, "check": cmd_check, "cameras-check": cmd_cameras_check,
+              "get-route-patches": cmd_get_route_patches, "want-roads": cmd_want_roads, "check": cmd_check, "cameras-check": cmd_cameras_check,
               "get-roads-pbf": lambda: stream_file(PBF)}
     if cmd in simple and len(w) == 1:
         return simple[cmd]()

@@ -10,6 +10,7 @@ radarmap-pi-gate, только чтением; обратно едет одно 
     pi_build.py status [--json]                  коротко: что собрано, сдано, принято VPS
     pi_build.py cameras                          реестр радаров на VPS → кандидат; что осталось на маке
     pi_build.py advice                           советы для malinka-bot (JSON-строки), один запрос к VPS
+    pi_build.py poll                             раз в 10 мин: ждёт ли панель «Выпустить сейчас» → запуск сборки дорог
 
 Одна сборка за раз (замок build.lock, вторая ждёт). Уже собранное из той же
 выгрузки, правок и кода не пересобирается — повторный запуск после выключения
@@ -536,6 +537,48 @@ def write_sums(cand, out):
     return len(lines)
 
 
+ROADS_UNIT = "radarmap-pi-roads.service"
+BUSY_UNIT_STATES = ("active", "activating", "reloading", "deactivating")
+
+
+def gate_want():
+    """Запрос панели {"want": true, "at": …} или None; недоступный шлюз — «запроса нет»."""
+    try:
+        code, out = gate("want-roads", timeout=120)
+        want = json.loads(out) if code == 0 else None
+    except (Transient, ValueError):
+        return None
+    return want if isinstance(want, dict) and want.get("want") and want.get("at") else None
+
+
+def want_needs_build(want, st):
+    """Запрос висит, а последняя сборка (или её отсутствие) старше запроса — нужна новая."""
+    if not want:
+        return False
+    at, built = parse_time(want.get("at")), parse_time(st.get("built"))
+    return at is not None and (built is None or built <= at)
+
+
+def should_start_roads(want, unit_state):
+    """Запускать ли сборку дорог по опросу: запрос есть и юнит не занят."""
+    return bool(want and want.get("want")) and unit_state not in BUSY_UNIT_STATES
+
+
+def unit_state(unit=ROADS_UNIT):
+    r = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def cmd_poll(_args):
+    want = gate_want()
+    state = unit_state()
+    if not should_start_roads(want, state):
+        log(f"опрос: запроса нет или сборка идёт ({'запрос' if want else 'нет'}, юнит {state})")
+        return 0
+    log(f"опрос: панель просит дороги ({want['at']}) — запускаю {ROADS_UNIT}")
+    return subprocess.run(["systemctl", "start", "--no-block", ROADS_UNIT]).returncode
+
+
 def cmd_roads(args):
     job = "roads"
     with BuildLock():
@@ -553,6 +596,10 @@ def cmd_roads(args):
             raise SystemExit("правки панели без items")
         key = roads_key(info, edits)
         st = load_state().get(job, {})
+        want = gate_want()
+        if want_needs_build(want, st):
+            log(f"→ дороги: запрос панели от {want['at']}, прежняя сборка старше — собираем заново")
+            args.force = True
         if not args.force and st.get("delivered_key") == key:
             return already_delivered(job, info, [st.get("archive")], ["roads"])
         archive = st.get("archive")
@@ -604,7 +651,7 @@ def build_roads(job, info, edits, key):
         report = json.load(f)
     build = {"built_at": report["built_at"], "pbf_md5": key["pbf"], "pbf_mtime": info["roads_pbf"]["mtime"],
              "edits": key["edits"], "code": key["code"], "files": files, "minutes": minutes, "peak_mb": peak,
-             "host": platform.node(), "arch": platform.machine(), "changed": report.get("changed")}
+             "edits_count": len(edits["items"]), "host": platform.node(), "arch": platform.machine(), "changed": report.get("changed")}
     with open(os.path.join(meta, "build.json"), "w") as f:
         json.dump(build, f, ensure_ascii=False, indent=1)
     step(5, 5, "упаковка кандидата")
@@ -966,7 +1013,7 @@ def cmd_cameras(_args):
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("job", choices=("roads", "osrm", "status", "cameras", "advice"))
+    p.add_argument("job", choices=("roads", "osrm", "status", "cameras", "advice", "poll"))
     p.add_argument("--json", action="store_true", help="status: всё состояние JSON")
     p.add_argument("--force", action="store_true", help="собрать заново, даже если уже сдано")
     p.add_argument("--no-upload", action="store_true", help="собрать и проверить, на VPS не отправлять")
@@ -974,7 +1021,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         return {"roads": cmd_roads, "osrm": cmd_osrm, "status": cmd_status, "cameras": cmd_cameras,
-                "advice": cmd_advice}[args.job](args)
+                "advice": cmd_advice, "poll": cmd_poll}[args.job](args)
     except Transient as e:
         log(f"↻ {args.job}: {e.code} — systemd повторит")
         kuma(args.job, False, f"повтор: {e.code}")

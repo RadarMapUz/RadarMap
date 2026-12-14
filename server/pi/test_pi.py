@@ -730,6 +730,147 @@ class AdviceTest(unittest.TestCase):
         self.assertEqual(list(self.ids(state, {})), ["radarmap-vps-silent"])
 
 
+class ReleaseNowTest(Base):
+    """«Выпустить сейчас»: запрос панели, опрос Pi, снятие запроса, этапы."""
+
+    def setUp(self):
+        super().setUp()
+        self.inbox = os.path.join(self.vps, "pi", "inbox")
+        os.makedirs(self.inbox)
+        write(os.path.join(self.vps, "work", "roads_tiles_candidate", "roads_report.json"),
+              json.dumps({"built_at": "2026-12-01T04:30:00+05:00"}))
+        self.sent = []
+        self.v.notify = self.sent.append
+        self.t0 = (datetime.datetime.now().astimezone() - datetime.timedelta(hours=3)).replace(microsecond=0)
+
+    def accept(self):
+        return self.v.accept_roads(self.v.Args(["accept", "roads", "--now"]))
+
+    def at(self, minutes):
+        return (self.t0 + datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+
+    def test_request_is_idempotent_and_atomic(self):
+        a = self.v.request_roads("zafar", now=self.t0)
+        b = self.v.request_roads("other")
+        self.assertEqual(a, b)
+        self.assertEqual(json.load(open(self.v.WANT_ROADS)), {"at": self.at(0), "by": "zafar"})
+        self.assertEqual([n for n in os.listdir(self.v.PI) if ".tmp" in n], [])
+
+    def test_want_roads_gate_command(self):
+        r = self.gate("want-roads")
+        self.assertEqual(json.loads(r.stdout), {"want": False, "at": None})
+        self.v.request_roads("zafar", now=self.t0)
+        self.assertEqual(json.loads(self.gate("want-roads").stdout), {"want": True, "at": self.at(0)})
+        self.assertNotEqual(self.gate("want-roads x").returncode, 0)
+
+    def test_rejected_request_is_not_polled_and_can_be_renewed(self):
+        self.v.request_roads("zafar", now=self.t0)
+        self.v.set_status("roads", picked_at=self.at(5), picked_for=self.at(0))
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0515.tgz"), self.at(0), tamper=True)
+        self.assertEqual(self.accept(), 1)
+        self.assertFalse(json.loads(self.gate("want-roads").stdout)["want"])
+        self.assertEqual(self.v.roads_progress()["stage"], "rejected")
+        self.assertIn("sha", self.v.roads_progress()["error"])
+        again = self.v.request_roads("zafar", now=self.t0 + datetime.timedelta(minutes=30))
+        self.assertEqual(again["at"], self.at(30))
+
+    def test_get_edits_marks_pickup_once(self):
+        self.v.request_roads("zafar", now=self.t0)
+        self.v.mark_picked(self.v.read_want())
+        first = self.v.load_status()["roads"]["picked_at"]
+        self.v.mark_picked(self.v.read_want())
+        self.assertEqual(self.v.load_status()["roads"]["picked_at"], first)
+        self.assertEqual(self.v.load_status()["roads"]["picked_for"], self.at(0))
+
+    def test_request_cleared_only_by_newer_candidate(self):
+        self.v.request_roads("zafar", now=self.t0)
+        # сборка началась до запроса и кончилась после: правок запроса в ней нет
+        self.v.set_status("roads", picked_at=self.at(-30), picked_for=self.at(-60))
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0515.tgz"), self.at(10))
+        self.assertEqual(self.accept(), 0)
+        self.assertTrue(os.path.exists(self.v.WANT_ROADS))
+        self.assertNotIn("панели", self.sent[-1])
+        # новая сборка, начатая после запроса
+        self.v.set_status("roads", picked_at=self.at(20), picked_for=self.at(0))
+        roads_archive(os.path.join(self.inbox, "roads-2026-12-13T0900.tgz"), self.at(200))
+        self.assertEqual(self.accept(), 0)
+        self.assertFalse(os.path.exists(self.v.WANT_ROADS))
+        self.assertIn("Карта собрана с правками панели", self.sent[-1])
+        self.assertIn("publish_roads.sh --auto", self.sent[-1])
+
+    def test_satisfied_pure(self):
+        want = {"at": self.at(0), "by": "x"}
+        self.assertTrue(self.v.request_satisfied(want, self.at(60), self.at(5)))
+        self.assertFalse(self.v.request_satisfied(want, self.at(-5), self.at(-9)))
+        self.assertFalse(self.v.request_satisfied(want, self.at(60), None))
+        self.assertFalse(self.v.request_satisfied(want, self.at(60), self.at(-1)))
+
+    def test_progress_stages(self):
+        now = self.t0 + datetime.timedelta(minutes=100)
+        self.assertEqual(self.v.roads_progress(now)["stage"], "idle")
+        self.v.request_roads("zafar", now=self.t0)
+        p = self.v.roads_progress(now)
+        self.assertEqual((p["stage"], p["by"], p["requested_at"], p["eta_minutes"]), ("requested", "zafar", self.at(0), 250))
+        self.v.set_status("roads", picked_at=self.at(10), picked_for=self.at(0), minutes=200)
+        p = self.v.roads_progress(now)
+        self.assertEqual((p["stage"], p["started_at"], p["eta_minutes"]), ("building", self.at(10), 110))
+        self.v.set_status("roads", received=self.at(95))
+        p = self.v.roads_progress(now)
+        self.assertEqual((p["stage"], p["received_at"]), ("received", self.at(95)))
+        os.remove(self.v.WANT_ROADS)
+        self.v.set_status("roads", last_request={"at": self.at(0), "by": "zafar", "picked_at": self.at(10),
+                                                 "received_at": self.at(95), "accepted_at": self.at(99)})
+        p = self.v.roads_progress(now)
+        self.assertEqual((p["stage"], p["accepted_at"]), ("accepted", self.at(99)))
+        self.assertEqual(self.v.roads_progress(now + datetime.timedelta(days=4))["stage"], "idle")
+
+    def test_stale_received_before_pickup_is_not_received(self):
+        self.v.request_roads("zafar", now=self.t0)
+        self.v.set_status("roads", received=self.at(-500), picked_at=self.at(10), picked_for=self.at(0))
+        self.assertEqual(self.v.roads_progress(self.t0 + datetime.timedelta(minutes=20))["stage"], "building")
+
+
+class PollDecisionTest(unittest.TestCase):
+    def test_start_only_when_wanted_and_unit_idle(self):
+        import pi_build as pb
+        want = {"want": True, "at": "2026-12-14T10:00:00+05:00"}
+        self.assertTrue(pb.should_start_roads(want, "inactive"))
+        self.assertTrue(pb.should_start_roads(want, "failed"))
+        for busy in ("active", "activating", "deactivating"):
+            self.assertFalse(pb.should_start_roads(want, busy), busy)
+        self.assertFalse(pb.should_start_roads(None, "inactive"))
+        self.assertFalse(pb.should_start_roads({"want": False, "at": None}, "inactive"))
+
+    def test_poll_calls_systemctl_start_no_block(self):
+        import pi_build as pb
+        want = {"want": True, "at": "2026-12-14T10:00:00+05:00"}
+        with mock.patch.object(pb, "gate_want", return_value=want), mock.patch.object(pb, "unit_state", return_value="inactive"), \
+                mock.patch.object(pb.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertEqual(pb.cmd_poll(None), 0)
+        run.assert_called_once_with(["systemctl", "start", "--no-block", "radarmap-pi-roads.service"])
+        with mock.patch.object(pb, "gate_want", return_value=want), mock.patch.object(pb, "unit_state", return_value="activating"), \
+                mock.patch.object(pb.subprocess, "run") as run:
+            self.assertEqual(pb.cmd_poll(None), 0)
+        run.assert_not_called()
+
+    def test_gate_want_ignores_unreachable_gate(self):
+        import pi_build as pb
+        with mock.patch.object(pb, "gate", return_value=(255, b"")):
+            self.assertIsNone(pb.gate_want())
+        with mock.patch.object(pb, "gate", return_value=(0, b'{"want": false, "at": null}')):
+            self.assertIsNone(pb.gate_want())
+        with mock.patch.object(pb, "gate", return_value=(0, b'{"want": true, "at": "2026-12-14T10:00:00+05:00"}')):
+            self.assertTrue(pb.gate_want()["want"])
+
+    def test_old_build_does_not_satisfy_a_request(self):
+        import pi_build as pb
+        want = {"want": True, "at": "2026-12-14T10:00:00+05:00"}
+        self.assertTrue(pb.want_needs_build(want, {"built": "2026-12-14T09:00:00+05:00"}))
+        self.assertTrue(pb.want_needs_build(want, {}))
+        self.assertFalse(pb.want_needs_build(want, {"built": "2026-12-14T11:00:00+05:00"}))
+        self.assertFalse(pb.want_needs_build(None, {}))
+
+
 class PiPureTest(unittest.TestCase):
     def test_edits_hash_ignores_the_daily_date(self):
         import pi_build

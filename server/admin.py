@@ -5350,7 +5350,8 @@ class Handler(BaseHTTPRequestHandler):
             body = "".join(cards) or '<div class="empty">Нерешённых жалоб нет</div>'
         add = ('<div class="addrow"><a class="btn primary" id="addcamera" href="'
                + esc(u("/editor")) + '#41.31100,69.27900,17.0,add">＋ Поставить камеру</a>'
-               '<span class="muted">На карте — все камеры базы. Щелчок по камере — сдвинуть или скрыть.</span></div>')
+               '<a class="btn" id="addmark" href="' + esc(u("/editor")) + '">Тренога на сегодня</a>'
+               '<span class="muted">На карте — все камеры базы и живые метки. Щелчок по камере или метке — изменить.</span></div>')
         return split_page("/cameras", "Камеры", add + tabs_html + body, json.dumps(items))
 
     def mobile_quality(self, conn, now, days=1):

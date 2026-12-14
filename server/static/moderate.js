@@ -182,7 +182,24 @@
       '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 28 28">' + shape + GLYPH[kind] + '</svg>');
   }
 
+  const POST_GLYPH = '<path d="M14 7l5.5 2.2v4.3c0 3.6-2.3 6-5.5 7.3-3.2-1.3-5.5-3.7-5.5-7.3V9.2z" fill="#fff"/>';
+  function markSvg(type, fill) {
+    const body = type === 'post'
+      ? '<circle cx="14" cy="14" r="12" fill="' + fill + '" stroke="#fff" stroke-width="2"/>' + POST_GLYPH
+      : '<rect x="5" y="5" width="18" height="18" rx="3.5" transform="rotate(45 14 14)" fill="' + fill +
+        '" stroke="#fff" stroke-width="2"/>' + (type === 'radar' ? GLYPH.r : GLYPH.t);
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 28 28">' + body + '</svg>');
+  }
+
   function addAllCameras() {
+    ['tripod', 'radar', 'post'].forEach(function (type) {
+      [['q-mark-' + type, type === 'post' ? '#1a5fb4' : '#3D4652'], ['q-mark-' + type + '-p', '#0b62d0']].forEach(function (v) {
+        const image = new Image(56, 56);
+        image.onload = function () { if (!map.hasImage(v[0])) { map.addImage(v[0], image, { pixelRatio: 2 }); } };
+        image.src = markSvg(type, v[1]);
+      });
+    });
     Object.keys(GLYPH).concat(['x']).forEach(function (kind) {
       const image = new Image(56, 56);
       image.onload = function () { if (!map.hasImage('q-cam-' + kind)) { map.addImage('q-cam-' + kind, image, { pixelRatio: 2 }); } };
@@ -203,21 +220,11 @@
                    layout: { 'icon-image': ['case', ['get', 'hidden'], 'q-cam-x', ['concat', 'q-cam-', ['get', 'kind']]],
                              'icon-allow-overlap': true, 'icon-ignore-placement': true,
                              'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.55, 18, 0.95] } }, before);
-    fetch(BASE + '/api/cameras', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        baseCameras = (data && data.cameras) || [];
-        renderCones();
-        setData('q-all', ((data && data.cameras) || []).map(function (c) {
-          return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c', hidden: c[3] === 4,
-                                                  ring: c[3] === 3 || c[3] === 5 || c[3] === 6 },
-                   geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
-        }));
-      });
+    refreshCameras();
     ['q-all-dot', 'q-all-icon'].forEach(function (layer) {
       map.on('click', layer, function (e) {
         const f = e.features && e.features[0];
-        if (!f || adding) { return; }
+        if (!f || adding || marking) { return; }
         if (card(f.properties.id)) { select(f.properties.id, false); return; }
         showPopup(f);
       });
@@ -403,6 +410,20 @@
     });
   }
 
+  // Значки и секторы — из одного ответа сервера: после переноса сектор
+  // оставался на старом месте, потому что значки обновляли, а секторы нет.
+  function refreshCameras() {
+    return getJson('/api/cameras').then(function (data) {
+      baseCameras = (data && data.cameras) || [];
+      renderCones();
+      setData('q-all', baseCameras.map(function (c) {
+          return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c', hidden: c[3] === 4,
+                                                  ring: c[3] === 3 || c[3] === 5 || c[3] === 6 },
+                   geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
+      }));
+    });
+  }
+
   function renderCones() {
     const out = [];
     baseCameras.forEach(function (c) {
@@ -565,16 +586,18 @@
     });
     // «Поставить камеру»: значок едет под курсором — видно, куда встанет.
     map.addLayer({ id: 'q-ghost', type: 'symbol', source: 'q-ghost',
-                   layout: { 'icon-image': 'q-cam-r', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+                   layout: { 'icon-image': ['coalesce', ['get', 'icon'], 'q-cam-r'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
                              'icon-size': 0.95 },
                    paint: { 'icon-opacity': 0.8 } });
     map.on('mousemove', function (e) {
-      if (adding && !(draft && draft.point)) {
-        setData('q-ghost', [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }]);
+      const want = marking || (adding && !(draft && draft.point));
+      if (want) {
+        setData('q-ghost', [{ type: 'Feature', properties: { icon: marking ? 'q-mark-' + marking + '-p' : 'q-cam-r' },
+                              geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }]);
       } else if (ghostOn) {
         setData('q-ghost', []);
       }
-      ghostOn = adding && !(draft && draft.point);
+      ghostOn = !!want;
     });
     map.getCanvas().addEventListener('mouseleave', function () { setData('q-ghost', []); });
     map.on('click', 'q-new-icon', function (e) {
@@ -590,6 +613,135 @@
     });
     loadAdditions();
     loadEdits();
+    addMarkLayers();
+  }
+
+  // --- Метки на сегодня: тренога, передвижной радар, пост ---------------------
+  // Метка из панели сразу подтверждена голосом модератора: водители видят её
+  // обычной (не «?») через 1–2 мин, живёт 3 ч. Снять — щелчком по ней.
+  const MARK_NAMES = { tripod: 'Тренога', radar: 'Передвижной радар', post: 'Пост ДПС' };
+  let marking = null;
+  let marks = [];
+
+  function addMarkLayers() {
+    map.addSource('q-marks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'q-marks-icon', type: 'symbol', source: 'q-marks', minzoom: 11,
+                   layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+                             'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.55, 18, 1],
+                             'text-field': ['get', 'left'], 'text-font': ['Noto Sans Regular'], 'text-size': 11,
+                             'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true },
+                   paint: { 'text-color': '#1f2328', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
+    map.on('click', 'q-marks-icon', function (e) {
+      const f = e.features && e.features[0];
+      if (!f || adding || marking) { return; }
+      const m = marks.filter(function (x) { return x.id === f.properties.id; })[0];
+      if (m) { markCard(m); }
+    });
+    map.on('mouseenter', 'q-marks-icon', function () { if (!adding && !marking) { map.getCanvas().style.cursor = 'pointer'; } });
+    map.on('mouseleave', 'q-marks-icon', function () { if (!adding && !marking) { map.getCanvas().style.cursor = ''; } });
+    map.on('moveend', loadMarks);
+    loadMarks();
+  }
+
+  function leftWords(minutes) {
+    const h = Math.floor(minutes / 60), m = minutes % 60;
+    return 'ещё ' + (h ? h + ' ч ' : '') + (m || !h ? m + ' мин' : '');
+  }
+
+  function loadMarks() {
+    if (!map || map.getZoom() < 11) { marks = []; setData('q-marks', []); return Promise.resolve(); }
+    const b = map.getBounds();
+    return getJson('/api/marks?south=' + b.getSouth().toFixed(6) + '&west=' + b.getWest().toFixed(6) +
+                   '&north=' + b.getNorth().toFixed(6) + '&east=' + b.getEast().toFixed(6)).then(function (data) {
+      marks = (data && data.marks) || [];
+      setData('q-marks', marks.map(function (m) {
+        return { type: 'Feature', properties: { id: m.id, icon: 'q-mark-' + m.type, left: leftWords(m.minutes) },
+                 geometry: { type: 'Point', coordinates: m.point } };
+      }));
+    });
+  }
+
+  function markCard(m) {
+    if (popup) { popup.remove(); }
+    const who = m.panel ? 'поставил модератор' : m.confirmed ? 'от водителей, подтверждена' : 'от водителей, не подтверждена — у водителей с «?»';
+    const extend = el('button', 'Продлить на 3 ч', 'primary');
+    const kill = el('button', 'Снять', 'ghost');
+    [extend, kill].forEach(function (b) { b.type = 'button'; });
+    function act(action, done) {
+      post('/api/mobile/act', { id: m.id, action: action }).then(function (r) {
+        if (r && r.error) { window.alert('Не получилось: ' + r.error); return; }
+        showPanel(done, [el('div', 'У водителей — через 1–2 мин.', 'muted')]);
+        hideLater(4000);
+        loadMarks();
+      });
+    }
+    extend.addEventListener('click', function () { act('extend', MARK_NAMES[m.type] + ' продлена'); });
+    kill.addEventListener('click', function () { act('kill', MARK_NAMES[m.type] + ' снята'); });
+    const row = el('div', '', 'popacts');
+    row.appendChild(extend);
+    row.appendChild(kill);
+    showPanel(MARK_NAMES[m.type] + ' · ' + leftWords(m.minutes), [el('div', who, 'muted'), row]);
+  }
+
+  function startMarking(type) {
+    if (!map) { return; }
+    if (adding) { stopAdding(); }
+    marking = type;
+    if (popup) { popup.remove(); }
+    map.getCanvas().style.cursor = 'crosshair';
+    const picker = el('div', '', 'seg');
+    Object.keys(MARK_NAMES).forEach(function (t) {
+      const b = el('button', MARK_NAMES[t], t === type ? 'on' : '');
+      b.type = 'button';
+      b.addEventListener('click', function () { startMarking(t); });
+      picker.appendChild(b);
+    });
+    const cancel = el('button', 'Отмена', 'ghost');
+    cancel.type = 'button';
+    cancel.addEventListener('click', stopMarking);
+    showPanel('Метка на сегодня', [picker,
+      el('div', 'Щёлкните у дороги, где стоит. Водители увидят её через 1–2 мин, без «?», на 3 часа.', 'muted'), cancel]);
+  }
+
+  function stopMarking() {
+    marking = null;
+    setData('q-ghost', []);
+    if (map) { map.getCanvas().style.cursor = ''; }
+    hidePanel();
+  }
+
+  function markAt(lngLat) {
+    const type = marking;
+    const ll = [lngLat.lng, lngLat.lat];
+    post('/api/snap', { lat: ll[1], lon: ll[0] }).then(function (snap) {
+      if (!marking) { return; }
+      if (snap.error || !(snap.onRoad || ((snap.candidates || []).length))) {
+        showPanel('Метка на сегодня', [el('div', 'Далеко от дороги — щёлкните ближе к проезжей части.', 'warnline'),
+                                       (function () { const b = el('button', 'Ещё раз', 'ghost'); b.type = 'button';
+                                         b.addEventListener('click', function () { startMarking(type); }); return b; })()]);
+        return;
+      }
+      post('/api/mobile/place', { lat: ll[1], lon: ll[0], type: type, hours: 3 }).then(function (r) {
+        marking = null;
+        setData('q-ghost', []);
+        map.getCanvas().style.cursor = '';
+        if (r && r.error) { showPanel('Не получилось', [el('div', r.error, 'warnline')]); return; }
+        const undo = el('button', 'Снять', 'ghost');
+        undo.type = 'button';
+        undo.addEventListener('click', function () {
+          post('/api/mobile/act', { id: r.id, action: 'kill' }).then(function () { hidePanel(); loadMarks(); });
+        });
+        const more = el('button', 'Поставить ещё', 'ghost');
+        more.type = 'button';
+        more.addEventListener('click', function () { startMarking(type); });
+        const row = el('div', '', 'popacts');
+        row.appendChild(more);
+        if (!r.merged) { row.appendChild(undo); }
+        showPanel(MARK_NAMES[type] + (r.merged ? ' уже стояла рядом — подтвердил и продлил' : ' стоит'),
+                  [el('div', 'Водители увидят её через 1–2 мин, на 3 часа.', 'muted'), row]);
+        loadMarks();
+      });
+    });
   }
 
   // Постановка: кнопка → щелчок по дороге → карточка слева.
@@ -723,10 +875,11 @@
         map.getCanvas().style.cursor = '';
         showPanel(answer.unchanged ? 'Ничего не изменилось' : existing ? 'Камера изменена' : 'Камера поставлена', [
           el('div', answer.unchanged ? 'Всё как в базе — правка снята.'
-                                     : 'Ждёт выпуска базы камер — на карте она с жёлтым кружком. Владелец увидит её на странице «Выпуск к водителям».', 'muted')]);
+                                     : 'Ждёт выпуска базы камер — на карте она с жёлтым кружком. Уйдёт к водителям со следующей выкаткой (раздел «Выкатка»).', 'muted')]);
         hideLater(6000);
         loadAdditions();
         loadEdits();
+        refreshCameras();
       });
     });
     const cancel = el('button', 'Отмена', 'ghost');
@@ -802,13 +955,7 @@
         hideBase(null);
         showPanel('Камера #' + id + ' перенесена на ' + far + ' м', [el('div', 'Ждёт публикации решений владельцем.', 'muted')]);
         hideLater(5000);
-        getJson('/api/cameras').then(function (data) {
-          setData('q-all', ((data && data.cameras) || []).map(function (c) {
-            return { type: 'Feature', properties: { id: c[0], kind: c[4] || 'c', hidden: c[3] === 4,
-                                                  ring: c[3] === 3 || c[3] === 5 || c[3] === 6 },
-                     geometry: { type: 'Point', coordinates: [c[2], c[1]] } };
-          }));
-        });
+        refreshCameras();
       });
     });
   }
@@ -853,9 +1000,14 @@
 
   const addButton = document.getElementById('addcamera');
   if (addButton) {
-    addButton.addEventListener('click', function (e) { e.preventDefault(); startAdding(); });
+    addButton.addEventListener('click', function (e) { e.preventDefault(); if (marking) { stopMarking(); } startAdding(); });
+  }
+  const markButton = document.getElementById('addmark');
+  if (markButton) {
+    markButton.addEventListener('click', function (e) { e.preventDefault(); startMarking('tripod'); });
   }
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && marking) { stopMarking(); }
     if (e.key === 'Escape' && (adding || draft)) { stopAdding(); }
     const tag = e.target && e.target.tagName;
     if ((e.key === 'r' || e.key === 'к') && tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA' && flipDraft()) {
@@ -894,7 +1046,10 @@
         if (kind === 'cameras') {
           addAllCameras();
           addNewLayers();
-          map.on('click', function (e) { if (adding) { placeAt(e.lngLat); } });
+          map.on('click', function (e) {
+            if (marking) { markAt(e.lngLat); return; }
+            if (adding) { placeAt(e.lngLat); }
+          });
           map.on('zoomend', function () { renderCones(); placeConeHandle(); });
         }
         const b = bounds();

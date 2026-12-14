@@ -1066,6 +1066,24 @@ def split_page(active, title, listing, data_json="[]", counts=None):
 .list .card .acts{{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}}
 .list .card .acts button,.list .card .acts .btn{{margin:0}}
 .list .card.gone{{opacity:.45;pointer-events:none}}
+.addrow{{display:flex;gap:10px;align-items:center;margin:0 0 12px;flex-wrap:wrap}}
+.livecard{{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}}
+.livecard select{{width:100%}}
+.livecard .acts{{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}}
+.livecard .acts button,.livecard > button{{margin:8px 6px 0 0}}
+.warnline{{color:var(--warn);font-size:13px;margin:6px 0}}
+.fieldcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 5px}}
+.seg{{display:flex;gap:6px;flex-wrap:wrap}}
+.seg button{{flex:1 1 0;min-width:0;overflow-wrap:anywhere;margin:0;display:flex;flex-direction:column;
+  align-items:flex-start;gap:1px;padding:7px 9px;text-align:left;font-weight:600}}
+.seg button span{{font-size:11px;font-weight:400;color:var(--text-2);line-height:1.25}}
+.seg button.on{{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}}
+.popacts{{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}}
+.popacts button,.popacts .btn{{margin:0;min-height:32px;padding:5px 10px}}
+.qmove{{width:34px;height:34px;border-radius:50%;background:center/30px no-repeat;
+  box-shadow:0 0 0 3px #0b62d0,0 3px 10px rgba(0,0,0,.35);cursor:grab}}
+.addrow .btn{{margin:0}}
+.addrow .muted{{font-size:12px;flex:1;min-width:160px}}
 .camchip{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}}
 .maplibregl-popup-content{{border-radius:10px;font-size:13px;box-shadow:var(--shadow)}}
 </style></head>
@@ -4922,7 +4940,10 @@ class Handler(BaseHTTPRequestHandler):
                               "points": [[round(p[1], 6), round(p[0], 6)] for p in item["points"][:30]]})
                 cards.append(complaint_card(item, overrides.get(camera_id), lat, lon))
             body = "".join(cards) or '<div class="empty">Нерешённых жалоб нет</div>'
-        return split_page("/cameras", "Камеры", tabs_html + body, json.dumps(items))
+        add = ('<div class="addrow"><a class="btn primary" id="addcamera" href="'
+               + esc(u("/editor")) + '#41.31100,69.27900,17.0,add">＋ Поставить камеру</a>'
+               '<span class="muted">На карте — все камеры базы. Щелчок по камере — сдвинуть или скрыть.</span></div>')
+        return split_page("/cameras", "Камеры", add + tabs_html + body, json.dumps(items))
 
     def mobile_quality(self, conn, now, days=1):
         """Качество краудсорса за окно: сколько отметок дошло до подтверждения

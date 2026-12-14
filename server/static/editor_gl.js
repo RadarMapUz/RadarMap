@@ -3706,10 +3706,13 @@
       hint(coarse ? 'Нажмите на объект, чтобы выбрать его · инструменты — внизу.'
                   : 'Наведите на значок — подпись скажет, что это · тяните — сдвинуть · правая кнопка — все действия · ? — клавиши.');
       // Ссылка «Подвинуть на карте» из списка камер: #широта,долгота,зум,cНОМЕР.
-      const wanted = ((window.location.hash || '').split(',')[3] || '').match(/^c(\d+)$/);
+      const token = (window.location.hash || '').split(',')[3] || '';
+      const wanted = token.match(/^c(\d+)$/);
       writeHash();
       reloadEdits();
       loadCameras().then(function () { if (wanted) { showCamera(parseInt(wanted[1], 10)); } });
+      // «Поставить камеру» со страницы камер: #широта,долгота,зум,add.
+      if (token === 'add') { setTool('camera'); }
     });
     map.on('error', function (e) {
       const message = e && e.error && e.error.message;

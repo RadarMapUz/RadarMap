@@ -710,7 +710,12 @@
           return [].concat(d.result && d.result.results ? d.result.results : d.result)
             .some(function (r) { return r && r.approval; });
         }).length;
-        savedText = 'Сохранено: ' + done.length + (second ? ' · ждут второго модератора: ' + second : '') +
+        const pieces = done.reduce(function (n, d) {
+          return [].concat(d.result && d.result.results ? d.result.results : d.result)
+            .reduce(function (m, r) { return m + ((r && Array.isArray(r.made)) ? r.made.length : 0); }, n);
+        }, 0);
+        savedText = 'Сохранено: ' + done.length + (pieces ? ' · кусков улицы: ' + pieces : '') +
+                    (second ? ' · ждут второго модератора: ' + second : '') +
                     (failed ? ' · остальное в черновике' : '');
         showToast(savedText, [['Вернуть', undoSaved]]);
         clearTimeout(toastTimer);
@@ -1192,6 +1197,7 @@
 
   function acceptAllSuggestions() {
     if (!suggestions.length) { return; }
+    suggestions.slice(0, 30).forEach(function (item) { rememberSpot(item.raw || item.point); });
     stage(chain('Полосы по подсказкам · ' + suggestions.length, suggestions.map(suggestionStep)));
     suggestions = [];
     renderSuggestions();
@@ -2491,6 +2497,7 @@
                       anchor: current.anchor, fingerprint: current.fingerprint,
                       props: props, note: note || '', status: ACCEPTED };
     if (current.id) { payload.id = current.id; payload.version = current.version; }
+    rememberSpot(current.raw);
     const step = editStep((NAMES[payload.kind] || payload.kind) + ' · ' + lanes, payload, before);
     if (before) { step.hides = before.id; }
     const cls = current.anchor && current.anchor.cls;
@@ -4215,7 +4222,7 @@
      ['J', 'контур перекрёстка'], ['H I', 'дом, островок'], ['Z', 'разметить область'],
      ['X или Shift+потянуть', 'выделить рамкой'], ['L', 'ограничение скорости'],
      ['Enter / Esc', 'закончить / отменить рисование'], ['Backspace / Delete', 'убрать вершину'],
-     ['Ctrl+S', 'сохранить'], ['Ctrl+Z', 'отменить шаг'], ['] [', 'по очереди работы'],
+     ['Ctrl+S', 'сохранить'], ['Ctrl+Z', 'отменить шаг'], ['] [', 'по очереди работы'], ['U', 'слой «Участки»: что проверено'],
      ['Y', 'день и ночь'], ['C', 'кандидаты нейросети'], ['\\', 'снимок в iD']].forEach(function (pair) {
       const row = node('div');
       row.style.display = 'flex';
@@ -4759,7 +4766,7 @@
       else { model = modelFromMap(road); source = 'map'; }
     }
     roadCard = {
-      road: road, snap: snap, ll: ll, found: found, model: model, source: source,
+      road: road, snap: snap, ll: ll, mid: middleOf(road.points), found: found, model: model, source: source,
       tab: tabName || savedTab(), selected: null, segment: null, segmentError: '',
       attrs: pendingAttrs ? pendingAttrs.payload.props : (found.attrs ? found.attrs.props : {}),
       attrsSource: pendingAttrs ? 'draft' : (found.attrs ? 'edit' : 'map'),
@@ -4955,10 +4962,14 @@
     }
   }
 
+  function rememberSpot(ll) {
+    if (ll && ll.length === 2) { afterSave.push({ lat: ll[1], lon: ll[0], key: '' }); }
+  }
+
   function rememberSegment() {
     const rc = roadCard;
     if (!rc) { return; }
-    afterSave.push({ lat: rc.ll[1], lon: rc.ll[0], key: rc.segment ? rc.segment.key : '' });
+    afterSave.push({ lat: rc.mid[1], lon: rc.mid[0], key: rc.segment ? rc.segment.key : '' });
   }
 
   function applyLayout(scope) {
@@ -5090,7 +5101,7 @@
   function loadSegment() {
     const rc = roadCard;
     if (!rc) { return Promise.resolve(); }
-    const url = '/api/segment?lat=' + rc.ll[1] + '&lon=' + rc.ll[0] + (rc.segment ? '&key=' + rc.segment.key : '');
+    const url = '/api/segment?lat=' + rc.mid[1] + '&lon=' + rc.mid[0] + (rc.segment ? '&key=' + rc.segment.key : '');
     return softGet(url).then(function (data) {
       if (roadCard !== rc) { return; }
       if (data.error) { rc.segment = null; rc.segmentError = data.error; }
@@ -5102,7 +5113,7 @@
   function segmentAct(action, extra) {
     const rc = roadCard;
     if (!rc) { return Promise.resolve(); }
-    const body = Object.assign({ lat: rc.ll[1], lon: rc.ll[0], key: rc.segment ? rc.segment.key : '', action: action }, extra || {});
+    const body = Object.assign({ lat: rc.mid[1], lon: rc.mid[0], key: rc.segment ? rc.segment.key : '', action: action }, extra || {});
     return post('/api/segment/act', body).then(function (data) {
       if (data.error) { hint(data.error); return null; }
       if (data.houses === undefined && rc.segment) { data.houses = rc.segment.houses; }

@@ -2562,6 +2562,12 @@ transform="rotate(45 24 14)" fill="#3D4652" stroke="#fff" stroke-width="1.6"/>
 <path d="M24 9.5v4M24 13.5l-3.6 5.5M24 13.5l3.6 5.5M24 13.5v5.5" stroke="#fff" stroke-width="1.6"
 stroke-linecap="round"/><rect x="21.6" y="7.6" width="4.8" height="3" rx=".8" fill="#fff"/></svg>"""
 
+ADDRESS_ICON = """<svg viewBox="0 0 48 28"><path d="M13 14l11-9 11 9v9H13z" fill="#fff" stroke="#3a4250"
+stroke-width="1.6" stroke-linejoin="round"/><text x="24" y="21" font-size="9" font-weight="700" text-anchor="middle"
+font-family="-apple-system,Segoe UI,Roboto,sans-serif" fill="#0b62d0">12</text></svg>"""
+VENUE_ICON = """<svg viewBox="0 0 48 28"><path d="M24 3c-5 0-8.5 3.6-8.5 8.2C15.5 17 24 25 24 25s8.5-8 8.5-13.8C32.5 6.6 29 3 24 3z"
+fill="#7c3aed" stroke="#fff" stroke-width="1.4"/><circle cx="24" cy="11" r="3.2" fill="#fff"/></svg>"""
+
 SELECT_ICON = """<svg viewBox="0 0 48 28"><path d="M20 5l11 16h-6l-2 5z"
 fill="#cfd6e3" stroke="#0b0e13" stroke-width="1.2"
 stroke-linejoin="round"/></svg>"""
@@ -2708,6 +2714,11 @@ def render_editor_ml(drafts):
         ri("", ROAD_ICONS[4], "Дорогу", "W", "Новая дорога, которой нет на карте: щелчки по точкам, Enter — готово.", menu="road"),
         ri("area:8", AREA_ICONS[8], "Перекрёсток", "J", "Обвести асфальт перекрёстка, если сборка нарисовала его криво."),
         ri("", AREA_ICONS[6], "Дом и местность", "H", "Обвести дом, газон, воду или квартал.", menu="area"),
+        rh("Адреса и места"),
+        ri("address", ADDRESS_ICON, "Адрес дома", "N",
+           "Щелчок по дому — улица, номер и вход (подъезд, въезд). Работает по любому дому: из OSM или своему."),
+        ri("venue", VENUE_ICON, "Место", "M",
+           "Щелчок по пустому месту — новое заведение; по значку места — переименовать, сдвинуть, сменить вид, убрать."),
         rh("Для маршрута"),
         ri("", ROUTE_ICONS["turn_ban"], "Запреты", "", "Запрет поворота, «кирпич», одностороннее, убрать барьер.", menu="route"),
         ri("lock", LOCK_ICON, "Не трогать сборке", "Z", "Обвести место, которое автоматическая сборка не должна менять."),
@@ -2820,6 +2831,13 @@ body{{overflow:hidden;padding:0}}
 .todo-row.failed{{border-left:3px solid var(--bad)}}
 .todo-row.waiting{{border-left:3px solid var(--warn)}}
 .todo-show{{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:var(--accent)}}
+.todo-no{{margin-left:12px;color:var(--text-3)}}.todo-no:hover{{color:var(--bad)}}
+.todo-row.hint{{border-left:3px solid #0d9488}}.todo-row.miss{{border-left:3px solid #7c3aed}}
+.probe{{font-size:12px;line-height:1.4;margin:2px 0 8px;min-height:16px}}.probe.ok{{color:#2fb36b;font-weight:600}}.probe.bad{{color:#d93025;font-weight:600}}
+.hintfoot{{margin-top:12px;padding-top:8px;border-top:1px dashed var(--stroke)}}
+.misslist .missplace{{border:1px solid var(--stroke);border-radius:10px;padding:8px 10px;margin:6px 0}}
+.aliasbox{{margin-top:16px;padding-top:10px;border-top:1px solid var(--stroke)}}
+.aliasrow{{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin:4px 0}}
 .netbanner{{position:absolute;left:50%;top:calc(var(--hdr) + 64px);transform:translateX(-50%);z-index:7;
   display:flex;gap:10px;align-items:center;max-width:min(560px,calc(100vw - 24px));background:var(--bad);color:#fff;
   border-radius:10px;padding:8px 8px 8px 14px;font-size:13px;box-shadow:var(--shadow)}}
@@ -2952,6 +2970,10 @@ body{{overflow:hidden;padding:0}}
     </select>
     <label title="Ваши изменения и изменения других модераторов поверх карты"><input type="checkbox" id="lyr-mine" checked>Изменения</label>
     <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
+    <label title="Заведения и номера домов из файлов поиска: щелчок по месту открывает карточку (виден с 16-го масштаба)"><input type="checkbox" id="lyr-places" checked>Адреса и места</label>
+    <label title="Подсказки по трекам водителей: здесь разворачиваются, налево никто не поворачивает, дорога смещена, дороги нет"><input type="checkbox" id="lyr-hints" checked>Подсказки по трекам</label>
+    <label title="Где ездят: плотность проездов за 30 дней по анонимным кускам треков (O). Видна с 15-го масштаба"><input type="checkbox" id="lyr-dens">Где ездят</label>
+    <div class="muted coversum" id="denssum"></div>
     <label title="Покрытие участков: зелёная кайма — проверен, синяя — в работе, жёлтая — изменился после проверки (U)"><input type="checkbox" id="lyr-cover">Участки: что проверено</label>
     <div class="muted coversum" id="coversum"></div>
       </div>
@@ -4048,7 +4070,7 @@ def segment_hint_counts(conn, segment, box, edits):
                  + map_edits.density_hints(density_hints_path(), {}, box))
         decided = map_edits.decided_hints(conn)
         now_open = (map_edits.movement_hints(movements_path(), decided, edits, box)
-                    + map_edits.density_hints(density_hints_path(), decided, box))
+                    + map_edits.density_hints(density_hints_path(), decided, box, edits))
     except (OSError, ValueError):
         return None
     near_total = map_edits.hints_near_segment(segment, total)
@@ -4467,6 +4489,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.address_probe_json(conn)
             if path == "/api/venues":
                 return self.venues_json(conn)
+            if path == "/api/houses":
+                return self.houses_json()
             if path == "/api/hints":
                 return self.hints_json(conn)
             if path == "/api/density":
@@ -5707,6 +5731,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"venues": map_edits.venues_in_box(edits_tiles_dir(), *box),
                     "kinds": {str(k): v for k, v in map_edits.VENUE_KIND_NAMES.items()}})
 
+    def houses_json(self):
+        """Номера домов файлов поиска в рамке — подписи для инструмента «Адрес»."""
+        box = self._bbox()
+        if box is None:
+            return self._json({"error": "нужна рамка карты"}, 400)
+        self._json({"houses": map_edits.houses_in_box(edits_tiles_dir(), *box, limit=1200)})
+
     def address_near_json(self, conn):
         """Улицы рядом с точкой и адрес, который у дома уже есть."""
         query = parse_qs(urlparse(self.path).query)
@@ -5721,7 +5752,11 @@ class Handler(BaseHTTPRequestHandler):
         existing = None
         if nearby and map_edits.meters_between((lon, lat), (nearby[0]["lon"], nearby[0]["lat"])) <= 18.0:
             existing = nearby[0]
-        self._json({"streets": map_edits.streets_near(tiles, (lon, lat)), "existing": existing})
+        streets = map_edits.streets_near(tiles, (lon, lat))
+        # Название из запроса водителя («Лабзак») — какая из ближних улиц ему отвечает по правилам телефона.
+        wanted = (query.get("q") or [""])[0].strip()
+        match = next((item["name"] for item in streets if wanted and map_edits.matches(wanted, item["name"])), None)
+        self._json({"streets": streets, "existing": existing, "match": match})
 
     def address_probe_json(self, conn):
         """«Найдётся ли»: ответит ли поиск телефона на запрос адресом улицы и
@@ -5745,7 +5780,7 @@ class Handler(BaseHTTPRequestHandler):
         decided = map_edits.decided_hints(conn)
         edits = map_edits.in_bbox(conn, *box) if box else []
         return (map_edits.movement_hints(movements_path(), decided, edits, box),
-                map_edits.density_hints(density_hints_path(), decided, box))
+                map_edits.density_hints(density_hints_path(), decided, box, edits))
 
     def hint_rows(self, conn, box):
         movements, density = self.hint_sources(conn, box)

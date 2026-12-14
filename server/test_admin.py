@@ -3932,6 +3932,21 @@ class AddressSearchApiTests(SearchStand):
         self.assertIsNone(near["existing"])
         self.assertEqual(self.get("/api/address/near")[0], 400)
 
+    def test_near_picks_the_street_that_answers_the_drivers_words(self):
+        q = urllib.parse.quote("алишер")
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500&q=" + q)
+        self.assertEqual(near["match"], "Alisher Navoiy ko'chasi", "«алишер» отвечает улица из файлов поиска")
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500&q=" + urllib.parse.quote("навои"))
+        self.assertIn(near["match"], ("Навои", "Alisher Navoiy ko'chasi"))
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500&q=" + urllib.parse.quote("бунёдкор"))
+        self.assertIsNone(near["match"])
+
+    def test_house_numbers_layer(self):
+        code, body = self.get("/api/houses" + self.BOX)
+        self.assertEqual(code, 200)
+        self.assertEqual(sorted(h["house"] for h in body["houses"]), ["5", "7"])
+        self.assertEqual(self.get("/api/houses")[0], 400)
+
     def test_venues_layer_by_frame(self):
         code, body = self.get("/api/venues" + self.BOX)
         self.assertEqual(code, 200)

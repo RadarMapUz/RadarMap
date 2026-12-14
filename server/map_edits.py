@@ -3781,12 +3781,21 @@ def _lonlat(pair):
     return (lon, lat) if _inside_country(lat, lon) else None
 
 
-def _near_edit(point, edits, kinds, meters=HINT_NEAR_EDIT_METERS):
+def _near_edit(point, edits, kinds, meters=HINT_NEAR_EDIT_METERS, test=None):
+    """Есть ли у точки правка нужного вида: точечная — рядом, линия — вдоль
+    своей ломаной (вершины стоят редко, поэтому по отрезкам, а не по вершинам)."""
     for edit in edits:
-        if edit.get("kind") in kinds and edit.get("status") != WITHDRAWN:
-            spot = _spot(edit)
-            if spot and meters_between(point, spot) <= meters:
-                return True
+        if edit.get("kind") not in kinds or edit.get("status") == WITHDRAWN:
+            continue
+        if test is not None and not test(edit):
+            continue
+        geom = edit.get("geom")
+        spot = _spot(edit)
+        if spot and meters_between(point, spot) <= meters:
+            return True
+        if (not spot and isinstance(geom, list) and len(geom) >= 2 and isinstance(geom[0], list)
+                and nearest_on(point, [tuple(p) for p in geom])[2] <= meters):
+            return True
     return False
 
 
@@ -3846,7 +3855,12 @@ def density_hint_key(kind, point):
     return "density:%s:%d:%d" % (kind, round(point[1] * 1e4), round(point[0] * 1e4))
 
 
-def density_hints(path, decided, box=None):
+# Правки, которыми модератор отвечает на подсказку по плотности: пока такая правка
+# стоит рядом, подсказка не показывается (сборщик пересчитает её только завтра).
+DENSITY_ANSWERS = {"shifted": ("geometry",), "no_road": ("geometry",), "no_traffic": ("remove", "point")}
+
+
+def density_hints(path, decided, box=None, edits=()):
     """Подсказки по плотности проездов (этап 7.6): shifted, no_road, no_traffic."""
     payload = read_json_file(path)
     out = []
@@ -3863,6 +3877,11 @@ def density_hints(path, decided, box=None):
         if decided.get(key):
             continue
         line = [p for p in (_lonlat(x) for x in hint.get("line") or []) if p]
+        answer = ((lambda e: e["kind"] == "remove" or (e.get("props") or {}).get("point") == 7)
+                  if kind == "no_traffic" else None)
+        if edits and (_near_edit(point, edits, DENSITY_ANSWERS[kind], 25.0, answer)
+                      or any(_near_edit(p, edits, DENSITY_ANSWERS[kind], 15.0, answer) for p in line[::max(1, len(line) // 4)])):
+            continue
         road_line = [p for p in (_lonlat(x) for x in hint.get("road_line") or []) if p]
         length = int(hint.get("length_m") or 0)
         pieces = int(hint.get("pieces") or 0)

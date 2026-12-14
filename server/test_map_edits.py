@@ -2886,3 +2886,50 @@ class SegmentHintItemTests(unittest.TestCase):
         near = {"key": "a", "point": [69.251, 41.30003]}
         far = {"key": "b", "point": [69.30, 41.40]}
         self.assertEqual(map_edits.hints_near_segment(self.SEGMENT, [near, far]), [near])
+
+
+class DensityAnswerTests(unittest.TestCase):
+    """Подсказка по плотности гаснет, когда рядом стоит ответная правка модератора."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, "density_hints.json")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump({"hints": [
+                {"kind": "no_road", "at": [41.3238, 69.2658], "line": [[41.3238, 69.2655], [41.3238, 69.2661]], "length_m": 75, "pieces": 14},
+                {"kind": "no_traffic", "at": [41.3252, 69.2650], "line": [[41.32515, 69.2650], [41.32525, 69.2650]], "length_m": 45, "pieces": 9},
+                {"kind": "shifted", "at": [41.3247, 69.2648], "line": [[41.3246, 69.26485], [41.3248, 69.26485]], "length_m": 22, "pieces": 20, "offset_m": 6}]}, handle)
+
+    def kinds(self, edits):
+        return [h["kind"] for h in map_edits.density_hints(self.path, {}, None, edits)]
+
+    def edit(self, kind, geom, props=None, status=map_edits.ACCEPTED):
+        return {"kind": kind, "geom": geom, "props": props or {}, "status": status}
+
+    def test_no_answer_keeps_all_three(self):
+        self.assertEqual(self.kinds([]), ["no_road", "no_traffic", "shifted"])
+
+    def test_drawn_road_along_the_corridor_answers_no_road(self):
+        drawn = self.edit("geometry", [[69.2655, 41.3238], [69.2661, 41.3238]])
+        self.assertEqual(self.kinds([drawn]), ["no_traffic", "shifted"])
+
+    def test_redrawn_road_answers_shifted(self):
+        redrawn = self.edit("geometry", [[69.26485, 41.3245], [69.26485, 41.3249]])
+        self.assertEqual(self.kinds([redrawn]), ["no_road", "no_traffic"])
+
+    def test_removed_road_or_a_barrier_answers_no_traffic(self):
+        removed = self.edit("remove", [[69.2650, 41.3251], [69.2650, 41.3253]])
+        self.assertEqual(self.kinds([removed]), ["no_road", "shifted"])
+        barrier = self.edit("point", [69.2650, 41.3252], {"point": 7})
+        self.assertEqual(self.kinds([barrier]), ["no_road", "shifted"])
+        light = self.edit("point", [69.2650, 41.3252], {"point": 1})
+        self.assertIn("no_traffic", self.kinds([light]), "светофор — не ответ на «проезда нет»")
+
+    def test_withdrawn_answer_brings_the_hint_back(self):
+        drawn = self.edit("geometry", [[69.2655, 41.3238], [69.2661, 41.3238]], status=map_edits.WITHDRAWN)
+        self.assertEqual(self.kinds([drawn]), ["no_road", "no_traffic", "shifted"])
+
+    def test_far_edit_does_not_answer(self):
+        far = self.edit("geometry", [[69.30, 41.40], [69.301, 41.40]])
+        self.assertEqual(self.kinds([far]), ["no_road", "no_traffic", "shifted"])

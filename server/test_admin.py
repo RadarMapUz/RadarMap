@@ -2607,3 +2607,71 @@ class PlaceMarkTests(unittest.TestCase):
     def test_cameras_carry_their_type(self):
         self.assertEqual(admin.CAMERA_TYPE_CODES["Стационар радар"], "r")
         self.assertEqual(admin.CAMERA_TYPE_CODES["Интеллектуал + радар"], "i")
+
+
+class CameraAdditionTests(unittest.TestCase):
+    """Новая камера из конструктора: что уходит в базу и в каком виде."""
+
+    def setUp(self):
+        self.saved = (api.DB_PATH, admin.DB_PATH)
+        handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        handle.close()
+        self.db = handle.name
+        api.DB_PATH = admin.DB_PATH = self.db
+        api.init_db()
+        admin.init_db()
+        self.conn = sqlite3.connect(self.db)
+        self.conn.row_factory = sqlite3.Row
+
+    def tearDown(self):
+        self.conn.close()
+        api.DB_PATH, admin.DB_PATH = self.saved
+        os.unlink(self.db)
+
+    def add(self, **fields):
+        body = dict({"lat": 41.32, "lon": 69.24, "type": "r", "dir": None, "cls": 3, "axis": 92.4,
+                     "street": "Navoiy", "lanes": 3, "speedLimit": 60}, **fields)
+        return admin.add_camera(self.conn, "owner", body, now=1000)
+
+    def row(self, add_id):
+        return self.conn.execute("SELECT * FROM camera_additions WHERE id = ?", (add_id,)).fetchone()
+
+    def test_both_sides_has_no_direction(self):
+        record = admin.camera_record(self.row(self.add()["id"]), 4000)
+        self.assertEqual(record["type"], "Стационар радар")
+        self.assertNotIn("dir", record)
+        self.assertNotIn("twin", record)
+        self.assertEqual((record["axis"], record["cls"], record["speedLimit"]), (92, "primary", 60))
+
+    def test_one_side_is_direction_with_proof(self):
+        # Без twin приложение направление не применит (Camera.sidesAreProven).
+        record = admin.camera_record(self.row(self.add(dir=272)["id"]), 4000)
+        self.assertEqual((record["dir"], record["twin"]), (272, True))
+
+    def test_bad_input_is_refused(self):
+        for bad in ({"type": "x"}, {"lat": 55.7, "lon": 37.6}, {"dir": 400}, {"speedLimit": 63}):
+            with self.assertRaises(ValueError):
+                self.add(**bad)
+
+    def test_withdrawn_is_not_exported(self):
+        keep = self.add()["id"]
+        gone = self.add(lat=41.33)["id"]
+        self.conn.execute("UPDATE camera_additions SET status = 'withdrawn' WHERE id = ?", (gone,))
+        self.assertEqual([row["id"] for row in admin.export_camera_additions(self.conn)], [keep])
+
+
+class AddCamerasScriptTests(unittest.TestCase):
+    """add_cameras.py: только дописывает, следующими id, без дублей."""
+
+    def test_appends_with_next_ids_and_skips_duplicates(self):
+        import add_cameras
+        base = [{"id": 3773, "lat": 41.32, "lon": 69.24, "type": "Стационар радар"}]
+        rows = [{"id": 1, "lat": 41.320001, "lon": 69.240001, "type": "r", "dir": None, "axis": 90,
+                 "cls": "primary", "lanes": 3, "street": "Navoiy", "speed_limit": 60},
+                {"id": 2, "lat": 41.33, "lon": 69.25, "type": "c", "dir": 10, "axis": 10,
+                 "cls": "", "lanes": None, "street": "", "speed_limit": None}]
+        records, pairs, skipped = add_cameras.plan(base, rows)
+        self.assertEqual(pairs, [(2, 3774)])
+        self.assertEqual(skipped[0][0], 1)
+        self.assertEqual(records[0]["id"], 3774)
+        self.assertEqual(records[0]["type"], "Стационар камера")

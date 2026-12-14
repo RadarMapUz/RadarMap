@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Новые камеры из конструктора — в базу cameras.json.
+
+Модератор ставит камеру в панели; в базу её вносит владелец этим скриптом на
+своём маке, потом публикует базу как обычно (deploy_db.sh). Порядок тот же,
+что у прошлых пополнений: камеры только ДОПИСЫВАЮТСЯ в конец со следующими
+id — id прошлых камер живут в истории поездок водителей, и переписывать их
+нельзя.
+
+    python3 server/add_cameras.py            # показать, что войдёт, и вписать
+    python3 server/add_cameras.py --dry-run  # только показать
+
+После записи скрипт печатает команду публикации и отмечает камеры в панели
+как «в базе vN».
+"""
+import json
+import math
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import admin  # noqa: E402 — формат строки базы живёт рядом с панелью (camera_record)
+
+HOST = os.environ.get("RADARMAP_HOST", "root@45.130.148.94")
+DB = os.path.join(HERE, "..", "RadarMap", "Resources", "cameras.json")
+DUPLICATE_METERS = 15
+
+
+def meters(a, b):
+    lat = math.radians((a[0] + b[0]) / 2)
+    return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * math.cos(lat))
+
+
+def plan(cameras, additions):
+    """→ (новые строки базы, пары (id в панели, id в базе), пропущенные с причиной)."""
+    next_id = max(camera["id"] for camera in cameras) + 1
+    records, pairs, skipped = [], [], []
+    for row in additions:
+        twin = next((c for c in cameras + records
+                     if meters((c["lat"], c["lon"]), (row["lat"], row["lon"])) < DUPLICATE_METERS
+                     and c.get("type") == admin.NEW_CAMERA_TYPES[row["type"]]), None)
+        if twin:
+            skipped.append((row["id"], f"рядом уже есть такая же камера #{twin['id']}"))
+            continue
+        records.append(admin.camera_record(row, next_id))
+        pairs.append((row["id"], next_id))
+        next_id += 1
+    return records, pairs, skipped
+
+
+def ssh(command):
+    done = subprocess.run(["ssh", "-o", "BatchMode=yes", HOST, command], capture_output=True, text=True,
+                          timeout=120)
+    if done.returncode != 0:
+        raise SystemExit("сервер: " + (done.stderr or done.stdout).strip()[:300])
+    return done.stdout
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    additions = json.loads(ssh("python3 /opt/radarmap/api/admin.py --export-camera-additions"))["items"]
+    if not additions:
+        print("новых камер из конструктора нет")
+        return 0
+    with open(DB, encoding="utf-8") as handle:
+        cameras = json.load(handle)
+    version = json.loads(ssh("cat /opt/radarmap/www/version.json"))["version"] + 1
+    records, pairs, skipped = plan(cameras, additions)
+    for record in records:
+        side = f"одна сторона {record['dir']}°" if "dir" in record else "обе стороны"
+        print(f"  + #{record['id']} {record['type']} · {record['location'] or 'без улицы'} · {side}")
+    for add_id, why in skipped:
+        print(f"  пропущена №{add_id}: {why}")
+    if dry or not records:
+        return 0
+    with open(DB + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump(cameras + records, handle, ensure_ascii=False, separators=(",", ":"))
+    os.replace(DB + ".tmp", DB)
+    ssh("python3 /opt/radarmap/api/admin.py --mark-camera-additions " + str(version) + " "
+        + " ".join(f"{a}:{b}" for a, b in pairs))
+    print(f"вписано {len(records)}, всего в базе {len(cameras) + len(records)}.")
+    print(f"дальше: bash server/deploy_db.sh {version}")
+    print(f"и в приложении AppConfig.bundledDBVersion = {version} — бандл и прод из одного файла")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

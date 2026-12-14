@@ -146,6 +146,19 @@ def init_db():
     """Таблицы, которыми владеет панель. Всё остальное создаёт api.py —
     он же и пишет туда; панель только читает и проставляет статусы."""
     conn = db()
+    # Новые камеры, поставленные в конструкторе. В базу (cameras.json) они
+    # попадают со следующим выпуском базы — его подписывает владелец, поэтому
+    # здесь они только копятся: added → в базе (released, base_id).
+    conn.execute("""CREATE TABLE IF NOT EXISTS camera_additions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lat REAL NOT NULL, lon REAL NOT NULL,
+        type TEXT NOT NULL,
+        dir INTEGER,                      -- куда едут снимаемые машины; NULL = обе стороны
+        axis INTEGER, cls TEXT DEFAULT '', lanes INTEGER,
+        street TEXT DEFAULT '', speed_limit INTEGER,
+        author TEXT DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'added',   -- added | withdrawn | released
+        base_id INTEGER, base_version INTEGER)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS overrides(
         camera_id INTEGER PRIMARY KEY,
         op TEXT NOT NULL,                 -- hide | move | retype
@@ -269,6 +282,8 @@ ACTION_LABELS = {
     "hide": "камера скрыта", "move": "камера перенесена", "restore": "камера возвращена",
     "reject": "жалоба отклонена", "resolve": "жалоба разобрана", "snooze": "отложено на 30 дней",
     "undo": "перенос отменён", "publish": "публикация решений",
+    "camera_add": "поставлена новая камера", "camera_add_withdraw": "новая камера снята",
+    "camera_add_restore": "новая камера возвращена", "camera_add_update": "новая камера изменена",
     "release_request": "запрошена сборка карты", "mobile_place": "метка поставлена из конструктора", "release_approve": "выпуск разрешён",
     "release_cancel": "выпуск отменён",
     "mobile_kill": "метка снята", "mobile_extend": "метка продлена",
@@ -908,13 +923,16 @@ def release_block(progress, state=None):
             f'<div class="muted" style="margin:6px 0">{note}</div>{action}</div>')
 
 
-def owner_commands(edits, cameras):
+def owner_commands(edits, cameras, additions=0):
     """Что владельцу запустить на своём маке, чтобы ждущее ушло к водителям."""
     lines = []
     if edits:
         lines.append(("Карта с правками (после сборки)", "bash server/publish_roads.sh --auto"))
     if cameras:
         lines.append(("Решения по камерам", "bash server/publish_overrides.sh"))
+    if additions:
+        lines.append((f"Новые камеры ({additions}) — вписать в базу, затем выпустить базу",
+                      "python3 server/add_cameras.py"))
     if not lines:
         return ""
     rows = "".join(f'<div class="row" style="margin-top:6px"><span>{esc(what)}</span>'
@@ -972,9 +990,15 @@ def publish_page(conn):
             progress = pi.roads_progress()
         except Exception as error:  # noqa: BLE001
             sys.stderr.write(f"roads_progress: {error}\n")
+    try:
+        additions_waiting = conn.execute(
+            "SELECT COUNT(*) FROM camera_additions WHERE status = 'added'").fetchone()[0]
+    except sqlite3.OperationalError:
+        additions_waiting = 0
     tiles = [
         ("Правки карты", len(accepted), "войдут в ближайшую сборку карты"),
         ("Решения по камерам", len(cameras_waiting), "уйдут, когда владелец опубликует решения"),
+        ("Новые камеры", additions_waiting, "войдут в следующий выпуск базы камер"),
         ("Сборка по расписанию", time.strftime("%d.%m %H:%M", time.gmtime(nxt + TASHKENT_OFFSET)),
          f"воскресенье, ~{ROADS_BUILD_MINUTES // 60} ч, затем подпись"),
         ("Карта у водителей", release_time(version) if version else "—", "выпуск, который сейчас на телефонах"),
@@ -1012,7 +1036,7 @@ def publish_page(conn):
     cams_html = "".join(cams) or '<div class="empty">Нет решений, ждущих публикации</div>'
     state = release_state(progress) if pi is not None else None
     body = (f'<h1>Выпуск к водителям</h1>{release_block(progress, state)}<div class="tiles">{tiles_html}</div>'
-            f'{owner_commands(len(accepted), len(cameras_waiting))}{how}'
+            f'{owner_commands(len(accepted), len(cameras_waiting), additions_waiting)}{how}'
             f"<h2>Правки карты · {len(accepted)}</h2>"
             f'<div class="muted" style="margin-bottom:8px">{kinds or "нет"}</div>'
             f"{edits_html}<h2>Решения по камерам · {len(cameras_waiting)}</h2>{cams_html}")
@@ -1189,6 +1213,108 @@ def cameras_payload(conn):
                       camera_state(camera_id, camera, reported, overrides),
                       CAMERA_TYPE_CODES.get(camera.get("type") or "", "c")])
     return items
+
+
+# --- Новая камера из конструктора -------------------------------------------
+#
+# Тип — строкой базы, как её читает приложение (CameraType). Направление —
+# только когда модератор сказал «снимает в одну сторону»: тогда в базу уходят
+# dir и twin=true («стороны поделены»), и приложение перестаёт предупреждать
+# на встречке. «В обе стороны» — dir нет, приложение предупреждает в обе
+# стороны, как и для любой камеры, о которой это неизвестно.
+NEW_CAMERA_TYPES = {"r": "Стационар радар", "c": "Стационар камера", "i": "Интеллектуал + радар"}
+OSM_CLASS = {1: "motorway", 2: "trunk", 3: "primary", 4: "secondary", 5: "tertiary",
+             6: "residential", 7: "service"}
+
+
+def camera_addition_problem(body):
+    try:
+        lat, lon = float(body.get("lat")), float(body.get("lon"))
+    except (TypeError, ValueError):
+        return "нужны lat и lon"
+    if not (37.0 <= lat <= 45.7 and 55.9 <= lon <= 73.2):
+        return "точка вне Узбекистана"
+    if body.get("type") not in NEW_CAMERA_TYPES:
+        return "выберите тип камеры"
+    if body.get("dir") is not None:
+        try:
+            if not 0 <= int(body["dir"]) < 360:
+                return "направление 0–359°"
+        except (TypeError, ValueError):
+            return "направление — число"
+    limit = body.get("speedLimit")
+    if limit not in (None, ""):
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            return "лимит — число"
+        if not (5 <= limit <= 130 and limit % 5 == 0):
+            return "лимит 5–130, кратно 5"
+    return None
+
+
+def add_camera(conn, who, body, now=None):
+    problem = camera_addition_problem(body)
+    if problem:
+        raise ValueError(problem)
+    now = now or time.time()
+    direction = None if body.get("dir") is None else int(body["dir"]) % 360
+    axis = body.get("axis")
+    axis = int(round(float(axis))) % 180 if axis not in (None, "") else (
+        direction % 180 if direction is not None else None)
+    cls = OSM_CLASS.get(int(body.get("cls") or 0), "") if str(body.get("cls") or "").isdigit() else ""
+    limit = body.get("speedLimit")
+    cur = conn.execute(
+        "INSERT INTO camera_additions(lat, lon, type, dir, axis, cls, lanes, street, speed_limit, "
+        "author, created, updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        (float(body["lat"]), float(body["lon"]), body["type"], direction, axis, cls,
+         int(body["lanes"]) if str(body.get("lanes") or "").isdigit() else None,
+         str(body.get("street") or "")[:120], int(limit) if limit not in (None, "") else None,
+         who, now, now))
+    log_action(conn, None, "camera_add",
+               f"{NEW_CAMERA_TYPES[body['type']]} {float(body['lat']):.5f},{float(body['lon']):.5f}"
+               + (f", снимает в одну сторону ({direction}°)" if direction is not None else ", в обе стороны"),
+               who=who)
+    conn.commit()
+    return {"id": cur.lastrowid}
+
+
+def camera_additions(conn, south, west, north, east):
+    rows = conn.execute(
+        "SELECT * FROM camera_additions WHERE status != 'withdrawn' AND lat BETWEEN ? AND ? "
+        "AND lon BETWEEN ? AND ? ORDER BY id", (south, north, west, east)).fetchall()
+    return [{"id": r["id"], "point": [r["lon"], r["lat"]], "type": r["type"], "dir": r["dir"],
+             "street": r["street"], "speedLimit": r["speed_limit"], "status": r["status"],
+             "baseId": r["base_id"], "baseVersion": r["base_version"], "author": r["author"],
+             "updated": r["updated"]} for r in rows]
+
+
+def camera_record(row, base_id):
+    """Строка базы cameras.json для новой камеры — в формате, который читает
+    приложение (Camera.swift). Профиль дороги — из наших тайлов, как его увидел
+    магнит конструктора: ось, класс, полосы."""
+    record = {"id": base_id, "region": "", "city": "", "location": row["street"] or "",
+              "lat": round(row["lat"], 6), "lon": round(row["lon"], 6),
+              "type": NEW_CAMERA_TYPES[row["type"]], "source": "panel"}
+    if row["axis"] is not None:
+        record["axis"] = int(row["axis"]) % 180
+    if row["dir"] is not None:
+        # Модератор сказал «одна сторона» — это и есть доказательство, что
+        # стороны поделены (twin), иначе приложение направление не применит.
+        record["dir"] = int(row["dir"]) % 360
+        record["twin"] = True
+    if row["cls"]:
+        record["cls"] = row["cls"]
+    if row["lanes"]:
+        record["lanes"] = int(row["lanes"])
+    if row["speed_limit"]:
+        record["speedLimit"] = int(row["speed_limit"])
+    return record
+
+
+def export_camera_additions(conn):
+    rows = conn.execute("SELECT * FROM camera_additions WHERE status = 'added' ORDER BY id").fetchall()
+    return [dict(row) for row in rows]
 
 
 # --- Метка на сегодня из конструктора ---------------------------------------
@@ -1643,6 +1769,10 @@ fill="#3a4250"/><rect x="11" y="9" width="32" height="5" rx="2.5" fill="#fff" st
 stroke-width="1.2"/><path d="M17 9v5M25 9v5M33 9v5" stroke="#c62828" stroke-width="3"/></svg>"""
 
 
+CAMERA_ADD_ICON = """<svg viewBox="0 0 48 28"><circle cx="24" cy="14" r="11" fill="#D93025" stroke="#fff"
+stroke-width="1.6"/><rect x="17.5" y="10" width="10" height="8" rx="1.6" fill="#fff"/>
+<path d="M27.5 12.5l4-2.2v7.4l-4-2.2z" fill="#fff"/></svg>"""
+
 TRIPOD_ICON = """<svg viewBox="0 0 48 28"><rect x="16" y="6" width="16" height="16" rx="3"
 transform="rotate(45 24 14)" fill="#3D4652" stroke="#fff" stroke-width="1.6"/>
 <path d="M24 9.5v4M24 13.5l-3.6 5.5M24 13.5l3.6 5.5M24 13.5v5.5" stroke="#fff" stroke-width="1.6"
@@ -1720,6 +1850,8 @@ def render_editor_ml(drafts):
            "Щелчок — открыть объект. Значок можно потянуть мышью, стрелки двигают по 1 м."),
         ri("box", BOX_ICON, "Рамкой", "X", "Выделить много объектов сразу и убрать или принять их пачкой."),
         rh("Поставить на дорогу"),
+        ri("camera", CAMERA_ADD_ICON, "Камера", "K",
+           "Щелчок по дороге — новая камера: тип (радар, камера, интеллектуальная) и в какую сторону снимает."),
         ri("point:1", POINT_ICONS[1], "Светофор", "A", "Щелчок по перекрёстку — поставить светофор."),
         ri("point:5", POINT_ICONS[5], "Переход", "S", "Щелчок по дороге — пешеходный переход (зебра)."),
         ri("point:3", POINT_ICONS[3], "Стоп-линия", "D", "Щелчок перед перекрёстком — стоп-линия."),
@@ -1882,6 +2014,12 @@ body{{overflow:hidden;padding:0}}
 .hovertag b{{display:block;font-weight:700}}
 .hovertag span{{color:var(--text-2)}}
 .todo-lead{{margin-bottom:8px}}
+.fieldcap{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 5px}}
+.seg{{display:flex;gap:6px;flex-wrap:wrap}}
+.seg button{{flex:1 1 0;min-width:0;overflow-wrap:anywhere;margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
+  padding:7px 9px;text-align:left;font-weight:600}}
+.seg button span{{font-size:11px;font-weight:400;color:var(--text-2);line-height:1.25}}
+.seg button.on{{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}}
 .todo-group{{margin:0 0 14px}}
 .todo-head{{font-weight:700;font-size:13px;margin:2px 0 3px}}
 .todo-group .muted{{font-size:12px;margin-bottom:6px;line-height:1.4}}
@@ -3050,6 +3188,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.candidates_page(conn), csp=self.csp_gl())
             if path == "/api/cameras":
                 return self._json({"cameras": cameras_payload(conn)})
+            if path == "/api/camera/additions":
+                q = parse_qs(urlparse(self.path).query)
+                try:
+                    box = [float(q[k][0]) for k in ("south", "west", "north", "east")]
+                except (KeyError, ValueError):
+                    return self._json({"error": "нужна рамка"}, 400)
+                return self._json({"additions": camera_additions(conn, *box)})
             if path == "/api/marks":
                 q = parse_qs(urlparse(self.path).query)
                 try:
@@ -3204,6 +3349,48 @@ class Handler(BaseHTTPRequestHandler):
                 if values["action"] != "reject":
                     return self._json({"error": "неизвестное действие"}, 400)
                 self.candidate_action(conn, lambda name: values.get(name, ""))
+                return self._json({"ok": True})
+            if path == "/api/camera/add":
+                try:
+                    return self._json(add_camera(conn, self.who(), self._json_body(raw)))
+                except ValueError as error:
+                    return self._json({"error": str(error)}, 400)
+            if path == "/api/camera/addition/act":
+                body = self._json_body(raw)
+                try:
+                    add_id = int(body.get("id"))
+                except (TypeError, ValueError):
+                    return self._json({"error": "нужен id"}, 400)
+                action = body.get("action")
+                row = conn.execute("SELECT * FROM camera_additions WHERE id = ?", (add_id,)).fetchone()
+                if not row or row["status"] == "released":
+                    return self._json({"error": "камера уже в базе — правьте её как обычную"}, 409)
+                if action == "withdraw":
+                    conn.execute("UPDATE camera_additions SET status = 'withdrawn', updated = ? WHERE id = ?",
+                                 (time.time(), add_id))
+                elif action == "restore":
+                    conn.execute("UPDATE camera_additions SET status = 'added', updated = ? WHERE id = ?",
+                                 (time.time(), add_id))
+                elif action == "update":
+                    merged = {"lat": body.get("lat", row["lat"]), "lon": body.get("lon", row["lon"]),
+                              "type": body.get("type", row["type"]),
+                              "dir": body["dir"] if "dir" in body else row["dir"],
+                              "speedLimit": body.get("speedLimit", row["speed_limit"])}
+                    problem = camera_addition_problem(merged)
+                    if problem:
+                        return self._json({"error": problem}, 400)
+                    direction = None if merged["dir"] is None else int(merged["dir"]) % 360
+                    conn.execute(
+                        "UPDATE camera_additions SET lat = ?, lon = ?, type = ?, dir = ?, axis = COALESCE(?, axis), "
+                        "speed_limit = ?, updated = ? WHERE id = ?",
+                        (float(merged["lat"]), float(merged["lon"]), merged["type"], direction,
+                         direction % 180 if direction is not None else None,
+                         int(merged["speedLimit"]) if merged["speedLimit"] not in (None, "") else None,
+                         time.time(), add_id))
+                else:
+                    return self._json({"error": "неизвестное действие"}, 400)
+                log_action(conn, None, "camera_add_" + action, f"новая камера №{add_id}", who=self.who())
+                conn.commit()
                 return self._json({"ok": True})
             if path == "/api/mobile/place":
                 body = self._json_body(raw)
@@ -5864,6 +6051,29 @@ def main():
         index = sys.argv.index("--sweep")
         tiles = sys.argv[index + 1] if len(sys.argv) > index + 1 else edits_tiles_dir()
         print(sweep_edits(tiles))
+        return
+    if "--export-camera-additions" in sys.argv:
+        conn = db()
+        try:
+            init_db()
+            items = export_camera_additions(conn)
+        finally:
+            conn.close()
+        print(json.dumps({"version": 1, "items": items}, ensure_ascii=False))
+        return
+    if "--mark-camera-additions" in sys.argv:
+        # --mark-camera-additions <версия базы> <id>:<id в базе> ...
+        at = sys.argv.index("--mark-camera-additions")
+        version = int(sys.argv[at + 1])
+        conn = db()
+        try:
+            for pair in sys.argv[at + 2:]:
+                add_id, base_id = (int(x) for x in pair.split(":"))
+                conn.execute("UPDATE camera_additions SET status = 'released', base_id = ?, base_version = ?, "
+                             "updated = ? WHERE id = ? AND status = 'added'", (base_id, version, time.time(), add_id))
+            conn.commit()
+        finally:
+            conn.close()
         return
     if "--export-limit-edits" in sys.argv:
         conn = db()

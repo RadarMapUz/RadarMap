@@ -2706,7 +2706,7 @@
   function showRouteCard() {
     const props = current.props || {};
     openCard((NAMES[current.kind] || current.kind) + (current.id ? ' · #' + current.id : ''),
-             'В граф маршрутов, не в картинку. Опору в OSM найдёт еженедельная сборка.');
+             'В граф маршрутов, не в картинку. Опору в OSM найдёт сборка графа (раз в месяц).');
     let fields = {};
     if (current.kind === 'turn_ban') {
       const arms = current.arms || [];

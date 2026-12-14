@@ -2256,6 +2256,36 @@ class CameraEditFastPathTests(unittest.TestCase):
         self.assertIn(7, admin.pending_camera_edits(self.conn))
 
 
+class CamerasByFrameTests(AdminTest):
+    """Этап 6: камеры по рамке — вблизи конструктору не нужна вся страна."""
+
+    def test_without_frame_all_cameras(self):
+        code, body = _get(self.port, "/api/cameras")
+        self.assertEqual(code, 200)
+        self.assertEqual([c[0] for c in json.loads(body)["cameras"]], [7])
+
+    def test_frame_filters_by_position(self):
+        inside = json.loads(_get(self.port, "/api/cameras?south=41.30&west=69.24&north=41.32&east=69.26")[1])
+        self.assertEqual([c[0] for c in inside["cameras"]], [7])
+        outside = json.loads(_get(self.port, "/api/cameras?south=40&west=60&north=40.5&east=61")[1])
+        self.assertEqual(outside["cameras"], [])
+
+    def test_moved_camera_is_matched_by_its_new_place(self):
+        conn = admin.db()
+        try:
+            conn.execute("INSERT OR REPLACE INTO overrides(camera_id, op, lat, lon, decided_at) "
+                         "VALUES(7, 'move', 41.5, 69.5, 1)")
+            conn.commit()
+            moved = json.loads(_get(self.port, "/api/cameras?south=41.45&west=69.45&north=41.55&east=69.55")[1])
+            old = json.loads(_get(self.port, "/api/cameras?south=41.30&west=69.24&north=41.32&east=69.26")[1])
+        finally:
+            conn.execute("DELETE FROM overrides")
+            conn.commit()
+            conn.close()
+        self.assertEqual([c[0] for c in moved["cameras"]], [7])
+        self.assertEqual(old["cameras"], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

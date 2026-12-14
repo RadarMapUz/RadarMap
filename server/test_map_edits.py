@@ -2102,3 +2102,58 @@ class UTurnExportTests(unittest.TestCase):
         edit = map_edits.create(self.conn, "u_turn", [69.25, 41.3], [69.25, 41.3], status=map_edits.ACCEPTED,
                                 props={"allow": True, "gap_m": 14})
         self.assertIn(edit, [e["id"] for e in map_edits.export_accepted(self.conn)])
+
+
+class TileCacheBudgetTests(unittest.TestCase):
+    """Этап 6: кэш разобранных тайлов держит больше двух, но в пределах бюджета памяти."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = (map_edits.TILE_CACHE_BYTES, dict(map_edits._TILE_CACHE),
+                      list(map_edits._TILE_ORDER), dict(map_edits._TILE_COST))
+        map_edits._TILE_CACHE.clear()
+        map_edits._TILE_ORDER.clear()
+        map_edits._TILE_COST.clear()
+        self.paths = []
+        for row in range(260, 266):
+            path = os.path.join(self.dir, f"tile_{row}_498.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"version": 1, "roads": [[3, 0, [4_130_000, 6_925_000, 100, 0]]]}, handle)
+            self.paths.append(path)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+        map_edits.TILE_CACHE_BYTES = self.saved[0]
+        map_edits._TILE_CACHE.clear()
+        map_edits._TILE_CACHE.update(self.saved[1])
+        map_edits._TILE_ORDER[:] = self.saved[2]
+        map_edits._TILE_COST.clear()
+        map_edits._TILE_COST.update(self.saved[3])
+
+    def test_more_than_two_tiles_stay_cached(self):
+        for path in self.paths:
+            map_edits._tile_roads(path)
+        self.assertGreater(map_edits.TILE_CACHE_SIZE, 2)
+        self.assertEqual(len(map_edits._TILE_CACHE), len(self.paths))
+
+    def test_budget_in_bytes_evicts_the_oldest(self):
+        one = os.path.getsize(self.paths[0]) * map_edits.TILE_DECODE_FACTOR
+        map_edits.TILE_CACHE_BYTES = one * 3 + 1
+        for path in self.paths:
+            map_edits._tile_roads(path)
+        self.assertEqual(len(map_edits._TILE_CACHE), 3)
+        self.assertNotIn(self.paths[0], map_edits._TILE_CACHE)
+        self.assertIn(self.paths[-1], map_edits._TILE_CACHE)
+
+    def test_one_oversized_tile_is_still_served_and_kept(self):
+        map_edits.TILE_CACHE_BYTES = 1
+        roads = map_edits._tile_roads(self.paths[0])
+        self.assertEqual(len(roads), 1)
+        self.assertEqual(list(map_edits._TILE_CACHE), [self.paths[0]])
+
+    def test_changed_file_is_reread(self):
+        map_edits._tile_roads(self.paths[0])
+        with open(self.paths[0], "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "roads": []}, handle)
+        os.utime(self.paths[0], (os.path.getmtime(self.paths[0]) + 5,) * 2)
+        self.assertEqual(map_edits._tile_roads(self.paths[0]), [])

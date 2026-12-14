@@ -449,7 +449,7 @@ class UTurn(unittest.TestCase):
             self.assertEqual(layer.ways[10]["nodes"], [1, first, second, 2, 3],
                              "оба узла на проезжей A, по порядку вдоль пути")
             b_first, b_second = links["panel-30"][1], links["panel-31"][1]
-            self.assertEqual(layer.ways[11]["nodes"], [4, b_first, b_second, 5, 6])
+            self.assertEqual(layer.ways[11]["nodes"], [4, 5, b_second, b_first, 6], "встречная проезжая идёт навстречу — порядок обратный")
         finally:
             layer.close()
 

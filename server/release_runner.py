@@ -4,12 +4,12 @@
 Ключ подписи (~/.radarmap/ota_signing.pem) есть только здесь, поэтому панель
 лишь создаёт выпуск с каналами, а исполняет его этот скрипт (launchd, раз в
 5 минут, uz.radarmap.publish.plist). Пока выпуск идёт, скрипт не выходит:
-ведёт каналы по очереди cameras → camdb → hotspots → map и докладывает панели шаги.
+ведёт каналы по очереди cameras → camdb → search → hotspots → map и докладывает панели шаги.
 Упавший канал не останавливает следующие — камеры не ждут карту.
 
 Панель зовётся по ssh: `python3 /opt/radarmap/api/admin.py <флаг>`, JSON — в
 stdin, ответ — последняя строка stdout. Сами выкладки делают готовые скрипты
-(publish_overrides.sh, deploy_db.sh, publish_roads.sh, rollback_roads.sh).
+(publish_overrides.sh, deploy_db.sh, publish_search_patch.sh, publish_roads.sh, rollback_roads.sh).
 
 Запуск руками: python3 server/release_runner.py
 Коды выхода: 0 — готово или нечего делать; 75 — сервер недоступен (launchd повторит).
@@ -37,7 +37,9 @@ LOCK = os.path.join(HOME, "release_runner.lock")
 ARCHIVE_DIR = os.path.join(HOME, "releases")
 OVERRIDES_LAST = os.environ.get("RADARMAP_OVERRIDES_LAST", os.path.join(HOME, "overrides_published.json"))
 
-ORDER = ("cameras", "camdb", "hotspots", "map")
+SEARCH_LAST = os.environ.get("RADARMAP_SEARCH_PATCH_LAST", os.path.join(HOME, "search_patch_published.json"))
+
+ORDER = ("cameras", "camdb", "search", "hotspots", "map")
 STEP = re.compile(r"^=== (\d)(?:[а-я])?/(\d):")
 DEPLOY = re.compile(r"deploy_db\.sh (\d+)")
 POLL_SECONDS = 180
@@ -127,7 +129,16 @@ def server_version(name):
 
 def overrides_state():
     """(версия, sha256 файла) опубликованных решений; (0, None) — ещё не было."""
-    text = remote_text(f"{WEBROOT}/overrides.json")
+    return envelope_state("overrides.json")
+
+
+def search_state():
+    """(версия, sha256 файла) опубликованной заплатки поиска; (0, None) — ещё не было."""
+    return envelope_state("search_patch.json")
+
+
+def envelope_state(name):
+    text = remote_text(f"{WEBROOT}/{name}")
     if not text:
         return 0, None
     try:
@@ -337,6 +348,35 @@ def release_hotspots(ctx):
             "message": f"Мест треног: {total}, из них отмечено модератором: {moderator}"}
 
 
+def release_search(ctx):
+    ctx.step(1, 4, "Сохраняю текущую заплатку поиска")
+    version, sha = search_state()
+    before = {"version": version, "sha256": sha}
+    text = remote_text(f"{WEBROOT}/search_patch.json") if sha else None
+    if text:
+        os.makedirs(ARCHIVE_DIR, exist_ok=True)
+        archive = os.path.join(ARCHIVE_DIR, f"search_patch-v{version}.json")
+        with open(archive, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        before["archive"] = archive
+    new = version + 1
+    ctx.step(2, 4, "Подписываю заплатку")
+    code, lines = run(["bash", os.path.join(HERE, "publish_search_patch.sh"), str(new), "--yes"])
+    if code != 0:
+        raise ChannelFailed("Заплатка не опубликована: " + tail(lines), before=before)
+    ctx.step(3, 4, "Проверяю, что сервер раздаёт новое")
+    got_version, got_sha = search_state()
+    expected = None
+    if os.path.exists(SEARCH_LAST):
+        with open(SEARCH_LAST, "rb") as handle:
+            expected = sha_of(handle.read())
+    if got_version != new or (expected and got_sha != expected):
+        raise ChannelFailed(f"Сервер раздаёт не то: версия {got_version}, ждали {new}", before=before)
+    ctx.step(4, 4, f"Заплатка опубликована, версия {new}")
+    return {"before": before, "after": {"version": new, "sha256": got_sha},
+            "message": "Телефоны берут заплатку в течение суток"}
+
+
 # ---------- откат ----------
 
 def rollback_cameras(ctx):
@@ -372,6 +412,30 @@ def rollback_camdb(ctx):
     return {"before": before, "after": {"version": new, "archive": archive}}
 
 
+def rollback_search(ctx):
+    archive = before_of(ctx.rollback).get("archive")
+    if not archive or not os.path.exists(archive):
+        raise ChannelFailed("Прежней заплатки нет в архиве: " + str(archive))
+    with open(archive, encoding="utf-8") as handle:
+        saved = handle.read()
+    try:
+        old_version = json.loads(base64.b64decode(json.loads(saved)["payload"]))["version"]
+    except Exception:  # noqa: BLE001 — любой мусор в архиве — отказ, а не падение
+        raise ChannelFailed("Архив прежней заплатки не читается: " + str(archive))
+    before = {"sha256": search_state()[1]}
+    ctx.step(1, 3, "Возвращаю прежнюю заплатку поиска")
+    error = upload(archive, f"{WEBROOT}/search_patch.json")
+    if error:
+        raise ChannelFailed("Не залил прежнюю заплатку: " + error, before=before)
+    ctx.step(2, 3, "Проверяю, что сервер раздаёт прежнее")
+    got_version, got_sha = search_state()
+    if got_sha != sha_of(saved):
+        raise ChannelFailed("После отката сервер раздаёт не прежнюю заплатку", before=before)
+    ctx.step(3, 3, "Сообщаю панели, какая заплатка лежит")
+    panel(f"--mark-search-patch {int(old_version)}")
+    return {"before": before, "after": {"version": got_version, "sha256": got_sha, "archive": archive}}
+
+
 def rollback_hotspots(ctx):
     archive = before_of(ctx.rollback).get("archive")
     if not archive or not os.path.exists(archive):
@@ -404,9 +468,10 @@ def rollback_map(ctx):
     return {"before": before, "after": {"index_sha": live}}
 
 
-RELEASE = {"cameras": release_cameras, "camdb": release_camdb, "hotspots": release_hotspots, "map": release_map}
-ROLLBACK = {"cameras": rollback_cameras, "camdb": rollback_camdb, "hotspots": rollback_hotspots,
-            "map": rollback_map}
+RELEASE = {"cameras": release_cameras, "camdb": release_camdb, "search": release_search,
+           "hotspots": release_hotspots, "map": release_map}
+ROLLBACK = {"cameras": rollback_cameras, "camdb": rollback_camdb, "search": rollback_search,
+            "hotspots": rollback_hotspots, "map": rollback_map}
 
 
 class Context:

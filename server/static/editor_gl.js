@@ -286,6 +286,10 @@
     preview: document.getElementById('preview'),
     lyrCover: document.getElementById('lyr-cover'),
     coverSum: document.getElementById('coversum'),
+    lyrPlaces: document.getElementById('lyr-places'),
+    lyrHints: document.getElementById('lyr-hints'),
+    lyrDens: document.getElementById('lyr-dens'),
+    densSum: document.getElementById('denssum'),
     progress: document.getElementById('progress'),
   };
 
@@ -487,6 +491,7 @@
     if (camForm) { camForm.destroy(); camForm = null; }
     if (camDraft) { camDraft = null; renderAdds(); }
     clearPicks();
+    clearCardMarkers();
     if (dragger) { dragger.remove(); dragger = null; }
     setSource('rm-sel', []);
   }
@@ -1013,13 +1018,22 @@
     const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
     ['rm-locks', 'rm-areas', 'rm-lines', 'rm-handles', 'rm-cands', 'rm-picks', 'rm-cams',
      'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg', 'rm-move', 'rm-trace', 'rm-ghost', 'rm-live', 'rm-adds',
-     'rm-cones', 'rm-cover'].forEach(function (id) {
+     'rm-cones', 'rm-cover', 'rm-venues', 'rm-houses', 'rm-hints', 'rm-hintlines', 'rm-dens'].forEach(function (id) {
       if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); delete lastData[id]; }
     });
     const font = ['Noto Sans Regular'];
     const day = daylight();
     const ink = day ? '#1d2026' : '#e6e9ee', halo = day ? '#ffffff' : '#16181c';
     const layers = [
+      // «Где ездят»: плотность проездов за 30 дней — синяя подложка под правками.
+      { id: 'rm-dens-heat', type: 'heatmap', source: 'rm-dens', minzoom: 15,
+        paint: { 'heatmap-weight': ['interpolate', ['linear'], ['get', 'w'], 0, 0.15, 10, 0.6, 40, 1],
+                 'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 15, 0.8, 20, 2.2],
+                 'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 15, 5, 18, 14, 21, 38],
+                 'heatmap-opacity': 0.75,
+                 'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(59,130,246,0)',
+                                   0.2, 'rgba(96,165,250,0.45)', 0.5, 'rgba(37,99,235,0.7)',
+                                   0.8, 'rgba(124,58,237,0.85)', 1, 'rgba(192,38,211,0.95)'] } },
       { id: 'rm-locks-fill', type: 'fill', source: 'rm-locks',
         paint: { 'fill-color': '#ffb020', 'fill-opacity': 0.10 } },
       { id: 'rm-locks-line', type: 'line', source: 'rm-locks',
@@ -1143,6 +1157,26 @@
         layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11,
                   'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true },
         paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.5 } },
+      { id: 'rm-hintlines-line', type: 'line', source: 'rm-hintlines', minzoom: 14,
+        layout: { 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'colour'], 'line-width': 3, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.85 } },
+      { id: 'rm-houses-label', type: 'symbol', source: 'rm-houses', minzoom: 18,
+        layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11, 'text-allow-overlap': false },
+        paint: { 'text-color': '#4b5563', 'text-halo-color': halo, 'text-halo-width': 1.4 } },
+      { id: 'rm-venues-dot', type: 'circle', source: 'rm-venues', minzoom: 16,
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 16, 4, 19, 8], 'circle-color': '#7c3aed',
+                 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+      { id: 'rm-venues-label', type: 'symbol', source: 'rm-venues', minzoom: 17,
+        layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11, 'text-offset': [0, 1.2],
+                  'text-anchor': 'top', 'text-optional': true },
+        paint: { 'text-color': '#6d28d9', 'text-halo-color': halo, 'text-halo-width': 1.5 } },
+      { id: 'rm-hints-dot', type: 'circle', source: 'rm-hints', minzoom: 14,
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 6, 19, 11], 'circle-color': ['get', 'colour'],
+                 'circle-opacity': 0.9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+      { id: 'rm-hints-label', type: 'symbol', source: 'rm-hints', minzoom: 16,
+        layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11, 'text-offset': [0, 1.5],
+                  'text-anchor': 'top', 'text-optional': true },
+        paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.5 } },
       { id: 'rm-sugg', type: 'circle', source: 'rm-sugg', minzoom: 14,
         paint: { 'circle-radius': 10, 'circle-color': '#ffffff', 'circle-stroke-color': '#7c3aed',
                  'circle-stroke-width': 2, 'circle-opacity': 0.95 } },
@@ -1175,6 +1209,9 @@
     renderSuggestions();
     renderDrawing();
     renderCoverage();
+    renderPlaces();
+    renderHints();
+    renderDensity();
   }
 
   // --- Умные полосы --------------------------------------------------------
@@ -1247,6 +1284,9 @@
     if (edit.kind === 'road_attrs') { return 'Свойства дороги · ' + attrNames(props); }
     if (edit.kind === 'hide_generated') { return 'Скрыто: ' + (GENERATED_NAMES[props.what] || 'нарисованное сборкой').toLowerCase(); }
     if (edit.kind === 'area_hide') { return 'Убран ' + (props.what === 'island' ? 'островок' : 'дом') + ' OSM'; }
+    if (edit.kind === 'address') { return 'Адрес · ' + (props.street || '') + ' ' + (props.number || ''); }
+    if (edit.kind === 'venue') { return (VENUE_OPS[props.op] || 'Место') + ' · ' + (props.name || kindWord(props.kind)); }
+    if (edit.kind === 'street_alias') { return (props.old ? 'Бывшее название' : 'Другое название') + ' · ' + (props.alias || ''); }
     return (NAMES[edit.kind] || edit.kind) + (props.lanes ? ' · ' + props.lanes : '');
   }
 
@@ -1281,6 +1321,11 @@
     }
     const at = Array.isArray(geom) && Array.isArray(geom[0])
       ? (item.kind === 'area' ? centroid(geom) : geom[0]) : geom;
+    if (item.kind === 'address' && Array.isArray(props.entrance) && props.entrance.length === 2 &&
+        Array.isArray(geom) && !Array.isArray(geom[0])) {
+      out.handles.push({ type: 'Feature', properties: { id: id, colour: colour, label: '↳ вход' },
+                         geometry: { type: 'Point', coordinates: [props.entrance[1], props.entrance[0]] } });
+    }
     if (at && isFinite(at[0])) {
       const properties = { id: id, colour: colour, label: label };
       if (item.kind === 'point' && ICON_SVG[props.point]) { properties.icon = 'rm-pt-' + props.point; }
@@ -1332,6 +1377,11 @@
     if (map.getZoom() < EDITS_MIN_ZOOM) {
       editsInFrame = [];
       renderEdits();
+      hintsInFrame = [];
+      venuesInFrame = [];
+      housesInFrame = [];
+      renderHints();
+      renderPlaces();
       renderTodoMessage('Приблизьте карту — работа и правки видны с района.');
       return Promise.resolve();
     }
@@ -1352,6 +1402,9 @@
         renderCandidates();
       });
     }
+    loadPlaces(box, signal);
+    loadHints(box, signal);
+    loadDensity(box, signal);
     reloadTodo(signal);
     reloadCoverage();
     return edits;
@@ -2073,7 +2126,10 @@
       });
       segmentsLeft = segData.left || segments.length;
       segmentsOthers = segData.others || 0;
-      queue = failed.concat(drafts, waiting, segments, limits, junctions, lanes);
+      const hintRows = (data.hints || []).map(function (h) {
+        return { group: 'hint', title: h.text, help: HINT_NAMES[h.kind] + ' Нажмите — откроется карточка.', point: h.point, hint: h };
+      });
+      queue = failed.concat(drafts, waiting, segments, hintRows, missRows(data.misses), limits, junctions, lanes);
       queueAt = -1;
       renderTodo();
     });
@@ -2093,6 +2149,10 @@
                 + 'Откройте, проверьте и подтвердите на странице «Подтверждения».'],
     ['segment', 'Участки не проверены', 'От главных дорог к мелким. Нажмите участок — откроется карточка дороги с чек-листом: '
                 + 'полосы, стрелки, автобусная полоса, светофоры, переходы, лимит, камеры.'],
+    ['hint', 'Подсказки по трекам', 'Машина заметила по анонимным трекам водителей. Нажмите — откроется готовая карточка; '
+             + 'если подсказка ошибочна, «Не предлагать» убирает её навсегда.'],
+    ['miss', 'Адреса: искали и не нашли', 'Водители искали это в поиске и ничего не нашли (текст запроса и город, без людей и точек). '
+             + 'Нажмите — «Найти точку» и добавьте дом или место одним щелчком.'],
     ['limit', 'Проверить знак ограничения', 'По данным водителей поток здесь едет заметно быстрее знака. '
               + 'Посмотрите знак на месте или на панораме и поправьте, если он другой.'],
     ['junction', 'Проверить форму перекрёстка', 'Большие перекрёстки сборка иногда рисует кривым пятном. '
@@ -2139,10 +2199,15 @@
       box.appendChild(node('div', group[2], 'muted'));
       items.slice(0, Math.max(0, 24 - shown)).forEach(function (pair) {
         const item = pair[0], index = pair[1];
-        const b = button('', 'todo-row' + (index === queueAt ? ' on' : ''), function () { goTo(index); });
+        const b = button('', 'todo-row' + (index === queueAt ? ' on' : '') + (item.hint ? ' hint' : item.miss ? ' miss' : ''), function () { goTo(index); });
         b.appendChild(node('b', item.title));
         b.appendChild(node('span', item.help));
         if (item.show) { b.appendChild(node('span', 'Показать →', 'todo-show')); }
+        if (item.hint) {
+          const no = node('span', 'Не предлагать', 'todo-show todo-no');
+          no.addEventListener('click', function (e) { e.stopPropagation(); rejectHint(item.hint); });
+          b.appendChild(no);
+        }
         box.appendChild(b);
         shown += 1;
       });
@@ -2160,9 +2225,11 @@
     walking = true;
     clearTimeout(walkTimer);
     walkTimer = setTimeout(function () { walking = false; }, 1200);
-    map.jumpTo({ center: item.point, zoom: Math.max(map.getZoom(), 18) });
+    if (!item.miss) { map.jumpTo({ center: item.point, zoom: Math.max(map.getZoom(), 18) }); }
     hint(item.title + ' — ' + item.help);
     renderTodo();
+    if (item.hint) { setTimeout(function () { runHint(item.hint); }, 450); }
+    if (item.miss) { showMissCard(item.miss); }
     if (item.draft) { setTimeout(function () { select(item.id); }, 500); }
     if (item.lanes) { setTimeout(function () { place(item.point, null); }, 500); }
     if (item.segment) { setTimeout(function () { snapAt(item.point).then(function (snap) {
@@ -2777,7 +2844,7 @@
 
   // --- Правки маршрута ----------------------------------------------------
 
-  function placeRoute(ll) {
+  function placeRoute(ll, preset) {
     current = { kind: tool, geom: ll, raw: ll, props: {}, note: '' };
     if (tool === 'turn_ban') {
       const pad = 0.0006;
@@ -2789,6 +2856,7 @@
           return;
         }
         current.arms = arms;
+        if (preset && typeof preset.from_bearing === 'number' && typeof preset.to_bearing === 'number') { current.preset = preset; }
         showRouteCard();
       });
       return;
@@ -2824,7 +2892,22 @@
       from.input.addEventListener('change', guess);
       to.input.addEventListener('change', guess);
       [from, to, restriction].forEach(function (f) { els.card.appendChild(f.label); });
-      if (!current.id && arms.length > 1) { to.input.value = String(Math.round(arms[1])); guess(); }
+      if (current.preset && arms.length > 1) {
+        // Подсказка по трекам: подход и выезд — ближайшие к предложенным азимутам ветви перекрёстка.
+        const nearArm = function (target) {
+          let best = arms[0], gap = 361;
+          arms.forEach(function (arm) {
+            const diff = Math.abs(((arm - target + 540) % 360) - 180);
+            if (diff < gap) { best = arm; gap = diff; }
+          });
+          return String(Math.round(best));
+        };
+        from.input.value = nearArm((current.preset.from_bearing + 180) % 360);
+        to.input.value = nearArm(current.preset.to_bearing);
+        restriction.input.value = 'no_left_turn';
+        els.card.appendChild(node('div', 'Предложено по трекам: подход ' + compass((current.preset.from_bearing + 180) % 360) +
+                                  ', выезд ' + compass(current.preset.to_bearing) + '. Проверьте ветви и запрет.', 'muted'));
+      } else if (!current.id && arms.length > 1) { to.input.value = String(Math.round(arms[1])); guess(); }
       fields = { from: from, to: to, restriction: restriction };
     } else if (current.kind === 'no_entry' || current.kind === 'oneway') {
       const b = Math.round(props.bearing || 0);
@@ -3299,6 +3382,15 @@
       return;
     }
     if (edit.kind === 'geometry') { showRoadCard(edit); return; }
+    if (edit.kind === 'address') {
+      const at = pointOf(edit.geom);
+      get('/api/address/near?lat=' + at[1].toFixed(6) + '&lon=' + at[0].toFixed(6)).then(function (near) {
+        if (!current || current.id !== edit.id) { return; }
+        showAddressCard({ spot: at, raw: edit.raw, near: near || {}, edit: edit });
+      });
+      return;
+    }
+    if (edit.kind === 'venue') { showVenueCard({ at: pointOf(edit.geom), edit: edit }); return; }
     if (edit.kind === 'maxspeed') { placeLimit(edit.raw || edit.geom, edit); return; }
     if (edit.kind === 'area') { showAreaCard(edit); return; }
     if (edit.kind === 'point' || edit.kind === 'point_hide') { showOwnPoint(edit); return; }
@@ -3372,9 +3464,14 @@
     }
     const c = map.getCenter();
     function places(data) {
-      return ((data && data.places) || []).map(function (place) {
-        return { title: place.title, center: [place.lon, place.lat], zoom: 18 };
+      const out = ((data && data.places) || []).map(function (place) {
+        return { title: place.title + (place.own ? ' · ваша правка' : ''), center: [place.lon, place.lat], zoom: 18 };
       });
+      ((data && data.venues) || []).forEach(function (v) {
+        out.push({ title: v.title + ' · ' + (v.kindName || 'место') + (v.by === 'old' ? ' (бывш.)' : v.by === 'alt' ? ' (другое название)' : '') +
+                          (v.own ? ' · ваша правка' : ''), center: [v.lon, v.lat], zoom: 19 });
+      });
+      return out;
     }
     Promise.all([
       get('/api/address?q=' + encodeURIComponent(query) + '&lat=' + c.lat.toFixed(5) + '&lon=' + c.lng.toFixed(5)),
@@ -3463,6 +3560,14 @@
       }
       const cam = featureAt(e.point, ['rm-cams'], 9);
       if (cam) { showCamera(cam.properties.id); return; }
+      const hinted = featureAt(e.point, ['rm-hints-dot'], 10);
+      if (hinted && hintsInFrame[hinted.properties.index]) { runHint(hintsInFrame[hinted.properties.index]); return; }
+      const spot = featureAt(e.point, ['rm-venues-dot'], 10);
+      if (spot && venuesInFrame[spot.properties.index]) {
+        const v = venuesInFrame[spot.properties.index];
+        showVenueCard({ at: [v.lon, v.lat], venue: v });
+        return;
+      }
       const basePoint = basePointAt(e.point);
       if (basePoint) { showBasePoint(basePoint.code, basePoint.at, basePoint.what); return; }
       if (current) { closeCard(); return; }
@@ -3471,6 +3576,15 @@
     }
     if (tool === 'box') { return; }
     if (tool === 'maxspeed') { placeLimit(ll, null); return; }
+    if (tool === 'address') { placeAddress(ll, e.point); return; }
+    if (tool === 'venue') {
+      const there = featureAt(e.point, ['rm-venues-dot'], 10);
+      if (there && venuesInFrame[there.properties.index]) {
+        const v = venuesInFrame[there.properties.index];
+        showVenueCard({ at: [v.lon, v.lat], venue: v });
+      } else { placeVenue(ll); }
+      return;
+    }
     if (tool.indexOf('mark:') === 0) { placeMark(ll, tool.slice(5)); return; }
     if (tool === 'camera') { placeCamera(ll); return; }
     if (tool === 'lock') { markArea(ll); return; }
@@ -4108,6 +4222,8 @@
     u_turn: 'Щелчок по проезжей части у разрыва разделительной — есть здесь разворот или нет.',
     lock: 'Щелчок — разметить область: автоматика здесь перестанет двигать.',
     maxspeed: 'Щелчок по дороге — ограничение скорости на этом участке.',
+    address: 'Щелчок по дому — улица, номер и вход. Номера домов из файлов поиска видны с 18-го масштаба.',
+    venue: 'Щелчок по пустому месту — новое заведение; по фиолетовому значку — переименовать, сдвинуть, сменить вид, убрать.',
     camera: 'Щелчок по дороге — новая камера: выберете тип и в какую сторону она снимает.',
     'mark:tripod': 'Щелчок у дороги — тренога на сегодня: водители увидят её подтверждённой через 1–2 мин после сохранения, живёт 3 ч.',
     'mark:radar': 'Щелчок у дороги — передвижной радар на сегодня, 3 ч.',
@@ -4165,7 +4281,7 @@
                  b: 'point:7', и: 'point:7', q: 'road:3', й: 'road:3', w: 'road:4', ц: 'road:4',
                  e: 'road:6', у: 'road:6', r: 'road:7', к: 'road:7', h: 'area:6', р: 'area:6',
                  i: 'area:9', ш: 'area:9', j: 'area:8', о: 'area:8', z: 'lock', я: 'lock',
-                 x: 'box', ч: 'box', l: 'maxspeed', д: 'maxspeed', '1': 'lanes', '2': 'lanes', '3': 'u_turn' };
+                 x: 'box', ч: 'box', l: 'maxspeed', д: 'maxspeed', n: 'address', т: 'address', m: 'venue', ь: 'venue', '1': 'lanes', '2': 'lanes', '3': 'u_turn' };
 
   // Delete по выбранному: своя правка — снять, точка с карты — убрать,
   // камера — скрыть (с подтверждением: она перестанет предупреждать).
@@ -4258,6 +4374,7 @@
     if (key === 'y' || key === 'н') { toggleDay(); return; }
     if (key === 'c' || key === 'с') { els.lyrCand.checked = !els.lyrCand.checked; onCandToggle(); return; }
     if (key === 'u' || key === 'г') { toggleCoverage(); return; }
+    if (key === 'o' || key === 'щ') { toggleDensity(); return; }
     if (KEYS[key]) { setTool(KEYS[key]); }
   }
 
@@ -4266,6 +4383,7 @@
     [['V', 'выбрать: тянуть, скрыть, заменить'],
      ['A S D G F B', 'светофор, переход, стоп-линия, лежачий, разворот, шлагбаум'],
      ['Q W E R', 'нарисовать проспект, улицу, жилую, проезд'], ['1 2 3', 'полосы, направления, разворот'],
+     ['N M', 'адрес дома, место (заведение)'], ['O', 'слой «Где ездят»'],
      ['J', 'контур перекрёстка'], ['H I', 'дом, островок'], ['Z', 'разметить область'],
      ['X или Shift+потянуть', 'выделить рамкой'], ['L', 'ограничение скорости'],
      ['Enter / Esc', 'закончить / отменить рисование'], ['Backspace / Delete', 'убрать вершину'],
@@ -5091,6 +5209,7 @@
     const name = field('Название', 'text', attrs.name !== undefined ? attrs.name : (road.name || ''));
     name.input.removeAttribute('min');
     body.appendChild(name.label);
+    renderAliases(body);
     body.appendChild(node('div', rc.attrsSource === 'edit' ? 'Открыта сохранённая правка свойств.' :
                           rc.attrsSource === 'draft' ? 'Открыт ваш несохранённый черновик.' : '', 'muted'));
     body.appendChild(node('div', 'Класс и название видны на карте со следующей сборкой; маршрут учтёт одностороннее, мост и тоннель после сборки графа маршрутов (раз в месяц).', 'muted'));
@@ -5125,6 +5244,43 @@
         stage(withdrawStep(edit));
       }));
     }
+  }
+
+  // Другие и прежние названия улицы: по ним её найдёт поиск, а на карте подпись не меняется.
+  function renderAliases(body) {
+    const rc = roadCard, road = rc.road;
+    const outer = body;
+    body = node('div', '', 'aliasbox');
+    outer.appendChild(body);
+    body.appendChild(node('div', 'Как ещё называют эту улицу — для поиска', 'segname'));
+    const mine = (rc.pool || []).filter(function (edit) {
+      return edit.kind === 'street_alias' && edit.status !== 3 && sameRoad(edit, road);
+    });
+    mine.forEach(function (edit) {
+      const row = node('div', '', 'aliasrow');
+      row.appendChild(node('span', ((edit.props || {}).old ? 'бывш. ' : 'также ') + (edit.props || {}).alias));
+      row.appendChild(button('Снять', 'chip ghost', function () { closeCard(); stage(withdrawStep(edit)); }));
+      body.appendChild(row);
+    });
+    const alias = field('Другое или бывшее название', 'text', '');
+    alias.input.removeAttribute('min');
+    const old = check('Это бывшее название (в поиске будет «бывш.»)', false);
+    body.appendChild(alias.label);
+    body.appendChild(old.label);
+    body.appendChild(button('Добавить для поиска', '', function () {
+      const text = alias.input.value.trim();
+      const street = (rc.attrs && rc.attrs.name) || road.name || '';
+      if (!street) { hint('У дороги нет названия — сначала задайте его выше.'); return; }
+      if (!text) { hint('Введите название.'); return; }
+      if (text.length > 80) { hint('Название — до 80 знаков.'); return; }
+      const at = middleOf(road.points);
+      rememberSegment();
+      stage(editStep('Название для поиска · ' + text,
+                     { kind: 'street_alias', geom: road.points.map(function (p) { return [p[0], p[1]]; }), raw: at,
+                       props: { street: street, alias: text, old: !!old.input.checked }, status: ACCEPTED }, null));
+      closeCard();
+    }));
+    body.appendChild(node('div', 'Названия для поиска едут к водителям заплаткой — за часы.', 'muted'));
   }
 
   // --- Вкладка «Форма» -----------------------------------------------------------
@@ -5220,7 +5376,7 @@
       row.appendChild(node('span', item.status === 'open' ? '○' : '✓', 'mark'));
       const text = node('div', '', 'txt');
       text.appendChild(node('b', item.label));
-      text.appendChild(node('span', item.status === 'open' ? 'нет данных' : item.why));
+      text.appendChild(node('span', item.status === 'open' ? (item.why || 'нет данных') : item.why));
       row.appendChild(text);
       if (item.status === 'open') {
         row.appendChild(button('Здесь нет', 'chip', function () { segmentAct('check', { item: item.id }); }));
@@ -5406,6 +5562,616 @@
     return house ? 'building' : null;
   }
 
+  // --- Адреса и места (этап 4 плана 14.12) ------------------------------------
+  //
+  // «Адрес» — щелчок по дому: улица из ближайших, номер, вход отдельной
+  // меткой. «Место» — заведение: добавить, сдвинуть, переименовать, сменить вид,
+  // убрать, другие и прежние названия. Всё это правки поиска: до телефонов они
+  // доезжают заплаткой за часы (канал «Адреса и места» в «Выкатке»), а полная
+  // сборка карты вбирает их потом.
+
+  const VENUE_KINDS = [[1, 'АЗС'], [2, 'Парковка'], [3, 'Мойка'], [4, 'Автосервис'], [5, 'Шиномонтаж'],
+                       [6, 'Зарядка'], [7, 'Еда'], [8, 'Аптека'], [9, 'Банкомат'], [10, 'Супермаркет'],
+                       [11, 'Гостиница'], [12, 'Метан'], [13, 'Пропан'], [14, 'Метро'], [15, 'Местность, район'],
+                       [16, 'ТЦ'], [17, 'Базар'], [18, 'Больница'], [19, 'Вуз'], [20, 'Госучреждение'],
+                       [21, 'Вокзал'], [22, 'Аэропорт'], [23, 'Мечеть, храм']];
+  const VENUE_WORDS = {};
+  VENUE_KINDS.forEach(function (pair) { VENUE_WORDS[pair[0]] = pair[1]; });
+  const VENUE_OPS = { add: 'новое место', move: 'сдвинуть место', rename: 'переименовать место',
+                      remove: 'убрать место', kind: 'сменить вид места' };
+  const HINT_NAMES = { uturn: 'Разворот?', no_left: 'Налево нельзя?', shifted: 'Дорога смещена?',
+                       no_road: 'Дороги нет?', no_traffic: 'Проезда нет?' };
+  const HINT_COLOURS = { uturn: '#0d9488', no_left: '#0d9488', shifted: '#c026d3', no_road: '#c026d3',
+                         no_traffic: '#c026d3' };
+
+  let venuesInFrame = [];
+  let housesInFrame = [];
+  let hintsInFrame = [];
+  let missGroups = [];
+  let densityCells = [];
+  let cardMarkers = [];        // метки внутри карточки адреса или места: вход, положение
+
+  function words(text) {
+    return (text || '').split(/[,;\n]/).map(function (t) { return t.trim(); }).filter(Boolean);
+  }
+
+  function clearCardMarkers() {
+    cardMarkers.forEach(function (marker) { marker.remove(); });
+    cardMarkers = [];
+  }
+
+  // Метка, которую тянут прямо на карте: вход в дом, новое место заведения.
+  function dragMarker(cls, at, title, onMove) {
+    const element = node('div', '', 'handle ' + cls);
+    element.title = title;
+    element.addEventListener('click', function (e) { e.stopPropagation(); });
+    const marker = new maplibregl.Marker({ element: element, draggable: true }).setLngLat(at).addTo(map);
+    marker.on('dragend', function () { const ll = marker.getLngLat(); onMove([ll.lng, ll.lat]); });
+    cardMarkers.push(marker);
+    return marker;
+  }
+
+  // Центр дома под щелчком: здание подложки или свой нарисованный дом.
+  function buildingCentre(pixel) {
+    const found = map.queryRenderedFeatures([[pixel.x - 2, pixel.y - 2], [pixel.x + 2, pixel.y + 2]]);
+    for (let i = 0; i < found.length; i += 1) {
+      const feature = found[i], id = (feature.layer && feature.layer.id) || '';
+      if (id === 'rm-areas-fill' && feature.properties && known[feature.properties.id] &&
+          (known[feature.properties.id].props || {}).area === HOUSE_AREA) {
+        return centroid(known[feature.properties.id].geom);
+      }
+      if (id.indexOf('rm-') === 0 || !/building|house/.test(id)) { continue; }
+      const g = feature.geometry;
+      const ring = g.type === 'Polygon' ? g.coordinates[0] : (g.type === 'MultiPolygon' ? g.coordinates[0][0] : null);
+      if (ring && ring.length >= 4) { return centroid(ring.slice(0, -1)); }
+    }
+    return null;
+  }
+
+  function placeAddress(ll, pixel, prefill, miss) {
+    const house = pixel ? buildingCentre(pixel) : null;
+    const spot = house || ll;
+    get('/api/address/near?lat=' + spot[1].toFixed(6) + '&lon=' + spot[0].toFixed(6) +
+        (prefill && prefill.street ? '&q=' + encodeURIComponent(prefill.street) : '')).then(function (near) {
+      if (!near || near.aborted) { return; }
+      showAddressCard({ spot: spot, raw: ll, near: near, prefill: prefill || null, house: !!house, miss: miss || null });
+    });
+  }
+
+  function showAddressCard(opts) {
+    const edit = opts.edit || null;
+    const props = edit ? (edit.props || {}) : {};
+    const near = opts.near || {};
+    const existing = near.existing || null;
+    const want = opts.prefill || {};
+    const spot = opts.spot;
+    closeCard();
+    openCard('Адрес дома' + (edit ? ' · #' + edit.id : ''),
+             existing ? 'сейчас у дома: ' + existing.street + ', ' + existing.house : 'у дома адреса нет в файлах поиска');
+    current = { addressCard: true, kind: 'address', geom: spot, raw: opts.raw || spot, props: props, note: '',
+                id: edit ? edit.id : undefined, version: edit ? edit.version : undefined };
+    if (edit) { addPipeline(edit); }
+    const names = (near.streets || []).map(function (s) { return s.name; });
+    const initial = props.street || (want.street && near.match) || want.street || (existing && existing.street) || names[0] || '__other';
+    const options = names.map(function (n, i) {
+      return [n, n + ' · ' + Math.round(near.streets[i].meters) + ' м'];
+    });
+    if (initial !== '__other' && names.indexOf(initial) < 0) { options.unshift([initial, initial]); }
+    options.push(['__other', 'другая улица…']);
+    const street = picker('Улица (ближайшие)', options, initial);
+    const other = field('Название улицы', 'text', '');
+    other.label.hidden = street.input.value !== '__other';
+    const number = field('Номер дома', 'text', props.number || want.number || (existing && existing.house) || '');
+    els.card.appendChild(street.label);
+    els.card.appendChild(other.label);
+    els.card.appendChild(number.label);
+    const ask = field('Проверить: как найдёт водитель', 'text', '');
+    els.card.appendChild(ask.label);
+    const verdict = node('div', '', 'probe muted');
+    els.card.appendChild(verdict);
+    const entranceBox = check('Вход отдельной точкой — подъезд или въезд (маршрут поведёт к ней)', !!props.entrance);
+    els.card.appendChild(entranceBox.label);
+    let entrance = props.entrance ? [props.entrance[1], props.entrance[0]] : null;
+    function syncEntrance() {
+      clearCardMarkers();
+      if (!entranceBox.input.checked) { return; }
+      if (!entrance) { entrance = offsetPoint(spot, 90, 8); }
+      dragMarker('pin', entrance, 'Вход: потяните на подъезд или въезд', function (to) { entrance = to; });
+    }
+    entranceBox.input.addEventListener('change', syncEntrance);
+    syncEntrance();
+    els.card.appendChild(node('div', 'Красная точка — вход: маршрут приведёт к ней, а не к середине крыши.', 'muted'));
+    function streetName() {
+      return street.input.value === '__other' ? other.input.value.trim() : street.input.value;
+    }
+    let probeTimer = null;
+    let askTouched = false;
+    function probe() {
+      const name = streetName(), num = number.input.value.trim();
+      if (!askTouched) { ask.input.value = (name + ' ' + num).trim(); }
+      verdict.className = 'probe muted';
+      if (!name || !num || !ask.input.value.trim()) { verdict.textContent = ''; return; }
+      clearTimeout(probeTimer);
+      probeTimer = setTimeout(function () {
+        get('/api/address/probe?q=' + encodeURIComponent(ask.input.value.trim()) + '&street=' + encodeURIComponent(name) +
+            '&number=' + encodeURIComponent(num) + '&lat=' + spot[1].toFixed(6) + '&lon=' + spot[0].toFixed(6))
+          .then(function (data) {
+            if (!data || data.aborted || typeof data.found !== 'boolean') { return; }
+            const others = (data.others || []).map(function (o) { return o.street + ', ' + o.house; });
+            verdict.className = 'probe ' + (data.found ? 'ok' : 'bad');
+            verdict.textContent = (data.found ? '✓ Найдётся по запросу «' : '✗ Не найдётся по запросу «') +
+              ask.input.value.trim() + '»' + (others.length ? ' · откликнутся ещё: ' + others.join('; ') : '');
+          });
+      }, 350);
+    }
+    street.input.addEventListener('change', function () { other.label.hidden = street.input.value !== '__other'; probe(); });
+    number.input.addEventListener('input', probe);
+    other.input.addEventListener('input', probe);
+    ask.input.addEventListener('input', function () { askTouched = true; probe(); });
+    probe();
+    function submit() {
+      const name = streetName(), num = number.input.value.trim();
+      if (!name) { hint('Укажите улицу.'); return; }
+      if (!num) { hint('Укажите номер дома.'); return; }
+      if (name.length > 80 || num.length > 12) { hint('Улица — до 80 знаков, номер — до 12.'); return; }
+      const next = { street: name, number: num };
+      if (entranceBox.input.checked && entrance) { next.entrance = [entrance[1], entrance[0]]; }
+      const before = edit ? known[edit.id] : null;
+      const payload = { kind: 'address', geom: spot, raw: opts.raw || spot, props: next, note: '', status: ACCEPTED };
+      if (before) { payload.id = before.id; payload.version = before.version; }
+      const step = editStep('Адрес · ' + name + ' ' + num, payload, before);
+      if (before) { step.hides = before.id; }
+      attachMiss(step, opts.miss);
+      const warnings = [];
+      if (!edit && existing && existing.street === name && String(existing.house) === num) {
+        warnings.push('У этого дома уже такой адрес в файлах поиска — правка ничего не изменит.');
+      }
+      closeCard();
+      stageChecked(step, warnings);
+    }
+    const row = actions();
+    row.appendChild(button(edit ? 'Применить' : 'Добавить', 'primary', submit));
+    if (edit) {
+      row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(known[edit.id])); closeCard(); }));
+    }
+    row.appendChild(button('Отмена', 'ghost', closeCard));
+    els.card.appendChild(node('div', 'Адрес едет к водителям заплаткой поиска — за часы, без сборки карты.', 'muted'));
+  }
+
+  // --- Места ----------------------------------------------------------------
+
+  function placeVenue(ll) {
+    showVenueCard({ at: ll });
+  }
+
+  function showVenueCard(opts) {
+    const edit = opts.edit || null;
+    const props = edit ? (edit.props || {}) : {};
+    const venue = opts.venue || null;       // место из файлов поиска
+    closeCard();
+    const op = props.op || (venue ? 'file' : 'add');
+    const title = venue ? (venue.name || venue.kindName) : (edit ? (VENUE_OPS[op] || 'Место') : 'Новое место');
+    openCard(title + (edit ? ' · #' + edit.id : ''),
+             venue ? 'место из файлов поиска · ' + (venue.kindName || kindWord(venue.kind)) :
+             (edit ? VENUE_OPS[op] : 'добавится в поиск у водителей'));
+    current = { venueCard: true, kind: 'venue', geom: opts.at, raw: opts.at, props: props, note: '',
+                id: edit ? edit.id : undefined, version: edit ? edit.version : undefined };
+    if (edit) { addPipeline(edit); }
+    // Правка не-«add» редактируется только снятием: она описывает одно действие над местом из файла.
+    if (edit && op !== 'add') {
+      els.card.appendChild(node('div', (props.name ? 'Название: ' + props.name + '. ' : '') +
+                                (props.kind ? 'Вид: ' + kindWord(props.kind) + '. ' : '') +
+                                'Чтобы изменить решение — снимите правку и откройте место заново.', 'muted'));
+      const row = actions();
+      row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(known[edit.id])); closeCard(); }));
+      row.appendChild(button('Закрыть', 'ghost', closeCard));
+      return;
+    }
+    const startName = edit ? props.name : (venue ? venue.name : (opts.prefillName || ''));
+    const name = field('Название', 'text', startName || '');
+    const kind = picker('Вид', VENUE_KINDS, edit ? props.kind : (venue ? venue.kind : 7));
+    const alts = field('Другие названия (через запятую)', 'text', ((edit ? props.alts : (venue && venue.alts)) || []).join(', '));
+    const olds = field('Прежние названия — «бывш.» (через запятую)', 'text', ((edit ? props.olds : (venue && venue.olds)) || []).join(', '));
+    [name, kind, alts, olds].forEach(function (f) { els.card.appendChild(f.label); });
+    let at = opts.at;
+    dragMarker('move', at, 'Положение места: потяните', function (to) { at = to; });
+    els.card.appendChild(node('div', 'Синяя точка — положение места: потяните, если оно стоит не там.', 'muted'));
+    const probe = node('div', '', 'probe muted');
+    els.card.appendChild(probe);
+    let probeTimer = null;
+    function showProbe() {
+      clearTimeout(probeTimer);
+      probeTimer = setTimeout(function () {
+        const text = name.input.value.trim();
+        if (!text) { probe.textContent = ''; return; }
+        get('/api/address?q=' + encodeURIComponent(text) + '&lat=' + at[1].toFixed(5) + '&lon=' + at[0].toFixed(5)).then(function (data) {
+          if (!data || data.aborted || !Array.isArray(data.venues)) { return; }
+          probe.textContent = data.venues.length
+            ? 'Сейчас по этому названию находится: ' + data.venues.map(function (v) { return v.title; }).join('; ')
+            : 'По этому названию сейчас ничего не находится.';
+        });
+      }, 400);
+    }
+    name.input.addEventListener('input', showProbe);
+    function read() {
+      return { name: name.input.value.trim(), kind: parseInt(kind.input.value, 10),
+               alts: words(alts.input.value), olds: words(olds.input.value) };
+    }
+    function bad(v) {
+      if (!v.name && v.kind !== 2) { return 'Укажите название (у парковки оно необязательно).'; }
+      if (v.name.length > 100) { return 'Название — до 100 знаков.'; }
+      return '';
+    }
+    function submitNew() {
+      const v = read(), problemText = bad(v);
+      if (problemText) { hint(problemText); return; }
+      const before = edit ? known[edit.id] : null;
+      const payload = { kind: 'venue', geom: at, raw: at, status: ACCEPTED, note: '',
+                        props: { op: 'add', kind: v.kind, name: v.name, alts: v.alts, olds: v.olds } };
+      if (before) { payload.id = before.id; payload.version = before.version; }
+      const step = editStep('Место · ' + (v.name || kindWord(v.kind)), payload, before);
+      if (before) { step.hides = before.id; }
+      attachMiss(step, opts.miss);
+      closeCard();
+      stage(step);
+    }
+    // Место из файла: каждое изменение — своя правка по отпечатку места. Порядок
+    // важен: название и вид ищут место по старому положению, сдвиг — последним.
+    function submitExisting() {
+      const v = read(), problemText = bad(v);
+      if (problemText) { hint(problemText); return; }
+      const steps = [];
+      function edit_(opName, extra, label, geom) {
+        steps.push(editStep(label, { kind: 'venue', geom: geom || [venue.lon, venue.lat], raw: geom || [venue.lon, venue.lat],
+                                     status: ACCEPTED, note: '',
+                                     props: Object.assign({ op: opName, ref: venue.ref, alts: v.alts, olds: v.olds }, extra) }, null));
+      }
+      const renamed = v.name !== (venue.name || '') || v.alts.join('|') !== (venue.alts || []).join('|') ||
+                      v.olds.join('|') !== (venue.olds || []).join('|');
+      if (renamed) { edit_('rename', { name: v.name || venue.name }, 'Место · ' + (v.name || venue.name)); }
+      if (v.kind !== venue.kind) { edit_('kind', { kind: v.kind }, 'Вид места · ' + kindWord(v.kind)); }
+      if (metersApart(at, [venue.lon, venue.lat]) > 1) { edit_('move', {}, 'Сдвинуть место · ' + (v.name || venue.name), at); }
+      if (!steps.length) { hint('Ничего не изменено.'); return; }
+      closeCard();
+      stage(steps.length > 1 ? chain('Место · ' + (v.name || venue.name), steps) : steps[0]);
+    }
+    const row = actions();
+    if (venue) {
+      row.appendChild(button('Сохранить', 'primary', submitExisting));
+      row.appendChild(button('Убрать место', 'danger', function () {
+        const step = editStep('Убрать место · ' + (venue.name || venue.kindName),
+                              { kind: 'venue', geom: [venue.lon, venue.lat], raw: [venue.lon, venue.lat], status: ACCEPTED,
+                                note: '', props: { op: 'remove', ref: venue.ref, alts: [], olds: [] } }, null);
+        closeCard();
+        stage(step);
+      }));
+    } else {
+      row.appendChild(button(edit ? 'Применить' : 'Добавить', 'primary', submitNew));
+      if (edit) { row.appendChild(button('Снять', 'danger', function () { stage(withdrawStep(known[edit.id])); closeCard(); })); }
+    }
+    row.appendChild(button('Отмена', 'ghost', closeCard));
+    els.card.appendChild(node('div', 'Место едет к водителям заплаткой поиска — за часы.', 'muted'));
+    showProbe();
+  }
+
+  function kindWord(code) { return VENUE_WORDS[code] || ('вид ' + code); }
+
+  // --- Слои: места, номера домов, подсказки, «Где ездят» ---------------------
+
+  function placesOn() { return !els.lyrPlaces || els.lyrPlaces.checked; }
+  function hintsOn() { return !els.lyrHints || els.lyrHints.checked; }
+  function densOn() { return !!(els.lyrDens && els.lyrDens.checked); }
+
+  function renderPlaces() {
+    setSource('rm-venues', placesOn() ? venuesInFrame.map(function (v, index) {
+      return { type: 'Feature', properties: { index: index, label: v.name || v.kindName },
+               geometry: { type: 'Point', coordinates: [v.lon, v.lat] } };
+    }) : []);
+    setSource('rm-houses', placesOn() ? housesInFrame.map(function (h) {
+      return { type: 'Feature', properties: { label: String(h.house) },
+               geometry: { type: 'Point', coordinates: [h.lon, h.lat] } };
+    }) : []);
+  }
+
+  function renderHints() {
+    const list = hintsOn() ? hintsInFrame : [];
+    setSource('rm-hints', list.map(function (h, index) {
+      return { type: 'Feature', properties: { index: index, colour: HINT_COLOURS[h.kind] || '#0d9488', label: HINT_NAMES[h.kind] || '' },
+               geometry: { type: 'Point', coordinates: h.point } };
+    }));
+    setSource('rm-hintlines', list.filter(function (h) { return h.line && h.line.length > 1; }).map(function (h) {
+      return { type: 'Feature', properties: { colour: HINT_COLOURS[h.kind] || '#c026d3' },
+               geometry: { type: 'LineString', coordinates: h.line } };
+    }));
+  }
+
+  function renderDensity() {
+    setSource('rm-dens', densOn() ? densityCells.map(function (c) {
+      return { type: 'Feature', properties: { w: c[2] }, geometry: { type: 'Point', coordinates: [c[1], c[0]] } };
+    }) : []);
+  }
+
+  function loadPlaces(box, signal) {
+    if (!placesOn() || map.getZoom() < 16) {
+      venuesInFrame = [];
+      housesInFrame = [];
+      renderPlaces();
+      return;
+    }
+    get('/api/venues' + boxQuery(box), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      venuesInFrame = data.venues || [];
+      renderPlaces();
+    });
+    if (map.getZoom() >= 18) {
+      get('/api/houses' + boxQuery(box), signal).then(function (data) {
+        if (!data || data.aborted) { return; }
+        housesInFrame = data.houses || [];
+        renderPlaces();
+      });
+    } else {
+      housesInFrame = [];
+      renderPlaces();
+    }
+  }
+
+  function loadHints(box, signal) {
+    if (!hintsOn() || map.getZoom() < 14) { hintsInFrame = []; renderHints(); return; }
+    get('/api/hints' + boxQuery(box), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      hintsInFrame = (data.movements || []).concat(data.density || []);
+      renderHints();
+    });
+  }
+
+  function loadDensity(box, signal) {
+    if (!densOn()) { densityCells = []; renderDensity(); setText(els.densSum, ''); return; }
+    if (map.getZoom() < 15) {
+      densityCells = [];
+      renderDensity();
+      setText(els.densSum, 'Плотность видна с 15-го масштаба — приблизьте карту.');
+      return;
+    }
+    get('/api/density' + boxQuery(box), signal).then(function (data) {
+      if (!data || data.aborted) { return; }
+      densityCells = data.cells || [];
+      renderDensity();
+      setText(els.densSum, densityCells.length ? 'Клеток с проездами: ' + densityCells.length +
+              (data.skipped ? ' · рамка велика, часть плиток пропущена' : '')
+              : 'Здесь за 30 дней проездов не набралось — или сборщик пробок ещё не записал плитки.');
+    });
+  }
+
+  function setText(element, text) { if (element) { element.textContent = text || ''; } }
+
+  function onPlacesToggle() { reloadPlacesNow(); }
+  function reloadPlacesNow() {
+    if (!map) { return; }
+    const box = frameBox(0.2);
+    loadPlaces(box);
+    loadHints(box);
+    loadDensity(box);
+  }
+
+  function onDensToggle() {
+    reloadPlacesNow();
+    hint(densOn() ? 'Где ездят: чем плотнее синий — тем больше проездов за 30 дней. Видно с 15-го масштаба.'
+                  : 'Слой «Где ездят» выключен.');
+  }
+
+  function toggleDensity() {
+    if (!els.lyrDens) { return; }
+    els.lyrDens.checked = !els.lyrDens.checked;
+    onDensToggle();
+  }
+
+  // --- Подсказки по трекам (этап 7) --------------------------------------------
+  //
+  // Подсказка — не данные: машина предлагает, человек принимает щелчком, принятое
+  // становится обычной правкой и проходит те же проверки. Отказ запоминается.
+
+  function rejectHint(h, then) {
+    post('/api/hint/decide', { key: h.key, kind: h.kind, verdict: 'rejected' }).then(function (data) {
+      if (data && data.error) { hint(data.error); return; }
+      hint('Больше не предлагаем: ' + h.text);
+      hintsInFrame = hintsInFrame.filter(function (x) { return x.key !== h.key; });
+      queue = queue.filter(function (x) { return !(x.hint && x.hint.key === h.key); });
+      renderHints();
+      renderTodo();
+      if (then) { then(); }
+    });
+  }
+
+  // Подпись под карточкой: откуда подсказка и «не предлагать».
+  function hintFooter(h) {
+    const box = node('div', '', 'hintfoot');
+    box.appendChild(node('div', 'Подсказка по трекам: ' + h.text + '. Предложение машины — проверьте глазами.', 'muted'));
+    const row = node('div', '', 'acts');
+    row.appendChild(button('Не предлагать больше', 'ghost', function () { rejectHint(h, closeCard); }));
+    box.appendChild(row);
+    els.card.appendChild(box);
+  }
+
+  // Карточка появляется асинхронно (после ответа сервера): ждём её и дописываем подвал.
+  function withCard(fn) {
+    let tries = 0;
+    const timer = setInterval(function () {
+      tries += 1;
+      if (!els.card.hidden && els.card.querySelector('h3') && current) { clearInterval(timer); fn(); return; }
+      if (tries > 25) { clearInterval(timer); }
+    }, 160);
+  }
+
+  // Инструмент нужен был только чтобы открыть карточку: дальше карта снова в режиме выбора.
+  function quietSelect() {
+    tool = 'select';
+    document.querySelectorAll('.ri').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === 'select'); });
+  }
+
+  function openHint(h) {
+    walking = true;
+    clearTimeout(walkTimer);
+    walkTimer = setTimeout(function () { walking = false; }, 1200);
+    map.jumpTo({ center: h.point, zoom: Math.max(map.getZoom(), 18) });
+    setTimeout(function () { runHint(h); }, 450);
+  }
+
+  function runHint(h) {
+    closeCard();
+    if (h.kind === 'uturn') {
+      setTool('u_turn');
+      place(h.point, null);
+      withCard(function () { quietSelect(); hintFooter(h); });
+      return;
+    }
+    if (h.kind === 'no_left') {
+      setTool('turn_ban');
+      placeRoute(h.point, h);
+      withCard(function () { quietSelect(); hintFooter(h); });
+      return;
+    }
+    snapAt(h.point).then(function (snap) {
+      const road = (snap.candidates || [])[0];
+      if (h.kind === 'shifted') {
+        if (!road) { hint('Дорога под подсказкой не нашлась — сдвиньте карту.'); return; }
+        setTool('select');
+        startReshape(road);
+        const proposed = proposedAxis(road.points, h.line);
+        drawing.points = proposed;
+        drawing.joins = proposed.map(function () { return []; });
+        renderDrawing();
+        hint('Предложена ось по трекам (' + h.text + '). Проверьте вершины и нажмите Enter.', true);
+        hintFooter(h);
+        return;
+      }
+      if (h.kind === 'no_road') {
+        setTool('road:6');
+        const pts = h.line.map(function (p) { return [p[0], p[1]]; });
+        drawing.points = pts;
+        drawing.joins = pts.map(function () { return []; });
+        renderDrawing();
+        hint('Предложена жилая дорога по трекам (' + h.text + '). Поправьте и нажмите Enter.', true);
+        if (els.card.hidden) { openCard('Дорога по трекам', h.text); }
+        hintFooter(h);
+        return;
+      }
+      showNoTrafficCard(h, road, snap);
+    });
+  }
+
+  // Участок, который сборщик нашёл по трекам, подставляется в ось дороги вместо
+  // её вершин между концами участка.
+  function proposedAxis(road, line) {
+    if (!line || line.length < 2) { return road.map(function (p) { return [p[0], p[1]]; }); }
+    function nearest(point) {
+      let best = 0, bestMeters = Infinity;
+      road.forEach(function (p, i) {
+        const meters = metersApart(p, point);
+        if (meters < bestMeters) { best = i; bestMeters = meters; }
+      });
+      return best;
+    }
+    let first = nearest(line[0]), last = nearest(line[line.length - 1]);
+    let axis = line;
+    if (first > last) { const t = first; first = last; last = t; axis = line.slice().reverse(); }
+    if (first === last) { return line.map(function (p) { return [p[0], p[1]]; }); }
+    return road.slice(0, first).concat(axis, road.slice(last + 1)).map(function (p) { return [p[0], p[1]]; });
+  }
+
+  function showNoTrafficCard(h, road, snap) {
+    openCard('Проезда нет?', h.text);
+    els.card.appendChild(node('div', 'Дорога есть на карте, а по трекам водителей по ней не ездили, хотя вокруг поток. '
+                              + 'Проверьте на панораме: если проезд закрыт — уберите дорогу или поставьте шлагбаум. '
+                              + 'Если проезд есть — «Проезд есть».', 'muted'));
+    setSource('rm-sel', road ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: road.points } }] : []);
+    const why = picker('Если убрать — почему', REMOVE_WHYS.map(function (t) { return [t, t]; }), REMOVE_WHYS[1]);
+    els.card.appendChild(why.label);
+    const row = actions();
+    row.appendChild(button('Убрать дорогу', 'danger', function () {
+      if (!road) { hint('Дорога под подсказкой не нашлась.'); return; }
+      closeCard();
+      stage(editStep('Убрать: ' + (road.name || className(road.cls)),
+                     { kind: 'remove', geom: road.points, raw: road.points[0],
+                       props: { why: why.input.value, cls: road.cls }, status: ACCEPTED }, null));
+    }));
+    row.appendChild(button('Поставить шлагбаум', '', function () { closeCard(); placePoint(h.point, 7); }));
+    row.appendChild(button('Проезд есть', 'ghost', function () { rejectHint(h, closeCard); }));
+    row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  // --- Очередь «Адреса»: что искали водители и не нашли -------------------------
+
+  function missRows(list) {
+    return (list || []).map(function (g) {
+      return { group: 'miss', title: g.text, help: 'искали ' + g.count + ' раз, ' + g.days + ' дн. · последний раз ' + g.last_day,
+               point: g.center, miss: g };
+    });
+  }
+
+  function decideMiss(g, verdict, text) {
+    post('/api/hint/decide', { key: g.key, kind: 'miss', verdict: verdict }).then(function (data) {
+      if (data && data.error) { hint(data.error); return; }
+      hint(text);
+      queue = queue.filter(function (x) { return !(x.miss && x.miss.key === g.key); });
+      closeCard();
+      renderTodo();
+    });
+  }
+
+  function showMissCard(g) {
+    closeCard();
+    openCard('«' + g.text + '»', 'искали ' + g.count + ' раз за ' + g.days + ' дн. · клетка поиска ' + g.cell);
+    els.card.appendChild(node('div', 'Водители искали это и не нашли. Найдите точку и добавьте дом или место — '
+                              + 'или скажите, что запрос не про адрес.', 'muted'));
+    const list = node('div', '', 'misslist');
+    els.card.appendChild(list);
+    const row = actions();
+    row.appendChild(button('Найти точку', 'primary', function () {
+      list.innerHTML = '';
+      list.appendChild(node('div', 'Ищу…', 'muted'));
+      get('/api/geocode?q=' + encodeURIComponent(g.text) + '&' + boxQuery(g.box).slice(1)).then(function (data) {
+        list.innerHTML = '';
+        const places = (data && data.places) || [];
+        if (!places.length) { list.appendChild(node('div', 'Геокодер ничего не нашёл. Найдите дом на карте сами и поставьте адрес инструментом «Адрес».', 'muted')); return; }
+        places.slice(0, 5).forEach(function (place) {
+          const box = node('div', '', 'missplace');
+          box.appendChild(node('b', place.title));
+          const acts = node('div', '', 'acts');
+          acts.appendChild(button('Показать', 'ghost', function () { map.jumpTo({ center: [place.lon, place.lat], zoom: 19 }); }));
+          acts.appendChild(button('Добавить дом здесь', '', function () {
+            map.jumpTo({ center: [place.lon, place.lat], zoom: 19 });
+            setTool('address');
+            setTimeout(function () {
+              placeAddress([place.lon, place.lat], null, { street: g.street, number: g.number }, g);
+            }, 400);
+          }));
+          acts.appendChild(button('Добавить место здесь', '', function () {
+            map.jumpTo({ center: [place.lon, place.lat], zoom: 19 });
+            setTool('venue');
+            setTimeout(function () { showVenueCard({ at: [place.lon, place.lat], prefillName: g.text, miss: g }); }, 400);
+          }));
+          box.appendChild(acts);
+          list.appendChild(box);
+        });
+      });
+    }));
+    row.appendChild(button('Не адрес', 'ghost', function () { decideMiss(g, 'not_address', 'Скрыто: не адрес.'); }));
+    row.appendChild(button('Уже есть', 'ghost', function () { decideMiss(g, 'exists', 'Скрыто: такой адрес уже есть.'); }));
+    row.appendChild(button('Закрыть', 'ghost', closeCard));
+  }
+
+  // Правка сделана ради группы «адреса нет»: после успешного сохранения группа — «готово».
+  function attachMiss(step, group) {
+    if (!group) { return; }
+    const run = step.run;
+    step.run = function () {
+      return run().then(function (result) {
+        if (result && !result.error) { post('/api/hint/decide', { key: group.key, kind: 'miss', verdict: 'done' }); }
+        return result;
+      });
+    };
+  }
+
   // --- Запуск -------------------------------------------------------------
 
   markDay();
@@ -5467,7 +6233,7 @@
     map.on('moveend', function () { writeHash(); scheduleLoad(); ensureCameras(); scheduleProgress(); });
     map.on('zoomend', function () { renderCones(); });
     ['rm-handles', 'rm-icons', 'rm-lines-body', 'rm-areas-fill', 'rm-cands-fill', 'rm-picks-line', 'rm-cams', 'rm-live-icon',
-     'rm-adds-icon']
+     'rm-adds-icon', 'rm-venues-dot', 'rm-hints-dot']
       .concat(Object.keys(BASE_POINT_LAYERS)).forEach(function (id) {
         const grab = id === 'rm-handles' || id === 'rm-cams' || BASE_POINT_LAYERS[id];
         map.on('mouseenter', id, function () {
@@ -5493,6 +6259,9 @@
   if (els.camFilter) { els.camFilter.addEventListener('change', function () { renderCameras(); renderCones(); }); }
   if (els.lyrCand) { els.lyrCand.addEventListener('change', onCandToggle); }
   if (els.lyrCover) { els.lyrCover.addEventListener('change', onCoverToggle); }
+  if (els.lyrPlaces) { els.lyrPlaces.addEventListener('change', onPlacesToggle); }
+  if (els.lyrHints) { els.lyrHints.addEventListener('change', onPlacesToggle); }
+  if (els.lyrDens) { els.lyrDens.addEventListener('change', onDensToggle); }
   els.worksum.addEventListener('click', function () { setTab('work'); });
   els.minesum.addEventListener('click', function () { setTab('mine'); });
   els.find.addEventListener('keydown', function (e) {

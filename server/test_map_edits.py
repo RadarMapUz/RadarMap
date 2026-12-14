@@ -9,6 +9,8 @@
 объект не имеет права уезжать от нарисованной линии, а правка не имеет права
 исчезать — ни от удаления, ни от второго сохранения с другого устройства.
 """
+import contextlib
+import io
 import json
 import re
 import os
@@ -995,9 +997,9 @@ class OwnSearchTests(unittest.TestCase):
         path = os.path.join(self.dir, "road2_262_498_a.json")
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"version": 1, "streets": [
-                {"n": "Mustaqillik shoh ko'chasi", "h": ["5", "7"],
+                {"n": "Alisher Mustaqillik shoh ko'chasi", "h": ["5", "7"],
                  "p": [4131000, 6928000, 100, 100]},
-                {"n": "Navoiy ko'chasi", "h": ["1"],
+                {"n": "Alisher Navoiy ko'chasi", "h": ["1"],
                  "p": [4132000, 6929000]},
             ]}, handle)
 
@@ -1006,7 +1008,7 @@ class OwnSearchTests(unittest.TestCase):
         # ищет как ему привычно. «Мустакиллик» и «Mustaqillik» — одна улица.
         found = map_edits.search_addresses(self.dir, "Мустакиллик")
         self.assertTrue(found)
-        self.assertEqual(found[0]["street"], "Mustaqillik shoh ko'chasi")
+        self.assertEqual(found[0]["street"], "Alisher Mustaqillik shoh ko'chasi")
 
     def test_latin_spellings_agree(self):
         for spelling in ("Mustaqillik", "Mustakillik", "mustaqillik"):
@@ -1019,8 +1021,8 @@ class OwnSearchTests(unittest.TestCase):
         self.assertEqual(found[0]["house"], "7")
 
     def test_nearest_comes_first(self):
-        near = map_edits.search_addresses(self.dir, "ko", near=(41.32, 69.29))
-        self.assertEqual(near[0]["street"], "Navoiy ko'chasi")
+        near = map_edits.search_addresses(self.dir, "alisher", near=(41.32, 69.29))
+        self.assertEqual(near[0]["street"], "Alisher Navoiy ko'chasi")
 
     def test_uzbek_o_with_apostrophe_is_russian_u(self):
         # «Oʻzbekiston» — «Узбекистан»: «oʻ» по-русски «у», а не «а».
@@ -1034,7 +1036,7 @@ class OwnSearchTests(unittest.TestCase):
         path = os.path.join(self.dir, "road2_262_499_a.json")
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"version": 1, "streets": [
-                {"n": "Mustaqillik shoh ko'chasi", "h": ["5"],
+                {"n": "Alisher Mustaqillik shoh ko'chasi", "h": ["5"],
                  "p": [4131000, 6928000]},
             ]}, handle)
         found = map_edits.search_addresses(self.dir, "Mustaqillik 5")
@@ -2474,3 +2476,460 @@ class SegmentCensusTests(unittest.TestCase):
         self.assertEqual(map_edits.district_of((69.205, 41.272), places), ("Чиланзар", "Ташкент"))
         self.assertEqual(map_edits.district_of((70.5, 41.4), places), ("", ""),
                          "вдали от всего — без района, а не «ближайший за сто километров»")
+
+
+# ---------------------------------------------------------------------------
+# Этап 4 и 7: правила букв телефона, поиск мест, заплатка, подсказки
+# ---------------------------------------------------------------------------
+
+class PhoneFoldTests(unittest.TestCase):
+    """fold — перенос AddressBook.fold и SearchIndex.fold: панель обязана
+    отвечать «найдётся» ровно тогда, когда найдёт телефон."""
+
+    # (запись, запись) — обязаны свестись к одному виду.
+    SAME = [
+        ("Oʻzbekiston", "Узбекистан"),          # oʻ — это «у»
+        ("O'zbekiston", "Ўзбекистан"),
+        ("Ko'kcha", "Кукча"),
+        ("Ko‘kcha", "Ко'кча"),                 # «о'» кириллицей без ў
+        ("Ulugʻbek", "Улуғбек"),
+        ("Ulug'bek", "Улугбек"),
+        ("Mustaqillik", "Мустакиллик"),
+        ("Mustakillik", "MUSTAQILLIK"),
+        ("Navoiy", "Навои"),                     # -iy на конце
+        ("Beruniy", "Беруни"),
+        ("Olimjon", "Алимджан"),                 # дж = j
+        ("Khamza", "Хамза"),                     # kh = h
+        ("Chilonzor", "Чиланзар"),               # o → a
+        ("Toshkent", "Ташкент"),
+        ("Qo‘yliq", "Куйлик"),
+        ("Xorazm", "Хоразм"),
+        ("Yunusobod", "Юнусабад"),
+        ("Shayxontohur", "Шайхантахур"),
+    ]
+
+    def test_spellings_fold_to_one_form(self):
+        for one, other in self.SAME:
+            with self.subTest(one=one, other=other):
+                self.assertEqual(map_edits.fold(one), map_edits.fold(other))
+
+    def test_known_values(self):
+        for text, expected in (("Oʻzbekiston", "uzbekistan"), ("Мустакиллик", "mustakillik"),
+                               ("Navoiy ko'chasi", "navai kuchasi"), ("Алимджан", "alimjan"),
+                               ("ёлка", "yalka"), ("12-А/3", "12 a 3"), ("", "")):
+            with self.subTest(text=text):
+                self.assertEqual(map_edits.fold(text), expected)
+
+    def test_oʻ_without_apostrophe_is_a_second_variant(self):
+        # «Kokcha» набрана без апострофа: «о» — это «о», а не «у».
+        self.assertEqual(map_edits.fold("Ko'kcha", uzbek_u=False), map_edits.fold("Kokcha"))
+        self.assertNotEqual(map_edits.fold("Ko'kcha"), map_edits.fold("Kokcha"))
+        self.assertTrue(map_edits.matches("Kokcha", "Ko'kcha"))
+        self.assertTrue(map_edits.matches("Кукча", "Ko'kcha"))
+
+    def test_yo_is_found_through_ye(self):
+        # «ё» у телефона — «yo» → «ya»; русский пишет «Бунедкор» без точек.
+        self.assertTrue(map_edits.matches("Ермат", "Ёрмат"))
+        self.assertTrue(map_edits.matches("Ёрмат", "Ёрмат"))
+
+    def test_street_type_words_do_not_decide(self):
+        self.assertTrue(map_edits.matches("улица Навои", "Alisher Navoiy ko'chasi"))
+        self.assertTrue(map_edits.matches("Navoiy", "улица Навои"))
+        self.assertFalse(map_edits.matches("улица", "улица Навои"), "из одних слов типа улицы — не запрос")
+
+    def test_every_query_word_must_start_a_name_word(self):
+        self.assertTrue(map_edits.matches("алишер нав", "Alisher Navoiy ko'chasi"))
+        self.assertFalse(map_edits.matches("алишер бунёдкор", "Alisher Navoiy ko'chasi"))
+        self.assertFalse(map_edits.matches("", "Навои"))
+
+    def test_house_numbers(self):
+        self.assertEqual(map_edits.house_key("12А"), map_edits.house_key("12a"))
+        self.assertEqual(map_edits.house_key("12/1"), map_edits.house_key("12-1"))
+        self.assertNotEqual(map_edits.house_key("12"), map_edits.house_key("12а"))
+        self.assertEqual(map_edits.split_query("Навои 12А"), ("Навои", "12a"))
+        self.assertEqual(map_edits.split_query("Навои"), ("Навои", ""))
+
+
+class SearchFilesTests(unittest.TestCase):
+    """Файлы клеток `a` и `v`: дома, входы и места в рамке, поиск мест."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        with open(os.path.join(self.dir, "road2_262_498_a.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "streets": [
+                {"n": "Alisher Navoiy ko'chasi", "h": ["5", "7А"], "p": [4130000, 6925000, 50, 40],
+                 "e": [[1, 4130060, 6925050]]},
+                {"n": "Бунёдкор", "h": ["1"], "p": [4131000, 6926000]}]}, handle)
+        with open(os.path.join(self.dir, "road2_262_498_v.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "venues": [
+                [8, "Аптека Нур", 4130500, 6925500, ["Nur dorixonasi"], ["Здоровье"]],
+                [1, "", 4130600, 6925600],
+                [15, "Юнусабад", 4130700, 6925700]]}, handle)
+
+    def test_houses_in_box_carry_the_entrance(self):
+        found = map_edits.houses_in_box(self.dir, 41.29, 69.24, 41.32, 69.26)
+        self.assertEqual({(h["street"], h["house"]) for h in found},
+                         {("Alisher Navoiy ko'chasi", "5"), ("Alisher Navoiy ko'chasi", "7А"), ("Бунёдкор", "1")})
+        seven = [h for h in found if h["house"] == "7А"][0]
+        self.assertAlmostEqual(seven["entrance"][0], 41.3006, places=4)
+        self.assertNotIn("entrance", [h for h in found if h["house"] == "5"][0])
+
+    def test_box_outside_the_cell_finds_nothing(self):
+        self.assertEqual(map_edits.houses_in_box(self.dir, 40.0, 66.0, 40.1, 66.1), [])
+
+    def test_venues_in_box_have_a_ref_and_skip_places(self):
+        venues = map_edits.venues_in_box(self.dir, 41.29, 69.24, 41.32, 69.26)
+        self.assertEqual([v["kind"] for v in venues], [8, 1])
+        self.assertEqual(venues[0]["ref"], "8:4130500:6925500")
+        self.assertEqual(venues[0]["ref"], map_edits.venue_ref(8, 41.305, 69.255))
+        self.assertEqual(venues[0]["kindName"], "Аптека")
+
+    def test_venue_search_by_name_other_and_old_names(self):
+        by = {text: map_edits.search_venues(self.dir, text) for text in ("аптека нур", "dorixona", "здоровье", "банкомат")}
+        self.assertEqual(by["аптека нур"][0]["by"], "name")
+        self.assertEqual(by["dorixona"][0]["by"], "alt")
+        self.assertEqual(by["здоровье"][0]["by"], "old")
+        self.assertEqual(by["банкомат"], [])
+
+    def test_own_accepted_addresses_are_found_before_the_build(self):
+        extra = [{"street": "Новая улица", "house": "3", "lat": 41.3, "lon": 69.25}]
+        found = map_edits.search_addresses(self.dir, "новая 3", extra=extra)
+        self.assertEqual([(i["street"], i["house"], i.get("own")) for i in found], [("Новая улица", "3", True)])
+
+    def test_probe_says_whether_the_phone_would_find_it(self):
+        ok = map_edits.probe_address(self.dir, "Навои 7а", "Alisher Navoiy ko'chasi", "7А")
+        self.assertTrue(ok["found"])
+        self.assertFalse(map_edits.probe_address(self.dir, "Бунёдкор 7", "Alisher Navoiy ko'chasi", "7А")["found"])
+        self.assertFalse(map_edits.probe_address(self.dir, "Навои 9", "Alisher Navoiy ko'chasi", "7А")["found"])
+
+    def test_streets_near_a_point(self):
+        roads = [(6, 0, [(69.2500, 41.3000), (69.2500, 41.3010)], "Navoiy")]
+        tile = {"version": 2, "roads": [[6, 0, [4130000, 6925000, 1000, 0], "Navoiy"]]}
+        with open(os.path.join(self.dir, "road2_2626_4985_s.json"), "w", encoding="utf-8") as handle:
+            json.dump(tile, handle)
+        names = [item["name"] for item in map_edits.streets_near(self.dir, (69.2500, 41.3005))]
+        self.assertEqual(names[0], "Navoiy")
+        self.assertIn("Alisher Navoiy ko'chasi", names, "улицы соседних домов тоже предлагаются")
+        self.assertEqual(roads[0][3], "Navoiy")
+
+
+class SearchPatchTests(unittest.TestCase):
+    """Заплатка поиска: что входит, что выходит, чего в ней нет никогда."""
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def add(self, kind, props, geom=(69.25, 41.30), status=map_edits.ACCEPTED, anchor=None, author="модератор"):
+        return map_edits.create(self.conn, kind, list(geom), list(geom), anchor=anchor, props=props,
+                                note="секретная заметка", author=author, status=status)
+
+    def test_accepted_edits_go_in_and_drafts_do_not(self):
+        self.add("address", {"street": "Навои", "number": "12А", "entrance": [41.3001, 69.2501]})
+        self.add("address", {"street": "Черновик", "number": "1"}, status=map_edits.DRAFT)
+        self.add("venue", {"op": "add", "kind": 8, "name": "Аптека", "alts": ["Dorixona"], "olds": []},
+                 geom=(69.26, 41.31))
+        self.add("street_alias", {"street": "Навои", "alias": "Алишер Навои", "old": True},
+                 geom=[(69.25, 41.30), (69.251, 41.30)])
+        payload = map_edits.search_patch_payload(self.conn, 3, now=0)
+        self.assertEqual(payload["version"], 3)
+        self.assertEqual(payload["houses"], [{"street": "Навои", "number": "12А", "lat": 41.3, "lon": 69.25,
+                                              "entrance": [41.3001, 69.2501]}])
+        venue = payload["venues"][0]
+        self.assertEqual((venue["op"], venue["kind"], venue["name"], venue["alts"]), ("add", 8, "Аптека", ["Dorixona"]))
+        self.assertEqual(venue["ref"], map_edits.venue_ref(8, 41.31, 69.26), "ref нового места считается так же, как у сборки")
+        self.assertEqual(payload["aliases"], [{"street": "Навои", "alias": "Алишер Навои", "old": True}])
+        self.assertIsNone(map_edits.search_patch_problem(payload, expect_version=3))
+
+    def test_published_edits_leave_the_patch(self):
+        edit = self.add("address", {"street": "Навои", "number": "1"})
+        self.assertEqual(len(map_edits.search_patch_payload(self.conn, 1)["houses"]), 1)
+        self.conn.execute("UPDATE map_edits SET status = ? WHERE id = ?", (map_edits.PUBLISHED, edit))
+        self.assertEqual(map_edits.search_patch_payload(self.conn, 2)["houses"], [],
+                         "правка уже в опубликованной карте — заплатка её не возит")
+
+    def test_withdrawn_edit_leaves_the_patch(self):
+        edit = self.add("address", {"street": "Навои", "number": "1"})
+        self.assertTrue(map_edits.withdraw(self.conn, edit, 1))
+        self.assertEqual(map_edits.search_patch_payload(self.conn, 2)["houses"], [])
+
+    def test_road_rename_becomes_an_alias_of_the_old_name(self):
+        self.add("name", {"name": "Новое имя"}, geom=[(69.25, 41.30), (69.251, 41.30)],
+                 anchor={"cls": 6, "name": "Старое имя", "bearing": 90})
+        self.add("road_attrs", {"name": "Старое имя"}, geom=[(69.25, 41.30), (69.251, 41.30)],
+                 anchor={"cls": 6, "name": "Старое имя", "bearing": 90})
+        aliases = map_edits.search_patch_payload(self.conn, 1)["aliases"]
+        self.assertEqual(aliases, [{"street": "Старое имя", "alias": "Новое имя", "old": False}])
+
+    def test_no_author_note_or_device_leaks_out(self):
+        self.add("address", {"street": "Навои", "number": "1"}, author="zafar.povlonboev")
+        self.add("venue", {"op": "rename", "ref": "8:1:2", "name": "Х"}, author="zafar.povlonboev")
+        text = map_edits.canonical_patch(map_edits.search_patch_payload(self.conn, 1))
+        for forbidden in ("zafar", "секретная", "author", "note", "device", "created"):
+            self.assertNotIn(forbidden, text)
+
+    def test_problems_before_signing(self):
+        base = map_edits.search_patch_payload(self.conn, 2, now=0)
+        self.assertIsNone(map_edits.search_patch_problem(base, expect_version=2))
+        self.assertIn("ждали 5", map_edits.search_patch_problem(base, expect_version=5))
+        bad = dict(base, houses=[{"street": "Х", "number": "1", "lat": 10.0, "lon": 10.0}])
+        self.assertIn("вне Узбекистана", map_edits.search_patch_problem(bad))
+        leak = dict(base, houses=[{"street": "Х", "number": "1", "lat": 41.3, "lon": 69.2, "author": "я"}])
+        self.assertIn("запретное", map_edits.search_patch_problem(leak))
+        self.assertIn("лишние", map_edits.search_patch_problem(dict(base, token="x")))
+        self.assertIsNotNone(map_edits.search_patch_problem(dict(base, venues=[{"op": "teleport", "lat": 41.3, "lon": 69.2}])))
+        self.assertIsNotNone(map_edits.search_patch_problem(dict(base, version=0)))
+        many = dict(base, aliases=[{"street": "а", "alias": "б", "old": False}] * 2001)
+        self.assertIn("предел", map_edits.search_patch_problem(many))
+
+    def test_pending_lines_show_added_and_gone(self):
+        first = self.add("address", {"street": "Навои", "number": "1"})
+        self.assertEqual(map_edits.search_patch_pending(self.conn, None), ["адрес: Навои 1"])
+        published = map_edits.search_patch_ids(self.conn)
+        self.assertEqual(map_edits.search_patch_pending(self.conn, published), [], "всё уже опубликовано")
+        self.add("venue", {"op": "remove", "ref": "8:1:2"})
+        self.assertEqual(len(map_edits.search_patch_pending(self.conn, published)), 1)
+        self.conn.execute("UPDATE map_edits SET status = ? WHERE id = ?", (map_edits.PUBLISHED, first))
+        lines = map_edits.search_patch_pending(self.conn, published)
+        self.assertTrue(any("убрать из заплатки" in line for line in lines), lines)
+
+    def test_edit_after_publication_is_pending_again(self):
+        edit = self.add("address", {"street": "Навои", "number": "1"})
+        published = map_edits.search_patch_ids(self.conn)
+        map_edits.update(self.conn, edit, 1, status=map_edits.ACCEPTED, geom=[69.25, 41.30], raw=[69.25, 41.30],
+                         props={"street": "Навои", "number": "2"}, note="")
+        self.assertEqual(map_edits.search_patch_pending(self.conn, published)[0], "адрес: Навои 2")
+
+    def cli(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return map_edits._patch_cli(["x", *argv])
+
+    def test_check_cli_refuses_a_bad_file_and_writes_canonical(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        payload = map_edits.search_patch_payload(self.conn, 4, now=0)
+        raw = os.path.join(folder, "raw")
+        with open(raw, "w", encoding="utf-8") as handle:
+            handle.write("шум от ssh\n" + json.dumps(payload) + "\n")
+        out = os.path.join(folder, "out")
+        self.assertEqual(self.cli("--check-search-patch", raw, "--expect-version", "4", "--canonical", out), 0)
+        with open(out, encoding="utf-8") as handle:
+            self.assertEqual(json.loads(handle.read()), payload)
+        self.assertEqual(self.cli("--check-search-patch", raw, "--expect-version", "9", "--canonical", out), 1)
+
+    def test_check_cli_wants_a_newer_version_than_published(self):
+        import base64
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        payload = map_edits.search_patch_payload(self.conn, 4, now=0)
+        raw = os.path.join(folder, "raw")
+        with open(raw, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload))
+        prev = os.path.join(folder, "prev")
+        with open(prev, "w", encoding="utf-8") as handle:
+            json.dump({"payload": base64.b64encode(json.dumps({"version": 4}).encode()).decode(), "sig": "x"}, handle)
+        self.assertEqual(self.cli("--check-search-patch", raw, "--expect-version", "4", "--prev", prev), 1)
+
+
+class HintTests(unittest.TestCase):
+    """Подсказки по трекам: движения, плотность, отказы, очередь «адреса нет»."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        map_edits.ensure_tables(self.conn)
+        self.moves = os.path.join(self.dir, "movements.json")
+        with open(self.moves, "w", encoding="utf-8") as handle:
+            json.dump({"v": 1, "nodes": [{"node": 10, "at": [41.3, 69.25], "flow": 40, "moves": [
+                {"from": 1, "to": 2, "kind": "left", "in": 90, "out": 0, "count": 0, "pieces": 0}]}],
+                "hints": [{"kind": "uturn", "node": 11, "at": [41.31, 69.26], "count": 12, "flow": 30},
+                          {"kind": "no_left", "node": 10, "from": 1, "to": 2, "at": [41.3, 69.25], "flow": 40},
+                          {"kind": "mystery", "node": 5, "at": [41.3, 69.2]}]}, handle)
+        self.dens = os.path.join(self.dir, "density_hints.json")
+        with open(self.dens, "w", encoding="utf-8") as handle:
+            json.dump({"hints": [
+                {"kind": "shifted", "at": [41.3, 69.25], "line": [[41.3, 69.25], [41.3, 69.2502]], "length_m": 60,
+                 "pieces": 20, "offset_m": 5.5, "road_line": [[41.3003, 69.25], [41.3003, 69.2502]], "road_class": 6},
+                {"kind": "no_road", "at": [41.32, 69.27], "line": [[41.32, 69.27], [41.32, 69.272]], "length_m": 80, "pieces": 14},
+                {"kind": "no_traffic", "at": [41.33, 69.28], "line": [[41.33, 69.28], [41.33, 69.281]], "length_m": 45,
+                 "pieces": 9, "road_class": 5}]}, handle)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def test_movement_hints_are_read_with_bearings(self):
+        found = {item["kind"]: item for item in map_edits.movement_hints(self.moves, {})}
+        self.assertEqual(set(found), {"uturn", "no_left"}, "неизвестный вид пропускается")
+        self.assertEqual(found["uturn"]["point"], [69.26, 41.31])
+        self.assertIn("12 раз", found["uturn"]["text"])
+        self.assertEqual((found["no_left"]["from_bearing"], found["no_left"]["to_bearing"]), (90, 0))
+        self.assertIn("40", found["no_left"]["text"])
+
+    def test_rejected_hint_never_returns(self):
+        map_edits.decide_hint(self.conn, "uturn:11", "uturn", "rejected", author="я")
+        decided = map_edits.decided_hints(self.conn)
+        kinds = [item["kind"] for item in map_edits.movement_hints(self.moves, decided)]
+        self.assertEqual(kinds, ["no_left"])
+        map_edits.decide_hint(self.conn, "no_left:10:1:2", "no_left", "rejected")
+        self.assertEqual(map_edits.movement_hints(self.moves, map_edits.decided_hints(self.conn)), [])
+
+    def test_hint_disappears_when_an_edit_stands_beside_it(self):
+        edit = {"kind": "u_turn", "status": map_edits.ACCEPTED, "geom": [69.26005, 41.31005]}
+        kinds = [item["kind"] for item in map_edits.movement_hints(self.moves, {}, [edit])]
+        self.assertEqual(kinds, ["no_left"])
+        withdrawn = dict(edit, status=map_edits.WITHDRAWN)
+        self.assertEqual(len(map_edits.movement_hints(self.moves, {}, [withdrawn])), 2)
+
+    def test_box_filter(self):
+        box = (41.305, 69.255, 41.315, 69.265)
+        self.assertEqual([i["kind"] for i in map_edits.movement_hints(self.moves, {}, (), box)], ["uturn"])
+
+    def test_decide_validates(self):
+        for args in (("x", "ghost", "rejected"), ("x", "uturn", "maybe"), ("", "uturn", "rejected"),
+                     ("k" * 201, "uturn", "rejected")):
+            with self.assertRaises(ValueError):
+                map_edits.decide_hint(self.conn, *args)
+
+    def test_density_hints_and_rejection(self):
+        found = {item["kind"]: item for item in map_edits.density_hints(self.dens, {})}
+        self.assertEqual(set(found), {"shifted", "no_road", "no_traffic"})
+        shifted = found["shifted"]
+        self.assertEqual(shifted["line"][0], [69.25, 41.3], "линия отдаётся как [lon, lat]")
+        self.assertEqual(shifted["offset_m"], 5.5)
+        self.assertIn("5.5", shifted["text"])
+        map_edits.decide_hint(self.conn, shifted["key"], "shifted", "rejected")
+        left = [i["kind"] for i in map_edits.density_hints(self.dens, map_edits.decided_hints(self.conn))]
+        self.assertEqual(left, ["no_road", "no_traffic"])
+
+    def test_missing_or_broken_hint_files_are_empty(self):
+        self.assertEqual(map_edits.movement_hints(os.path.join(self.dir, "нет.json"), {}), [])
+        with open(os.path.join(self.dir, "bad.json"), "w") as handle:
+            handle.write("{не json")
+        self.assertEqual(map_edits.density_hints(os.path.join(self.dir, "bad.json"), {}), [])
+
+    def test_density_cells_from_tiles(self):
+        x, y = map_edits.slippy_tile(41.3, 69.25)
+        folder = os.path.join(self.dir, "density")
+        os.makedirs(folder)
+        with open(os.path.join(folder, f"{x}_{y}.json"), "w", encoding="utf-8") as handle:
+            json.dump({"v": 1, "z": 15, "x": x, "y": y, "cell": {"m": 2, "dlat": 0.00002, "dlon": 0.000024},
+                       "base": [2065000, 2885000], "cells": [[0, 0, 12], [1, 0, 7]]}, handle)
+        wide = map_edits.density_cells(folder, 41.0, 69.0, 41.6, 69.6)
+        self.assertGreater(wide[2], 0, "рамка шире предела плиток: часть пропущена, и об этом сказано")
+        cells, meters, skipped = map_edits.density_cells(folder, 41.29, 69.24, 41.31, 69.26)
+        self.assertEqual(meters, 2)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(sorted(c[2] for c in cells), [7, 12])
+        self.assertAlmostEqual(cells[0][0], (2065000 + 0.5) * 0.00002, places=5)
+        self.assertEqual(map_edits.density_cells(os.path.join(self.dir, "нет"), 41, 69, 42, 70), ([], 0, 0))
+
+    def test_miss_queue_groups_by_normalised_text_and_city(self):
+        self.conn.execute("CREATE TABLE search_misses(q TEXT, q_key TEXT, cell TEXT, day TEXT, count INTEGER)")
+        today = "2026-12-14"
+        rows = [("Навои 12", "навои 12", "262_498", today, 3), ("Navoiy 12", "navoiy 12", "262_498", "2026-12-13", 2),
+                ("Навои 12", "навои 12", "260_490", today, 1), ("Хамза", "хамза", "262_498", today, 1),
+                ("Старое", "старое", "262_498", "2026-01-01", 9)]
+        self.conn.executemany("INSERT INTO search_misses VALUES(?,?,?,?,?)", rows)
+        now = 1_797_000_000    # середина декабря 2026
+        queue = map_edits.miss_queue(self.conn, now, {})
+        self.assertEqual([(g["text"], g["cell"], g["count"], g["days"]) for g in queue],
+                         [("Навои 12", "262_498", 5, 2), ("Навои 12", "260_490", 1, 1), ("Хамза", "262_498", 1, 1)])
+        self.assertEqual(queue[0]["street"], "Навои")
+        self.assertEqual(queue[0]["number"], "12")
+        self.assertNotIn("Старое", [g["text"] for g in queue], "старше 90 дней — не показываем")
+        self.assertEqual(len([g for g in queue if g["text"] == "Навои 12"]), 2, "две клетки — две группы")
+        map_edits.decide_hint(self.conn, queue[0]["key"], "miss", "not_address")
+        again = map_edits.miss_queue(self.conn, now, map_edits.decided_hints(self.conn))
+        self.assertNotIn(queue[0]["key"], [g["key"] for g in again])
+        inside = map_edits.miss_queue(self.conn, now, {}, box=(41.2, 69.1, 41.4, 69.4))
+        self.assertTrue(all(g["cell"] == "262_498" for g in inside), "рамка отсекает чужие города")
+
+    def test_miss_queue_without_the_table_is_empty(self):
+        self.assertEqual(map_edits.miss_queue(self.conn, 1_797_000_000, {}), [])
+
+
+class SegmentHintItemTests(unittest.TestCase):
+    """Пункт «подсказки по трекам разобраны» в чек-листе участка."""
+
+    SEGMENT = {"lines": [[(69.25, 41.30), (69.252, 41.30)]], "pieces": [], "middle": (69.251, 41.30)}
+
+    def checklist(self, hints):
+        return map_edits.segment_checklist(self.SEGMENT, [], [], [], None, {}, hints=hints)
+
+    def test_no_hints_no_item(self):
+        self.assertNotIn("hints", [i["id"] for i in self.checklist(None)])
+        self.assertNotIn("hints", [i["id"] for i in self.checklist({"open": 0, "done": 0})])
+
+    def test_open_hints_keep_the_item_open(self):
+        item = [i for i in self.checklist({"open": 2, "done": 1}) if i["id"] == "hints"][0]
+        self.assertEqual(item["status"], "open")
+        self.assertIn("2", item["why"])
+        self.assertFalse(map_edits.checks_complete(self.checklist({"open": 2, "done": 1})))
+
+    def test_resolved_hints_close_the_item_by_data(self):
+        item = [i for i in self.checklist({"open": 0, "done": 3}) if i["id"] == "hints"][0]
+        self.assertEqual(item["status"], "data")
+
+    def test_here_nothing_closes_the_open_item(self):
+        items = map_edits.segment_checklist(self.SEGMENT, [], [], [], None, {"hints": "none"}, hints={"open": 1, "done": 0})
+        self.assertEqual([i for i in items if i["id"] == "hints"][0]["status"], "none")
+        self.assertIn("hints", map_edits.CHECK_IDS)
+
+    def test_hints_near_the_segment_only(self):
+        near = {"key": "a", "point": [69.251, 41.30003]}
+        far = {"key": "b", "point": [69.30, 41.40]}
+        self.assertEqual(map_edits.hints_near_segment(self.SEGMENT, [near, far]), [near])
+
+
+class DensityAnswerTests(unittest.TestCase):
+    """Подсказка по плотности гаснет, когда рядом стоит ответная правка модератора."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, "density_hints.json")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump({"hints": [
+                {"kind": "no_road", "at": [41.3238, 69.2658], "line": [[41.3238, 69.2655], [41.3238, 69.2661]], "length_m": 75, "pieces": 14},
+                {"kind": "no_traffic", "at": [41.3252, 69.2650], "line": [[41.32515, 69.2650], [41.32525, 69.2650]], "length_m": 45, "pieces": 9},
+                {"kind": "shifted", "at": [41.3247, 69.2648], "line": [[41.3246, 69.26485], [41.3248, 69.26485]], "length_m": 22, "pieces": 20, "offset_m": 6}]}, handle)
+
+    def kinds(self, edits):
+        return [h["kind"] for h in map_edits.density_hints(self.path, {}, None, edits)]
+
+    def edit(self, kind, geom, props=None, status=map_edits.ACCEPTED):
+        return {"kind": kind, "geom": geom, "props": props or {}, "status": status}
+
+    def test_no_answer_keeps_all_three(self):
+        self.assertEqual(self.kinds([]), ["no_road", "no_traffic", "shifted"])
+
+    def test_drawn_road_along_the_corridor_answers_no_road(self):
+        drawn = self.edit("geometry", [[69.2655, 41.3238], [69.2661, 41.3238]])
+        self.assertEqual(self.kinds([drawn]), ["no_traffic", "shifted"])
+
+    def test_redrawn_road_answers_shifted(self):
+        redrawn = self.edit("geometry", [[69.26485, 41.3245], [69.26485, 41.3249]])
+        self.assertEqual(self.kinds([redrawn]), ["no_road", "no_traffic"])
+
+    def test_removed_road_or_a_barrier_answers_no_traffic(self):
+        removed = self.edit("remove", [[69.2650, 41.3251], [69.2650, 41.3253]])
+        self.assertEqual(self.kinds([removed]), ["no_road", "shifted"])
+        barrier = self.edit("point", [69.2650, 41.3252], {"point": 7})
+        self.assertEqual(self.kinds([barrier]), ["no_road", "shifted"])
+        light = self.edit("point", [69.2650, 41.3252], {"point": 1})
+        self.assertIn("no_traffic", self.kinds([light]), "светофор — не ответ на «проезда нет»")
+
+    def test_withdrawn_answer_brings_the_hint_back(self):
+        drawn = self.edit("geometry", [[69.2655, 41.3238], [69.2661, 41.3238]], status=map_edits.WITHDRAWN)
+        self.assertEqual(self.kinds([drawn]), ["no_road", "no_traffic", "shifted"])
+
+    def test_far_edit_does_not_answer(self):
+        far = self.edit("geometry", [[69.30, 41.40], [69.301, 41.40]])
+        self.assertEqual(self.kinds([far]), ["no_road", "no_traffic", "shifted"])

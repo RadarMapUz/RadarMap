@@ -134,6 +134,27 @@ class PanelProcess:
         if not self.cookie:
             raise RuntimeError("вход не удался")
 
+    def stop_server(self):
+        if self.process:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+            self.process = None
+
+    def start_server(self):
+        self.process = subprocess.Popen([sys.executable, os.path.join(HERE, "admin.py")], cwd=HERE, env=self.env,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                if self.request("GET", "/login", cookie=False)[0] == 200:
+                    return
+            except OSError:
+                time.sleep(0.2)
+        raise RuntimeError("панель не поднялась")
+
     def stop(self):
         if self.process:
             self.process.terminate()
@@ -405,6 +426,91 @@ class PanelEndToEnd(unittest.TestCase):
         self.panel.cli("--mark-camera-edits", "99", "7")
         code, details = self.panel.json("GET", "/api/camera/7")
         self.assertIsNone(details["edit"])
+
+
+    # Имена test_a… и test_b…: unittest идёт по алфавиту, а test_10 стоит раньше test_1_ —
+    # эти два зависят от test_1 и test_6 и должны идти после них.
+    def patch(self, version):
+        done = self.panel.cli("--export-search-patch", str(version))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_a_address_from_the_card_to_the_patch_and_out_of_it(self):
+        """Адрес → найдётся в панели → заплатка → «Выкатка» → вошёл в карту → ушёл из заплатки."""
+        where = [69.2611, 41.3211]
+        code, body = self.panel.json("POST", "/api/edit", {
+            "kind": "address", "geom": where, "raw": where, "status": 1,
+            "props": {"street": "Бунёдкор", "number": "7Б", "entrance": [41.3212, 69.2612]}})
+        self.assertEqual(code, 200, body)
+        new_id = body["id"]
+        # Поиск панели находит только что введённое, теми же правилами, что телефон.
+        code, found = self.panel.json("GET", "/api/address?q=" + urllib.parse.quote("бунедкор 7б"))
+        self.assertEqual((code, [p["title"] for p in found["places"]]), (200, ["Бунёдкор, 7Б"]))
+        self.assertTrue(found["places"][0]["own"])
+        def probe(text):
+            code, answer = self.panel.json("GET", "/api/address/probe?q=%s&street=%s&number=%s" % (
+                urllib.parse.quote(text), urllib.parse.quote("Бунёдкор"), urllib.parse.quote("7Б")))
+            self.assertEqual(code, 200)
+            return answer["found"]
+        self.assertTrue(probe("Bunyodkor 7b"), "латиницей и без точек над «ё» телефон тоже найдёт")
+        self.assertFalse(probe("Bunetkor 7b"), "опечатка в запросе не найдётся — панель говорит об этом заранее")
+        # «Выкатка» называет канал и правку.
+        code, page = self.panel.request("GET", "/release")
+        self.assertIn("Адреса и места", page)
+        self.assertIn("адрес: Бунёдкор 7Б", page)
+        # Заплатка: новый адрес и место из первого теста, без публикованных и без людей.
+        first = self.patch(1)
+        self.assertEqual([h["number"] for h in first["houses"]], ["7Б"], "адрес из test_6 уже в карте и не едет")
+        self.assertEqual(first["houses"][0]["entrance"], [41.3212, 69.2612])
+        self.assertEqual([v["op"] for v in first["venues"]], ["add"])
+        self.assertEqual(first["aliases"], [{"street": "Навои", "alias": "Навоий", "old": True}])
+        self.assertNotIn("author", json.dumps(first))
+        self.assertEqual(self.panel.cli("--mark-search-patch", "1").returncode, 0)
+        code, page = self.panel.request("GET", "/release")
+        self.assertNotIn("адрес: Бунёдкор 7Б", page, "опубликованное повторно не предлагается")
+        # Сборка карты приняла правку и опубликована — правка уходит из заплатки.
+        report = os.path.join(self.panel.dir, "edits_report2.json")
+        with open(report, "w", encoding="utf-8") as handle:
+            json.dump([{"id": new_id, "version": 1, "applied": True, "reason": ""}], handle)
+        self.assertEqual(self.panel.cli("--ingest-build-report", report).returncode, 0)
+        code, _ = self.panel.request("POST", "/release/start", form={"channel": "map"})
+        self.assertIn(code, (200, 303))
+        job = json.loads(self.panel.cli("--release-next").stdout.strip().splitlines()[-1])["release"]
+        for state in ("running", "done"):
+            self.panel.cli("--release-report", stdin=json.dumps(
+                {"release": job["id"], "channel": "map", "state": state, "message": "Готово"}))
+        self.panel.cli("--release-finish", stdin=json.dumps({"release": job["id"]}))
+        code, page = self.panel.request("GET", "/release")
+        self.assertIn("убрать из заплатки", page)
+        second = self.patch(2)
+        self.assertEqual(second["houses"], [])
+        self.assertEqual([v["op"] for v in second["venues"]], ["add"], "место ещё не в карте")
+
+    def test_b_hint_decisions_and_the_address_queue(self):
+        """Подсказки по трекам и «адреса нет»: видны в «Что поправить», отказ запоминается."""
+        movements = os.path.join(self.panel.dir, "movements.json")
+        with open(movements, "w", encoding="utf-8") as handle:
+            json.dump({"v": 1, "nodes": [], "hints": [
+                {"kind": "uturn", "node": 5, "at": [41.3300, 69.2600], "count": 9, "flow": 20}]}, handle)
+        # Путь к файлу панель берёт при запуске: свой экземпляр с подсказками.
+        self.panel.stop_server()
+        self.panel.env["RADARMAP_MOVEMENTS_PATH"] = movements
+        self.panel.start_server()
+        box = "south=41.32&west=69.25&north=41.34&east=69.27"
+        _, todo = self.panel.json("GET", "/api/todo?" + box)
+        self.assertEqual([h["kind"] for h in todo["hints"]], ["uturn"])
+        key = todo["hints"][0]["key"]
+        code, _ = self.panel.json("POST", "/api/hint/decide", {"key": key, "kind": "uturn", "verdict": "rejected"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.panel.json("GET", "/api/todo?" + box)[1]["hints"], [])
+        # «Адреса нет» из api.py приходят в очередь, сгруппированные по тексту и клетке.
+        import sqlite3
+        conn = sqlite3.connect(self.panel.db)
+        conn.execute("INSERT INTO search_misses VALUES('Бунёдкор 99','бунёдкор 99','262_498',?,4)", (time.strftime("%Y-%m-%d"),))
+        conn.commit()
+        conn.close()
+        _, todo = self.panel.json("GET", "/api/todo?" + box)
+        self.assertEqual([(g["street"], g["number"], g["count"]) for g in todo["misses"]], [("Бунёдкор", "99", 4)])
 
 
 if __name__ == "__main__":

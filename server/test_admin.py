@@ -3833,3 +3833,289 @@ class RoadCardApiTests(SegmentStand):
         _, detail = self.detail()
         self.assertEqual(detail["state"], "changed")
         self.assertEqual(detail["reason"], "сверка с OSM")
+
+
+class SearchStand(SegmentStand):
+    """Этапы 4 и 7 плана 14.12: адреса и места, заплатка, подсказки по трекам.
+    Тайлы — те же Навои и Темура плюс файлы поиска клетки `a` и `v`."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.work, "road2_262_498_a.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "streets": [
+                {"n": "Alisher Navoiy ko'chasi", "h": ["5", "7"], "p": [4130010, 6925000, 30, 0]}]}, handle)
+        with open(os.path.join(self.work, "road2_262_498_v.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "venues": [[8, "Аптека Нур", 4130200, 6925010, ["Nur dorixonasi"], []],
+                                                 [1, "", 4130400, 6925100]]}, handle)
+        self.files = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.files, True)
+        self.saved_env = {name: os.environ.get(name) for name in
+                          ("RADARMAP_MOVEMENTS_PATH", "RADARMAP_DENSITY_DIR", "RADARMAP_DENSITY_HINTS_PATH")}
+        os.environ["RADARMAP_MOVEMENTS_PATH"] = os.path.join(self.files, "movements.json")
+        os.environ["RADARMAP_DENSITY_DIR"] = os.path.join(self.files, "density")
+        os.environ["RADARMAP_DENSITY_HINTS_PATH"] = os.path.join(self.files, "density_hints.json")
+        map_edits._HINT_FILE_CACHE.clear()
+        map_edits._CELL_CACHE.clear()
+        conn = admin.db()
+        try:
+            for table in ("hint_decisions", "search_misses", "release_meta"):
+                try:
+                    conn.execute(f"DELETE FROM {table}")
+                except sqlite3.OperationalError:
+                    pass
+            conn.commit()
+        finally:
+            conn.close()
+
+    def tearDown(self):
+        for name, value in self.saved_env.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        super().tearDown()
+
+    def write(self, name, payload):
+        with open(os.path.join(self.files, name), "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        map_edits._HINT_FILE_CACHE.clear()
+
+    def get(self, path):
+        code, body = _get(self.port, path)
+        return code, json.loads(body)
+
+    def save(self, kind, props, geom=(69.2500, 41.3005), status=1, anchor=None):
+        code, body = _post_json(self.port, "/api/edit", {
+            "kind": kind, "geom": list(geom), "raw": list(geom), "props": props, "status": status,
+            "anchor": anchor})
+        self.assertEqual(code, 200, body)
+        return json.loads(body)["id"]
+
+
+class AddressSearchApiTests(SearchStand):
+
+    def test_search_finds_the_street_by_phone_rules_and_places_too(self):
+        code, found = self.get("/api/address?q=" + urllib.parse.quote("улица Навои 7"))
+        self.assertEqual(code, 200)
+        self.assertEqual([p["title"] for p in found["places"]], ["Alisher Navoiy ko'chasi, 7"])
+        code, found = self.get("/api/address?q=" + urllib.parse.quote("Нур аптечка"))
+        self.assertEqual(found["venues"], [], "«аптечка» — другое слово: телефон тоже не найдёт")
+        code, found = self.get("/api/address?q=" + urllib.parse.quote("Аптека нур"))
+        self.assertEqual(found["venues"][0]["kind"], 8)
+        self.assertEqual(found["venues"][0]["by"], "name")
+        code, found = self.get("/api/address?q=dorixona")
+        self.assertEqual(found["venues"][0]["by"], "alt")
+
+    def test_just_accepted_address_is_found_before_the_build(self):
+        self.save("address", {"street": "Новая", "number": "3"}, geom=(69.2510, 41.3010))
+        code, found = self.get("/api/address?q=" + urllib.parse.quote("новая 3"))
+        self.assertEqual(found["places"][0]["title"], "Новая, 3")
+        self.assertTrue(found["places"][0]["own"])
+        self.save("venue", {"op": "add", "kind": 3, "name": "Мойка Зафар"}, geom=(69.2511, 41.3011))
+        code, found = self.get("/api/address?q=" + urllib.parse.quote("мойка зафар"))
+        self.assertEqual(found["venues"][0]["kindName"], "Мойка")
+
+    def test_probe_tells_whether_the_phone_finds_it(self):
+        q = "?q=" + urllib.parse.quote("Навои 7") + "&street=" + urllib.parse.quote("Alisher Navoiy ko'chasi") + "&number=7"
+        self.assertTrue(self.get("/api/address/probe" + q)[1]["found"])
+        q = "?q=" + urllib.parse.quote("Темура 7") + "&street=" + urllib.parse.quote("Alisher Navoiy ko'chasi") + "&number=7"
+        self.assertFalse(self.get("/api/address/probe" + q)[1]["found"])
+        self.assertEqual(self.get("/api/address/probe?q=x")[0], 400)
+
+    def test_near_gives_streets_and_the_existing_address(self):
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500")
+        self.assertEqual(code, 200)
+        self.assertEqual(near["streets"][0]["name"], "Навои")
+        self.assertIn("Alisher Navoiy ko'chasi", [s["name"] for s in near["streets"]])
+        self.assertEqual(near["existing"]["house"], "5", "дом уже с адресом — карточка это скажет")
+        code, near = self.get("/api/address/near?lat=41.3028&lon=69.2500")
+        self.assertIsNone(near["existing"])
+        self.assertEqual(self.get("/api/address/near")[0], 400)
+
+    def test_near_picks_the_street_that_answers_the_drivers_words(self):
+        q = urllib.parse.quote("алишер")
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500&q=" + q)
+        self.assertEqual(near["match"], "Alisher Navoiy ko'chasi", "«алишер» отвечает улица из файлов поиска")
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500&q=" + urllib.parse.quote("навои"))
+        self.assertIn(near["match"], ("Навои", "Alisher Navoiy ko'chasi"))
+        code, near = self.get("/api/address/near?lat=41.3001&lon=69.2500&q=" + urllib.parse.quote("бунёдкор"))
+        self.assertIsNone(near["match"])
+
+    def test_house_numbers_layer(self):
+        code, body = self.get("/api/houses" + self.BOX)
+        self.assertEqual(code, 200)
+        self.assertEqual(sorted(h["house"] for h in body["houses"]), ["5", "7"])
+        self.assertEqual(self.get("/api/houses")[0], 400)
+
+    def test_venues_layer_by_frame(self):
+        code, body = self.get("/api/venues" + self.BOX)
+        self.assertEqual(code, 200)
+        self.assertEqual([v["name"] for v in body["venues"]], ["Аптека Нур", ""])
+        self.assertEqual(body["venues"][0]["ref"], "8:4130200:6925010")
+        self.assertEqual(body["kinds"]["8"], "Аптека")
+        self.assertEqual(self.get("/api/venues")[0], 400, "без рамки не отвечаем")
+
+    def test_search_misses_use_the_fold_and_the_decision_hides_a_group(self):
+        conn = admin.db()
+        try:
+            conn.execute("INSERT INTO search_misses VALUES('Навои 12','навои 12','262_498','%s',3)" % time.strftime("%Y-%m-%d"))
+            conn.execute("INSERT INTO search_misses VALUES('Navoiy 12','navoiy 12','262_498','%s',2)" % time.strftime("%Y-%m-%d"))
+            conn.commit()
+        finally:
+            conn.close()
+        code, todo = self.get("/api/todo" + self.BOX)
+        self.assertEqual(code, 200)
+        self.assertEqual([(g["street"], g["number"], g["count"]) for g in todo["misses"]], [("Навои", "12", 5)])
+        key = todo["misses"][0]["key"]
+        code, body = _post_json(self.port, "/api/hint/decide", {"key": key, "kind": "miss", "verdict": "not_address"})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(self.get("/api/todo" + self.BOX)[1]["misses"], [])
+
+
+class HintApiTests(SearchStand):
+
+    def setUp(self):
+        super().setUp()
+        self.write("movements.json", {"v": 1, "nodes": [{"node": 10, "at": [41.3005, 69.2500], "flow": 40, "moves": [
+            {"from": 1, "to": 2, "kind": "left", "in": 90, "out": 0, "count": 0, "pieces": 0}]}],
+            "hints": [{"kind": "uturn", "node": 11, "at": [41.3010, 69.2500], "count": 12, "flow": 30},
+                      {"kind": "no_left", "node": 10, "from": 1, "to": 2, "at": [41.3005, 69.2500], "flow": 40}]})
+        self.write("density_hints.json", {"hints": [
+            {"kind": "no_road", "at": [41.3015, 69.2501], "line": [[41.3015, 69.2501], [41.3015, 69.2503]],
+             "length_m": 70, "pieces": 12}]})
+
+    def test_hints_in_the_frame_and_in_the_todo(self):
+        code, body = self.get("/api/hints" + self.BOX)
+        self.assertEqual(code, 200)
+        self.assertEqual({h["kind"] for h in body["movements"]}, {"uturn", "no_left"})
+        self.assertEqual(body["density"][0]["kind"], "no_road")
+        self.assertEqual(body["density"][0]["line"][0], [69.2501, 41.3015])
+        todo = self.get("/api/todo" + self.BOX)[1]
+        self.assertEqual({h["kind"] for h in todo["hints"]}, {"uturn", "no_left", "no_road"})
+        self.assertEqual(self.get("/api/hints")[0], 400)
+
+    def test_rejection_is_remembered_and_logged(self):
+        key = self.get("/api/hints" + self.BOX)[1]["movements"][0]["key"]
+        code, body = _post_json(self.port, "/api/hint/decide", {"key": key, "kind": "uturn", "verdict": "rejected"})
+        self.assertEqual(code, 200, body)
+        left = self.get("/api/hints" + self.BOX)[1]
+        self.assertNotIn(key, [h["key"] for h in left["movements"]])
+        self.assertEqual(len(left["movements"]), 1)
+        conn = admin.db()
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM moderation_log WHERE action = 'hint-rejected'").fetchone()[0], 1)
+        finally:
+            conn.close()
+
+    def test_decision_with_a_bad_verdict_is_refused(self):
+        code, body = _post_json(self.port, "/api/hint/decide", {"key": "uturn:1", "kind": "uturn", "verdict": "сжечь"})
+        self.assertEqual(code, 400)
+
+    def test_density_layer_cells(self):
+        x, y = map_edits.slippy_tile(41.3005, 69.25)
+        os.makedirs(os.environ["RADARMAP_DENSITY_DIR"])
+        self.write(os.path.join("density", f"{x}_{y}.json"),
+                   {"v": 1, "z": 15, "x": x, "y": y, "cell": {"m": 2, "dlat": 0.00002, "dlon": 0.000024},
+                    "base": [2065025, 2885416], "cells": [[0, 0, 9]]})
+        code, body = self.get("/api/density" + self.BOX)
+        self.assertEqual(code, 200)
+        self.assertEqual(body["cellMeters"], 2)
+        self.assertEqual(len(body["cells"]), 1)
+        self.assertEqual(self.get("/api/density")[0], 400)
+
+    def test_segment_checklist_gets_the_hints_item_and_it_closes(self):
+        code, seg = self.detail(self.SOUTH)
+        item = [i for i in seg["items"] if i["id"] == "hints"]
+        self.assertEqual(len(item), 1, [i["id"] for i in seg["items"]])
+        self.assertEqual(item[0]["status"], "open")
+        self.assertFalse(seg["complete"])
+        hints = self.get("/api/hints" + self.BOX)[1]
+        for hint in hints["movements"] + hints["density"]:
+            _post_json(self.port, "/api/hint/decide", {"key": hint["key"], "kind": hint["kind"], "verdict": "rejected"})
+        code, seg = self.detail(self.SOUTH)
+        item = [i for i in seg["items"] if i["id"] == "hints"][0]
+        self.assertEqual(item["status"], "data", item)
+        self.assertIn("разобрано", item["why"])
+
+    def test_segment_without_hints_keeps_the_seven_items(self):
+        os.remove(os.environ["RADARMAP_MOVEMENTS_PATH"])
+        os.remove(os.environ["RADARMAP_DENSITY_HINTS_PATH"])
+        map_edits._HINT_FILE_CACHE.clear()
+        code, seg = self.detail(self.SOUTH)
+        self.assertNotIn("hints", [i["id"] for i in seg["items"]])
+
+
+class SearchPatchChannelTests(SearchStand):
+    """Заплатка поиска через панель: экспорт, «Выкатка», вход в карту."""
+
+    def test_export_marks_nothing_until_the_publication_is_confirmed(self):
+        self.save("address", {"street": "Навои", "number": "12А"}, geom=(69.2511, 41.3011))
+        payload = admin.export_search_patch(1)
+        self.assertEqual(payload["houses"][0]["number"], "12А")
+        conn = admin.db()
+        try:
+            self.assertEqual(admin.published_search_ids(conn), [])
+            ready = admin.ready_items(conn)["search"]
+            self.assertEqual(ready, ["адрес: Навои 12А"], "экспорт — ещё не публикация")
+            self.assertEqual(admin.mark_search_patch(1), 1)
+            self.assertEqual(admin.ready_items(conn)["search"], [])
+            self.assertEqual(admin.search_patch_published_version(conn), 1)
+        finally:
+            conn.close()
+
+    def test_edit_after_publication_is_ready_again_and_published_edit_leaves(self):
+        first = self.save("address", {"street": "Навои", "number": "1"}, geom=(69.2511, 41.3011))
+        admin.export_search_patch(1)
+        admin.mark_search_patch(1)
+        self.save("venue", {"op": "add", "kind": 8, "name": "Аптека"}, geom=(69.2512, 41.3012))
+        conn = admin.db()
+        try:
+            self.assertEqual(admin.ready_items(conn)["search"], ["новое место: Аптека"])
+            conn.execute("UPDATE map_edits SET status = ? WHERE id = ?", (map_edits.PUBLISHED, first))
+            conn.commit()
+            lines = admin.ready_items(conn)["search"]
+            self.assertTrue(any("убрать из заплатки" in line for line in lines), lines)
+            payload = admin.export_search_patch(2)
+            self.assertEqual(payload["houses"], [], "вошедшая в карту правка уходит из заплатки")
+            self.assertEqual(len(payload["venues"]), 1)
+        finally:
+            conn.close()
+
+    def test_mark_unknown_version_is_refused(self):
+        with self.assertRaises(ValueError):
+            admin.mark_search_patch(77)
+
+    def test_channel_is_in_the_release_and_rolls_back_like_a_file(self):
+        self.save("address", {"street": "Навои", "number": "9"}, geom=(69.2511, 41.3011))
+        conn = admin.db()
+        try:
+            self.assertIn("search", [c for c, *_ in admin.RELEASE_CHANNELS])
+            rid = admin.create_release(conn, "owner", ["search"])
+            job = admin.release_next(conn)
+            self.assertEqual([c["channel"] for c in job["channels"]], ["search"])
+            admin.release_report(conn, {"release": rid, "channel": "search", "state": "done",
+                                        "before": {"version": 2, "archive": "/x"}, "after": {"version": 3}})
+            admin.release_finish(conn, rid)
+            back = admin.create_rollback(conn, "owner", rid, ["search"])
+            job = admin.release_next(conn)
+            self.assertEqual((job["id"], job["channels"][0]["rollback"]["before"]["archive"]), (back, "/x"))
+        finally:
+            conn.close()
+
+    def test_nothing_to_publish_means_no_search_channel(self):
+        conn = admin.db()
+        try:
+            self.assertEqual(admin.ready_items(conn)["search"], [])
+        finally:
+            conn.close()
+
+    def test_cli_export_prints_one_canonical_line(self):
+        self.save("address", {"street": "Навои", "number": "5"}, geom=(69.2511, 41.3011))
+        env = dict(os.environ, RADARMAP_DB=admin.DB_PATH)
+        done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin.py"),
+                               "--export-search-patch", "6"], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        payload = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual((payload["version"], payload["houses"][0]["number"]), (6, "5"))
+        self.assertNotIn("author", done.stdout)
+

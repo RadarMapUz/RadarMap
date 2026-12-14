@@ -1466,14 +1466,14 @@ class EditorApiTests(AdminTest):
         code, body = _get(self.port, "/publish")
         self.assertEqual(code, 200)
         self.assertIn("Правки карты · 1", body)
-        self.assertIn("Ближайшая сборка", body)
+        self.assertIn("Сборка по расписанию", body)
         self.assertIn("Обстановка", body)
 
     def test_next_roads_build_is_sunday_morning_tashkent(self):
-        # Среда, 16.12.2026 12:00 по Ташкенту → воскресенье 20.12 04:17.
+        # Среда, 16.12.2026 12:00 по Ташкенту → воскресенье 20.12 05:18 (Pi).
         wednesday = 1797404400 - 5 * 3600
         nxt = admin.next_roads_build(wednesday)
-        self.assertEqual(time.strftime("%a %d.%m %H:%M", time.gmtime(nxt + 5 * 3600)), "Sun 20.12 04:17")
+        self.assertEqual(time.strftime("%a %d.%m %H:%M", time.gmtime(nxt + 5 * 3600)), "Sun 20.12 05:18")
 
     def test_crossed_junction_contour_is_refused(self):
         """Самопересечённый контур сборка выбросила бы молча — панель говорит
@@ -2421,3 +2421,41 @@ class LoadCardTest(unittest.TestCase):
         self.assertIn("3 (2.0 %)", html)
         self.assertIn("900 мс", html)
         self.assertNotIn("9999", html)
+
+
+class ReleaseBlockTests(unittest.TestCase):
+    """«Собрать карту сейчас»: что видит модератор на каждом шаге."""
+
+    def test_no_pi_module_says_sunday(self):
+        self.assertIn("в воскресенье", admin.release_block(None))
+
+    def test_idle_offers_button(self):
+        html = admin.release_block({"stage": "idle"})
+        self.assertIn("Собрать карту сейчас", html)
+        self.assertIn('name="what"', html)
+
+    def test_building_shows_steps_and_time(self):
+        html = admin.release_block({"stage": "building", "by": "owner", "eta_minutes": 95})
+        self.assertIn('class="now">Собирается', html)
+        self.assertIn('class="done">Запрошено', html)
+        self.assertIn("1 ч 35 мин", html)
+
+    def test_accepted_names_owner_command(self):
+        self.assertIn("publish_roads.sh --auto", admin.release_block({"stage": "accepted"}))
+
+    def test_rejected_offers_retry(self):
+        html = admin.release_block({"stage": "rejected", "error": "ворота"})
+        self.assertIn("ворота", html)
+        self.assertIn("Собрать карту сейчас", html)
+
+    def test_owner_commands_only_for_pending(self):
+        self.assertEqual(admin.owner_commands(0, 0), "")
+        html = admin.owner_commands(0, 3)
+        self.assertIn("publish_overrides.sh", html)
+        self.assertNotIn("publish_roads.sh", html)
+
+    def test_next_build_is_sunday_morning_tashkent(self):
+        # Понедельник 14.12.2026 12:00 Ташкента → воскресенье 20.12 05:18.
+        now = 1797152400  # 2026-12-14 07:00 UTC
+        nxt = admin.next_roads_build(now) + admin.TASHKENT_OFFSET
+        self.assertEqual(time.strftime("%a %d.%m %H:%M", time.gmtime(nxt)), "Sun 20.12 05:18")

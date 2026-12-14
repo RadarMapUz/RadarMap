@@ -269,6 +269,7 @@ ACTION_LABELS = {
     "hide": "камера скрыта", "move": "камера перенесена", "restore": "камера возвращена",
     "reject": "жалоба отклонена", "resolve": "жалоба разобрана", "snooze": "отложено на 30 дней",
     "undo": "перенос отменён", "publish": "публикация решений",
+    "release_request": "запрошена сборка карты",
     "mobile_kill": "метка снята", "mobile_extend": "метка продлена",
     "mobile_block": "источник заблокирован", "mobile_unblock": "источник разблокирован",
     "candidate_reject": "кандидат отклонён",
@@ -511,6 +512,16 @@ form.inline button { margin:0; padding:6px 12px; }
   .tile .v { font-size:23px; }
   header form.find input { width:140px; }
 }
+/* Путь правки до водителя — четыре шага, текущий выделен. */
+.pipe{display:flex;gap:4px;margin:10px 0 4px}
+.pipe span{flex:1;font-size:11px;text-align:center;padding:5px 2px;border-radius:7px;
+  background:var(--surface-2);color:var(--text-3);line-height:1.2}
+.pipe span.done{background:var(--ok-soft);color:var(--ok)}
+.pipe span.now{background:var(--accent);color:#fff;font-weight:700}
+.pipe-note{font-size:12px;color:var(--text-2);margin-bottom:6px}
+.release .row{display:flex;gap:14px;align-items:center;justify-content:space-between}
+.release .pipe{margin:12px 0 8px}
+code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12px}
 """
 
 # Разделы панели (14.12): шесть дел вместо четырнадцати вкладок. Внутри раздела
@@ -653,7 +664,92 @@ def page(active, title, body, counts=None):
 
 
 # Воскресная пересборка дорог (crontab.txt: 17 4 * * 0), время Ташкента.
-ROADS_BUILD_WEEKDAY, ROADS_BUILD_HOUR, ROADS_BUILD_MINUTE = 6, 4, 17
+# Карту собирает офисный Pi (server/pi, таймер radarmap-pi-roads): воскресенье
+# 05:18, около 3 ч 40 мин. Сервер в 04:17 только готовит выгрузку OSM.
+ROADS_BUILD_WEEKDAY, ROADS_BUILD_HOUR, ROADS_BUILD_MINUTE = 6, 5, 18
+ROADS_BUILD_MINUTES = 240
+PI_CODE = os.environ.get("RADARMAP_PI_CODE", "/opt/radarmap/pi/code/server/pi")
+_PI = {}
+
+
+def pi_module():
+    """pi_vps.py с VPS — запрос сборки и её этапы. Нет модуля — нет кнопки."""
+    if "mod" not in _PI:
+        _PI["mod"] = None
+        path = os.path.join(PI_CODE, "pi_vps.py")
+        if os.path.isfile(path):
+            try:
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("pi_vps", path)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                _PI["mod"] = mod
+            except Exception as error:  # noqa: BLE001 — сломанный модуль не должен ронять панель
+                sys.stderr.write(f"pi_vps не загрузился: {error}\n")
+    return _PI["mod"]
+
+
+RELEASE_STEPS = [("requested", "Запрошено"), ("building", "Собирается"),
+                 ("received", "Проверяется"), ("accepted", "Ждёт подписи")]
+
+
+def release_block(progress):
+    """«Выпустить сейчас»: кнопка и путь сборки по шагам."""
+    act = esc(u("/publish/release"))
+    button = (f'<form method="post" action="{act}" style="margin:0">'
+              '<input type="hidden" name="what" value="roads">'
+              '<button class="primary" type="submit">Собрать карту сейчас</button></form>')
+    if progress is None:
+        return ('<div class="card"><b>Выпустить сейчас</b><div class="muted" style="margin-top:6px">'
+                'Сборка по запросу ещё не установлена на сервере — карта соберётся в воскресенье.</div></div>')
+    stage = progress.get("stage") or "idle"
+    if stage in ("idle",):
+        return ('<div class="card release"><div class="row"><div><b>Выпустить сейчас, не дожидаясь воскресенья</b>'
+                '<div class="muted" style="margin-top:4px">Офисный компьютер соберёт карту со всеми сохранёнными '
+                f'правками примерно за {ROADS_BUILD_MINUTES // 60} ч. Потом владелец подписывает выпуск, '
+                'и телефоны берут его при следующей проверке.</div></div>'
+                f'{button}</div></div>')
+    order = [key for key, _ in RELEASE_STEPS]
+    now_index = order.index(stage) if stage in order else 0
+    steps = []
+    for index, (key, name) in enumerate(RELEASE_STEPS):
+        cls = "done" if index < now_index else ("now" if index == now_index else "")
+        steps.append(f'<span class="{cls}">{esc(name)}</span>')
+    steps.append('<span>У водителей</span>')
+    eta = progress.get("eta_minutes")
+    who = progress.get("by") or "—"
+    if stage == "rejected":
+        note = (f'Сборка не прошла проверку: {esc(progress.get("error") or "причина в журнале")}. '
+                'Можно запросить ещё раз.')
+        extra = button
+    elif stage == "accepted":
+        note = ('Карта собрана и проверена. Чтобы она ушла к водителям, владелец запускает на своём маке: '
+                '<code>bash server/publish_roads.sh --auto</code>')
+        extra = ""
+    else:
+        hours, minutes = divmod(int(eta or ROADS_BUILD_MINUTES), 60)
+        left = (f"{hours} ч {minutes} мин" if hours else f"{minutes} мин")
+        note = (f'Запросил {esc(who)}. Осталось примерно {left}, потом — подпись владельцем. '
+                'Правки, сохранённые сейчас, войдут, если сборка ещё не началась.')
+        extra = ""
+    return (f'<div class="card release"><b>Сборка карты по запросу</b><div class="pipe">{"".join(steps)}</div>'
+            f'<div class="muted">{note}</div>{extra}</div>')
+
+
+def owner_commands(edits, cameras):
+    """Что владельцу запустить на своём маке, чтобы ждущее ушло к водителям."""
+    lines = []
+    if edits:
+        lines.append(("Карта с правками (после сборки)", "bash server/publish_roads.sh --auto"))
+    if cameras:
+        lines.append(("Решения по камерам", "bash server/publish_overrides.sh"))
+    if not lines:
+        return ""
+    rows = "".join(f'<div class="row" style="margin-top:6px"><span>{esc(what)}</span>'
+                   f'<code>{esc(cmd)}</code></div>' for what, cmd in lines)
+    return ('<div class="card"><b>Подпись владельцем</b><div class="muted" style="margin-top:4px">'
+            'Ключ подписи есть только на маке владельца — без него до телефонов не дойдёт ничего, '
+            'и взломанный сервер не сможет подменить карту.</div>' + rows + '</div>')
 TASHKENT_OFFSET = 5 * 3600
 
 
@@ -697,11 +793,18 @@ def publish_page(conn):
         by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + 1
     version = tile_release()
     nxt = next_roads_build()
+    pi = pi_module()
+    progress = None
+    if pi is not None:
+        try:
+            progress = pi.roads_progress()
+        except Exception as error:  # noqa: BLE001
+            sys.stderr.write(f"roads_progress: {error}\n")
     tiles = [
-        ("Правки карты", len(accepted), "войдут в ближайшую сборку дорог"),
-        ("Решения по камерам", len(cameras_waiting), "уйдут с публикацией решений"),
-        ("Ближайшая сборка", time.strftime("%d.%m %H:%M", time.gmtime(nxt + TASHKENT_OFFSET)),
-         "воскресенье, затем подпись владельцем"),
+        ("Правки карты", len(accepted), "войдут в ближайшую сборку карты"),
+        ("Решения по камерам", len(cameras_waiting), "уйдут, когда владелец опубликует решения"),
+        ("Сборка по расписанию", time.strftime("%d.%m %H:%M", time.gmtime(nxt + TASHKENT_OFFSET)),
+         f"воскресенье, ~{ROADS_BUILD_MINUTES // 60} ч, затем подпись"),
         ("Карта у водителей", release_time(version) if version else "—", "выпуск, который сейчас на телефонах"),
     ]
     tiles_html = "".join(
@@ -727,14 +830,16 @@ def publish_page(conn):
     how = ('<details class="card"><summary><b>Как правка доходит до водителей</b></summary>'
            '<ol class="muted" style="margin:10px 0 0 18px;line-height:1.7">'
            '<li>Модератор сохраняет правку в конструкторе или решение по камере.</li>'
-           '<li>Правки карты: в воскресенье в 04:17 сервер пересобирает дороги и вшивает их в тайлы.</li>'
-           '<li>Владелец подписывает выпуск своим ключом и публикует: карта — publish_roads.sh, '
-           'решения по камерам — publish_overrides.sh.</li>'
+           '<li>Правки карты собирает офисный компьютер: по воскресеньям в 05:18 или сразу по кнопке '
+           '«Собрать карту сейчас». Сборка идёт около 4 ч.</li>'
+           '<li>Владелец подписывает выпуск своим ключом на маке и публикует: карта — publish_roads.sh, '
+           'решения по камерам — publish_overrides.sh, ограничения скорости — publish_limits.sh.</li>'
            '<li>Телефоны берут новый выпуск при следующей проверке (раз в несколько часов).</li>'
            '</ol></details>')
     edits_html = "".join(rows) or '<div class="empty">Всё уже у водителей</div>'
     cams_html = "".join(cams) or '<div class="empty">Нет решений, ждущих публикации</div>'
-    body = (f'<h1>Публикация</h1><div class="tiles">{tiles_html}</div>{how}'
+    body = (f'<h1>Выпуск к водителям</h1><div class="tiles">{tiles_html}</div>'
+            f'{release_block(progress)}{owner_commands(len(accepted), len(cameras_waiting))}{how}'
             f"<h2>Правки карты · {len(accepted)}</h2>"
             f'<div class="muted" style="margin-bottom:8px">{kinds or "нет"}</div>'
             f"{edits_html}<h2>Решения по камерам · {len(cameras_waiting)}</h2>{cams_html}")
@@ -1523,13 +1628,6 @@ body{{overflow:hidden;padding:0}}
 .todo-row span{{display:block;font-size:12px;color:var(--text-2);font-weight:400;margin-top:1px}}
 .legend-line div{{margin-top:4px}}
 .ttl-stage{{font-size:12px;font-weight:700;color:var(--text-2);margin:12px 0 4px}}
-/* Путь правки до водителя — четыре шага, текущий выделен. */
-.pipe{{display:flex;gap:4px;margin:10px 0 4px}}
-.pipe span{{flex:1;font-size:11px;text-align:center;padding:5px 2px;border-radius:7px;
-  background:var(--surface-2);color:var(--text-3);line-height:1.2}}
-.pipe span.done{{background:var(--ok-soft);color:var(--ok)}}
-.pipe span.now{{background:var(--accent);color:#fff;font-weight:700}}
-.pipe-note{{font-size:12px;color:var(--text-2);margin-bottom:6px}}
 .stage-tag{{font-size:11px;padding:1px 7px;border-radius:999px;margin-left:6px;white-space:nowrap}}
 .boxsel{{position:absolute;z-index:3;border:2px dashed var(--accent);background:rgba(11,98,208,.08);
   pointer-events:none}}
@@ -2860,6 +2958,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/approvals/act":
                 self.approval_action(conn, field)
                 return self._redirect(u("/approvals"))
+            if path == "/publish/release":
+                pi = pi_module()
+                if pi is not None:
+                    try:
+                        pi.request_roads(self.who())
+                        log_action(conn, 0, "release_request", "сборка карты по запросу", self.who())
+                    except Exception as error:  # noqa: BLE001
+                        sys.stderr.write(f"request_roads: {error}\n")
+                return self._redirect(u("/publish"))
             if path == "/candidates/act":
                 self.candidate_action(conn, field)
                 return self._redirect(u("/candidates"))

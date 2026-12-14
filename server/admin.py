@@ -269,7 +269,8 @@ ACTION_LABELS = {
     "hide": "камера скрыта", "move": "камера перенесена", "restore": "камера возвращена",
     "reject": "жалоба отклонена", "resolve": "жалоба разобрана", "snooze": "отложено на 30 дней",
     "undo": "перенос отменён", "publish": "публикация решений",
-    "release_request": "запрошена сборка карты",
+    "release_request": "запрошена сборка карты", "release_approve": "выпуск разрешён",
+    "release_cancel": "выпуск отменён",
     "mobile_kill": "метка снята", "mobile_extend": "метка продлена",
     "mobile_block": "источник заблокирован", "mobile_unblock": "источник разблокирован",
     "candidate_reject": "кандидат отклонён",
@@ -520,7 +521,19 @@ form.inline button { margin:0; padding:6px 12px; }
 .pipe span.now{background:var(--accent);color:#fff;font-weight:700}
 .pipe-note{font-size:12px;color:var(--text-2);margin-bottom:6px}
 .release .row{display:flex;gap:14px;align-items:center;justify-content:space-between}
-.release .pipe{margin:12px 0 8px}
+.release .pipe{margin:6px 0 4px}
+.release .row{justify-content:space-between}
+.relbar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin-top:10px;
+  border:1px solid var(--stroke)}
+.relbar i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .6s}
+.relbar.live i{background-image:linear-gradient(90deg,rgba(255,255,255,.0) 0,rgba(255,255,255,.35) 50%,rgba(255,255,255,0) 100%);
+  background-size:200px 100%;background-repeat:no-repeat;animation:relshine 1.6s linear infinite}
+@keyframes relshine{from{background-position:-200px 0}to{background-position:calc(100% + 200px) 0}}
+@media (prefers-reduced-motion:reduce){.relbar.live i{animation:none}}
+.relbar.ok i{background:var(--ok)}
+.relbar.bad i{background:var(--bad)}
+.relform{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.relform button{margin:0}
 code{background:var(--surface-2);padding:2px 6px;border-radius:6px;font-size:12px}
 """
 
@@ -651,9 +664,9 @@ def nav(active, counts=None):
     return html_, bool(sub)
 
 
-def page(active, title, body, counts=None):
+def page(active, title, body, counts=None, head=""):
     header, two = nav(active, counts)
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">{head}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>{esc(title)} · RadarMap</title><style>{CSS}</style></head>
@@ -689,51 +702,210 @@ def pi_module():
     return _PI["mod"]
 
 
-RELEASE_STEPS = [("requested", "Запрошено"), ("building", "Собирается"),
-                 ("received", "Проверяется"), ("accepted", "Ждёт подписи")]
+# --- Выпуск к водителям: от кнопки до телефонов (14.12) ---------------------
+#
+# Ключ подписи живёт только на маке владельца, панель до него не дотягивается.
+# Поэтому «Выпустить» здесь — только разрешение: файл publish-approved.json.
+# Служба на маке (server/publish_watch.py, launchd) раз в несколько минут
+# забирает разрешение, сама запускает publish_roads.sh --auto с теми же
+# воротами и пишет шаги в publish-progress.json — отсюда полоса прогресса.
+# Взломанный сервер может разве что «разрешить» уже собранного кандидата;
+# ворота на маке и подпись остаются за маком.
+PI_DIR = os.environ.get("RADARMAP_PI_DIR", "/opt/radarmap/pi")
+CANDIDATE_INDEX = os.environ.get("RADARMAP_ROADS_CANDIDATE_INDEX",
+                                 "/opt/radarmap/work/roads_tiles_candidate/index_payload_v2.json")
+PUBLISH_STALE = 45 * 60      # «выпускается» без вестей дольше — мак пропал
+_SHA = {}
 
 
-def release_block(progress):
-    """«Выпустить сейчас»: кнопка и путь сборки по шагам."""
-    act = esc(u("/publish/release"))
-    button = (f'<form method="post" action="{act}" style="margin:0">'
-              '<input type="hidden" name="what" value="roads">'
-              '<button class="primary" type="submit">Собрать карту сейчас</button></form>')
-    if progress is None:
+def _file_sha(path, decode_envelope=False):
+    """sha256 полезной нагрузки индекса; кэш по времени изменения файла."""
+    import hashlib
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return None
+    cached = _SHA.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        if decode_envelope:
+            data = base64.b64decode(json.loads(data)["payload"])
+    except (OSError, ValueError, KeyError):
+        return None
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    _SHA[path] = (stamp, digest)
+    return digest
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            value = json.load(handle)
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_json(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(value, handle, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def candidate_sha():
+    return _file_sha(CANDIDATE_INDEX)
+
+
+def live_sha():
+    return _file_sha(os.path.join(WEBROOT, "roads_index_v2.json"), decode_envelope=True)
+
+
+def approve_publish(who, waiver="", now=None):
+    """Разрешение выпустить ТЕКУЩЕГО кандидата. Кандидат сменится — разрешение
+    не действует: выпускать надо то, что видели, а не то, что приехало потом."""
+    cand = candidate_sha()
+    if not cand:
+        return None
+    value = {"at": int(now or time.time()), "by": who, "candidate": cand}
+    if waiver:
+        value["allow_big"] = waiver[:200]
+    _write_json(os.path.join(PI_DIR, "publish-approved.json"), value)
+    return value
+
+
+RELEASE_PERCENT = {"requested": 3, "building": 5, "received": 72, "ready": 75,
+                   "approved": 78, "publishing": 80, "published": 100}
+
+
+def release_state(progress, now=None):
+    """Одно состояние выпуска из трёх источников: запрос сборки (Pi), разрешение
+    и шаги мака. Возвращает stage, percent, заметку и что можно нажать."""
+    now = now or time.time()
+    approved = _read_json(os.path.join(PI_DIR, "publish-approved.json"))
+    pub = _read_json(os.path.join(PI_DIR, "publish-progress.json")) or {}
+    cand, live = candidate_sha(), live_sha()
+    fresh_pub = now - (pub.get("updated") or 0) < PUBLISH_STALE
+    out = {"stage": "idle", "percent": 0, "candidate": cand, "error": None,
+           "by": None, "step": None, "eta_minutes": None}
+    if pub.get("state") == "publishing" and fresh_pub:
+        step, total = int(pub.get("step") or 0), int(pub.get("total") or 4)
+        out.update(stage="publishing", step=step, by=pub.get("by"),
+                   percent=80 + int(18 * min(step, total) / max(total, 1)))
+        return out
+    if approved and approved.get("candidate") == cand and cand and cand != live:
+        out.update(stage="approved", percent=78, by=approved.get("by"),
+                   waiver=approved.get("allow_big"))
+        return out
+    if pub.get("state") == "failed" and pub.get("candidate") == cand and cand != live:
+        out.update(stage="failed", percent=75, error=pub.get("error"), gate=bool(pub.get("gate")))
+        return out
+    stage = (progress or {}).get("stage") or "idle"
+    if stage in ("requested", "building", "received", "rejected"):
+        out.update(stage=stage, by=progress.get("by"), eta_minutes=progress.get("eta_minutes"),
+                   error=progress.get("error"))
+        if stage == "building":
+            eta = progress.get("eta_minutes") or ROADS_BUILD_MINUTES
+            done = max(0.0, min(1.0, 1 - eta / float(ROADS_BUILD_MINUTES)))
+            out["percent"] = 5 + int(65 * done)
+        else:
+            out["percent"] = RELEASE_PERCENT.get(stage, 0)
+        return out
+    if cand and live and cand != live:
+        out.update(stage="ready", percent=75)
+        return out
+    if pub.get("state") == "published" and now - (pub.get("updated") or 0) < 3 * 86400:
+        out.update(stage="published", percent=100, by=pub.get("by"), at=pub.get("updated"))
+        return out
+    return out
+
+
+RELEASE_LABELS = ["Сборка", "Проверка", "Разрешение", "Подпись и выкладка", "У водителей"]
+RELEASE_ACTIVE = {"requested", "building", "received", "approved", "publishing"}
+
+
+def _release_form(action, label, primary=True, reason=False):
+    field = ('<input name="reason" required minlength="8" placeholder="Почему выпускаем, хотя ворота '
+             'остановили (уйдёт в журнал)" style="flex:1;min-width:260px">' if reason else "")
+    return (f'<form method="post" action="{esc(u(action))}" class="relform">'
+            f'<input type="hidden" name="what" value="roads">{field}'
+            f'<button class="{"primary" if primary else ""}" type="submit">{esc(label)}</button></form>')
+
+
+def release_block(progress, state=None):
+    """«Выпуск к водителям»: одна полоса от сборки до телефонов и одна кнопка
+    на шаге, где решает человек."""
+    if progress is None and state is None:
         return ('<div class="card"><b>Выпустить сейчас</b><div class="muted" style="margin-top:6px">'
                 'Сборка по запросу ещё не установлена на сервере — карта соберётся в воскресенье.</div></div>')
-    stage = progress.get("stage") or "idle"
-    if stage in ("idle",):
-        return ('<div class="card release"><div class="row"><div><b>Выпустить сейчас, не дожидаясь воскресенья</b>'
-                '<div class="muted" style="margin-top:4px">Офисный компьютер соберёт карту со всеми сохранёнными '
-                f'правками примерно за {ROADS_BUILD_MINUTES // 60} ч. Потом владелец подписывает выпуск, '
-                'и телефоны берут его при следующей проверке.</div></div>'
-                f'{button}</div></div>')
-    order = [key for key, _ in RELEASE_STEPS]
-    now_index = order.index(stage) if stage in order else 0
-    steps = []
-    for index, (key, name) in enumerate(RELEASE_STEPS):
-        cls = "done" if index < now_index else ("now" if index == now_index else "")
-        steps.append(f'<span class="{cls}">{esc(name)}</span>')
-    steps.append('<span>У водителей</span>')
-    eta = progress.get("eta_minutes")
-    who = progress.get("by") or "—"
-    if stage == "rejected":
-        note = (f'Сборка не прошла проверку: {esc(progress.get("error") or "причина в журнале")}. '
-                'Можно запросить ещё раз.')
-        extra = button
-    elif stage == "accepted":
-        note = ('Карта собрана и проверена. Чтобы она ушла к водителям, владелец запускает на своём маке: '
-                '<code>bash server/publish_roads.sh --auto</code>')
-        extra = ""
-    else:
-        hours, minutes = divmod(int(eta or ROADS_BUILD_MINUTES), 60)
-        left = (f"{hours} ч {minutes} мин" if hours else f"{minutes} мин")
-        note = (f'Запросил {esc(who)}. Осталось примерно {left}, потом — подпись владельцем. '
-                'Правки, сохранённые сейчас, войдут, если сборка ещё не началась.')
-        extra = ""
-    return (f'<div class="card release"><b>Сборка карты по запросу</b><div class="pipe">{"".join(steps)}</div>'
-            f'<div class="muted">{note}</div>{extra}</div>')
+    state = state or release_state(progress)
+    stage = state["stage"]
+    percent = int(state.get("percent") or 0)
+    # Какой из пяти шагов сейчас — для подписей под полосой.
+    step_of = {"requested": 0, "building": 0, "received": 1, "rejected": 1, "ready": 2, "failed": 2,
+               "approved": 3, "publishing": 3, "published": 5, "idle": -1}
+    current = step_of.get(stage, -1)
+    marks = "".join(
+        f'<span class="{"done" if index < current else ("now" if index == current else "")}">{esc(name)}</span>'
+        for index, name in enumerate(RELEASE_LABELS))
+    eta = state.get("eta_minutes")
+    left = ""
+    if eta:
+        hours, minutes = divmod(int(eta), 60)
+        left = f"осталось примерно {hours} ч {minutes} мин" if hours else f"осталось примерно {minutes} мин"
+    who = esc(state.get("by") or "—")
+    action = ""
+    if stage == "idle":
+        title = "Выпустить сейчас, не дожидаясь воскресенья"
+        note = (f"Офисный компьютер соберёт карту со всеми сохранёнными правками примерно за "
+                f"{ROADS_BUILD_MINUTES // 60} ч. Когда соберётся, здесь появится кнопка «Выпустить к водителям».")
+        action = _release_form("/publish/release", "Собрать карту сейчас")
+    elif stage == "requested":
+        title, note = "Сборка запрошена", f"Запросил {who}. Офисный компьютер начнёт в течение 10 минут; {left}."
+    elif stage == "building":
+        title, note = "Карта собирается", f"Запросил {who}. Сборка идёт на офисном компьютере, {left}."
+    elif stage == "received":
+        title, note = "Карта собрана, сервер её проверяет", "Проверка занимает до часа."
+    elif stage == "rejected":
+        title = "Сборка не прошла проверку"
+        note = f'{esc(state.get("error") or "причина в журнале")}. Можно запросить ещё раз.'
+        action = _release_form("/publish/release", "Собрать заново")
+    elif stage == "ready":
+        title = "Карта собрана и проверена — можно выпускать"
+        note = ("Нажмите «Выпустить к водителям»: мак владельца подпишет карту своим ключом и выложит её. "
+                "Мак должен быть включён и в сети — выпуск начнётся в течение 5 минут.")
+        action = _release_form("/publish/approve", "Выпустить к водителям")
+    elif stage == "approved":
+        title = "Выпуск разрешён — ждём мак владельца"
+        note = (f"Разрешил {who}. Мак заберёт выпуск в течение 5 минут. Если мак выключен — "
+                "выпуск начнётся, когда он проснётся.")
+        action = _release_form("/publish/cancel", "Отменить выпуск", primary=False)
+    elif stage == "publishing":
+        title = "Выпускается"
+        note = f'Мак подписывает и выкладывает карту: шаг {state.get("step") or 0} из 4.'
+    elif stage == "failed":
+        title = "Выпуск остановлен"
+        note = esc(state.get("error") or "причина в Телеграме")
+        action = (_release_form("/publish/approve", "Выпустить, пропустив ворота", primary=False, reason=True)
+                  if state.get("gate") else _release_form("/publish/approve", "Попробовать ещё раз"))
+    else:  # published
+        title = "Выпущено"
+        note = ("Новая карта на сервере. Телефоны берут её при плановой проверке (раз в трое суток), "
+                "свежая установка — сразу.")
+        action = _release_form("/publish/release", "Собрать карту снова", primary=False)
+    bar = ""
+    if stage != "idle":
+        cls = " bad" if stage in ("failed", "rejected") else (" ok" if stage == "published" else "")
+        live = " live" if stage in RELEASE_ACTIVE else ""
+        bar = (f'<div class="relbar{cls}{live}"><i style="width:{percent}%"></i></div>'
+               f'<div class="pipe">{marks}</div>')
+    return (f'<div class="card release" id="release"><div class="row"><b>{esc(title)}</b>'
+            f'<span class="muted">{percent}%</span></div>{bar}'
+            f'<div class="muted" style="margin:6px 0">{note}</div>{action}</div>')
 
 
 def owner_commands(edits, cameras):
@@ -838,12 +1010,15 @@ def publish_page(conn):
            '</ol></details>')
     edits_html = "".join(rows) or '<div class="empty">Всё уже у водителей</div>'
     cams_html = "".join(cams) or '<div class="empty">Нет решений, ждущих публикации</div>'
-    body = (f'<h1>Выпуск к водителям</h1><div class="tiles">{tiles_html}</div>'
-            f'{release_block(progress)}{owner_commands(len(accepted), len(cameras_waiting))}{how}'
+    state = release_state(progress) if pi is not None else None
+    body = (f'<h1>Выпуск к водителям</h1>{release_block(progress, state)}<div class="tiles">{tiles_html}</div>'
+            f'{owner_commands(len(accepted), len(cameras_waiting))}{how}'
             f"<h2>Правки карты · {len(accepted)}</h2>"
             f'<div class="muted" style="margin-bottom:8px">{kinds or "нет"}</div>'
             f"{edits_html}<h2>Решения по камерам · {len(cameras_waiting)}</h2>{cams_html}")
-    return page("/publish", "Публикация", body)
+    refresh = ('<meta http-equiv="refresh" content="20">'
+               if state and state["stage"] in RELEASE_ACTIVE else "")
+    return page("/publish", "Публикация", body, head=refresh)
 
 
 def split_page(active, title, listing, data_json="[]", counts=None):
@@ -2958,6 +3133,20 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/approvals/act":
                 self.approval_action(conn, field)
                 return self._redirect(u("/approvals"))
+            if path in ("/publish/approve", "/publish/cancel"):
+                if path == "/publish/cancel":
+                    try:
+                        os.remove(os.path.join(PI_DIR, "publish-approved.json"))
+                        log_action(conn, 0, "release_cancel", "выпуск отменён", self.who())
+                    except OSError:
+                        pass
+                else:
+                    reason = (field("reason") or "").strip()
+                    if approve_publish(self.who(), reason):
+                        log_action(conn, 0, "release_approve",
+                                   "выпуск разрешён" + (f" с пропуском ворот: {reason}" if reason else ""),
+                                   self.who())
+                return self._redirect(u("/publish"))
             if path == "/publish/release":
                 pi = pi_module()
                 if pi is not None:

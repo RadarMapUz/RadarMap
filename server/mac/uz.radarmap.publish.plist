@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Выпуск карты по кнопке из панели: раз в 5 минут спросить сервер, есть ли
+     разрешённый выпуск, и подписать его ключом этого мака.
+     Ставится: cp server/mac/uz.radarmap.publish.plist ~/Library/LaunchAgents/ &&
+               launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/uz.radarmap.publish.plist
+     Снять:    launchctl bootout gui/$(id -u)/uz.radarmap.publish
+     Путь к коду — рабочая копия main: выпускает то, что слито. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>uz.radarmap.publish</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/zafarbekpolvonboev/Zafar/RadarMap-wt/main/server/publish_watch.py</string>
+  </array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/zafarbekpolvonboev/.radarmap/publish_watch.log</string>
+  <key>StandardErrorPath</key><string>/Users/zafarbekpolvonboev/.radarmap/publish_watch.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>

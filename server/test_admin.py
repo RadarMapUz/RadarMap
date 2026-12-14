@@ -2424,29 +2424,107 @@ class LoadCardTest(unittest.TestCase):
 
 
 class ReleaseBlockTests(unittest.TestCase):
-    """«Собрать карту сейчас»: что видит модератор на каждом шаге."""
+    """«Выпуск к водителям»: одна полоса от сборки до телефонов."""
+
+    def setUp(self):
+        import base64, tempfile
+        self.dir = tempfile.mkdtemp()
+        self.pi = os.path.join(self.dir, "pi")
+        os.makedirs(self.pi)
+        self.cand = os.path.join(self.dir, "cand.json")
+        self.web = os.path.join(self.dir, "www")
+        os.makedirs(self.web)
+        self.saved = (admin.PI_DIR, admin.CANDIDATE_INDEX, admin.WEBROOT)
+        admin.PI_DIR, admin.CANDIDATE_INDEX, admin.WEBROOT = self.pi, self.cand, self.web
+        admin._SHA.clear()
+        self.publish_live(b'{"tiles":{"a":1}}')
+        self.b64 = base64
+
+    def tearDown(self):
+        admin.PI_DIR, admin.CANDIDATE_INDEX, admin.WEBROOT = self.saved
+        admin._SHA.clear()
+
+    def publish_live(self, payload):
+        import base64
+        with open(os.path.join(self.web, "roads_index_v2.json"), "w") as handle:
+            json.dump({"payload": base64.b64encode(payload).decode()}, handle)
+        admin._SHA.clear()
+
+    def candidate(self, payload):
+        with open(self.cand, "wb") as handle:
+            handle.write(payload)
+        admin._SHA.clear()
 
     def test_no_pi_module_says_sunday(self):
         self.assertIn("в воскресенье", admin.release_block(None))
 
-    def test_idle_offers_button(self):
+    def test_idle_offers_build(self):
+        self.candidate(b'{"tiles":{"a":1}}')            # кандидат = то, что у водителей
         html = admin.release_block({"stage": "idle"})
         self.assertIn("Собрать карту сейчас", html)
-        self.assertIn('name="what"', html)
+        self.assertNotIn("relbar", html)
 
-    def test_building_shows_steps_and_time(self):
-        html = admin.release_block({"stage": "building", "by": "owner", "eta_minutes": 95})
-        self.assertIn('class="now">Собирается', html)
-        self.assertIn('class="done">Запрошено', html)
-        self.assertIn("1 ч 35 мин", html)
+    def test_building_fills_the_bar_by_time(self):
+        state = admin.release_state({"stage": "building", "by": "owner", "eta_minutes": 120})
+        self.assertEqual(state["stage"], "building")
+        self.assertTrue(30 < state["percent"] < 45, state)
+        self.assertIn("1 ч 0 мин", admin.release_block(None, dict(state, eta_minutes=60)))
 
-    def test_accepted_names_owner_command(self):
-        self.assertIn("publish_roads.sh --auto", admin.release_block({"stage": "accepted"}))
+    def test_new_candidate_offers_publish(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        state = admin.release_state({"stage": "idle"})
+        self.assertEqual(state["stage"], "ready")
+        self.assertIn("Выпустить к водителям", admin.release_block(None, state))
 
-    def test_rejected_offers_retry(self):
-        html = admin.release_block({"stage": "rejected", "error": "ворота"})
-        self.assertIn("ворота", html)
-        self.assertIn("Собрать карту сейчас", html)
+    def test_approval_waits_for_the_mac(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        admin.approve_publish("owner")
+        state = admin.release_state({"stage": "idle"})
+        self.assertEqual(state["stage"], "approved")
+        self.assertIn("Отменить выпуск", admin.release_block(None, state))
+
+    def test_approval_of_an_old_candidate_does_not_count(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        admin.approve_publish("owner")
+        self.candidate(b'{"tiles":{"a":3}}')            # приехал другой кандидат
+        self.assertEqual(admin.release_state({"stage": "idle"})["stage"], "ready")
+
+    def test_publishing_shows_step(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
+                          {"state": "publishing", "step": 3, "total": 4, "updated": int(time.time())})
+        state = admin.release_state({"stage": "idle"})
+        self.assertEqual(state["stage"], "publishing")
+        self.assertEqual(state["percent"], 80 + int(18 * 3 / 4))
+
+    def test_stale_publishing_is_not_shown_forever(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
+                          {"state": "publishing", "step": 1, "updated": int(time.time()) - 3 * 3600})
+        self.assertEqual(admin.release_state({"stage": "idle"})["stage"], "ready")
+
+    def test_gate_failure_asks_for_a_reason(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        cand = admin.candidate_sha()
+        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
+                          {"state": "failed", "gate": True, "error": "СТОП: тайлов исчезло: 2",
+                           "candidate": cand, "updated": int(time.time())})
+        html = admin.release_block(None, admin.release_state({"stage": "idle"}))
+        self.assertIn("тайлов исчезло", html)
+        self.assertIn('name="reason" required', html)
+
+    def test_published_is_full_and_green(self):
+        self.candidate(b'{"tiles":{"a":1}}')
+        admin._write_json(os.path.join(self.pi, "publish-progress.json"),
+                          {"state": "published", "updated": int(time.time())})
+        state = admin.release_state({"stage": "idle"})
+        self.assertEqual((state["stage"], state["percent"]), ("published", 100))
+        self.assertIn("relbar ok", admin.release_block(None, state))
+
+    def test_waiver_is_kept_with_the_approval(self):
+        self.candidate(b'{"tiles":{"a":2}}')
+        value = admin.approve_publish("owner", "мелкие краевые тайлы")
+        self.assertEqual(value["allow_big"], "мелкие краевые тайлы")
 
     def test_owner_commands_only_for_pending(self):
         self.assertEqual(admin.owner_commands(0, 0), "")

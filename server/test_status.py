@@ -785,6 +785,67 @@ class TrafficTest(unittest.TestCase):
         self.assertIn("цикл не включён", self.check()["summary"])
 
 
+class SearchPatchTests(Base):
+    """«Адреса и места в поиске»: принятые правки ждут публикации заплатки."""
+
+    def setUp(self):
+        super().setUp()
+        self.sql("CREATE TABLE map_edits(id INTEGER, kind TEXT, status INTEGER, version INTEGER, updated REAL)")
+        self.sql("CREATE TABLE release_meta(key TEXT PRIMARY KEY, value TEXT)")
+        self.web.put("search_patch.json", envelope({"houses": [{}, {}], "venues": [{}], "aliases": []}), age_days=1)
+
+    def edit(self, kind="address", status=1, version=1, age_days=0, edit_id=1):
+        self.sql("INSERT INTO map_edits VALUES (?, ?, ?, ?, ?)", (edit_id, kind, status, version, NOW - age_days * st.DAY))
+
+    def test_published_and_nothing_waiting_is_green(self):
+        result = st.check_search_patch(self.ctx())
+        self.assertEqual(result["state"], st.OK)
+        self.assertIn("домов 2, мест 1", result["summary"])
+
+    def test_never_published_without_edits_is_green(self):
+        del self.web.files["search_patch.json"]
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.OK)
+
+    def test_accepted_edits_wait_then_warn_then_red(self):
+        self.edit(age_days=1)
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.OK)
+        self.edit(age_days=3, edit_id=2, kind="venue")
+        warned = st.check_search_patch(self.ctx())
+        self.assertEqual(warned["state"], st.WARN)
+        self.assertIn("ждут выкатки 2", warned["summary"])
+        self.assertIn("Адреса и места", warned["summary"])
+        self.edit(age_days=9, edit_id=3, kind="street_alias")
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.BAD)
+
+    def test_edits_already_in_the_published_patch_do_not_wait(self):
+        self.edit(age_days=9)
+        self.sql("INSERT INTO release_meta VALUES ('search_patch_published', '4')")
+        self.sql("INSERT INTO release_meta VALUES ('search_patch_ids:4', '[[1, 1]]')")
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.OK)
+        self.sql("UPDATE map_edits SET version = 2")
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.BAD, "правка изменена после публикации — снова ждёт")
+
+    def test_drafts_published_and_other_kinds_do_not_count(self):
+        self.edit(status=0, age_days=30)
+        self.edit(status=2, age_days=30, edit_id=2)
+        self.edit(kind="lanes", age_days=30, edit_id=3)
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.OK)
+
+    def test_never_published_with_old_edits_is_red(self):
+        del self.web.files["search_patch.json"]
+        self.edit(age_days=9)
+        result = st.check_search_patch(self.ctx())
+        self.assertEqual(result["state"], st.BAD)
+        self.assertIn("не публиковалась", result["summary"])
+
+    def test_bad_signature_is_red(self):
+        self.assertEqual(st.check_search_patch(self.ctx(verify=lambda data, sig: False))["state"], st.BAD)
+
+    def test_a_database_without_the_editor_tables_is_not_an_error(self):
+        self.sql("DROP TABLE map_edits")
+        self.assertEqual(st.check_search_patch(self.ctx())["state"], st.OK)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
 

@@ -29,6 +29,7 @@ import math
 import os
 import sqlite3
 import time
+import unicodedata
 
 LAT_METERS = 111_320.0
 
@@ -78,6 +79,17 @@ CREATE INDEX IF NOT EXISTS idx_edits_kind ON map_edits(kind, status);
 CREATE TABLE IF NOT EXISTS junction_reviews(
     spot     TEXT PRIMARY KEY,
     verdict  TEXT NOT NULL,
+    author   TEXT DEFAULT '',
+    at       REAL NOT NULL
+);
+
+-- Решения по подсказкам (движения, плотность, «адреса нет»): отказ запоминается,
+-- и подсказка больше не показывается. Ключ — вид и место подсказки.
+CREATE TABLE IF NOT EXISTS hint_decisions(
+    key      TEXT PRIMARY KEY,
+    kind     TEXT NOT NULL,
+    verdict  TEXT NOT NULL,
+    note     TEXT DEFAULT '',
     author   TEXT DEFAULT '',
     at       REAL NOT NULL
 );
@@ -2316,119 +2328,383 @@ def load_candidates(tiles_dir, south, west, north, east, limit=1200):
 # тайлами. Свой поиск работает всегда — и когда чужой сервис лежит, и когда за
 # него не заплачено.
 
-# Сведение двух алфавитов. Замерено: 72 % улиц центра записаны латиницей, 28 %
-# кириллицей, и человек ищет как ему привычно. Приведение слабое и намеренно:
-# «Мустакиллик», «Mustaqillik» и «Mustakillik» обязаны находиться одинаково.
-_FOLD = {
-    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
-    "ж": "j", "з": "z", "и": "i", "й": "i", "к": "k", "л": "l", "м": "m",
-    "н": "n", "о": "a", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
-    "ф": "f", "х": "h", "ц": "s", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "",
-    "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya",
-    "ў": "u", "қ": "k", "ғ": "g", "ҳ": "h",
+# --- Правила букв — те же, что у телефона ------------------------------------
+#
+# Поиск панели обязан отвечать «найдётся» ровно тогда, когда найдёт телефон,
+# иначе проверка в панели врёт. Это перенос на Python двух функций приложения:
+# `AddressBook.fold` (RadarMap/Models/AddressBook.swift) и `SearchIndex.fold`
+# (Models/SearchIndex.swift) — порядок шагов тот же, таблица букв та же.
+#
+# Замерено: 72 % улиц центра записаны латиницей, 28 % кириллицей, и человек
+# ищет как ему привычно. Всё сводится к «слабой латинице»: «Мустакиллик»,
+# «Mustaqillik» и «Mustakillik» обязаны находиться одинаково.
+
+_CYRILLIC = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo",
+    "ж": "j", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh",
+    "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+    "ў": "u", "қ": "k", "ғ": "g", "ҳ": "h", "ә": "a",
 }
 
+# Апострофы узбекской латиницы: прямой, типографские, модификаторы (ʻ — U+02BB)
+# и обратный штрих с клавиатуры. «oʻ» — отдельная буква, по-русски «у»; прочие
+# просто склеивают слово («Ulugʻbek» — «Улугбек»).
+_APOSTROPHES = frozenset("'‘’ʻʼ`´ʹ")
 
-# Апострофы узбекской латиницы. «oʻ» — отдельная буква, по-русски «у»
-# («Oʻzbekiston» — «Узбекистан», «Koʻkcha» — «Кукча»); то же правило в
-# приложении (AddressBook.fold). Остальные апострофы просто исчезают.
-_APOSTROPHES = "'\u2018\u2019\u02bb\u02bc`\u00b4\u02b9"
+# Слова типа улицы: не отличают одну улицу от другой, поэтому выбрасываются с
+# обеих сторон («улица Навои» находит «Alisher Navoiy ko'chasi»).
+SEARCH_NOISE = frozenset({
+    "ulitsa", "ul", "kachasi", "kacha", "kuchasi", "kucha", "street", "st",
+    "praezd", "pereulak", "per", "shasse", "tupik", "massiv", "mahalla",
+    "mfy", "tar", "yuli", "yali", "dam", "tashkent", "praspekt", "pr", "shah",
+})
+
+
+def _is_letter_or_digit(char):
+    return char.isalnum() or unicodedata.category(char).startswith("M")
+
+
+def _address_fold(text, uzbek_u=True):
+    """`AddressBook.fold`: слабая латиница, слова через пробел."""
+    out = []
+    previous = None
+    for char in (text or "").lower():
+        if char in _APOSTROPHES:
+            if previous == "o" and uzbek_u and out:
+                out.pop()
+                out.append("u")
+            previous = None
+            continue
+        out.append(_CYRILLIC.get(char, char))
+        previous = char
+    word = "".join(out).replace("zh", "j")
+    loose = []
+    for char in word:
+        if char == "q":
+            loose.append("k")
+        elif char == "x":
+            loose.append("h")
+        elif char == "w":
+            loose.append("v")
+        elif char == "o":
+            loose.append("a")
+        elif _is_letter_or_digit(char):
+            loose.append(char)
+        else:
+            loose.append(" ")
+    words = "".join(loose).split()
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("iy") else w for w in words)
 
 
 def fold(text, uzbek_u=True):
-    """Слово к сравнимому виду: кириллица → латиница, q→k, x→h, o→a, zh→j.
+    """`SearchIndex.fold`: то же плюс «о'»/«г'» кириллицей с апострофом (так
+    пишут без ў/ғ на клавиатуре), «дж»/«dj» = «j», «kh» = «h».
 
     uzbek_u=False — «oʻ» как «о» без апострофа: так пишет тот, кто набирает
-    латиницей без апострофа («Kokcha»), и так выглядит слово, пока апостроф ещё
-    не набран. Название из данных сравнивается в обоих видах (folds)."""
-    out = []
-    lowered = (text or "").lower()
-    for apostrophe in _APOSTROPHES:
-        lowered = lowered.replace("o" + apostrophe, "u" if uzbek_u else "o")
-    for char in lowered:
-        out.append(_FOLD.get(char, char))
-    word = "".join(out)
-    for was, now in (("zh", "j"), ("kh", "h"), ("ts", "s"), ("yo", "e"),
-                     ("q", "k"), ("x", "h"), ("w", "v"), ("o", "a"),
-                     ("y", "i")) + tuple((a, "") for a in _APOSTROPHES):
-        word = word.replace(was, now)
-    return "".join(ch for ch in word if ch.isalnum())
+    латиницей без апострофа («Kokcha»). Название из данных сравнивается в
+    обоих видах."""
+    prepared = []
+    previous = None
+    for char in (text or "").lower():
+        if char in _APOSTROPHES and previous is not None:
+            if previous == "о":
+                prepared.pop()
+                prepared.append("ў")
+                previous = None
+                continue
+            if previous == "г":
+                prepared.pop()
+                prepared.append("ғ")
+                previous = None
+                continue
+        prepared.append(char)
+        previous = char
+    folded = _address_fold("".join(prepared), uzbek_u)
+    return folded.replace("dj", "j").replace("kh", "h")
 
 
 def folds(text):
-    """Оба вида названия: с «oʻ» как «у» и как «о» (см. fold)."""
+    """Оба вида слова: «oʻ» как «у» и как «о»."""
     return {fold(text), fold(text, uzbek_u=False)}
 
 
-ADDRESS_DEGREES = 0.5
+def tokens(text, uzbek_u=True):
+    """Слова запроса или названия без слов типа улицы."""
+    return [word for word in fold(text, uzbek_u).split(" ") if word and word not in SEARCH_NOISE]
 
 
-def search_addresses(tiles_dir, text, near=None, limit=8):
-    """Найти адрес в своих файлах. near — (lat, lon), чтобы ближнее было выше.
+def name_tokens(name):
+    """Слова названия во всех видах, как их хранит телефон: «oʻ» как «у» и как
+    «о», «ё» как «е» (русский пишет «Бунедкор» без точек)."""
+    found = set(tokens(name)) | set(tokens(name, uzbek_u=False))
+    text = name or ""
+    if "ё" in text or "Ё" in text:
+        found |= set(tokens(text.replace("ё", "е").replace("Ё", "Е")))
+    return found
+
+
+def matches(query, *names):
+    """Находит ли телефон название по запросу: каждое слово запроса начинает
+    какое-нибудь слово названия (порядок и лишние слова в данных не решают)."""
+    pool = set()
+    for name in names:
+        pool |= name_tokens(name)
+    if not pool:
+        return False
+    for uzbek_u in (True, False):
+        want = tokens(query, uzbek_u)
+        if want and all(any(token.startswith(word) for token in pool) for word in want):
+            return True
+    return False
+
+
+def house_key(text):
+    """Номер дома в сравнимом виде: «12/1», «12-1» — одно; буква корпуса
+    кириллицей и латиницей — одна («12А» и «12a»). `AddressBook.houseKey`."""
+    out = []
+    for char in (text or "").lower():
+        if char.isdigit():
+            out.append(char)
+        elif char in "/-":
+            out.append("/")
+        elif char in _CYRILLIC and len(_CYRILLIC[char]) == 1:
+            out.append(_CYRILLIC[char])
+        elif char.isalpha():
+            out.append(char)
+    return "".join(out)
+
+
+def split_query(text):
+    """«Навои 12А» → («Навои», «12а»). Номер — последнее слово с цифрой."""
+    parts = (text or "").split()
+    if len(parts) > 1 and any(ch.isdigit() for ch in parts[-1]):
+        return " ".join(parts[:-1]), house_key(parts[-1])
+    return (text or "").strip(), ""
+
+
+# --- Файлы поиска клеток 0,5°: адреса (`a`) и места (`v`) ---------------------
+
+CELL_DEGREES = 0.5
+VENUE_KIND_NAMES = {
+    1: "АЗС", 2: "Парковка", 3: "Мойка", 4: "Автосервис", 5: "Шиномонтаж", 6: "Зарядка",
+    7: "Еда", 8: "Аптека", 9: "Банкомат", 10: "Супермаркет", 11: "Гостиница", 12: "Метан",
+    13: "Пропан", 14: "Метро", 15: "Местность", 16: "ТЦ", 17: "Базар", 18: "Больница",
+    19: "Вуз", 20: "Госучреждение", 21: "Вокзал", 22: "Аэропорт", 23: "Мечеть"}
+
+_CELL_CACHE = {}
+_CELL_CACHE_SIZE = 8
+
+
+def cell_key(lat, lon):
+    """Ключ клетки 0,5° — тот же, что у build_roads.tile_key и у телефона."""
+    return "%d_%d" % (math.floor((lat + 90) / CELL_DEGREES), math.floor((lon + 180) / CELL_DEGREES))
+
+
+def cell_box(key):
+    """«262_498» → (юг, запад, север, восток) или None."""
+    try:
+        row, column = (int(part) for part in str(key).split("_"))
+    except ValueError:
+        return None
+    south, west = row * CELL_DEGREES - 90, column * CELL_DEGREES - 180
+    return (south, west, south + CELL_DEGREES, west + CELL_DEGREES)
+
+
+def _cell_paths(tiles_dir, letter, south, west, north, east):
+    if not tiles_dir:
+        return []
+    out = []
+    for row in range(math.floor((south + 90) / CELL_DEGREES), math.floor((north + 90) / CELL_DEGREES) + 1):
+        for column in range(math.floor((west + 180) / CELL_DEGREES), math.floor((east + 180) / CELL_DEGREES) + 1):
+            path = os.path.join(tiles_dir, f"road2_{row}_{column}_{letter}.json")
+            if os.path.isfile(path):
+                out.append(path)
+    return out
+
+
+def _read_cell(path):
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return {}
+    cached = _CELL_CACHE.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    try:
+        with open(path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    _CELL_CACHE[path] = (stamp, payload)
+    while len(_CELL_CACHE) > _CELL_CACHE_SIZE:
+        _CELL_CACHE.pop(next(iter(_CELL_CACHE)))
+    return payload
+
+
+def _street_houses(street):
+    """Дома улицы файла `a` → [(индекс, номер, lat, lon, вход или None)]."""
+    numbers = street.get("h") or []
+    flat = street.get("p") or []
+    entrances = {}
+    for item in street.get("e") or []:
+        try:
+            entrances[int(item[0])] = (item[1] / SCALE, item[2] / SCALE)
+        except (TypeError, ValueError, IndexError):
+            continue
+    out, lat, lon = [], 0, 0
+    for index, number in enumerate(numbers):
+        at = index * 2
+        if at + 1 >= len(flat):
+            break
+        if index == 0:
+            lat, lon = flat[0], flat[1]
+        else:
+            lat += flat[at]
+            lon += flat[at + 1]
+        out.append((index, number, lat / SCALE, lon / SCALE, entrances.get(index)))
+    return out
+
+
+def houses_in_box(tiles_dir, south, west, north, east, limit=1500):
+    """Адреса домов файлов поиска в рамке: [{street, house, lat, lon, entrance}]."""
+    out = []
+    for path in _cell_paths(tiles_dir, "a", south, west, north, east):
+        for street in _read_cell(path).get("streets") or []:
+            for _index, number, lat, lon, entrance in _street_houses(street):
+                if south <= lat <= north and west <= lon <= east:
+                    item = {"street": street.get("n", ""), "house": number, "lat": lat, "lon": lon}
+                    if entrance:
+                        item["entrance"] = [entrance[0], entrance[1]]
+                    out.append(item)
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
+def venue_ref(code, lat, lon):
+    """Отпечаток места «вид:широта:долгота» целыми 1e-5° — как у сборки
+    (build_roads.venue_ref) и телефона."""
+    return "%d:%d:%d" % (int(code), round(lat * SCALE), round(lon * SCALE))
+
+
+def _venue_item(row):
+    try:
+        code, name, lat_i, lon_i = row[0], row[1], row[2], row[3]
+    except (IndexError, TypeError):
+        return None
+    lat, lon = lat_i / SCALE, lon_i / SCALE
+    alts = [str(x) for x in (row[4] if len(row) > 4 and isinstance(row[4], list) else [])]
+    olds = [str(x) for x in (row[5] if len(row) > 5 and isinstance(row[5], list) else [])]
+    return {"ref": "%d:%d:%d" % (code, lat_i, lon_i), "kind": code,
+            "kindName": VENUE_KIND_NAMES.get(code, ""), "name": name or "",
+            "lat": lat, "lon": lon, "alts": alts, "olds": olds}
+
+
+def venues_in_box(tiles_dir, south, west, north, east, limit=800):
+    """Места файлов поиска в рамке. Населённые пункты и районы (15) не
+    выдаём: это подписи карты, править их здесь нечем."""
+    out = []
+    for path in _cell_paths(tiles_dir, "v", south, west, north, east):
+        for row in _read_cell(path).get("venues") or []:
+            item = _venue_item(row)
+            if item and item["kind"] != 15 and south <= item["lat"] <= north and west <= item["lon"] <= east:
+                out.append(item)
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def search_venues(tiles_dir, text, near=None, limit=8):
+    """Места по запросу — правилами телефона: имя, другие и прежние названия."""
+    if not tokens(text) or not tiles_dir or not os.path.isdir(tiles_dir):
+        return []
+    found = []
+    for name in _tile_names(tiles_dir):
+        if not (name.startswith("road2_") and name.endswith("_v.json")):
+            continue
+        for row in _read_cell(os.path.join(tiles_dir, name)).get("venues") or []:
+            item = _venue_item(row)
+            if not item:
+                continue
+            by = ("name" if matches(text, item["name"]) else "alt" if any(matches(text, a) for a in item["alts"])
+                  else "old" if any(matches(text, o) for o in item["olds"]) else "")
+            if by:
+                found.append(dict(item, by=by))
+    if near:
+        found.sort(key=lambda item: (item["lat"] - near[0]) ** 2 + (item["lon"] - near[1]) ** 2)
+    return found[:limit]
+
+
+def streets_near(tiles_dir, point, meters=180.0, limit=6):
+    """Названия улиц рядом с точкой (lon, lat), ближние первыми: по дорогам
+    сети и по улицам соседних домов в файлах поиска."""
+    lon, lat = float(point[0]), float(point[1])
+    best = {}
+    for road in roads_near(tiles_dir, (lon, lat), meters):
+        name = (road.get("name") or "").strip()
+        if not name or len(road["points"]) < 2:
+            continue
+        distance = nearest_on((lon, lat), road["points"])[2]
+        if distance <= meters:
+            best[name] = min(distance, best.get(name, distance))
+    pad = meters / LAT_METERS
+    for item in houses_in_box(tiles_dir, lat - pad, lon - pad * 1.4, lat + pad, lon + pad * 1.4, limit=3000):
+        distance = meters_between((lon, lat), (item["lon"], item["lat"]))
+        if distance <= meters and item["street"]:
+            best[item["street"]] = min(distance + 0.1, best.get(item["street"], distance + 0.1))
+    return [{"name": name, "meters": round(best[name], 1)}
+            for name in sorted(best, key=lambda n: best[n])[:limit]]
+
+
+def search_addresses(tiles_dir, text, near=None, limit=8, extra=()):
+    """Найти адрес в своих файлах — правилами телефона. near — (lat, lon), чтобы
+    ближнее было выше. extra — принятые правки, ещё не доехавшие до файлов
+    ([{street, house, lat, lon}]): модератор должен находить только что введённое.
 
     «Навои» есть не в одном городе, и модератор ищет ту улицу, над которой
     сейчас сидит: рамка карты решает порядок, а не отсекает результат.
     """
-    wanted = fold(text)
-    if not wanted or not tiles_dir or not os.path.isdir(tiles_dir):
+    query, number = split_query(text)
+    if not tokens(query):
         return []
-    number = ""
-    parts = (text or "").split()
-    if len(parts) > 1 and any(ch.isdigit() for ch in parts[-1]):
-        number = parts[-1].strip().lower()
-        wanted = fold(" ".join(parts[:-1]))
     found = []
-    for name in _tile_names(tiles_dir):
-        if not name.startswith("road2_") or not name.endswith("_a.json"):
-            continue
-        try:
-            with open(os.path.join(tiles_dir, name), encoding="utf-8") as handle:
-                payload = json.load(handle)
-        except (OSError, ValueError):
-            continue
-        for street in payload.get("streets") or []:
-            if not any(wanted in variant for variant in folds(street.get("n", ""))):
+    if tiles_dir and os.path.isdir(tiles_dir):
+        for name in _tile_names(tiles_dir):
+            if not (name.startswith("road2_") and name.endswith("_a.json")):
                 continue
-            numbers = street.get("h") or []
-            flat = street.get("p") or []
-            lat = lon = 0
-            for index, house in enumerate(numbers):
-                at = index * 2
-                if at + 1 >= len(flat):
-                    break
-                if index == 0:
-                    lat, lon = flat[0], flat[1]
-                else:
-                    lat += flat[at]
-                    lon += flat[at + 1]
-                if number and str(house).lower() != number:
+            for street in _read_cell(os.path.join(tiles_dir, name)).get("streets") or []:
+                if not matches(query, street.get("n", "")):
                     continue
-                found.append({"street": street.get("n", ""), "house": house,
-                              "lat": lat / SCALE, "lon": lon / SCALE})
-                if not number and len(found) > limit * 40:
-                    break
-    if near:
-        found.sort(key=lambda item: (item["lat"] - near[0]) ** 2
-                   + (item["lon"] - near[1]) ** 2)
+                for _index, house, lat, lon, _entrance in _street_houses(street):
+                    if number and house_key(str(house)) != number:
+                        continue
+                    found.append({"street": street.get("n", ""), "house": house, "lat": lat, "lon": lon})
+                    if not number and len(found) > limit * 40:
+                        break
+    for item in extra:
+        if matches(query, item["street"]) and (not number or house_key(str(item["house"])) == number):
+            found.append(dict(item, own=True))
     # Один адрес приходит ДВАЖДЫ: в OSM он висит и точкой, и на контуре дома.
-    # В списке из восьми строк два одинаковых «Шахрисабз, 5» — это две строки,
-    # потраченные впустую.
+    # Ключ — только улица и номер, без координат: в плотной застройке под одним
+    # номером бывает несколько строений, и три «Мустакиллик, 10» в списке из
+    # восьми строк — строки впустую. Своя правка вытесняет файловую того же
+    # адреса, из файловых остаётся ближайшая.
+    if near:
+        found.sort(key=lambda item: (item["lat"] - near[0]) ** 2 + (item["lon"] - near[1]) ** 2)
     out, seen = [], set()
-    for item in found:
-        # Ключ — только улица и номер, без координат.
-        #
-        # Один адрес приходит и точкой, и контуром дома, а в плотной
-        # застройке под одним номером бывает несколько строений. В списке из
-        # восьми строк три «Мустакиллик, 10» — это три строки впустую.
-        # Список отсортирован по близости, поэтому остаётся ближайший.
+    for item in sorted(found, key=lambda i: 0 if i.get("own") else 1):
         mark = (item["street"], str(item["house"]).lower())
         if mark in seen:
             continue
         seen.add(mark)
         out.append(item)
-        if len(out) >= limit:
-            break
-    return out
+    if near:
+        out.sort(key=lambda item: (item["lat"] - near[0]) ** 2 + (item["lon"] - near[1]) ** 2)
+    return out[:limit]
 
 
 # Ближе этого два конца — один узел. Тот же шаг, что у координат в тайле.
@@ -2597,7 +2873,10 @@ SEG_NAMES = {SEG_NEW: "не смотрели", SEG_TAKEN: "в работе", SEG
 CHECK_ITEMS = (("lanes", "Полосы"), ("arrows", "Стрелки"), ("bus", "Автобусная полоса"),
                ("signals", "Светофоры и стоп-линии"), ("crossings", "Переходы"),
                ("limit", "Лимит скорости"), ("cameras", "Камеры"))
-CHECK_IDS = {item[0] for item in CHECK_ITEMS}
+# Пункт «подсказки по трекам» появляется в чек-листе только у участков, где такие
+# подсказки есть (движения на перекрёстках, плотность проездов).
+CHECK_HINTS = ("hints", "Подсказки по трекам разобраны")
+CHECK_IDS = {item[0] for item in CHECK_ITEMS} | {CHECK_HINTS[0]}
 # Дальше этого от линии участка правка или объект «не здесь».
 SEGMENT_NEAR_METERS = 25.0
 SEGMENT_CAMERA_METERS = 40.0
@@ -2809,8 +3088,11 @@ def places_around(tiles_dir, point, meters=30000.0):
     return [p for p in found if p["rank"] <= 5]
 
 
-def segment_checklist(segment, edits, points, cameras, limit_probe, checks, houses=None):
-    """Чек-лист участка: что закрыто данными, что — отметкой «здесь нет»."""
+def segment_checklist(segment, edits, points, cameras, limit_probe, checks, houses=None, hints=None):
+    """Чек-лист участка: что закрыто данными, что — отметкой «здесь нет».
+
+    hints — {"open": N, "done": M}: подсказки по трекам у участка. Пока ждут
+    решения — пункт открыт; все решены — закрыт данными; подсказок нет — пункта нет."""
     lines = segment["lines"]
     near_edits = []
     for edit in edits:
@@ -2884,6 +3166,16 @@ def segment_checklist(segment, edits, points, cameras, limit_probe, checks, hous
             items.append({"id": item_id, "label": label, "status": "none", "why": "здесь этого нет"})
         else:
             items.append({"id": item_id, "label": label, "status": "open", "why": ""})
+    if hints and (hints.get("open") or hints.get("done")):
+        item_id, label = CHECK_HINTS
+        if hints.get("open"):
+            if checks.get(item_id) == "none":
+                items.append({"id": item_id, "label": label, "status": "none", "why": "здесь этого нет"})
+            else:
+                items.append({"id": item_id, "label": label, "status": "open",
+                              "why": "ждут решения: %d" % hints["open"]})
+        else:
+            items.append({"id": item_id, "label": label, "status": "data", "why": "разобрано: %d" % hints["done"]})
     return items
 
 
@@ -3217,3 +3509,585 @@ def layout_from_legacy(edit, oneway=False):
     if bwd_n:
         layout["bwd"] = [{} for _ in range(bwd_n)]
     return layout
+
+
+# ---------------------------------------------------------------------------
+# Заплатка поиска: адреса и места за часы (этап 4 плана 14.12)
+# ---------------------------------------------------------------------------
+#
+# Адрес или место, которых нет, должны появиться у водителя в тот же день, а
+# полная сборка карты — это ~4 часа и до трёх суток на телефоне. Поэтому
+# принятые правки поиска едут отдельным подписанным файлом `search_patch.json`
+# (SignedPayload, ключ OTA): телефон берёт его раз в сутки и накладывает поверх
+# своих файлов поиска. Полная сборка вбирает те же правки, служба выкатки ставит
+# им PUBLISHED — и они уходят из заплатки следующей выкаткой канала.
+
+SEARCH_KINDS = ("address", "venue", "street_alias")
+RENAME_KINDS = ("name", "road_attrs")
+PATCH_KEYS = ("version", "generated", "houses", "venues", "aliases")
+PATCH_LIMITS = {"houses": 5000, "venues": 3000, "aliases": 2000}
+# Чего в заплатке быть не может ни при каких условиях: она едет на все телефоны.
+PATCH_FORBIDDEN = ("author", "device", "ip", "note", "token", "created", "updated", "who", "contact", "password")
+
+
+def _spot(edit):
+    """Точка правки (lon, lat) или None."""
+    geom = edit.get("geom")
+    if (isinstance(geom, list) and len(geom) == 2 and not isinstance(geom[0], list)
+            and _is_number(geom[0]) and _is_number(geom[1])):
+        return float(geom[0]), float(geom[1])
+    return None
+
+
+def search_patch_edits(conn):
+    """Принятые правки поиска и переименования дорог, не вошедшие в
+    опубликованную карту: статус «принято». «Опубликовано» ставит служба
+    выкатки по отчёту сборки — такая правка уже есть в файлах карты и в
+    заплатке не нужна."""
+    ensure_tables(conn)
+    marks = ",".join("?" * (len(SEARCH_KINDS) + len(RENAME_KINDS)))
+    rows = conn.execute(
+        f"SELECT * FROM map_edits WHERE status = ? AND kind IN ({marks}) ORDER BY id",
+        (ACCEPTED, *SEARCH_KINDS, *RENAME_KINDS)).fetchall()
+    return [row_to_dict(row) for row in rows]
+
+
+def _patch_entries(edits):
+    houses, venues, aliases, used = [], [], [], []
+    for edit in edits:
+        props = edit.get("props") or {}
+        kind = edit["kind"]
+        spot = _spot(edit)
+        if kind == "address" and spot:
+            house = {"street": str(props.get("street") or "").strip(), "number": str(props.get("number") or "").strip(),
+                     "lat": round(spot[1], 6), "lon": round(spot[0], 6)}
+            entrance = props.get("entrance")
+            if isinstance(entrance, list) and len(entrance) == 2:
+                house["entrance"] = [round(float(entrance[0]), 6), round(float(entrance[1]), 6)]
+            houses.append(house)
+            used.append(edit)
+        elif kind == "venue" and spot:
+            op = props.get("op")
+            code = props.get("kind")
+            ref = props.get("ref") or (venue_ref(code, spot[1], spot[0]) if op == "add" and code else "")
+            venues.append({"op": op, "ref": ref, "kind": code if isinstance(code, int) else None,
+                           "name": str(props.get("name") or "").strip(),
+                           "lat": round(spot[1], 6), "lon": round(spot[0], 6),
+                           "alts": [str(x) for x in (props.get("alts") or [])],
+                           "olds": [str(x) for x in (props.get("olds") or [])]})
+            used.append(edit)
+        elif kind == "street_alias":
+            aliases.append({"street": str(props.get("street") or "").strip(),
+                            "alias": str(props.get("alias") or "").strip(), "old": bool(props.get("old"))})
+            used.append(edit)
+        elif kind in RENAME_KINDS:
+            new = str(props.get("name") or "").strip()
+            old = str((edit.get("anchor") or {}).get("name") or "").strip()
+            if new and old and fold(new) != fold(old):
+                aliases.append({"street": old, "alias": new, "old": False})
+                used.append(edit)
+    return houses, venues, aliases, used
+
+
+def search_patch_payload(conn, version, now=None):
+    """Заплатка поиска по контракту: {version, generated, houses, venues,
+    aliases}. Снимок состояния, а не приращение — как решения по камерам."""
+    houses, venues, aliases, _used = _patch_entries(search_patch_edits(conn))
+    return {"version": int(version),
+            "generated": time.strftime("%Y-%m-%d", time.gmtime(now if now is not None else time.time())),
+            "houses": houses, "venues": venues, "aliases": aliases}
+
+
+def search_patch_ids(conn):
+    """[(id, version)] правок, которые сейчас в заплатке."""
+    _h, _v, _a, used = _patch_entries(search_patch_edits(conn))
+    return sorted((edit["id"], edit["version"]) for edit in used)
+
+
+def _inside_country(lat, lon):
+    return (isinstance(lat, (int, float)) and isinstance(lon, (int, float))
+            and UZ_LAT[0] <= lat <= UZ_LAT[1] and UZ_LON[0] <= lon <= UZ_LON[1])
+
+
+def _walk_keys(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _walk_keys(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _walk_keys(item)
+
+
+def search_patch_problem(payload, expect_version=None):
+    """Что не так с заплаткой — до подписи. None — годна. Подписанный мусор
+    доехал бы до всех телефонов и был молча отброшен ими; подписанная утечка —
+    хуже: поэтому форма и запретные ключи проверяются здесь."""
+    if not isinstance(payload, dict):
+        return "заплатка — не объект"
+    if set(payload) - set(PATCH_KEYS):
+        return "лишние ключи заплатки: " + ", ".join(sorted(set(payload) - set(PATCH_KEYS)))
+    version = payload.get("version")
+    if not (isinstance(version, int) and not isinstance(version, bool) and version >= 1):
+        return "версия заплатки — целое число от 1"
+    if expect_version is not None and version != int(expect_version):
+        return f"версия заплатки {version}, ждали {expect_version}"
+    if not isinstance(payload.get("generated"), str):
+        return "нет даты выпуска"
+    for bad in _walk_keys(payload):
+        if str(bad).lower() in PATCH_FORBIDDEN:
+            return f"в заплатке запретное поле «{bad}»"
+    for name, limit in PATCH_LIMITS.items():
+        rows = payload.get(name)
+        if not isinstance(rows, list):
+            return f"«{name}» — не список"
+        if len(rows) > limit:
+            return f"в «{name}» {len(rows)} строк, предел {limit}"
+    for row in payload["houses"]:
+        if not (isinstance(row, dict) and _short_text(row.get("street"), 80) and _short_text(row.get("number"), 12)):
+            return "у дома нет улицы или номера"
+        if not _inside_country(row.get("lat"), row.get("lon")):
+            return "дом вне Узбекистана"
+        entrance = row.get("entrance")
+        if entrance is not None and not (isinstance(entrance, list) and len(entrance) == 2
+                                         and _inside_country(entrance[0], entrance[1])):
+            return "вход дома — [широта, долгота] внутри Узбекистана"
+    for row in payload["venues"]:
+        if not isinstance(row, dict) or row.get("op") not in VENUE_OPS:
+            return "у места нет действия add/move/rename/remove/kind"
+        if not _inside_country(row.get("lat"), row.get("lon")):
+            return "место вне Узбекистана"
+        if row["op"] != "add" and not _short_text(row.get("ref"), 80):
+            return "у места нет отпечатка"
+        kind = row.get("kind")
+        if kind is not None and not (isinstance(kind, int) and 1 <= kind <= VENUE_KIND_MAX):
+            return "вид места — число от 1 до %d" % VENUE_KIND_MAX
+        if not _texts(row.get("alts")) or not _texts(row.get("olds")):
+            return "другие и прежние названия — списки строк"
+        if not isinstance(row.get("name", ""), str) or len(row.get("name", "")) > 100:
+            return "название места — строка до 100 знаков"
+    for row in payload["aliases"]:
+        if not (isinstance(row, dict) and _short_text(row.get("street"), 80) and _short_text(row.get("alias"), 80)):
+            return "у названия нет улицы или другого названия"
+        if not isinstance(row.get("old"), bool):
+            return "«прежнее название» — да или нет"
+    return None
+
+
+def canonical_patch(payload):
+    """Байты, которые подписываются: ключи по порядку, без пробелов."""
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def describe_patch_edit(edit):
+    """Правка поиска одной строкой — для «Выкатки» и журнала."""
+    props = edit.get("props") or {}
+    kind = edit["kind"]
+    if kind == "address":
+        return "адрес: %s %s" % (props.get("street", ""), props.get("number", ""))
+    if kind == "venue":
+        op = {"add": "новое место", "move": "сдвинуть место", "rename": "переименовать место",
+              "remove": "убрать место", "kind": "сменить вид места"}.get(props.get("op"), "место")
+        return "%s: %s" % (op, props.get("name") or props.get("ref") or "")
+    if kind == "street_alias":
+        return "%s улицы: %s → %s" % ("прежнее название" if props.get("old") else "другое название",
+                                      props.get("street", ""), props.get("alias", ""))
+    return "улица переименована: %s → %s" % ((edit.get("anchor") or {}).get("name", "?"), props.get("name", ""))
+
+
+def search_patch_pending(conn, published_ids):
+    """Чем нынешняя заплатка отличается от опубликованной → строки для «Выкатки».
+    published_ids — [(id, версия)] с прошлой публикации (None — не публиковали)."""
+    edits = {edit["id"]: edit for edit in search_patch_edits(conn)}
+    _h, _v, _a, used = _patch_entries(list(edits.values()))
+    now_ids = {(edit["id"], edit["version"]): edit for edit in used}
+    was = {tuple(item) for item in (published_ids or [])}
+    lines = [describe_patch_edit(now_ids[key]) for key in sorted(now_ids) if key not in was]
+    gone = sorted({key for key in was if key not in now_ids})
+    if gone:
+        lines.append("убрать из заплатки правок, вошедших в карту или снятых: %d" % len({k[0] for k in gone}))
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# Подсказки: решения модератора, адреса «искали и не нашли», движения, плотность
+# ---------------------------------------------------------------------------
+
+HINT_VERDICTS = ("rejected", "accepted", "done", "not_address", "exists")
+HINT_KINDS = ("uturn", "no_left", "shifted", "no_road", "no_traffic", "miss")
+MISS_KEEP_DAYS = 90
+HINT_NEAR_EDIT_METERS = 30.0
+
+
+def decide_hint(conn, key, kind, verdict, author="", note=""):
+    """Запомнить решение по подсказке: отказ — больше не показывать."""
+    if kind not in HINT_KINDS or verdict not in HINT_VERDICTS:
+        raise ValueError("неизвестный вид или решение подсказки")
+    key = str(key or "")
+    if not key or len(key) > 200:
+        raise ValueError("ключ подсказки — строка до 200 знаков")
+    ensure_tables(conn)
+    conn.execute("INSERT OR REPLACE INTO hint_decisions(key, kind, verdict, note, author, at) VALUES(?,?,?,?,?,?)",
+                 (key, kind, verdict, str(note or "")[:200], author, time.time()))
+    conn.commit()
+
+
+def undecide_hint(conn, key):
+    ensure_tables(conn)
+    conn.execute("DELETE FROM hint_decisions WHERE key = ?", (key,))
+    conn.commit()
+
+
+def decided_hints(conn):
+    ensure_tables(conn)
+    return {row["key"]: row["verdict"] for row in conn.execute("SELECT key, verdict FROM hint_decisions")}
+
+
+_HINT_FILE_CACHE = {}
+
+
+def read_json_file(path):
+    """Файл подсказок сборщика пробок → словарь; нет файла или он битый — {}.
+    Кэш по времени правки: файл переписывается раз в сутки, читают чаще."""
+    if not path:
+        return {}
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return {}
+    cached = _HINT_FILE_CACHE.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    try:
+        with open(path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    _HINT_FILE_CACHE[path] = (stamp, payload)
+    return payload
+
+
+def _lonlat(pair):
+    """[lat, lon] сборщика пробок → (lon, lat). Порядок не угадываем по
+    контракту, а проверяем: страна лежит в 37–46° с.ш. и 55–74° в.д., и
+    перепутанные оси узнаются сразу."""
+    try:
+        one, two = float(pair[0]), float(pair[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    lat, lon = (one, two) if one <= two else (two, one)
+    return (lon, lat) if _inside_country(lat, lon) else None
+
+
+def _near_edit(point, edits, kinds, meters=HINT_NEAR_EDIT_METERS):
+    for edit in edits:
+        if edit.get("kind") in kinds and edit.get("status") != WITHDRAWN:
+            spot = _spot(edit)
+            if spot and meters_between(point, spot) <= meters:
+                return True
+    return False
+
+
+def movement_hints(path, decided, edits=(), box=None):
+    """Подсказки по движениям на перекрёстках (этап 7.1) → список для панели.
+
+    «uturn» — здесь разворачиваются; «no_left» — налево никто не поворачивает
+    при потоке. Исчезают, когда модератор отказал (decided) или рядом уже есть
+    его правка. Подсказка — не данные: принятое становится обычной правкой."""
+    payload = read_json_file(path)
+    nodes = {}
+    for node in payload.get("nodes") or []:
+        if isinstance(node, dict):
+            nodes[node.get("node")] = node
+    out = []
+    for hint in payload.get("hints") or []:
+        if not isinstance(hint, dict):
+            continue
+        point = _lonlat(hint.get("at") or [])
+        kind = hint.get("kind")
+        if point is None or kind not in ("uturn", "no_left"):
+            continue
+        if box and not (box[0] <= point[1] <= box[2] and box[1] <= point[0] <= box[3]):
+            continue
+        if kind == "uturn":
+            key = "uturn:%s" % hint.get("node")
+            if decided.get(key) or _near_edit(point, edits, ("u_turn",)):
+                continue
+            count = int(hint.get("count") or 0)
+            out.append({"key": key, "kind": kind, "point": list(point), "count": count,
+                        "text": "здесь разворачиваются: %d раз за 30 дней" % count})
+            continue
+        key = "no_left:%s:%s:%s" % (hint.get("node"), hint.get("from"), hint.get("to"))
+        if decided.get(key) or _near_edit(point, edits, ("turn_ban",)):
+            continue
+        item = {"key": key, "kind": kind, "point": list(point), "flow": int(hint.get("flow") or 0),
+                "text": "налево здесь никто не поворачивает при потоке %d" % int(hint.get("flow") or 0)}
+        node = nodes.get(hint.get("node")) or {}
+        for move in node.get("moves") or []:
+            if isinstance(move, dict) and move.get("from") == hint.get("from") and move.get("to") == hint.get("to"):
+                if _is_number(move.get("in")) and _is_number(move.get("out")):
+                    item["from_bearing"] = round(float(move["in"]) % 360)
+                    item["to_bearing"] = round(float(move["out"]) % 360)
+                break
+        out.append(item)
+    return out
+
+
+DENSITY_HINT_TEXT = {
+    "shifted": "дорога OSM смещена от треков на %s м, участок %d м",
+    "no_road": "здесь ездят, а дороги нет: коридор %d м, проездов %d",
+    "no_traffic": "дорога есть, а проездов нет: участок %d м",
+}
+
+
+def density_hint_key(kind, point):
+    return "density:%s:%d:%d" % (kind, round(point[1] * 1e4), round(point[0] * 1e4))
+
+
+def density_hints(path, decided, box=None):
+    """Подсказки по плотности проездов (этап 7.6): shifted, no_road, no_traffic."""
+    payload = read_json_file(path)
+    out = []
+    for hint in payload.get("hints") or []:
+        if not isinstance(hint, dict):
+            continue
+        kind = hint.get("kind")
+        point = _lonlat(hint.get("at") or [])
+        if kind not in DENSITY_HINT_TEXT or point is None:
+            continue
+        if box and not (box[0] <= point[1] <= box[2] and box[1] <= point[0] <= box[3]):
+            continue
+        key = density_hint_key(kind, point)
+        if decided.get(key):
+            continue
+        line = [p for p in (_lonlat(x) for x in hint.get("line") or []) if p]
+        road_line = [p for p in (_lonlat(x) for x in hint.get("road_line") or []) if p]
+        length = int(hint.get("length_m") or 0)
+        pieces = int(hint.get("pieces") or 0)
+        offset = hint.get("offset_m")
+        if kind == "shifted":
+            text = DENSITY_HINT_TEXT[kind] % ("%g" % abs(offset) if _is_number(offset) else "?", length)
+        elif kind == "no_road":
+            text = DENSITY_HINT_TEXT[kind] % (length, pieces)
+        else:
+            text = DENSITY_HINT_TEXT[kind] % length
+        item = {"key": key, "kind": kind, "point": list(point), "line": [list(p) for p in line],
+                "length_m": length, "pieces": pieces, "text": text}
+        if road_line:
+            item["road_line"] = [list(p) for p in road_line]
+        if _is_number(offset):
+            item["offset_m"] = offset
+        if _is_number(hint.get("road_class")):
+            item["road_class"] = int(hint["road_class"])
+        out.append(item)
+    return out
+
+
+def hints_near_segment(segment, items, meters=40.0):
+    """Подсказки (движения и плотность), лежащие у линий участка."""
+    return [item for item in items if _near_any(tuple(item["point"]), segment["lines"], meters)]
+
+
+DENSITY_Z = 15
+
+
+def slippy_tile(lat, lon, z=DENSITY_Z):
+    n = 1 << z
+    x = int(math.floor((lon + 180.0) / 360.0 * n))
+    y = int(math.floor((1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n))
+    return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
+
+
+def density_cells(directory, south, west, north, east, limit=9000, max_tiles=24):
+    """Клетки плотности проездов в рамке для слоя «Где ездят» →
+    ([[lat, lon, проездов]], размер клетки в метрах, плиток пропущено).
+
+    Плитки z15 лежат файлами `{x}_{y}.json`. Рамка шире max_tiles плиток —
+    ошибка вызова, а не повод читать область: слой строится вблизи."""
+    if not directory or not os.path.isdir(directory):
+        return [], 0, 0
+    x0, y1 = slippy_tile(south, west)
+    x1, y0 = slippy_tile(north, east)
+    tiles = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    skipped = max(0, len(tiles) - max_tiles)
+    cells, meters = [], 0
+    for x, y in tiles[:max_tiles]:
+        path = os.path.join(directory, f"{x}_{y}.json")
+        payload = read_json_file(path)
+        cell = payload.get("cell") or {}
+        base = payload.get("base") or []
+        if not (_is_number(cell.get("dlat")) and _is_number(cell.get("dlon")) and len(base) == 2):
+            continue
+        meters = int(cell.get("m") or meters)
+        for row in payload.get("cells") or []:
+            try:
+                lat = (base[0] + row[0] + 0.5) * cell["dlat"]
+                lon = (base[1] + row[1] + 0.5) * cell["dlon"]
+                weight = int(row[2])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if south <= lat <= north and west <= lon <= east:
+                cells.append([round(lat, 6), round(lon, 6), weight])
+    if len(cells) > limit:
+        cells.sort(key=lambda c: -c[2])
+        cells = cells[:limit]
+    return cells, meters, skipped
+
+
+# --- «Адреса»: что искали водители и не нашли -------------------------------
+
+def parse_address_text(text):
+    """«Навои 12А» → (улица, номер); без номера — (текст, '')."""
+    parts = (text or "").strip().split()
+    if len(parts) > 1 and any(ch.isdigit() for ch in parts[-1]):
+        return " ".join(parts[:-1]), parts[-1]
+    return (text or "").strip(), ""
+
+
+def miss_group_key(text, cell):
+    return "miss:%s|%s" % (fold(text), cell)
+
+
+def miss_queue(conn, now, decided, box=None, limit=40):
+    """Очередь «Адреса»: запросы поиска без ответа, сведённые по нормализованному
+    тексту и клетке города. Телефон шлёт только текст запроса и клетку 0,5° —
+    ни устройства, ни точки. Скрытые модератором группы не показываются."""
+    ensure_tables(conn)
+    try:
+        day = time.strftime("%Y-%m-%d", time.gmtime(now - MISS_KEEP_DAYS * 86400))
+        rows = conn.execute("SELECT q, q_key, cell, day, count FROM search_misses WHERE day >= ?", (day,)).fetchall()
+    except sqlite3.OperationalError:
+        return []                      # api.py ещё не создал таблицу
+    groups = {}
+    for row in rows:
+        folded = fold(row["q"])
+        if not folded:
+            continue
+        key = "miss:%s|%s" % (folded, row["cell"])
+        group = groups.setdefault(key, {"key": key, "cell": row["cell"], "count": 0, "days": set(),
+                                        "last_day": "", "variants": {}})
+        group["count"] += row["count"]
+        group["days"].add(row["day"])
+        group["last_day"] = max(group["last_day"], row["day"])
+        group["variants"][row["q"]] = group["variants"].get(row["q"], 0) + row["count"]
+    out = []
+    for key, group in groups.items():
+        if decided.get(key):
+            continue
+        cell = cell_box(group["cell"])
+        if cell is None:
+            continue
+        if box and not (cell[0] <= box[2] and cell[2] >= box[0] and cell[1] <= box[3] and cell[3] >= box[1]):
+            continue
+        text = max(group["variants"], key=lambda variant: group["variants"][variant])
+        street, number = parse_address_text(text)
+        out.append({"key": key, "text": text, "street": street, "number": number, "cell": group["cell"],
+                    "count": group["count"], "days": len(group["days"]), "last_day": group["last_day"],
+                    "center": [(cell[0] + cell[2]) / 2, (cell[1] + cell[3]) / 2],
+                    "box": list(cell)})
+    out.sort(key=lambda g: (-g["count"], g["text"]))
+    return out[:limit]
+
+
+def accepted_address_extras(conn):
+    """Принятые адреса и места в виде результатов поиска: панель находит
+    только что введённое, ещё до выкладки."""
+    houses, venues = [], []
+    for edit in search_patch_edits(conn):
+        props = edit.get("props") or {}
+        spot = _spot(edit)
+        if not spot:
+            continue
+        if edit["kind"] == "address":
+            houses.append({"street": str(props.get("street") or ""), "house": str(props.get("number") or ""),
+                           "lat": spot[1], "lon": spot[0]})
+        elif edit["kind"] == "venue" and props.get("op") in ("add", "rename", "move", "kind"):
+            venues.append({"ref": props.get("ref") or "", "kind": props.get("kind") or 0,
+                           "kindName": VENUE_KIND_NAMES.get(props.get("kind"), ""),
+                           "name": str(props.get("name") or ""), "lat": spot[1], "lon": spot[0],
+                           "alts": [str(x) for x in props.get("alts") or []],
+                           "olds": [str(x) for x in props.get("olds") or []], "own": True})
+    return houses, venues
+
+
+def probe_address(tiles_dir, query, street, number, point=None, extra=()):
+    """Найдётся ли адрес «улица номер» по запросу водителя — и кто ещё
+    откликнется на тот же запрос рядом. Показывает, что телефон ответит."""
+    wanted_street, wanted_number = split_query(query)
+    found = search_addresses(tiles_dir, query, near=(point[1], point[0]) if point else None, limit=6, extra=extra)
+    mine = matches(wanted_street, street) and (not wanted_number or house_key(number) == wanted_number)
+    others = [item for item in found
+              if not (item["street"] == street and house_key(str(item["house"])) == house_key(number))]
+    return {"found": bool(mine), "others": [{"street": o["street"], "house": o["house"],
+                                              "lat": o["lat"], "lon": o["lon"]} for o in others[:3]]}
+
+
+# ---------------------------------------------------------------------------
+# Проверка заплатки на маке владельца — до подписи (publish_search_patch.sh)
+# ---------------------------------------------------------------------------
+
+def _payload_of_envelope(text):
+    import base64
+    envelope = json.loads(text)
+    return json.loads(base64.b64decode(envelope["payload"]))
+
+
+def patch_summary(payload, previous=None):
+    """Строка «что поменяется»: числа и разница с прошлой публикацией."""
+    parts = []
+    for name, title in (("houses", "домов"), ("venues", "мест"), ("aliases", "названий улиц")):
+        now_rows = payload.get(name) or []
+        text = "%s: %d" % (title, len(now_rows))
+        if previous is not None:
+            was = {canonical_patch(row) for row in previous.get(name) or []}
+            now = {canonical_patch(row) for row in now_rows}
+            text += " (+%d, −%d)" % (len(now - was), len(was - now))
+        parts.append(text)
+    return ", ".join(parts)
+
+
+def _patch_cli(argv):
+    """python3 map_edits.py --check-search-patch RAW --expect-version N
+    --canonical OUT [--prev ПОДПИСАННЫЙ_ФАЙЛ]…  Код 1 — не подписывать."""
+    def option(name):
+        return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else None
+    raw_path, out_path, expect = option("--check-search-patch"), option("--canonical"), option("--expect-version")
+    with open(raw_path, encoding="utf-8") as handle:
+        lines = [line for line in handle.read().splitlines() if line.strip()]
+    try:
+        payload = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        print("не подписываю: сервер ответил не заплаткой")
+        return 1
+    problem = search_patch_problem(payload, expect_version=expect)
+    previous = None
+    for index, arg in enumerate(argv):
+        if arg != "--prev" or index + 1 >= len(argv):
+            continue
+        try:
+            with open(argv[index + 1], encoding="utf-8") as handle:
+                before = _payload_of_envelope(handle.read())
+        except (OSError, ValueError, KeyError):
+            continue
+        if previous is None or before.get("version", 0) > previous.get("version", 0):
+            previous = before
+        if not problem and payload["version"] <= before.get("version", 0):
+            problem = "версия %d не больше опубликованной %d" % (payload["version"], before.get("version", 0))
+    if problem:
+        print("не подписываю: " + problem)
+        return 1
+    print("заплатка v%d — %s" % (payload["version"], patch_summary(payload, previous)))
+    if out_path:
+        with open(out_path, "w", encoding="utf-8") as handle:
+            handle.write(canonical_patch(payload))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    if "--check-search-patch" in sys.argv:
+        raise SystemExit(_patch_cli(sys.argv))
+    print("нечего делать: модуль подключают панель и сборки", file=sys.stderr)
+    raise SystemExit(2)

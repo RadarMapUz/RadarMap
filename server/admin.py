@@ -143,6 +143,20 @@ def edits_tiles_dir():
     return os.environ.get("RADARMAP_TILES", "/opt/radarmap/api/tiles")
 
 
+def movements_path():
+    """Движения на перекрёстках: пишет сборщик пробок (traffic_build.py)."""
+    return os.environ.get("RADARMAP_MOVEMENTS_PATH", "/opt/radarmap/api/movements.json")
+
+
+def density_dir():
+    """Плитки плотности проездов z15 (`{x}_{y}.json`): пишет сборщик пробок."""
+    return os.environ.get("RADARMAP_DENSITY_DIR", "/opt/radarmap/api/density/")
+
+
+def density_hints_path():
+    return os.environ.get("RADARMAP_DENSITY_HINTS_PATH", "/opt/radarmap/api/density_hints.json")
+
+
 def init_db():
     """Таблицы, которыми владеет панель. Всё остальное создаёт api.py —
     он же и пишет туда; панель только читает и проставляет статусы."""
@@ -892,6 +906,8 @@ RELEASE_CHANNELS = (
     ("cameras", "Решения по камерам", "скрыть, сдвинуть, тип", "минуты · телефоны берут в течение 3 ч"),
     ("camdb", "База камер", "новые камеры; сторона, тип и лимит у существующих",
      "минуты · телефоны берут в течение суток"),
+    ("search", "Адреса и места", "адреса домов, места, другие названия улиц в поиске",
+     "минуты · телефоны берут в течение суток"),
     ("map", "Карта", "точки, дороги, полосы, перекрёстки",
      "сборка на офисном компьютере ~4 ч · телефоны берут в течение 3 суток"),
     ("hotspots", "Места треног", "где часто ставят треногу — зона на месяц",
@@ -952,6 +968,7 @@ def ready_items(conn):
     except sqlite3.OperationalError:
         pass
     out["camdb"] = items
+    out["search"] = map_edits.search_patch_pending(conn, published_search_ids(conn))
     since = max(last_channel_done(conn, "map"), release_time_ts(tile_release()) or 0)
     map_edits.ensure_tables(conn)
     rows = conn.execute("SELECT kind, COUNT(*) n FROM map_edits WHERE status = ? AND updated > ? "
@@ -3814,6 +3831,57 @@ def export_overrides(version):
     return {"version": version, "updatedAt": time.strftime("%Y-%m-%d"), "items": items}
 
 
+def published_search_ids(conn):
+    """[(id, версия)] правок, которые лежат в опубликованной заплатке поиска."""
+    version = meta_get(conn, "search_patch_published")
+    if not version:
+        return []
+    return _json_or(meta_get(conn, f"search_patch_ids:{int(version)}"), [])
+
+
+def search_patch_published_version(conn):
+    try:
+        return int(meta_get(conn, "search_patch_published") or 0)
+    except ValueError:
+        return 0
+
+
+def export_search_patch(version):
+    """Заплатка поиска для подписи на маке: принятые правки адресов, мест и
+    названий улиц, ещё не вошедшие в опубликованную карту. Состав запоминается
+    под номером версии — по нему «Выкатка» узнает, что уже опубликовано."""
+    conn = db()
+    try:
+        map_edits.ensure_tables(conn)
+        conn.execute("CREATE TABLE IF NOT EXISTS release_meta(key TEXT PRIMARY KEY, value TEXT)")
+        payload = map_edits.search_patch_payload(conn, version)
+        problem = map_edits.search_patch_problem(payload, expect_version=version)
+        if problem:
+            raise ValueError(problem)
+        meta_set(conn, f"search_patch_ids:{int(version)}", json.dumps(map_edits.search_patch_ids(conn)))
+        conn.commit()
+    finally:
+        conn.close()
+    return payload
+
+
+def mark_search_patch(version):
+    """Заплатка версии N лежит на сервере (после публикации или отката)."""
+    conn = db()
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS release_meta(key TEXT PRIMARY KEY, value TEXT)")
+        if meta_get(conn, f"search_patch_ids:{int(version)}") is None:
+            raise ValueError(f"состав заплатки v{int(version)} неизвестен")
+        meta_set(conn, "search_patch_published", int(version))
+        for stale in range(int(version) - 20):
+            conn.execute("DELETE FROM release_meta WHERE key = ?", (f"search_patch_ids:{stale}",))
+        log_action(conn, None, "publish", f"заплатка поиска v{int(version)}", who="публикация")
+        conn.commit()
+    finally:
+        conn.close()
+    return int(version)
+
+
 def export_edits():
     """Снимок правок конструктора для запекания в тайлы.
 
@@ -3912,6 +3980,52 @@ def segment_names(segment):
     return map_edits.district_of(segment["middle"], places)
 
 
+def yandex_geocode(text, box=None):
+    """Геокодер Яндекса с сервера → (ответ панели, HTTP-код). Ключ остаётся в
+    admin.conf и никуда не выводится: ни в ответ, ни в журнал.
+
+    Ключ ОТДЕЛЬНЫЙ. Геокодер у Яндекса — своя услуга со своим ключом: тот, что
+    рисует карту, на неё не годится и отвечает 403. Падаем на ключ карты только
+    затем, чтобы владельцу, у которого оба ключа один, ничего не пришлось менять.
+    Рамка карты сужает поиск: «Навои» есть не в одном городе, а модератор ищет ту
+    улицу, над которой сейчас сидит."""
+    config = admin_auth.read_config()
+    key = config.get("yandex_geocoder_key") or config.get("yandex_key", "")
+    if not key:
+        return {"error": "в admin.conf нет ключа карты"}, 503
+    url = ("https://geocode-maps.yandex.ru/1.x/?format=json&results=6"
+           f"&apikey={urllib.parse.quote(key)}"
+           f"&geocode={urllib.parse.quote(text)}")
+    if box:
+        south, west, north, east = box
+        url += f"&bbox={west},{south}~{east},{north}&rspn=1"
+    try:
+        with urllib.request.urlopen(url, timeout=6) as answer:
+            payload = json.loads(answer.read().decode())
+    except urllib.error.HTTPError as error:
+        print(f"геокодер: {error.code}", file=sys.stderr)
+        if error.code in (401, 403):
+            # Самая частая причина, и «поиск недоступен» её прячет. Владелец
+            # должен узнать, ЧТО именно чинить, из панели, а не из логов.
+            return {"error": "Геокодеру нужен свой ключ: заведите его в кабинете Яндекса и "
+                             "положите в admin.conf строкой yandex_geocoder_key=…"}, 502
+        return {"error": "поиск недоступен"}, 502
+    except Exception as error:  # сеть, формат — наружу одинаково; адрес с ключом в журнал не пишем
+        print(f"геокодер: {type(error).__name__}", file=sys.stderr)
+        return {"error": "поиск недоступен"}, 502
+    members = (payload.get("response", {}).get("GeoObjectCollection", {}).get("featureMember", []))
+    places = []
+    for member in members:
+        obj = member.get("GeoObject") or {}
+        parts = (obj.get("Point") or {}).get("pos", "").split()
+        if len(parts) != 2:
+            continue
+        meta = (obj.get("metaDataProperty") or {}).get("GeocoderMetaData") or {}
+        places.append({"title": meta.get("text") or obj.get("name") or text,
+                       "lat": float(parts[1]), "lon": float(parts[0])})
+    return {"places": places}, 200
+
+
 def segment_limit_probe():
     try:
         import limits_lookup
@@ -3923,6 +4037,23 @@ def segment_limit_probe():
         found = limits_lookup.limit_at(segments, point[0], point[1])
         return found[0] if found else None
     return probe
+
+
+def segment_hint_counts(conn, segment, box, edits):
+    """{"open": N, "done": M}: подсказки по трекам у участка — ждут решения и
+    уже разобраны (отказ, правка рядом). Нет подсказок — пункта в чек-листе нет."""
+    south, west, north, east = box
+    try:
+        total = (map_edits.movement_hints(movements_path(), {}, (), box)
+                 + map_edits.density_hints(density_hints_path(), {}, box))
+        decided = map_edits.decided_hints(conn)
+        now_open = (map_edits.movement_hints(movements_path(), decided, edits, box)
+                    + map_edits.density_hints(density_hints_path(), decided, box))
+    except (OSError, ValueError):
+        return None
+    near_total = map_edits.hints_near_segment(segment, total)
+    near_open = {item["key"] for item in map_edits.hints_near_segment(segment, now_open)}
+    return {"open": len(near_open), "done": len(near_total) - len(near_open)}
 
 
 def segment_detail(conn, segment, now, who, houses=True):
@@ -3941,7 +4072,8 @@ def segment_detail(conn, segment, now, who, houses=True):
     row = map_edits.segment_rows(conn, [segment["key"]]).get(segment["key"])
     view = map_edits.segment_state_view(segment, row, now)
     checks = map_edits._checks_of(row)
-    items = map_edits.segment_checklist(segment, edits, points, cams, segment_limit_probe(), checks)
+    items = map_edits.segment_checklist(segment, edits, points, cams, segment_limit_probe(), checks,
+                                        hints=segment_hint_counts(conn, segment, box, edits))
     district, city = segment_names(segment)
     found = {"houses": map_edits.count_houses(segment, map_edits.load_candidates(tiles, *box))} if houses else {}
     return {**found, "key": segment["key"], "name": segment["name"], "cls": segment["cls"],
@@ -4328,7 +4460,17 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/geocode":
                 return self.geocode_json()
             if path == "/api/address":
-                return self.search_json()
+                return self.search_json(conn)
+            if path == "/api/address/near":
+                return self.address_near_json(conn)
+            if path == "/api/address/probe":
+                return self.address_probe_json(conn)
+            if path == "/api/venues":
+                return self.venues_json(conn)
+            if path == "/api/hints":
+                return self.hints_json(conn)
+            if path == "/api/density":
+                return self.density_json()
             if path.startswith("/api/edit/") and path.endswith("/osm"):
                 return self.edit_osm(conn, path)
             if path.startswith("/api/edit/") and path.endswith("/history"):
@@ -4524,6 +4666,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.preview_start_json(self._json_body(raw))
             if path == "/api/junction/review":
                 return self.junction_review_json(conn, self._json_body(raw))
+            if path == "/api/hint/decide":
+                return self.hint_decide_json(conn, self._json_body(raw))
             if path == "/changes/act":
                 return self.changes_action(conn, field, form)
             if path == "/cameras/act":
@@ -5520,34 +5664,118 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "номер не число"}, 400)
         self._json({"history": map_edits.history(conn, edit_id)})
 
-    def search_json(self):
-        """Поиск по СВОЕМУ адресному индексу — адрес `/api/address`.
+    def search_json(self, conn=None):
+        """Поиск по СВОИМ файлам поиска — адрес `/api/address`: адреса и места.
 
         Имя не случайное: `/api/search` в панели уже занят поиском КАМЕР, и
         второй обработчик на том же адресе просто никогда не вызвался бы —
-        маршрут разбирается сверху вниз. Ровно это и произошло: строка поиска
-        отвечала `{"found": []}` от чужого обработчика.
+        маршрут разбирается сверху вниз.
 
-        Ни ключа, ни чужого сервиса.
-
-        Геокодер Яндекса требует отдельного ключа и без него отвечает 403 —
-        а на этой странице он и не нужен: адреса собраны нами и лежат рядом с
-        тайлами. Свой поиск работает и когда чужой сервис лежит, и когда за
-        него не заплачено.
+        Ни ключа, ни чужого сервиса: адреса собраны нами и лежат рядом с
+        тайлами. Буквы сводятся теми же правилами, что у телефона
+        (map_edits.fold), а принятые правки, ещё не доехавшие до файлов, тоже
+        находятся — модератор видит, найдётся ли только что введённое.
         """
         query = parse_qs(urlparse(self.path).query)
         text = (query.get("q") or [""])[0].strip()
         if not text:
-            return self._json({"places": []})
+            return self._json({"places": [], "venues": []})
         near = None
         try:
             near = (float(query["lat"][0]), float(query["lon"][0]))
         except (KeyError, IndexError, ValueError):
             near = None
-        found = map_edits.search_addresses(edits_tiles_dir(), text, near=near)
+        houses, venue_extras = map_edits.accepted_address_extras(conn) if conn is not None else ([], [])
+        found = map_edits.search_addresses(edits_tiles_dir(), text, near=near, extra=houses)
+        venues = map_edits.search_venues(edits_tiles_dir(), text, near=near)
+        for item in venue_extras:
+            if map_edits.matches(text, item["name"], *item["alts"], *item["olds"]):
+                venues.append(item)
         self._json({"places": [
             {"title": f"{item['street']}, {item['house']}",
-             "lat": item["lat"], "lon": item["lon"]} for item in found]})
+             "lat": item["lat"], "lon": item["lon"], "own": bool(item.get("own"))} for item in found],
+            "venues": [{"title": item["name"] or item["kindName"], "kind": item["kind"],
+                        "kindName": item["kindName"], "lat": item["lat"], "lon": item["lon"],
+                        "ref": item["ref"], "by": item.get("by", ""), "own": bool(item.get("own"))}
+                       for item in venues[:8]]})
+
+    def venues_json(self, conn):
+        """Места файлов поиска в рамке карты — слой «Места» конструктора."""
+        box = self._bbox()
+        if box is None:
+            return self._json({"error": "нужна рамка карты"}, 400)
+        self._json({"venues": map_edits.venues_in_box(edits_tiles_dir(), *box),
+                    "kinds": {str(k): v for k, v in map_edits.VENUE_KIND_NAMES.items()}})
+
+    def address_near_json(self, conn):
+        """Улицы рядом с точкой и адрес, который у дома уже есть."""
+        query = parse_qs(urlparse(self.path).query)
+        try:
+            lat, lon = float(query["lat"][0]), float(query["lon"][0])
+        except (KeyError, IndexError, ValueError):
+            return self._json({"error": "нужна точка"}, 400)
+        tiles = edits_tiles_dir()
+        pad = 25.0 / map_edits.LAT_METERS
+        nearby = map_edits.houses_in_box(tiles, lat - pad, lon - pad * 1.4, lat + pad, lon + pad * 1.4, limit=200)
+        nearby.sort(key=lambda h: map_edits.meters_between((lon, lat), (h["lon"], h["lat"])))
+        existing = None
+        if nearby and map_edits.meters_between((lon, lat), (nearby[0]["lon"], nearby[0]["lat"])) <= 18.0:
+            existing = nearby[0]
+        self._json({"streets": map_edits.streets_near(tiles, (lon, lat)), "existing": existing})
+
+    def address_probe_json(self, conn):
+        """«Найдётся ли»: ответит ли поиск телефона на запрос адресом улицы и
+        номера, которые вводит модератор."""
+        query = parse_qs(urlparse(self.path).query)
+        text = (query.get("q") or [""])[0].strip()
+        street = (query.get("street") or [""])[0].strip()
+        number = (query.get("number") or [""])[0].strip()
+        point = None
+        try:
+            point = (float(query["lon"][0]), float(query["lat"][0]))
+        except (KeyError, IndexError, ValueError):
+            point = None
+        if not text or not street:
+            return self._json({"error": "нужны запрос и улица"}, 400)
+        houses, _venues = map_edits.accepted_address_extras(conn)
+        self._json(map_edits.probe_address(edits_tiles_dir(), text, street, number, point, extra=houses))
+
+    def hint_sources(self, conn, box=None):
+        """Подсказки по трекам в рамке: (движения, плотность), без решённых."""
+        decided = map_edits.decided_hints(conn)
+        edits = map_edits.in_bbox(conn, *box) if box else []
+        return (map_edits.movement_hints(movements_path(), decided, edits, box),
+                map_edits.density_hints(density_hints_path(), decided, box))
+
+    def hint_rows(self, conn, box):
+        movements, density = self.hint_sources(conn, box)
+        return movements[:60] + density[:60]
+
+    def hints_json(self, conn):
+        box = self._bbox()
+        if box is None:
+            return self._json({"error": "нужна рамка карты"}, 400)
+        movements, density = self.hint_sources(conn, box)
+        self._json({"movements": movements[:300], "density": density[:300]})
+
+    def density_json(self):
+        """Плотность проездов для подложки «Где ездят»."""
+        box = self._bbox()
+        if box is None:
+            return self._json({"error": "нужна рамка карты"}, 400)
+        cells, meters, skipped = map_edits.density_cells(density_dir(), *box)
+        self._json({"cells": cells, "cellMeters": meters, "skipped": skipped})
+
+    def hint_decide_json(self, conn, field):
+        """Решение по подсказке: отказ запоминается, и подсказка не возвращается."""
+        try:
+            map_edits.decide_hint(conn, field.get("key"), field.get("kind"), field.get("verdict"),
+                                  author=self.who(), note=field.get("note") or "")
+        except ValueError as problem:
+            return self._json({"error": str(problem)}, 400)
+        log_action(conn, None, "hint-" + str(field.get("verdict")), str(field.get("key"))[:120], who=self.who())
+        conn.commit()
+        self._json({"ok": True})
 
     def geocode_json(self):
         """Поиск адреса — ЧЕРЕЗ СВОЙ сервер, а не из браузера.
@@ -5562,54 +5790,8 @@ class Handler(BaseHTTPRequestHandler):
         text = (query.get("q") or [""])[0].strip()
         if not text:
             return self._json({"places": []})
-        # Ключ ОТДЕЛЬНЫЙ. Геокодер у Яндекса — своя услуга со своим ключом:
-        # тот, что рисует карту, на неё не годится и отвечает 403. Падаем на
-        # ключ карты только затем, чтобы владельцу, у которого оба ключа один,
-        # ничего не пришлось менять.
-        config = admin_auth.read_config()
-        key = config.get("yandex_geocoder_key") or config.get("yandex_key", "")
-        if not key:
-            return self._json({"error": "в admin.conf нет ключа карты"}, 503)
-        url = ("https://geocode-maps.yandex.ru/1.x/?format=json&results=6"
-               f"&apikey={urllib.parse.quote(key)}"
-               f"&geocode={urllib.parse.quote(text)}")
-        # Рамка карты сужает поиск: «Навои» есть не в одном городе, а модератор
-        # ищет ту улицу, над которой сейчас сидит.
-        box = self._bbox()
-        if box:
-            south, west, north, east = box
-            url += (f"&bbox={west},{south}~{east},{north}&rspn=1")
-        try:
-            with urllib.request.urlopen(url, timeout=6) as answer:
-                payload = json.loads(answer.read().decode())
-        except urllib.error.HTTPError as error:
-            print(f"геокодер: {error}", file=sys.stderr)
-            if error.code in (401, 403):
-                # Самая частая причина, и «поиск недоступен» её прячет.
-                # Владелец должен узнать, ЧТО именно чинить, из панели, а не
-                # из логов, в которые он не смотрит.
-                return self._json({"error": "Геокодеру нужен свой ключ: заведите "
-                                            "его в кабинете Яндекса и положите "
-                                            "в admin.conf строкой "
-                                            "yandex_geocoder_key=…"}, 502)
-            return self._json({"error": "поиск недоступен"}, 502)
-        except Exception as error:  # сеть, формат — наружу одинаково
-            print(f"геокодер: {error}", file=sys.stderr)
-            return self._json({"error": "поиск недоступен"}, 502)
-
-        members = (payload.get("response", {})
-                   .get("GeoObjectCollection", {}).get("featureMember", []))
-        places = []
-        for member in members:
-            obj = member.get("GeoObject") or {}
-            point = (obj.get("Point") or {}).get("pos", "")
-            parts = point.split()
-            if len(parts) != 2:
-                continue
-            meta = (obj.get("metaDataProperty") or {}).get("GeocoderMetaData") or {}
-            places.append({"title": meta.get("text") or obj.get("name") or text,
-                           "lat": float(parts[1]), "lon": float(parts[0])})
-        self._json({"places": places})
+        answer, code = yandex_geocode(text, self._bbox())
+        self._json(answer, code)
 
     def points_json(self, conn):
         """Обстановка для подложки схемы: из тайлов и своя из правок.
@@ -5691,6 +5873,8 @@ class Handler(BaseHTTPRequestHandler):
                                                   reviewed=map_edits.junction_reviews(conn),
                                                   drawn=drawn),
             "lanes": map_edits.todo(roads, edits),
+            "hints": self.hint_rows(conn, box),
+            "misses": map_edits.miss_queue(conn, time.time(), map_edits.decided_hints(conn), box),
             "segments": self.todo_segments(conn, box, who),
             # Черновики — тоже работа: начал и не закончил. Их в очереди
             # ставим первыми, потому что забытый черновик не едет никуда.
@@ -7318,7 +7502,7 @@ def load_card(now):
 STATUS_GROUPS = (
     ("Для водителей", ("api", "cameras", "osrm", "limits", "overrides", "config", "delivery")),
     ("Карта", ("roads", "mvt", "omt")),
-    ("Данные и сервисы", ("traffic", "registry", "hotspots", "weather_alerts", "weather_today", "crowd")),
+    ("Данные и сервисы", ("traffic", "registry", "search_patch", "hotspots", "weather_alerts", "weather_today", "crowd")),
     ("Сервер", ("load", "capacity", "disk", "backup", "cert")),
 )
 # Старые названия из status.py, пока он не обновлён на сервере.
@@ -7570,6 +7754,15 @@ def main():
     if "--people" in sys.argv:
         for name in sorted(admin_auth.accounts()):
             print(name)
+        return
+    if "--export-search-patch" in sys.argv:
+        index = sys.argv.index("--export-search-patch")
+        version = int(sys.argv[index + 1]) if len(sys.argv) > index + 1 else 1
+        print(map_edits.canonical_patch(export_search_patch(version)))
+        return
+    if "--mark-search-patch" in sys.argv:
+        index = sys.argv.index("--mark-search-patch")
+        print(json.dumps({"published": mark_search_patch(int(sys.argv[index + 1]))}))
         return
     if "--mark-published" in sys.argv:
         index = sys.argv.index("--mark-published")

@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -330,6 +331,226 @@ class RollbackTests(World):
         self.make(kind="rollback", channels=("cameras",), cameras={"rollback": {}})
         rr.main()
         self.assertEqual(len(self.cmds("publish_overrides")), 1)
+
+
+class SearchPatchTests(World):
+    """Канал «Адреса и места»: архив прежнего файла, публикация, проверка, откат."""
+
+    def setUp(self):
+        super().setUp()
+        self.saved_last = rr.SEARCH_LAST
+        rr.SEARCH_LAST = os.path.join(self.tmp, "search_last.json")
+        self.search_file = envelope(3)
+        self.marked = []
+        self.published_args = []
+        self.base_ssh, self.base_run = rr.ssh, rr.run
+
+        def ssh(command, data=None, timeout=120):
+            if command.endswith("search_patch.json"):
+                return done(self.search_file) if self.search_file else done("", 1)
+            if "--mark-search-patch" in command:
+                self.marked.append(command.rsplit(" ", 1)[1])
+                return done('{"published": %s}\n' % self.marked[-1])
+            return self.base_ssh(command, data, timeout)
+
+        def run(cmd, env=None, cwd=None, on_line=None):
+            text = " ".join(map(str, cmd))
+            if "publish_search_patch" in text:
+                self.calls.append((cmd, env))
+                for needle, (code, lines) in self.run_fail.items():
+                    if needle in text:
+                        return code, lines
+                self.published_args.append(cmd[2:])
+                self.search_file = envelope(int(cmd[2]))
+                with open(rr.SEARCH_LAST, "w") as handle:
+                    handle.write(self.search_file)
+                return 0, ["опубликовано"]
+            return self.base_run(cmd, env, cwd, on_line)
+        rr.ssh, rr.run = ssh, run
+
+    def tearDown(self):
+        rr.SEARCH_LAST = self.saved_last
+        super().tearDown()
+
+    def test_channel_archives_old_file_publishes_next_version_and_checks(self):
+        old = self.search_file
+        self.make(channels=("search",))
+        rr.main()
+        last = self.last("search")
+        self.assertEqual(last["state"], "done", last)
+        self.assertEqual(self.published_args, [["4", "--yes"]])
+        self.assertEqual((last["before"]["version"], last["after"]["version"]), (3, 4))
+        with open(last["before"]["archive"]) as handle:
+            self.assertEqual(handle.read(), old, "прежняя заплатка сохранена для отката")
+
+    def test_first_publication_has_no_archive(self):
+        self.search_file = None
+        self.make(channels=("search",))
+        rr.main()
+        self.assertEqual(self.last("search")["state"], "done")
+        self.assertEqual(self.published_args, [["1", "--yes"]])
+        self.assertNotIn("archive", self.last("search")["before"])
+
+    def test_publish_failure_is_reported_with_the_reason(self):
+        self.run_fail["publish_search_patch"] = (1, ["не подписываю: дом вне Узбекистана"])
+        self.make(channels=("search",))
+        rr.main()
+        self.assertEqual(self.last("search")["state"], "failed")
+        self.assertIn("вне Узбекистана", self.last("search")["error"])
+
+    def test_server_serving_another_version_fails_the_check(self):
+        orig = rr.run
+
+        def run(cmd, env=None, cwd=None, on_line=None):
+            result = orig(cmd, env, cwd, on_line)
+            self.search_file = envelope(3)
+            return result
+        rr.run = run
+        self.make(channels=("search",))
+        rr.main()
+        self.assertEqual(self.last("search")["state"], "failed")
+        self.assertIn("ждали 4", self.last("search")["error"])
+
+    def test_channel_goes_before_the_map_and_after_cameras(self):
+        self.make(channels=("map", "search", "cameras"))
+        rr.main()
+        order = [r["channel"] for r in self.reports if r["state"] == "running"]
+        first = {c: order.index(c) for c in ("cameras", "search", "map")}
+        self.assertLess(first["cameras"], first["search"])
+        self.assertLess(first["search"], first["map"])
+
+    def test_rollback_uploads_the_archive_and_tells_the_panel(self):
+        archive = os.path.join(self.tmp, "search_patch-v3.json")
+        with open(archive, "w") as handle:
+            handle.write(envelope(3))
+        self.search_file = envelope(4)
+        orig_upload = rr.upload
+
+        def upload(local, remote):
+            result = self.fake_upload(local, remote)
+            if remote.endswith("search_patch.json"):
+                self.search_file = self.uploaded[-1][1]
+            return result
+        rr.upload = upload
+        self.make(kind="rollback", channels=("search",),
+                  search={"rollback": {"before": {"version": 3, "archive": archive}, "after": {"version": 4}}})
+        rr.main()
+        rr.upload = orig_upload
+        self.assertEqual(self.uploaded[-1][0], rr.WEBROOT + "/search_patch.json")
+        self.assertEqual(self.last("search")["state"], "done", self.last("search"))
+        self.assertEqual(self.marked, ["3"], "панель узнаёт, какая заплатка теперь на сервере")
+
+    def test_rollback_without_archive_fails(self):
+        self.make(kind="rollback", channels=("search",), search={"rollback": {"before": {}}})
+        rr.main()
+        self.assertEqual(self.last("search")["state"], "failed")
+        self.assertEqual(self.uploaded, [])
+
+
+class PublishScriptTests(unittest.TestCase):
+    """publish_search_patch.sh целиком: ssh и scp подменены скриптами, ключ —
+    настоящий Ed25519 из openssl, подпись проверяется тем же openssl."""
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = os.path.join(self.tmp, "bin")
+        self.www = os.path.join(self.tmp, "www")
+        os.makedirs(self.bin)
+        os.makedirs(self.www)
+        self.key = os.path.join(self.tmp, "ota.pem")
+        made = subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", self.key],
+                              capture_output=True)
+        if made.returncode != 0:
+            self.skipTest("нет openssl с Ed25519")
+        self.patch = {"version": 4, "generated": "2026-12-14",
+                      "houses": [{"street": "Навои", "number": "12А", "lat": 41.3, "lon": 69.25}],
+                      "venues": [], "aliases": []}
+        self.admin = os.path.join(self.tmp, "fake_admin.py")
+        self.marks = os.path.join(self.tmp, "marks.log")
+        self.write_admin()
+        # ssh хост команда → выполняем команду здесь; scp [-q] из в, где «h:» — просто метка.
+        self.script("ssh", 'shift; exec sh -c "$1"')
+        self.script("scp", 'args=(); for a in "$@"; do [ "$a" = "-q" ] && continue; args+=("${a#h:}"); done; '
+                           'exec cp "${args[0]}" "${args[1]}"')
+        self.env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], RADARMAP_HOST="h",
+                        RADARMAP_WEBROOT=self.www, RADARMAP_ADMIN=self.admin, RADARMAP_OTA_KEY=self.key,
+                        RADARMAP_SEARCH_PATCH_LAST=os.path.join(self.tmp, "last.json"), HOME=self.tmp)
+
+    def script(self, name, body):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as handle:
+            handle.write("#!/bin/bash\n" + body + "\n")
+        os.chmod(path, 0o755)
+
+    def write_admin(self):
+        with open(self.admin, "w") as handle:
+            handle.write("import sys, json\n"
+                         "if '--export-search-patch' in sys.argv:\n"
+                         "    print('шум от панели')\n"
+                         "    print(json.dumps(%r, ensure_ascii=False))\n"
+                         "elif '--mark-search-patch' in sys.argv:\n"
+                         "    open(%r, 'a').write(sys.argv[-1] + '\\n')\n" % (self.patch, self.marks))
+
+    def run_script(self, *args):
+        return subprocess.run(["bash", os.path.join(self.HERE, "publish_search_patch.sh"), *args],
+                              env=self.env, capture_output=True, text=True, timeout=60)
+
+    def test_publishes_a_signed_file_the_key_verifies(self):
+        done_ = self.run_script("4", "--yes")
+        self.assertEqual(done_.returncode, 0, done_.stdout + done_.stderr)
+        with open(os.path.join(self.www, "search_patch.json")) as handle:
+            envelope_ = json.load(handle)
+        payload = base64.b64decode(envelope_["payload"])
+        self.assertEqual(json.loads(payload)["houses"][0]["number"], "12А")
+        pub = subprocess.run(["openssl", "pkey", "-in", self.key, "-pubout"], capture_output=True, text=True).stdout
+        pub_path = os.path.join(self.tmp, "pub.pem")
+        sig_path = os.path.join(self.tmp, "sig")
+        payload_path = os.path.join(self.tmp, "payload")
+        with open(pub_path, "w") as handle:
+            handle.write(pub)
+        with open(sig_path, "wb") as handle:
+            handle.write(base64.b64decode(envelope_["sig"]))
+        with open(payload_path, "wb") as handle:
+            handle.write(payload)
+        verified = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pub_path, "-rawin",
+                                   "-in", payload_path, "-sigfile", sig_path], capture_output=True)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        with open(self.marks) as handle:
+            self.assertEqual(handle.read().split(), ["4"], "панель узнала, какая версия опубликована")
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "last.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.www, "search_patch.json.tmp")), "файл ложится атомарно")
+
+    def test_dry_run_signs_nothing_on_the_server(self):
+        done_ = self.run_script("4", "--dry-run")
+        self.assertEqual(done_.returncode, 0, done_.stdout + done_.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.www, "search_patch.json")))
+        self.assertIn("не заливаю", done_.stdout)
+        self.assertIn("домов: 1", done_.stdout)
+
+    def test_refuses_a_patch_that_is_not_valid(self):
+        self.patch["houses"][0]["lat"] = 10.0
+        self.write_admin()
+        done_ = self.run_script("4", "--yes")
+        self.assertNotEqual(done_.returncode, 0)
+        self.assertIn("вне Узбекистана", done_.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.www, "search_patch.json")))
+
+    def test_refuses_a_stale_version_and_a_version_that_is_not_a_number(self):
+        self.write_admin()
+        self.assertEqual(self.run_script("4", "--yes").returncode, 0)
+        again = self.run_script("4", "--yes")
+        self.assertNotEqual(again.returncode, 0, "та же версия второй раз не подписывается")
+        shell = self.run_script("4; touch /tmp/pwned", "--yes")
+        self.assertNotEqual(shell.returncode, 0)
+        self.assertIn("только цифры", shell.stdout)
+
+    def test_asks_for_a_yes_without_a_terminal(self):
+        done_ = self.run_script("4")
+        self.assertNotEqual(done_.returncode, 0)
+        self.assertIn("нет терминала", done_.stdout)
 
 
 if __name__ == "__main__":

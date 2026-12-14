@@ -87,6 +87,9 @@ LIMITS = {
     "candidate_wait_days": 3,
     # Решения модератора: это ответы на жалобы водителей.
     "overrides_warn_days": 3, "overrides_bad_days": 14,
+    # Заплатка поиска: принятые адреса и места ждут публикации. Выкатка — минуты,
+    # поэтому ждать дольше пары суток незачем; неделя — вернулись забыть.
+    "search_patch_warn_days": 2, "search_patch_bad_days": 7,
     # Горячие точки — раз в неделю.
     "hotspots_warn_days": 14, "hotspots_bad_days": 30,
     # Предупреждения Узгидромета: файл переписывается минимум раз в час, а
@@ -549,6 +552,54 @@ def check_overrides(ctx):
     if pending:
         summary += " · ждут выкатки %d, старшее %s → раздел «Выкатка»" % (pending, days(age))
     return result("overrides", "Решения модератора", state, summary, meaning)
+
+
+def check_search_patch(ctx):
+    meaning = ("Принятые адреса и места не дошли до поиска в телефонах: водитель не находит то, "
+               "что модератор уже добавил.")
+    pending, oldest = 0, None
+    conn = ctx.db()
+    if conn is not None:
+        try:
+            with conn:
+                published = {}
+                row = conn.execute("SELECT value FROM release_meta WHERE key = 'search_patch_published'").fetchone()
+                if row:
+                    ids = conn.execute("SELECT value FROM release_meta WHERE key = ?",
+                                       ("search_patch_ids:%s" % row[0],)).fetchone()
+                    try:
+                        published = {tuple(item) for item in json.loads(ids[0])} if ids else set()
+                    except (TypeError, ValueError):
+                        published = set()
+                else:
+                    published = set()
+                rows = conn.execute("SELECT id, version, updated FROM map_edits WHERE status = 1 "
+                                    "AND kind IN ('address', 'venue', 'street_alias')").fetchall()
+            waiting = [item for item in rows if (item[0], item[1]) not in published]
+            pending = len(waiting)
+            oldest = min((item[2] for item in waiting), default=None)
+        except sqlite3.OperationalError:
+            pending, oldest = 0, None       # таблиц конструктора ещё нет — правок поиска тоже
+        finally:
+            conn.close()
+    age = (ctx.now - oldest) / DAY if oldest else None
+    state = OK if not pending else grade_age(age, LIMITS["search_patch_warn_days"], LIMITS["search_patch_bad_days"])
+    tail = (" · ждут выкатки %d, старшее %s → «Выкатка», канал «Адреса и места»" % (pending, days(age))) if pending else ""
+    got = ctx.fetch("search_patch.json")
+    if got.code == 404:
+        return result("search_patch", "Адреса и места в поиске", state,
+                      "заплатка не публиковалась" + tail, meaning)
+    payload, why = open_envelope(got.body, ctx.verify) if got.ok else (None, str(got.error or got.code))
+    if payload is None:
+        return result("search_patch", "Адреса и места в поиске", BAD, why, meaning)
+    try:
+        data = json.loads(payload)
+        counts = "домов %d, мест %d, названий %d" % (len(data.get("houses", [])), len(data.get("venues", [])),
+                                                    len(data.get("aliases", [])))
+    except (ValueError, AttributeError):
+        counts = "состав не разобран"
+    return result("search_patch", "Адреса и места в поиске", state,
+                  "в заплатке: %s · опубликована %s назад%s" % (counts, days(got.age_days(ctx.now)), tail), meaning)
 
 
 def check_hotspots(ctx):
@@ -1337,7 +1388,7 @@ def check_load(ctx):
 
 
 CHECKS = (check_api, check_cameras, check_registry, check_limits, check_roads, check_mvt, check_omt, check_overrides,
-          check_hotspots, check_weather_alerts, check_weather_today, check_config, check_osrm, check_traffic,
+          check_search_patch, check_hotspots, check_weather_alerts, check_weather_today, check_config, check_osrm, check_traffic,
           check_crowd, check_backup, check_disk, check_cert, check_delivery, check_capacity, check_load)
 
 

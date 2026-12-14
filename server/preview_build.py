@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""Предпросмотр квартала: принятые правки в настоящих тайлах MVT за минуту.
+
+Модератор в конструкторе карты жмёт «Собрать этот квартал» и видит свою
+правку так, как её увидит телефон, а не ждёт воскресной сборки страны.
+
+Режима рамки у build_roads.py нет, и заводить его там незачем: из выгрузок
+страны вырезается кусок вокруг рамки, и по нему идёт ТА ЖЕ команда, что в
+кроне (update_roads.sh). Тогда предпросмотр не может разойтись со сборкой
+по логике — разница только в объёме входа.
+
+Запас вокруг тайлов двойной. Дома, местность и деревья — 300 м: этого
+хватает, чтобы края тайлов были полными. Дороги и точки — 2500 м: полосы
+угадываются голосами соседей в радиусе 1,5 км (lane_inference), а разметка
+садится по точкам дальних узлов, и с запасом в 300 м пунктир и стрелки
+в предпросмотре расходились со сборкой страны (замер на Ташкенте, 14.12).
+"""
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+ZOOM = 15
+MAX_TILES = 9
+MARGIN_METERS = 300.0
+WIDE_MARGIN_METERS = 2500.0
+BUILD_TIMEOUT = 240
+MAX_AGE = 2 * 3600
+
+# Только то, что рисуется в тайле. Заведения, адреса и местности — это поиск,
+# в тайл они не попадают, а весят сотни мегабайт. Места (подписи махаллей)
+# в тайл попадают и весят 10 МБ — без них предпросмотр был бы без подписей.
+INPUTS = ("roads", "areas", "points", "trees", "houses", "places")
+# Входы, которым нужен широкий запас (см. шапку). Точки весят 2 МБ, им всё равно.
+WIDE_INPUTS = ("roads", "points")
+FLAGS = {"roads": "--in", "areas": "--areas", "points": "--points",
+         "trees": "--trees", "houses": "--houses", "places": "--places"}
+
+METERS_PER_DEGREE = 111_320.0
+ERROR_TAIL_LINES = 3
+ERROR_MAX_CHARS = 500
+
+TOKEN_RE = re.compile(r"[0-9a-f]{16}")
+NUMBER_RE = re.compile(r"[0-9]{1,7}")
+# Массив координат: только скобки, запятые и числа. Жадный класс упирается в
+# «}» конца геометрии — свойства (сотни байт имён) json-разбором не трогаем.
+COORDS_RE = re.compile(rb'"coordinates"\s*:\s*(\[[\[\]0-9eE+\-.,\s]*\])')
+
+ACTIVE_STATES = ("queued", "cutting", "building")
+
+
+class PreviewBusy(RuntimeError):
+    """Второе задание при живом первом."""
+
+
+# --- Тайлы и рамки ----------------------------------------------------------
+
+def _tile_x(lon, zoom):
+    return (lon + 180.0) / 360.0 * (1 << zoom)
+
+
+def _tile_y(lat, zoom):
+    # Та же формула, что у mvt.project: тайл предпросмотра обязан совпасть с
+    # тайлом, который пишет сборка.
+    sin = math.sin(math.radians(lat))
+    sin = min(max(sin, -0.9999), 0.9999)
+    return (0.5 - math.log((1 + sin) / (1 - sin)) / (4 * math.pi)) * (1 << zoom)
+
+
+def _tile_lat(y, zoom):
+    n = math.pi - 2.0 * math.pi * y / (1 << zoom)
+    return math.degrees(math.atan(math.sinh(n)))
+
+
+def tile_bounds(x, y, zoom=ZOOM):
+    """Тайл XYZ → (south, west, north, east) в градусах."""
+    scale = 1 << zoom
+    west = x / scale * 360.0 - 180.0
+    east = (x + 1) / scale * 360.0 - 180.0
+    return (_tile_lat(y + 1, zoom), west, _tile_lat(y, zoom), east)
+
+
+def _check_box(south, west, north, east):
+    values = []
+    for value in (south, west, north, east):
+        if isinstance(value, bool):
+            raise ValueError("рамка задана не числами")
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise ValueError("рамка задана не числами")
+        if not math.isfinite(number):
+            raise ValueError("рамка задана не числами")
+        values.append(number)
+    south, west, north, east = values
+    if not (-85.0 <= south < north <= 85.0) or not (-180.0 <= west < east <= 180.0):
+        raise ValueError("рамка перевёрнута или вне карты")
+    return south, west, north, east
+
+
+def tiles_for_box(south, west, north, east, zoom=ZOOM):
+    """Рамка → множество (x, y) тайлов зума, которые её покрывают (XYZ, y вниз)."""
+    south, west, north, east = _check_box(south, west, north, east)
+    scale = 1 << zoom
+    low_x = int(math.floor(_tile_x(west, zoom)))
+    # Край рамки ровно на границе тайла не тянет за собой соседний тайл.
+    high_x = max(low_x, int(math.ceil(_tile_x(east, zoom))) - 1)
+    low_y = int(math.floor(_tile_y(north, zoom)))
+    high_y = max(low_y, int(math.ceil(_tile_y(south, zoom))) - 1)
+    low_x, high_x = max(0, low_x), min(scale - 1, high_x)
+    low_y, high_y = max(0, low_y), min(scale - 1, high_y)
+    count = (high_x - low_x + 1) * (high_y - low_y + 1)
+    if count > MAX_TILES:
+        raise ValueError(f"слишком большой кусок — приблизьте карту "
+                         f"({count} тайлов, можно не больше {MAX_TILES})")
+    return {(x, y) for x in range(low_x, high_x + 1) for y in range(low_y, high_y + 1)}
+
+
+def box_with_margin(tiles, margin_meters=MARGIN_METERS, zoom=ZOOM):
+    """Тайлы → объемлющая рамка (south, west, north, east) с запасом в метрах."""
+    if not tiles:
+        raise ValueError("нет тайлов")
+    bounds = [tile_bounds(x, y, zoom) for x, y in tiles]
+    south = min(b[0] for b in bounds)
+    west = min(b[1] for b in bounds)
+    north = max(b[2] for b in bounds)
+    east = max(b[3] for b in bounds)
+    dlat = margin_meters / METERS_PER_DEGREE
+    # Градус долготы короче у края, ближнего к полюсу, — берём больший запас.
+    widest = max(abs(south), abs(north))
+    dlon = margin_meters / (METERS_PER_DEGREE * max(math.cos(math.radians(widest)), 0.01))
+    return (south - dlat, west - dlon, north + dlat, east + dlon)
+
+
+# --- Вырезка входов ---------------------------------------------------------
+
+def _walk(coords, lons, lats):
+    if (isinstance(coords, list) and len(coords) >= 2
+            and all(isinstance(v, (int, float)) for v in coords[:2])):
+        lons.append(float(coords[0]))
+        lats.append(float(coords[1]))
+        return
+    if isinstance(coords, list):
+        for part in coords:
+            _walk(part, lons, lats)
+
+
+def _slow_extent(line):
+    try:
+        feature = json.loads(line.lstrip(b"\x1e").strip())
+    except ValueError:
+        return None
+    if not isinstance(feature, dict):
+        return None
+    geometry = feature.get("geometry") or {}
+    lons, lats = [], []
+    _walk(geometry.get("coordinates"), lons, lats)
+    if not lons:
+        return None
+    return min(lats), min(lons), max(lats), max(lons)
+
+
+def feature_extent(line):
+    """Строка geojsonl (байты) → (south, west, north, east) геометрии или None.
+
+    Быстрый путь — числа из массива координат без разбора свойств: дома это
+    475 МБ, и полный json.loads каждой строки съел бы весь бюджет минуты.
+    """
+    match = COORDS_RE.search(line)
+    if match:
+        flat = (match.group(1).replace(b"[", b" ").replace(b"]", b" ")
+                .replace(b",", b" ").split())
+        if flat and len(flat) % 2 == 0:
+            try:
+                lons = [float(v) for v in flat[0::2]]
+                lats = [float(v) for v in flat[1::2]]
+            except ValueError:
+                lons = None
+            if lons:
+                return min(lats), min(lons), max(lats), max(lons)
+    # Нечётное число чисел (высота в координатах) или чужой порядок ключей.
+    return _slow_extent(line)
+
+
+def _overlaps(extent, box):
+    south, west, north, east = extent
+    b_south, b_west, b_north, b_east = box
+    return south <= b_north and north >= b_south and west <= b_east and east >= b_west
+
+
+def cut_file(source, target, box):
+    """Потоком переписать фичи, чья геометрия задевает рамку. → (прочитано, оставлено).
+
+    По пересечению охватов, а не по вершинам: длинный отрезок дороги или
+    парк, накрывший рамку целиком, может не иметь в ней ни одной вершины.
+    Лишняя дорога на краю стоит миллисекунд, потерянный парк — ложной картинки.
+    """
+    read = kept = 0
+    with open(source, "rb") as src, open(target, "wb") as out:
+        for line in src:
+            if not line.strip(b"\x1e \t\r\n"):
+                continue
+            read += 1
+            extent = feature_extent(line)
+            if extent is None or not _overlaps(extent, box):
+                continue
+            out.write(line if line.endswith(b"\n") else line + b"\n")
+            kept += 1
+    return read, kept
+
+
+def cut_inputs(work_dir, out_dir, box_with_margin, wide_box=None):
+    """Вырезать из выгрузок страны кусок вокруг рамки.
+
+    `wide_box` — рамка для дорог и точек (WIDE_INPUTS); None — та же, что у
+    остальных. → {имя: (прочитано, оставлено)} только для найденных файлов;
+    отсутствующий вход пропускается, как и в самой сборке.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    result = {}
+    for name in INPUTS:
+        source = os.path.join(work_dir, name + ".geojsonl")
+        if not os.path.isfile(source):
+            continue
+        box = wide_box if (wide_box is not None and name in WIDE_INPUTS) else box_with_margin
+        result[name] = cut_file(source, os.path.join(out_dir, name + ".geojsonl"), box)
+    return result
+
+
+def build_command(build_roads_py, cut_dir, edits_path, out_dir, python=None):
+    """Аргументы сборки куска: флаги крона, но только вырезанные входы."""
+    command = ["nice", "-n", "15", python or sys.executable, build_roads_py]
+    for name in INPUTS:
+        path = os.path.join(cut_dir, name + ".geojsonl")
+        if name == "roads" or os.path.isfile(path):
+            command += [FLAGS[name], path]
+    if edits_path:
+        command += ["--edits", edits_path]
+    command += ["--mvt", "--tiles", out_dir]
+    return command
+
+
+# --- Запуск -----------------------------------------------------------------
+
+def run_command(command, cwd, timeout):
+    """Запуск сборки → (код или None при таймауте, stdout, stderr)."""
+    try:
+        done = subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        return None, _text(error.stdout), _text(error.stderr)
+    return done.returncode, _text(done.stdout), _text(done.stderr)
+
+
+def _text(data):
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", "replace")
+    return data
+
+
+def human_error(code, stderr, timeout=BUILD_TIMEOUT):
+    """Ошибка сборки → строка для модератора, без трассировок."""
+    if code is None:
+        return f"сборка не уложилась в {timeout} с — возьмите кусок поменьше"
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    if any(line.startswith("Traceback") for line in lines):
+        # От трассировки человеку полезна только последняя строка — что упало.
+        lines = lines[-1:]
+    else:
+        lines = lines[-ERROR_TAIL_LINES:]
+    text = " / ".join(lines)
+    if not text:
+        text = f"сборка завершилась с кодом {code}"
+    if len(text) > ERROR_MAX_CHARS:
+        text = "…" + text[-ERROR_MAX_CHARS:]
+    return text
+
+
+def _number(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and NUMBER_RE.fullmatch(value):
+        return int(value)
+    return None
+
+
+class PreviewJobs:
+    """Задания предпросмотра в памяти процесса панели, по одному за раз.
+
+    Одно за раз — не из вежливости: сборка куска живёт на той же машине, что
+    API и панель, и две параллельные сборки — это две очереди к одной памяти.
+    """
+
+    def __init__(self, root, clock=time.time, runner=run_command,
+                 timeout=BUILD_TIMEOUT, margin_meters=MARGIN_METERS,
+                 wide_margin_meters=WIDE_MARGIN_METERS, python=None):
+        self.root = root
+        self._clock = clock
+        self._runner = runner
+        self._timeout = timeout
+        self._margin = margin_meters
+        self._wide_margin = wide_margin_meters
+        self._python = python
+        self._lock = threading.Lock()
+        self._jobs = {}
+        self._threads = {}
+
+    # Путь задания — только из проверенного токена.
+    def _job_dir(self, token):
+        return os.path.join(self.root, token)
+
+    def start(self, box, edits_path, work_dir, build_roads_py):
+        """Поставить сборку рамки (south, west, north, east) → токен.
+
+        `edits_path` — путь к файлу правок ({"items": [...]}) или сам список
+        правок; None — собрать без правок.
+        """
+        tiles = tiles_for_box(*box)
+        with self._lock:
+            if any(job["state"] in ACTIVE_STATES for job in self._jobs.values()):
+                raise PreviewBusy("уже собирается, подождите")
+            token = secrets.token_hex(8)
+            self._jobs[token] = {
+                "state": "queued", "error": None, "started": self._clock(),
+                "finished": None, "tiles": [],
+            }
+        self.cleanup()
+        try:
+            os.makedirs(self._job_dir(token), exist_ok=True)
+        except OSError as error:
+            # Иначе задание навсегда осталось бы «в очереди» и заперло бы следующие.
+            self._fail(token, f"предпросмотр не собрался: {error}")
+            raise
+        thread = threading.Thread(
+            target=self._run, args=(token, tiles, edits_path, work_dir, build_roads_py),
+            name=f"preview-{token}", daemon=True)
+        self._threads[token] = thread
+        thread.start()
+        return token
+
+    def join(self, token, timeout=None):
+        """Дождаться задания (для тестов и командной строки)."""
+        thread = self._threads.get(token)
+        if thread is not None:
+            thread.join(timeout)
+
+    def _set(self, token, **fields):
+        with self._lock:
+            self._jobs[token].update(fields)
+
+    def _fail(self, token, text):
+        self._set(token, state="failed", error=text, finished=self._clock())
+
+    def _run(self, token, tiles, edits_path, work_dir, build_roads_py):
+        job_dir = self._job_dir(token)
+        cut_dir = os.path.join(job_dir, "input")
+        out_dir = os.path.join(job_dir, "tiles")
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+            if isinstance(edits_path, (list, tuple)):
+                edits_file = os.path.join(job_dir, "edits.json")
+                with open(edits_file, "w", encoding="utf-8") as handle:
+                    json.dump({"items": list(edits_path)}, handle, ensure_ascii=False)
+            else:
+                edits_file = edits_path
+            self._set(token, state="cutting")
+            counts = cut_inputs(work_dir, cut_dir, box_with_margin(tiles, self._margin),
+                                box_with_margin(tiles, self._wide_margin))
+            if "roads" not in counts:
+                self._fail(token, "нет выгрузки дорог (roads.geojsonl) в рабочем каталоге")
+                return
+            self._set(token, state="building")
+            command = build_command(build_roads_py, cut_dir, edits_file, out_dir,
+                                    python=self._python)
+            code, stdout, stderr = self._runner(command, job_dir, self._timeout)
+            with open(os.path.join(job_dir, "build.log"), "w", encoding="utf-8") as log:
+                log.write(stdout or "")
+                log.write(stderr or "")
+            if code != 0:
+                self._fail(token, human_error(code, stderr, self._timeout))
+                return
+            written = [[ZOOM, x, y] for x, y in sorted(tiles)
+                       if os.path.isfile(self._mvt_path(token, x, y))]
+            self._set(token, state="ready", tiles=written, finished=self._clock())
+        except Exception as error:  # noqa: BLE001 — задание обязано закончиться статусом
+            self._fail(token, f"предпросмотр не собрался: {error}")
+        finally:
+            # Вырезанные входы нужны только сборке; тайлы остаются до cleanup.
+            shutil.rmtree(cut_dir, ignore_errors=True)
+
+    def _mvt_path(self, token, x, y):
+        return os.path.join(self._job_dir(token), "tiles", "mvt", str(ZOOM), str(x), f"{y}.mvt")
+
+    def status(self, token):
+        """Токен → {state, error, started, finished, tiles} или None."""
+        if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+            return None
+        with self._lock:
+            job = self._jobs.get(token)
+            if job is None:
+                return None
+            return {"state": job["state"], "error": job["error"],
+                    "started": job["started"], "finished": job["finished"],
+                    "tiles": [list(t) for t in job["tiles"]]}
+
+    def tile_path(self, token, z, x, y):
+        """Путь к .mvt, если тайл из рамки готового задания и файл на месте."""
+        if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+            return None
+        z, x, y = _number(z), _number(x), _number(y)
+        if z != ZOOM or x is None or y is None:
+            return None
+        with self._lock:
+            job = self._jobs.get(token)
+            if job is None or job["state"] != "ready" or [ZOOM, x, y] not in job["tiles"]:
+                return None
+        path = os.path.realpath(self._mvt_path(token, x, y))
+        root = os.path.realpath(self.root)
+        if not path.startswith(root + os.sep) or not os.path.isfile(path):
+            return None
+        return path
+
+    def cleanup(self, max_age=MAX_AGE):
+        """Удалить задания старше max_age (по окончанию, иначе по началу). → сколько."""
+        now = self._clock()
+        removed = 0
+        with self._lock:
+            stale = []
+            for token, job in self._jobs.items():
+                if job["state"] in ACTIVE_STATES:
+                    continue
+                if now - (job["finished"] or job["started"]) > max_age:
+                    stale.append(token)
+            for token in stale:
+                del self._jobs[token]
+                self._threads.pop(token, None)
+            known = set(self._jobs)
+        for token in stale:
+            shutil.rmtree(self._job_dir(token), ignore_errors=True)
+            removed += 1
+        # Каталоги прошлого запуска панели: в памяти их уже нет, судим по mtime.
+        if os.path.isdir(self.root):
+            for name in os.listdir(self.root):
+                if not TOKEN_RE.fullmatch(name) or name in known or name in stale:
+                    continue
+                path = self._job_dir(name)
+                try:
+                    age = now - os.path.getmtime(path)
+                except OSError:
+                    continue
+                if age > max_age:
+                    shutil.rmtree(path, ignore_errors=True)
+                    removed += 1
+        return removed

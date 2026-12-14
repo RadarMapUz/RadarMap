@@ -2442,6 +2442,11 @@
   function applyPreview(token, state) {
     const source = map.getSource('radar');
     if (!source || !source.setTiles) { markPreview(''); return; }
+    if (!(state.tiles || []).length) {
+      markPreview('');
+      hint('Сборка прошла, но в этом куске нечего рисовать — дорог здесь нет.');
+      return;
+    }
     previewToken = token;
     source.setTiles([window.location.origin + base + '/preview/' + token + '/{z}/{x}/{y}.mvt']);
     markPreview('Обычная карта');

@@ -5149,6 +5149,25 @@ def ring_square(through=True, radius=32.0, centre=(69.27, 41.30)):
 
 
 class BigRingTests(unittest.TestCase):
+    def test_marking_rings_counts_the_country_once(self):
+        """Кольца страны считаются один раз, а не на каждый кусок: квадрат
+        на 1,2 млн кусков не давал сборке страны закончиться (15.12)."""
+        calls = []
+        real = build_roads._big_rings
+
+        def counted(roads):
+            calls.append(len(roads))
+            return real(roads)
+
+        chains = [(None, [(4, 0, [(69.25 + i * 0.001, 41.3), (69.251 + i * 0.001, 41.3)], "")])
+                  for i in range(200)]
+        build_roads._big_rings = counted
+        try:
+            build_roads.mark_big_rings(chains, {})
+        finally:
+            build_roads._big_rings = real
+        self.assertEqual(calls, [200])
+
     """Большая круговая площадь (Сапёрная): кольцо лентами, узлы — устьями."""
 
     def test_big_ring_is_recognised_by_size_and_class(self):

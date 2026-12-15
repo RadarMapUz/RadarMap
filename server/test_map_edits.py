@@ -2965,3 +2965,15 @@ class LaneConflictQueueTests(unittest.TestCase):
 
     def test_no_file_no_queue(self):
         self.assertEqual(map_edits.lane_conflict_queue(os.path.join(self.dir, "нет"), 41, 69, 42, 70, {}, []), [])
+
+
+class HintStrengthTests(unittest.TestCase):
+    """Надёжность подсказки — по её числу; пачкой — только точечные виды."""
+
+    def test_grades(self):
+        grade = map_edits.hint_strength
+        self.assertEqual(grade({"kind": "uturn", "count": 25}), "strong")
+        self.assertEqual(grade({"kind": "uturn", "count": 9}), "medium")
+        self.assertEqual(grade({"kind": "no_left", "flow": 50}), "weak")
+        self.assertEqual(grade({"kind": "no_traffic", "length_m": 900}), "weak", "убрать дорогу — только глазами")
+        self.assertEqual(map_edits.BULK_HINT_KINDS, ("uturn", "no_left"))

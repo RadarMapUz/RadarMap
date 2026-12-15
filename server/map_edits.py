@@ -3857,6 +3857,24 @@ def _near_edit(point, edits, kinds, meters=HINT_NEAR_EDIT_METERS, test=None):
     return False
 
 
+# Надёжность подсказки по трекам — по её же числу. «strong» можно принять
+# пачкой (только развороты и «налево никто»: правка точечная и откатывается);
+# смещённую ось и лишнюю дорогу — только глазами, там ошибка дороже.
+HINT_STRENGTH = {"uturn": ("count", 20, 8), "no_left": ("flow", 200, 80),
+                 "no_road": ("pieces", 30, 10), "shifted": ("length_m", 150, 60)}
+BULK_HINT_KINDS = ("uturn", "no_left")
+
+
+def hint_strength(item):
+    """strong / medium / weak по числу подсказки; no_traffic — всегда weak."""
+    rule = HINT_STRENGTH.get(item.get("kind"))
+    if not rule:
+        return "weak"
+    field, strong, medium = rule
+    value = item.get(field) or 0
+    return "strong" if value >= strong else "medium" if value >= medium else "weak"
+
+
 def movement_hints(path, decided, edits=(), box=None):
     """Подсказки по движениям на перекрёстках (этап 7.1) → список для панели.
 
@@ -3883,8 +3901,10 @@ def movement_hints(path, decided, edits=(), box=None):
             if decided.get(key) or _near_edit(point, edits, ("u_turn",)):
                 continue
             count = int(hint.get("count") or 0)
-            out.append({"key": key, "kind": kind, "point": list(point), "count": count,
-                        "text": "здесь разворачиваются: %d раз за 30 дней" % count})
+            item = {"key": key, "kind": kind, "point": list(point), "count": count,
+                    "text": "здесь разворачиваются: %d раз за 30 дней" % count}
+            item["strength"] = hint_strength(item)
+            out.append(item)
             continue
         key = "no_left:%s:%s:%s" % (hint.get("node"), hint.get("from"), hint.get("to"))
         if decided.get(key) or _near_edit(point, edits, ("turn_ban",)):
@@ -3898,6 +3918,7 @@ def movement_hints(path, decided, edits=(), box=None):
                     item["from_bearing"] = round(float(move["in"]) % 360)
                     item["to_bearing"] = round(float(move["out"]) % 360)
                 break
+        item["strength"] = hint_strength(item)
         out.append(item)
     return out
 
@@ -3958,6 +3979,7 @@ def density_hints(path, decided, box=None, edits=()):
             item["offset_m"] = offset
         if _is_number(hint.get("road_class")):
             item["road_class"] = int(hint["road_class"])
+        item["strength"] = hint_strength(item)
         out.append(item)
     return out
 

@@ -1424,10 +1424,26 @@
    "line-color": "#b4bbc5"
   },
   "radar-markings-solid": {
-   "line-color": "#b4bbc5"
+   "line-color": [
+    "case",
+    [
+     "has",
+     "bus"
+    ],
+    "#b38a1a",
+    "#b4bbc5"
+   ]
   },
   "radar-markings-solid-bridge": {
-   "line-color": "#b4bbc5"
+   "line-color": [
+    "case",
+    [
+     "has",
+     "bus"
+    ],
+    "#b38a1a",
+    "#b4bbc5"
+   ]
   },
   "radar-median": {
    "fill-color": "#3f4754",

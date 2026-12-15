@@ -104,6 +104,8 @@ PALETTES = {
         # подложке тона проспекта. Черты парковочных мест — серые: площадка
         # парковки светлая, белое на ней не видно.
         "median": "#d8e8cf", "concrete": "#e1e4e8", "zebra_base": "#d2d6dd", "paint": "#ffffff",
+        # Сплошная и зигзаг автобусного коридора — жёлтые, как у Яндекса.
+        "bus_line": "#f2b705",
         "stall": "#c4c9d1",
         # Штриховка островка из спрайта — белая с альфой 0,92; при 0,9 слоя на
         # сером асфальте она давала 1,37:1, в полную силу — 1,42 (≥ PAINT_MIN).
@@ -199,6 +201,7 @@ PALETTES = {
         "near_tertiary": "#33373f", "near_minor": "#30343c",
         # Разметка ночью — приглушённо-светлая: белая во весь экран слепит.
         "median": "#1a2a20", "concrete": "#3b3f47", "zebra_base": "#2e3137", "paint": "#9aa0aa",
+        "bus_line": "#b38a1a",
         "stall": "#9aa0aa", "hatch_opacity": 0.9,
         # Дома — графитовые объёмы светлее земли и темнее любой улицы;
         # крыша светлее стен.
@@ -791,9 +794,9 @@ def _base_layer(layer, p, mode, theme):
 # Краска земли — ПОД эстакадой, разметка самой эстакады — над ней. Раньше вся
 # разметка лежала поверх мостов, и полосы, зебры и стоп-линии перекрёстка под
 # эстакадой Бунёдкора у Чиланзара сеткой проступали сквозь пролёт (06.10.2026).
-GROUND_PAINT = ("radar-asphalt-grain", "radar-markings-solid", "radar-markings", "radar-centre-dashed",
-                "radar-centre-solid", "radar-zebra-base", "radar-zebra", "radar-stop-line", "radar-arrows",
-                "radar-speed-bump")
+GROUND_PAINT = ("radar-asphalt-grain", "radar-markings-solid", "radar-markings",
+                "radar-centre-dashed", "radar-centre-solid", "radar-zebra-base", "radar-zebra",
+                "radar-bus-zigzag", "radar-stop-line", "radar-arrows", "radar-speed-bump")
 # Ширина бетонной разделительной на карте, м.
 DIVIDER_METERS = 1.6
 # Прозрачность полотна тоннеля.
@@ -1731,7 +1734,9 @@ def _layers_in_draw_order(p):
         {"id": "radar-markings-solid", "type": "line", "source": "radar", "source-layer": "markings",
          "minzoom": CAR_LANE_MARKINGS_FROM, "filter": ["all", ["!", ["has", "centre"]], ["has", "solid"]],
          "layout": {"line-cap": "butt"},
-         "paint": {"line-color": p["paint"],
+         # Сплошные автобусного коридора (bus, build_mvt.busway_lines) — жёлтые;
+         # старый стиль рисует их белыми.
+         "paint": {"line-color": ["case", ["has", "bus"], p["bus_line"], p["paint"]],
                    "line-width": lane_width(p),
                    "line-opacity": lane_opacity(p)}},
         {"id": "radar-markings", "type": "line", "source": "radar", "source-layer": "markings",
@@ -1773,6 +1778,14 @@ def _layers_in_draw_order(p):
          "paint": {"line-color": p["paint"], "line-dasharray": [0.18, 0.18],
                    "line-width": ["interpolate", ["exponential", 2], ["zoom"],
                                   16.5, 3 * 2 ** 16.5 * M, 20, 3 * 2 ** 20 * M]}},
+        # Жёлтый зигзаг 1.17 у остановки на островке коридора (слой transit:
+        # старые стили его не знают и ничего не рисуют).
+        {"id": "radar-bus-zigzag", "type": "line", "source": "radar", "source-layer": "transit",
+         "minzoom": 16.5, "filter": ["==", ["get", "kind"], "zigzag"],
+         "layout": {"line-cap": "butt", "line-join": "miter"},
+         "paint": {"line-color": p["bus_line"],
+                   "line-width": ["interpolate", ["exponential", 2], ["zoom"],
+                                  16.5, 0.6, 20, 0.2 * 2 ** 20 * M]}},
         # Стоп-линии (тег и у светофоров): сплошная, ~0,45 м.
         {"id": "radar-stop-line", "type": "line", "source": "radar", "source-layer": "paint", "minzoom": 16.5,
          "filter": ["in", ["get", "kind"], ["literal", [1, 3]]],
@@ -1829,6 +1842,13 @@ def _layers_in_draw_order(p):
                     ["any", ["==", ["get", "kind"], 18],
                      ["all", ["==", ["get", "kind"], 14], ["!", ["has", "approach"]]]]],
          "layout": signal_layout()},
+        # Остановка на островке коридора — значок мест «автобус» из набора
+        # приложения (EnginePlaceIcons рисует radar-poi-bus-stop).
+        {"id": "radar-bus-stop", "type": "symbol", "source": "radar", "source-layer": "transit",
+         "minzoom": 16, "filter": ["==", ["get", "kind"], "stop"],
+         "layout": {"icon-image": "radar-poi-bus-stop", "icon-allow-overlap": False,
+                    "icon-ignore-placement": True, "icon-padding": 2,
+                    "icon-size": ["interpolate", ["linear"], ["zoom"], 16, 0.7, 19, 1.0]}},
     ]
 
 

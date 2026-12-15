@@ -12055,7 +12055,15 @@
    },
    "minzoom": 16.0,
    "paint": {
-    "line-color": "#ffffff",
+    "line-color": [
+     "case",
+     [
+      "has",
+      "bus"
+     ],
+     "#f2b705",
+     "#ffffff"
+    ],
     "line-opacity": [
      "interpolate",
      [
@@ -12350,6 +12358,42 @@
    },
    "source": "radar",
    "source-layer": "paint",
+   "type": "line"
+  },
+  {
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "zigzag"
+   ],
+   "id": "radar-bus-zigzag",
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "miter"
+   },
+   "minzoom": 16.5,
+   "paint": {
+    "line-color": "#f2b705",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16.5,
+     0.6,
+     20,
+     3.5651584
+    ]
+   },
+   "source": "radar",
+   "source-layer": "transit",
    "type": "line"
   },
   {
@@ -13752,7 +13796,15 @@
    },
    "minzoom": 16.0,
    "paint": {
-    "line-color": "#ffffff",
+    "line-color": [
+     "case",
+     [
+      "has",
+      "bus"
+     ],
+     "#f2b705",
+     "#ffffff"
+    ],
     "line-opacity": [
      "interpolate",
      [
@@ -14141,6 +14193,40 @@
    "minzoom": 16,
    "source": "radar",
    "source-layer": "surface",
+   "type": "symbol"
+  },
+  {
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "stop"
+   ],
+   "id": "radar-bus-stop",
+   "layout": {
+    "icon-allow-overlap": false,
+    "icon-ignore-placement": true,
+    "icon-image": "radar-poi-bus-stop",
+    "icon-padding": 2,
+    "icon-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.7,
+     19,
+     1.0
+    ]
+   },
+   "minzoom": 16,
+   "source": "radar",
+   "source-layer": "transit",
    "type": "symbol"
   },
   {

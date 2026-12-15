@@ -1537,5 +1537,213 @@ class Stage2MvtFeaturesTests(unittest.TestCase):
         self.assertEqual(geom[3], (2 << 3) | 2)
 
 
+
+class BuswayTests(unittest.TestCase):
+    """Автобусный коридор: лента и своя разметка поверх проезжих, остановки."""
+
+    LAT = 41.311
+    KY = 111_320.0
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+        self.kx = 111_320 * math.cos(math.radians(self.LAT))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def east(self, north_m, lon0=69.278, lon1=69.282, flags=None, lanes=3, cls=3):
+        """Лента на восток в north_m метрах севернее LAT."""
+        lat = self.LAT + north_m / self.KY
+        flags = (build_mvt.FLAG_ONEWAY | build_mvt.FLAG_LANES_TAGGED) if flags is None else flags
+        return (cls, build_roads.with_lanes(flags, lanes), [(lon0, lat), (lon1, lat)], "")
+
+    def busway(self, north_m, oneway=True, lanes=1, reverse=False, lon0=69.2785, lon1=69.2815):
+        flags = build_roads.with_lanes(build_mvt.FLAG_ONEWAY if oneway else 0, lanes)
+        lat = self.LAT + north_m / self.KY
+        points = [(lon0, lat), (lon1, lat)]
+        return (build_roads.BUSWAY_DRAW_CLASS, flags, points[::-1] if reverse else points, "")
+
+    def features(self, layer_name):
+        out = []
+        for folder, _dirs, names in os.walk(os.path.join(self.dir, "mvt", str(build_mvt.ZOOM_DETAIL))):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    layer = parse(handle.read()).get(layer_name)
+                if not layer:
+                    continue
+                for ft in layer["features"]:
+                    props = {layer["keys"][ft["tags"][i]]: layer["values"][ft["tags"][i + 1]]
+                             for i in range(0, len(ft["tags"]), 2)}
+                    out.append((ft["type"], props))
+        return out
+
+    def north_of(self, line):
+        return [(p[1] - self.LAT) * self.KY for p in line]
+
+    def test_busway_ribbon_is_plain_asphalt_for_the_old_style(self):
+        bus = self.busway(9.0, lanes=2, oneway=False)
+        props = build_mvt.busway_props(bus)
+        # Старый стиль рисует ленту cls ≤ 7 без tunnel обычным асфальтом.
+        self.assertEqual(props["cls"], 3)
+        self.assertEqual(props["width"], 7.0)
+        self.assertTrue(props["bus"])
+        self.assertTrue(props["inner"])
+        self.assertNotIn("tunnel", props)
+        self.assertNotIn("name", props)
+        build_mvt.build_mvt([self.east(0.0)], self.dir, busways=[bus])
+        ribbons = [p for _t, p in self.features(build_mvt.LAYER_ROADS) if p.get("bus")]
+        self.assertTrue(ribbons)
+        self.assertTrue(all(p == props for p in ribbons))
+
+    def test_carriageway_markings_cut_under_corridor_but_corridor_keeps_its_own(self):
+        road = self.east(0.0)        # 3 полосы, 11,25 м: линии в 1,875 м к северу и к югу
+        bus = self.busway(2.0)       # лента 0,25…3,75 м к северу
+        plain = list(build_mvt._markings([road]))
+        self.assertEqual(len(plain), 2)
+        overlap = build_mvt.OverlapIndex([road])
+        overlap.add_busways([bus])
+        cut = list(build_mvt._markings([road], overlap=overlap))
+        north = [line for line, *_ in cut if self.north_of(line)[0] > 0]
+        south = [line for line, *_ in cut if self.north_of(line)[0] < 0]
+        self.assertEqual(len(south), 1, "линия вне коридора цела")
+        self.assertEqual(len(north), 2, "под коридором — разрыв, по концам линия остаётся")
+        for line in north:
+            self.assertTrue(all(lon < 69.2785 or lon > 69.2815 for lon, _lat in line))
+        own = list(build_mvt.busway_lines([bus]))
+        self.assertEqual(len(own), 2, "обе кромки коридора на месте, хоть и лежат на ленте проезжей")
+        self.assertTrue(all(props["bus"] and props["solid"] for _line, props in own))
+
+    def test_two_way_busway_has_a_solid_between_directions(self):
+        bus = self.busway(0.0, oneway=False, lanes=2)
+        lines = list(build_mvt.busway_lines([bus]))
+        offsets = sorted(round(self.north_of(line)[0], 1) for line, _props in lines)
+        self.assertEqual(offsets, [-3.3, 0.0, 3.3])
+        self.assertTrue(all(props.get("solid") for _line, props in lines))
+        symbols = list(build_mvt.busway_symbols([bus]))
+        bearings = {props["bearing"] for _spot, props in symbols}
+        self.assertEqual(bearings, {90, 270}, "«А» каждой полосы — по её ходу")
+
+    def test_opposite_oneway_busways_share_one_inner_line(self):
+        there = self.busway(0.0)
+        back = self.busway(4.3, reverse=True)
+        lines = list(build_mvt.busway_lines([there, back]))
+        middle = [line for line, _p in lines if 0.5 < self.north_of(line)[0] < 3.8]
+        self.assertEqual(len(middle), 1, "между встречными — одна сплошная, не две")
+        apart = list(build_mvt.busway_lines([there, self.busway(10.0, reverse=True)]))
+        self.assertEqual(len(apart), 4)
+
+    def test_corridor_symbols_along_every_lane(self):
+        bus = self.busway(0.0)
+        symbols = list(build_mvt.busway_symbols([bus]))
+        self.assertGreaterEqual(len(symbols), 3)
+        self.assertTrue(all(props["turn"] == build_roads.TURN_BUS_A and props["bus"]
+                            for _spot, props in symbols))
+
+    def test_arrows_of_carriageway_do_not_stand_on_corridor(self):
+        road = self.east(0.0)
+        overlap = build_mvt.OverlapIndex([road])
+        axis = (69.280, self.LAT)
+        on_bus = (69.280, self.LAT + 2.0 / self.KY)
+        self.assertFalse(overlap.crowded(on_bus, axis, 90.0))
+        overlap.add_busways([self.busway(2.0)])
+        self.assertTrue(overlap.crowded(on_bus, axis, 90.0))
+        self.assertFalse(overlap.crowded((69.280, self.LAT - 2.0 / self.KY), axis, 90.0))
+
+    def test_median_under_corridor_is_cut_away(self):
+        def at(east_m, north_m):
+            return (69.2795 + east_m / self.kx, self.LAT + north_m / self.KY)
+        strip = [at(0, -4), at(100, -4), at(100, 4), at(0, 4)]
+        bus = self.busway(0.0, lon0=69.2790, lon1=69.2815)
+        cover = build_mvt.JunctionMask(build_mvt.busway_ribbons([bus], build_mvt.BUS_MEDIAN_CLEAR_METERS))
+        kept, _shards = build_mvt.clip_strip(strip, cover)
+        for east_m in range(5, 100, 10):
+            point = at(east_m, 0.0)
+            self.assertFalse(any(build_mvt._inside(point, piece) for piece in kept), east_m)
+        self.assertTrue(any(build_mvt._inside(at(50, -3.0), piece) for piece in kept),
+                        "газон вне коридора остаётся")
+
+    def test_slanted_tail_of_corridor_is_dropped_and_cuts_nothing(self):
+        road = self.east(0.0, lon0=69.2770, lon1=69.2830)
+        lat = lambda north: self.LAT + north / self.KY
+        # 170 м вдоль проспекта в 8 м от оси, потом хвост наискосок через его полосы (13°).
+        bus = (build_roads.BUSWAY_DRAW_CLASS, build_roads.with_lanes(build_mvt.FLAG_ONEWAY, 1),
+               [(69.2780, lat(8.0)), (69.2800, lat(8.0)), (69.2807, lat(-6.0))], "")
+        kept, dropped = build_mvt.corridor_parallel([bus], [road])
+        self.assertEqual(len(kept), 1)
+        self.assertAlmostEqual(kept[0][2][0][0], 69.2780, places=6)
+        self.assertLess(max(p[0] for p in kept[0][2]), 69.28005, "хвост не рисуется")
+        self.assertTrue(all(abs((p[1] - self.LAT) * self.KY - 8.0) < 0.01 for p in kept[0][2]))
+        self.assertEqual(len(dropped), 1)
+        self.assertAlmostEqual(dropped[0][1], 60.0, delta=6.0)
+        overlap = build_mvt.OverlapIndex([road])
+        overlap.add_busways(kept)
+        lines = [line for line, *_ in build_mvt._markings([road], overlap=overlap)]
+        self.assertEqual(len(lines), 2, "пунктиры проспекта под хвостом целы")
+        build_mvt.build_mvt([road], self.dir, busways=[bus])
+        ribbons = [p for _t, p in self.features(build_mvt.LAYER_ROADS) if p.get("bus")]
+        self.assertTrue(ribbons)
+
+    def test_parallel_corridor_stays_whole(self):
+        road = self.east(0.0, lon0=69.2770, lon1=69.2830)
+        bus = self.busway(8.0)
+        kept, dropped = build_mvt.corridor_parallel([bus], [road])
+        self.assertEqual(kept, [bus])
+        self.assertEqual(dropped, [])
+        far = self.busway(40.0)
+        self.assertEqual(build_mvt.corridor_parallel([far], [road])[0], [far], "без проезжих рядом — как есть")
+
+    def test_kerb_and_divider_leave_the_corridor(self):
+        overlap = build_mvt.OverlapIndex([])
+        overlap.add_busways([self.busway(0.0)])
+        lat = lambda north: self.LAT + north / self.KY
+        across = [(69.2800, lat(-10.0)), (69.2800, lat(10.0))]
+        pieces = build_mvt.off_corridor(across, overlap, 0.5, 1.5)
+        self.assertEqual(len(pieces), 2)
+        for piece in pieces:
+            self.assertTrue(all(abs((p[1] - self.LAT) * self.KY) >= 1.7 for p in piece))
+        aside = [(69.2790, lat(5.0)), (69.2810, lat(5.0))]
+        self.assertIs(build_mvt.off_corridor(aside, overlap)[0], aside)
+
+    def stop(self, north_m, east_from=69.2798, east_to=69.2800):
+        lat = self.LAT + north_m / self.KY
+        return ([(east_from, lat), (east_to, lat)], False, "Остановка")
+
+    def test_only_island_stop_of_the_corridor_is_drawn(self):
+        road = self.east(-12.0)
+        bus = self.busway(0.0)
+        island = self.stop(3.0)
+        pavement = self.stop(-19.0)
+        found = build_mvt.corridor_stops([island, pavement], [bus], [road])
+        self.assertEqual(len(found), 1)
+        centre, ring, name, sides = found[0]
+        self.assertEqual(name, "Остановка")
+        self.assertIsNotNone(ring)
+        (_road, start, end, side), = sides
+        self.assertEqual(side, -1.0, "платформа к северу — слева по ходу")
+        self.assertGreater(end - start, 10.0)
+        zigzag = build_mvt.stop_zigzag(bus, start, end, side)
+        offsets = self.north_of(zigzag)
+        self.assertGreater(len(offsets), 10)
+        for k, north in enumerate(offsets):
+            self.assertAlmostEqual(north, 1.55 if k % 2 == 0 else 0.55, delta=0.05)
+
+    def test_stop_and_zigzag_go_to_their_own_layer(self):
+        road = self.east(-12.0)
+        bus = self.busway(0.0)
+        build_mvt.build_mvt([road], self.dir, busways=[bus], transit_stops=[self.stop(3.0)])
+        transit = self.features(build_mvt.LAYER_TRANSIT)
+        self.assertEqual({props["kind"] for _t, props in transit}, {"stop", "zigzag"})
+        # Старые слои points и markings новых видов не несут — старый стиль их
+        # не нарисует чужим значком или белой линией.
+        self.assertFalse(any(props.get("kind") in ("stop", "zigzag")
+                             for _t, props in self.features(build_mvt.LAYER_POINTS)))
+        self.assertFalse(any("kind" in props for _t, props in self.features(build_mvt.LAYER_MARKINGS)))
+        islands = [p for t, p in self.features(build_mvt.LAYER_SURFACE)
+                   if p.get("kind") == build_roads.AREA_MEDIAN and p.get("island")]
+        self.assertEqual(len(islands), 1)
+        self.assertTrue(islands[0].get("concrete"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -1538,6 +1538,41 @@ class Stage2MvtFeaturesTests(unittest.TestCase):
 
 
 
+class CorridorEndTests(unittest.TestCase):
+    """Концы коридора у перекрёстка и разделительная вокруг него (сборка 15.12
+    встала на воротах качества: линии в узле, осколок разделительной)."""
+
+    CORE = [(69.2500, 41.3000), (69.2504, 41.3000), (69.2504, 41.3003), (69.2500, 41.3003)]
+
+    def test_open_end_at_a_junction_is_trimmed_joined_end_is_not(self):
+        piece = (3, build_mvt.build_roads.FLAG_ONEWAY,
+                 [(69.2490, 41.3001), (69.2496, 41.3001), (69.2500, 41.3001)], "")
+        before = (3, build_mvt.build_roads.FLAG_ONEWAY, [(69.2480, 41.3001), (69.2490, 41.3001)], "")
+        out, trimmed = build_mvt.trim_corridor_ends([before, piece], [self.CORE])
+        self.assertEqual(len(trimmed), 1, "обрезан только конец у узла")
+        end = out[1][2][-1]
+        kx = 111_320 * math.cos(math.radians(41.3001))
+        self.assertAlmostEqual((69.2500 - end[0]) * kx, build_mvt.BUS_END_TRIM_METERS, delta=0.5)
+        self.assertEqual(out[0][2], before[2])
+
+    def test_no_core_nothing_trimmed(self):
+        piece = (3, 0, [(69.2400, 41.3101), (69.2410, 41.3101)], "")
+        out, trimmed = build_mvt.trim_corridor_ends([piece], [self.CORE])
+        self.assertEqual((out, trimmed), ([piece], []))
+
+    def test_small_or_thin_median_next_to_corridor_is_asphalt(self):
+        bus = build_mvt.JunctionMask(build_mvt.busway_ribbons(
+            [(3, 0, [(69.2500, 41.3000), (69.2520, 41.3000)], "")], 3.0))
+        # Узкая полоса 2 м × 160 м вдоль коридора — зазор, не газон.
+        dy = 2.0 / 111_320
+        sliver = [(69.2500, 41.30003), (69.2519, 41.30003), (69.2519, 41.30003 + dy), (69.2500, 41.30003 + dy)]
+        self.assertTrue(build_mvt.is_corridor_stub(sliver, bus))
+        # Широкий газон 12 м далеко от коридора — остров.
+        wide = [(69.2500, 41.3010), (69.2519, 41.3010), (69.2519, 41.3011), (69.2500, 41.3011)]
+        self.assertFalse(build_mvt.is_corridor_stub(wide, bus))
+        self.assertFalse(build_mvt.is_corridor_stub(sliver, None))
+
+
 class BuswayTests(unittest.TestCase):
     """Автобусный коридор: лента и своя разметка поверх проезжих, остановки."""
 
@@ -1618,7 +1653,8 @@ class BuswayTests(unittest.TestCase):
         bus = self.busway(0.0, oneway=False, lanes=2)
         lines = list(build_mvt.busway_lines([bus]))
         offsets = sorted(round(self.north_of(line)[0], 1) for line, _props in lines)
-        self.assertEqual(offsets, [-3.3, 0.0, 3.3])
+        edge = round(3.5 - build_mvt.BUS_EDGE_INSET_METERS, 1)
+        self.assertEqual(offsets, [-edge, 0.0, edge])
         self.assertTrue(all(props.get("solid") for _line, props in lines))
         symbols = list(build_mvt.busway_symbols([bus]))
         bearings = {props["bearing"] for _spot, props in symbols}

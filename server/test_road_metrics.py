@@ -420,3 +420,18 @@ class WidthGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MarkingSeamTests(unittest.TestCase):
+    """Линия на шве двух лент вплотную — на асфальте, хотя каждой ленте она на кромке."""
+
+    def test_seam_line_is_on_road_single_edge_is_not(self):
+        lat = 41.3
+        dy = 3.5 / rm.LAT_M
+        lanes = [([(69.25, lat), (69.252, lat)], {"width": "3.5", "cls": 3}),
+                 ([(69.25, lat + dy), (69.252, lat + dy)], {"width": "3.5", "cls": 3})]
+        seam = [([(69.2505, lat + dy / 2), (69.2515, lat + dy / 2)], {"bus": True})]
+        index, _lines = rm.lane_index(lanes, seam)
+        self.assertEqual(rm.markings_off_road(seam, index, None), 0.0)
+        alone, _ = rm.lane_index(lanes[:1], seam)
+        self.assertGreater(rm.markings_off_road(seam, alone, None), 0.0)

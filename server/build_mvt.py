@@ -687,6 +687,30 @@ STRIP_MIN_PIECE_M2 = 6.0
 STRIP_STUB_METERS = 25.0
 
 
+# Кончик разделительной, оставшийся между коридором и узлом после выреза
+# под коридор, — не остров, а асфальт (осколок у Руставели × Бабура, 15.12).
+BUS_MEDIAN_STUB_M2 = 250.0
+
+
+# Полоса между встречными лентами коридора уже этого (в среднем) — не газон,
+# а зазор между ними: её кусок у узла и считался «осколком».
+BUS_MEDIAN_SLIVER_METERS = 3.0
+
+
+def is_corridor_stub(piece, bus_touch):
+    """Кусок разделительной у коридора, который на деле асфальт: кончик у узла
+    (меньше BUS_MEDIAN_STUB_M2) или узкая полоса между встречными лентами."""
+    if bus_touch is None or len(piece) < 3 or not any(bus_touch._covers_area(q) for q in piece):
+        return False
+    area = abs(build_roads.ring_area_m2(piece))
+    if area < BUS_MEDIAN_STUB_M2:
+        return True
+    kx = 111_320 * math.cos(math.radians(piece[0][1]))
+    perimeter = sum(math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320)
+                    for a, b in zip(piece, list(piece[1:]) + [piece[0]]))
+    return perimeter > 0 and area / (perimeter / 2.0) < BUS_MEDIAN_SLIVER_METERS
+
+
 def is_crossing_stub(piece, touch_bands):
     kx = 111_320 * math.cos(math.radians(piece[0][1]))
     span = max(math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 111_320) for a in piece for b in piece)
@@ -2375,7 +2399,9 @@ def bus_lane_symbols(roads, widths=None, road_meta=None, mask=None, overlap=None
 # остановки на островке. У коридора приоритет: его разметку проезжие не режут,
 # а их разметку под лентой коридора режет OverlapIndex.add_busways.
 LAYER_TRANSIT = "transit"
-BUS_EDGE_INSET_METERS = 0.2
+# 0,4, а не 0,2: тайл хранит точки с шагом ~0,3 м, и кромка «впритык»
+# после округления выходила за ленту (метрика сборки 15.12, Чиланзар).
+BUS_EDGE_INSET_METERS = 0.4
 # Медиану под коридором вырезаем чуть шире ленты: кромка коридора не на газоне.
 BUS_MEDIAN_CLEAR_METERS = 0.05
 BUS_STOP_REACH_METERS = 15.0
@@ -2459,6 +2485,83 @@ BUS_TRANSIT_LANE_METERS = 3.0
 BUS_TRANSIT_STEP_METERS = 2.0
 BUS_TRANSIT_GAP_METERS = 6.0
 BUS_TRANSIT_MIN_METERS = 20.0
+
+
+# Открытый конец коридора у перекрёстка: линии и «А» кончаются за столько
+# метров до него — как разметка проезжей у стоп-линии. Иначе они заходили в
+# узел (Руставели × Бабура, 15.12).
+BUS_END_TRIM_METERS = 12.0
+BUS_END_REACH_METERS = 30.0
+
+
+def _trim_line(points, head, tail):
+    """Линия без `head` метров в начале и `tail` в конце; короткая — None."""
+    kx = 111_320 * math.cos(math.radians(points[0][1]))
+    steps = [math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320) for a, b in zip(points, points[1:])]
+    total = sum(steps)
+    if total - head - tail < 5.0:
+        return None
+
+    def at(dist):
+        run = 0.0
+        for (a, b), step in zip(zip(points, points[1:]), steps):
+            if run + step >= dist and step > 0:
+                t = (dist - run) / step
+                return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            run += step
+        return tuple(points[-1])
+
+    start, end = head, total - tail
+    out, run = [at(start)], 0.0
+    for point, step in zip(points[1:], steps):
+        run += step
+        if start < run < end:
+            out.append(tuple(point))
+    out.append(at(end))
+    return out
+
+
+def trim_corridor_ends(busways, cores):
+    """(коридор, [(точка, метров)] обрезанного): открытые концы — те, что не
+    стыкуются с другим куском коридора, — у ядра перекрёстка укорачиваются на
+    BUS_END_TRIM_METERS."""
+    if not busways or not cores:
+        return list(busways), []
+    ends = Counter()
+    for road in busways:
+        if len(road[2]) >= 2:
+            ends[(round(road[2][0][0], 6), round(road[2][0][1], 6))] += 1
+            ends[(round(road[2][-1][0], 6), round(road[2][-1][1], 6))] += 1
+
+    def near_core(point):
+        kx = 111_320 * math.cos(math.radians(point[1]))
+        for ring in cores:
+            if build_roads._point_in_ring(point, ring):
+                return True
+            if any(_segment_m(point, a, b, kx) <= BUS_END_REACH_METERS for a, b in zip(ring, ring[1:] + ring[:1])):
+                return True
+        return False
+
+    out, trimmed = [], []
+    for road in busways:
+        points = road[2]
+        if len(points) < 2 or road[1] & (FLAG_BRIDGE | FLAG_TUNNEL):
+            out.append(road)
+            continue
+        cut = []
+        for end in (points[0], points[-1]):
+            open_end = ends[(round(end[0], 6), round(end[1], 6))] == 1
+            cut.append(BUS_END_TRIM_METERS if open_end and near_core(end) else 0.0)
+        if not any(cut):
+            out.append(road)
+            continue
+        line = _trim_line(points, cut[0], cut[1])
+        for end, metres in zip((points[0], points[-1]), cut):
+            if metres:
+                trimmed.append((tuple(end), metres))
+        if line is not None:
+            out.append(tuple([road[0], road[1], line] + list(road[3:])))
+    return out, trimmed
 
 
 def corridor_parallel(busways, roads, widths=None):
@@ -5018,6 +5121,11 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # проспекта (Навои у Драмтеатра, 07.10.2026).
         overlap = OverlapIndex(roads, widths, road_meta)
         busways, crossing_over = corridor_parallel(busways, roads, widths)
+        # Асфальт коридора доходит до узла, как у полос проезжей; кончаются у
+        # него только линии и «А».
+        bus_marks, ends_trimmed = trim_corridor_ends(busways, crossing_cores(roads))
+        if ends_trimmed:
+            print(f"        коридор: концов у перекрёстков обрезано {len(ends_trimmed)}")
         if crossing_over:
             print(f"        коридор: переходных участков {len(crossing_over)}, "
                   f"{sum(m for _c, m in crossing_over):.0f} м не рисуются")
@@ -5226,6 +5334,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # Медиана под коридором — асфальт коридора, а не газон.
         bus_rings = busway_ribbons(busways, BUS_MEDIAN_CLEAR_METERS)
         strip_cover = JunctionMask(kerb_cover + bands + bus_rings)
+        bus_touch = JunctionMask(busway_ribbons(busways, 3.0)) if bus_rings else None
         junction_cover = JunctionMask(kerb_cover)
         band_cover = JunctionMask(bands)
         road_classes = {id(road): road[0] for road in roads}
@@ -5253,7 +5362,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                 concrete = is_concrete(flags, shape)
                 for piece in kept:
                     raw = getattr(piece, "raw", piece)
-                    if piece is not shape and is_crossing_stub(piece, touch_bands):
+                    if (piece is not shape and is_crossing_stub(piece, touch_bands)) \
+                            or is_corridor_stub(raw, bus_touch):
                         # Обрубок между переходом и узлом — не остров: асфальт.
                         lay(AREA_JUNCTION, fill_flags_near(raw, zebra_fitter, road_classes), grown(raw))
                         continue
@@ -5269,7 +5379,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                     # Асфальт на месте острова — перемычкой (флаг полосы): не
                     # маска узла и не мера контура, цвета соседней площади.
                     lay(AREA_JUNCTION, fill_flags_near(piece, zebra_fitter, road_classes), grown(piece))
-        del strip_cover, junction_cover, band_cover, bands, touch_bands, road_classes, median_mask
+        del strip_cover, junction_cover, band_cover, bands, touch_bands, road_classes, median_mask, bus_touch
         # Пунктир не должен проходить по разделительной. Учитываем только
         # оставленные полосы: отброшенная внутри узла полоса не режет дорогу.
         # Мосты по-прежнему обходят наземную маску в _markings.
@@ -5451,7 +5561,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             if on_bridge == 2:
                 props["level"] = 2
             _put(buckets, zoom, LAYER_MARKINGS, mvt.LINESTRING, line, props)
-        for line, props in busway_lines(busways, marks_mask, platforms):
+        for line, props in busway_lines(bus_marks, marks_mask, platforms):
             _put(buckets, zoom, LAYER_MARKINGS, mvt.LINESTRING, line, props)
         # Индекс лент живёт до стрелок: ряд делит нарисованную ленту под собой.
         crossings = zebra_lines
@@ -5511,7 +5621,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                                             zebra_lines, stops, placed_arrow_spots):
             _put(buckets, zoom, LAYER_ARROWS, mvt.POINT, [spot], props)
             bus_a_count += 1
-        for spot, props in busway_symbols(busways, marks_mask, zebra_lines, stops,
+        for spot, props in busway_symbols(bus_marks, marks_mask, zebra_lines, stops,
                                           placed_arrow_spots, platforms):
             _put(buckets, zoom, LAYER_ARROWS, mvt.POINT, [spot], props)
             bus_a_count += 1

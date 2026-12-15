@@ -4217,3 +4217,50 @@ class PreviewItemsTests(unittest.TestCase):
             admin.PREVIEW_MAX_DRAFTS + 5)
         items, _ = admin.preview_items([], drafts, None)
         self.assertEqual(len(items), admin.PREVIEW_MAX_DRAFTS)
+
+
+class LaneArrowApiTests(unittest.TestCase):
+    """Стрелки по ответам: очередь без разобранного, проверка ответов, дообучение."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.saved = admin.LANE_QUEUE_PATH
+        admin.LANE_QUEUE_PATH = os.path.join(self.dir, "lane_queue.json")
+        self.addCleanup(setattr, admin, "LANE_QUEUE_PATH", self.saved)
+        admin._LANE_QUEUE.update(mtime=None, data={"labels": [], "queue": []})
+        admin._LANE_MODEL.update(key=None, model=None, answers=0)
+        item = {"cls": 2, "oneway": True, "left_major": True, "moves": "LTR"}
+        labels = [dict(item, at=[69.2, 41.2], label=["LT", "T", "TR"])] * 4
+        queue = [dict(item, at=[69.25, 41.30], heading=0, lanes=3, name="Север", signal=True),
+                 dict(item, at=[69.26, 41.30], heading=90, lanes=None, name="Восток", signal=False)]
+        with open(admin.LANE_QUEUE_PATH, "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "labels": labels, "queue": queue}, handle)
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("""CREATE TABLE lane_answers(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lon REAL, lat REAL, heading INTEGER, item TEXT, lanes TEXT, author TEXT, created REAL)""")
+        map_edits.ensure_tables(self.conn)
+
+    def test_queue_has_answers_and_a_layout(self):
+        rows = admin.lane_queue_in(self.conn, (41.29, 69.24, 41.31, 69.27))
+        self.assertEqual([r["name"] for r in rows], ["Север", "Восток"])
+        self.assertEqual(rows[0]["answers"], {"n": 3, "moves": "LTR", "left": 1, "right": 1})
+        self.assertEqual(len(rows[0]["layout"]), 3)
+        self.assertIn("L", rows[0]["layout"][0])
+
+    def test_answered_spot_leaves_the_queue_and_retrains(self):
+        before = admin.lane_model_info(self.conn)["examples"]
+        self.conn.execute("INSERT INTO lane_answers(lon, lat, heading, item, lanes, author, created) "
+                          "VALUES(69.25, 41.30, 0, ?, ?, 'm', 0)", (json.dumps({"cls": 2}), json.dumps(["L", "T", "T"])))
+        rows = admin.lane_queue_in(self.conn, (41.29, 69.24, 41.31, 69.27))
+        self.assertEqual([r["name"] for r in rows], ["Восток"])
+        self.assertEqual(admin.lane_model_info(self.conn)["examples"], before + 1)
+
+    def test_bad_answers_are_refused(self):
+        item = {"at": [69.25, 41.30]}
+        self.assertIsNone(admin.lane_answers_problem(item, {"n": 3, "moves": "LT", "left": 1, "right": 0}))
+        self.assertTrue(admin.lane_answers_problem(item, {"n": 0, "moves": "T"}))
+        self.assertTrue(admin.lane_answers_problem(item, {"n": 3, "moves": "X"}))
+        self.assertTrue(admin.lane_answers_problem(item, {"n": 2, "moves": "L", "left": 5}))
+        self.assertTrue(admin.lane_answers_problem({}, {"n": 2, "moves": "T"}))

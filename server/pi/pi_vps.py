@@ -828,6 +828,10 @@ def accept_roads(args):
             first = os.path.join(WORK, "junction_worklist_first.json")
             if not os.path.exists(first):
                 shutil.copyfile(jw, first)
+        lq = os.path.join(staging, "meta", "lane_queue.json")
+        if os.path.exists(lq):
+            shutil.copyfile(lq, os.path.join(WORK, "lane_queue.json.new"))
+            os.replace(os.path.join(WORK, "lane_queue.json.new"), os.path.join(WORK, "lane_queue.json"))
         rm_tree(staging)
         drop(path)
         sweep = sweep_edits()

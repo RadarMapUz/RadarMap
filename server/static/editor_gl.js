@@ -2278,6 +2278,13 @@
       });
       segmentsLeft = segData.left || segments.length;
       segmentsOthers = segData.others || 0;
+      // Подходы без стрелок: пара вопросов — модель раскладывает (lane_ml).
+      const arrows = (data.arrows || []).map(function (item) {
+        return { group: 'arrows', title: (item.name || 'Подход без названия') + (item.signal ? ' · светофор' : ''),
+                 help: className(item.cls).toLowerCase() + ', ' + compass(item.heading) +
+                       ' · предложено: ' + laneGlyphs(item.layout.map(function (l) { return { turns: lanesToOsm(l) }; })),
+                 point: item.at, arrows: item };
+      });
       // Сборка сама нашла: число полос спорит со стрелками turn:lanes.
       const conflicts = (data.conflicts || []).map(function (item) {
         return { group: 'conflict',
@@ -2290,7 +2297,7 @@
       const hintRows = (data.hints || []).map(function (h) {
         return { group: 'hint', title: h.text, help: HINT_NAMES[h.kind] + ' Нажмите — откроется карточка.', point: h.point, hint: h };
       });
-      queue = failed.concat(drafts, waiting, segments, conflicts, hintRows, missRows(data.misses), limits, junctions, lanes);
+      queue = failed.concat(drafts, waiting, arrows, segments, conflicts, hintRows, missRows(data.misses), limits, junctions, lanes);
       queueAt = -1;
       renderTodo();
     });
@@ -2303,6 +2310,8 @@
   }
 
   const TODO_GROUPS = [
+    ['arrows', 'Стрелки на подходах', 'Здесь нет стрелок полос. Ответьте на пару вопросов — модель разложит стрелки, '
+               + 'проверьте и нажмите «Готово» (Enter). Сначала магистрали со светофором.'],
     ['conflict', 'Полосы спорят со стрелками', 'Сборка нашла: в OSM полос одно число, а стрелок другое, и ряд стрелок '
                  + 'не рисуется. Нажмите — откроются полосы этого места; «Так и есть» убирает пункт.'],
     ['failed', 'Не легли на карту', 'Сборка не нашла для этих правок места на дороге — их нет в картинке водителя. '
@@ -2395,6 +2404,147 @@
     }
   }
 
+  // --- Стрелки на подходе: пара вопросов → раскладка (lane_ml) -------------------
+  //
+  // Модератор отвечает, сколько полос, куда можно ехать и сколько полос налево
+  // и направо; раскладку по полосам считает модель на сервере (87 % полос по
+  // проверке на чужих районах). «Готово» кладёт правку разметки полос в
+  // черновик — живой вид рисует её сразу — и отдаёт ответ модели на обучение.
+  const MOVE_TURN = { L: 'left', T: 'through', R: 'right', U: 'reverse' };
+  const MOVE_CHIPS = [['L', '↰ Налево'], ['T', '↑ Прямо'], ['R', '↱ Направо'], ['U', '↶ Разворот']];
+  let arrowCard = null;
+
+  function lanesToOsm(lanes) {
+    return String(lanes || '').split('').map(function (ch) { return MOVE_TURN[ch]; }).filter(Boolean).join(';');
+  }
+
+  function pointBack(line, meters) {
+    // Точка на подходе за `meters` до узла: там лента подхода, а не перекрёсток.
+    let left = meters;
+    for (let i = line.length - 1; i > 0; i--) {
+      const a = line[i], b = line[i - 1], d = metersApart(a, b);
+      if (d >= left) { const t = left / d; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+      left -= d;
+    }
+    return line[0];
+  }
+
+  function headingOf(points) {
+    const a = points[0], b = points[points.length - 1];
+    const kx = Math.cos(a[1] * Math.PI / 180);
+    return (Math.atan2((b[0] - a[0]) * kx, b[1] - a[1]) * 180 / Math.PI + 360) % 360;
+  }
+
+  function openArrowCard(item) {
+    const at = pointBack(item.line, 15);
+    snapAt(at).then(function (snap) {
+      const road = (snap.candidates || [])[0];
+      if (!road) { hint('Подход не нашёлся на карте — сдвиньте карту.'); return; }
+      const diff = Math.abs(((headingOf(road.points) - item.heading) + 540) % 360 - 180);
+      const side = road.oneWay || diff < 90 ? 'fwd' : 'bwd';
+      const model = modelFromMap(road);
+      const answers = Object.assign({}, item.answers);
+      if (model[side].length) { answers.n = model[side].length; }
+      arrowCard = { item: item, road: road, snap: snap, side: side, model: model, answers: answers,
+                    lanes: item.layout, sure: item.sure, seq: 0 };
+      setSource('rm-sel', [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: road.points } }]);
+      renderArrowCard();
+      predictArrows();
+    });
+  }
+
+  function arrowCardOpen() { return !!(arrowCard && current && current.arrowCard); }
+
+  function predictArrows() {
+    const ac = arrowCard;
+    if (!ac) { return; }
+    const seq = ++ac.seq;
+    post('/api/lanes/arrows/predict', { item: ac.item, answers: ac.answers }).then(function (answer) {
+      if (!arrowCardOpen() || seq !== ac.seq || !answer || answer.error) { return; }
+      ac.lanes = answer.lanes; ac.sure = answer.sure;
+      renderArrowCard();
+    });
+  }
+
+  function stepper(label, value, min, max, onChange) {
+    const row = node('div', '', 'acts');
+    row.appendChild(node('span', label + ': ', 'muted'));
+    row.appendChild(button('−', 'chip', function () { if (value > min) { onChange(value - 1); } }));
+    row.appendChild(node('b', ' ' + value + ' '));
+    row.appendChild(button('＋', 'chip', function () { if (value < max) { onChange(value + 1); } }));
+    return row;
+  }
+
+  function renderArrowCard() {
+    const ac = arrowCard, a = ac.answers, item = ac.item;
+    openCard('Стрелки на подходе', (item.name || 'без названия') + ' · ' + className(item.cls).toLowerCase() +
+             ' · едут на ' + compass(item.heading) + (item.signal ? ' · светофор' : ''));
+    current = { arrowCard: true, geom: item.at };
+    const set = function (patch) { Object.assign(a, patch); renderArrowCard(); predictArrows(); };
+    els.card.appendChild(stepper('Полос перед перекрёстком', a.n, 1, 8, function (v) {
+      set({ n: v, left: Math.min(a.left, v), right: Math.min(a.right, v) });
+    }));
+    els.card.appendChild(node('div', 'Куда можно ехать с этого подхода', 'muted'));
+    const chips = node('div', '', 'acts');
+    MOVE_CHIPS.forEach(function (chip) {
+      const on = a.moves.indexOf(chip[0]) >= 0;
+      chips.appendChild(button(chip[1], on ? 'chip on' : 'chip', function () {
+        let moves = on ? a.moves.replace(chip[0], '') : a.moves + chip[0];
+        moves = 'LTRU'.split('').filter(function (ch) { return moves.indexOf(ch) >= 0; }).join('');
+        if (!moves) { return; }
+        set({ moves: moves, left: moves.indexOf('L') >= 0 ? Math.max(1, a.left) : 0,
+              right: moves.indexOf('R') >= 0 ? Math.max(1, a.right) : 0 });
+      }));
+    });
+    els.card.appendChild(chips);
+    if (a.moves.indexOf('L') >= 0) {
+      els.card.appendChild(stepper('Полос налево', a.left, 1, a.n, function (v) { set({ left: v }); }));
+    }
+    if (a.moves.indexOf('R') >= 0) {
+      els.card.appendChild(stepper('Полос направо', a.right, 1, a.n, function (v) { set({ right: v }); }));
+    }
+    const row = node('div', laneGlyphs((ac.lanes || []).map(function (l) { return { turns: lanesToOsm(l) }; })), 'arrow-row');
+    row.style.fontSize = '26px';
+    row.style.letterSpacing = '6px';
+    row.style.margin = '10px 0 2px';
+    els.card.appendChild(row);
+    const sure = ac.sure >= 0.8 ? 'модель уверена' : ac.sure >= 0.5 ? 'модель почти уверена — проверьте' : 'модель сомневается — проверьте полосы';
+    els.card.appendChild(node('div', 'Слева направо по ходу движения · ' + sure, 'muted'));
+    const acts = actions();
+    acts.appendChild(button('Готово', 'primary', applyArrows));
+    acts.appendChild(button('Пропустить', 'ghost', function () { closeCard(); arrowCard = null; goTo(queueAt + 1); }));
+    acts.appendChild(button('Полосы целиком', 'ghost', function () {
+      const keep = arrowCard; arrowCard = null; openRoadCard(keep.road, keep.snap, pointBack(keep.item.line, 15), 'lanes');
+    }));
+  }
+
+  function applyArrows() {
+    const ac = arrowCard;
+    if (!ac || !ac.lanes) { return; }
+    const model = { fwd: ac.model.fwd.map(copyLane), bwd: ac.model.bwd.map(copyLane),
+                    centre: ac.model.centre, hours: null };
+    model[ac.side] = ac.lanes.map(function (l) { const turns = lanesToOsm(l); return turns ? { turns: turns } : {}; });
+    if (!ac.road.oneWay && !model[ac.side === 'fwd' ? 'bwd' : 'fwd'].length) {
+      model[ac.side === 'fwd' ? 'bwd' : 'fwd'] = [{}];
+    }
+    const props = layoutProps(model);
+    const road = ac.road;
+    const payload = { kind: 'lane_layout', geom: road.points.map(function (p) { return [p[0], p[1]]; }),
+                      raw: middleOf(road.points), anchor: road.anchor, fingerprint: ac.snap && ac.snap.fingerprint,
+                      props: props, note: 'стрелки по ответам (lane_ml)', status: ACCEPTED };
+    dropPending('lane_layout', road);
+    stage(editStep('Стрелки · ' + (ac.item.name || 'подход') + ' · ' +
+                   laneGlyphs(model[ac.side]), payload, null));
+    post('/api/lanes/arrows/answer', { item: ac.item, answers: ac.answers, lanes: ac.lanes });
+    arrowCard = null;
+    closeCard();
+    queue = queue.filter(function (q) { return q.arrows !== ac.item; });
+    queueAt = Math.min(queueAt, queue.length - 1);
+    renderTodo();
+    const next = queue.findIndex(function (q) { return q.group === 'arrows'; });
+    if (next >= 0) { setTimeout(function () { goTo(next); }, 300); }
+  }
+
   // «Налево никто не поворачивает» с сильной цифрой — пачкой в черновик:
   // правка точечная, видна в «Моих правках» и отменяется по одной. Развороты,
   // смещённые оси и лишние дороги — только карточкой: им нужна геометрия.
@@ -2439,6 +2589,7 @@
       if (c) { openRoadCard(c, snap, item.point, 'segment'); } else { hint('Дорога участка не нашлась — сдвиньте карту.'); }
     }); }, 500); }
     if (item.junction) { setTimeout(function () { showJunctionCard(item.junction); }, 500); }
+    if (item.arrows) { setTimeout(function () { openArrowCard(item.arrows); }, 450); }
     if (item.conflict) { setTimeout(function () { snapAt(item.point).then(function (snap) {
       const c = (snap.candidates || [])[0];
       if (c) { openRoadCard(c, snap, item.point, 'lanes'); } else { hint('Дорога не нашлась — сдвиньте карту.'); }

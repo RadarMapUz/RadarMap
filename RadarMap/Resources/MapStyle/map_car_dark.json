@@ -1372,7 +1372,15 @@
    ]
   },
   "radar-markings-solid": {
-   "line-color": "#858b95",
+   "line-color": [
+    "case",
+    [
+     "has",
+     "bus"
+    ],
+    "#b38a1a",
+    "#858b95"
+   ],
    "line-opacity": [
     "interpolate",
     [
@@ -1404,7 +1412,15 @@
    ]
   },
   "radar-markings-solid-bridge": {
-   "line-color": "#858b95",
+   "line-color": [
+    "case",
+    [
+     "has",
+     "bus"
+    ],
+    "#b38a1a",
+    "#858b95"
+   ],
    "line-opacity": [
     "interpolate",
     [

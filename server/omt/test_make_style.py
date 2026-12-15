@@ -303,9 +303,12 @@ class StyleTests(unittest.TestCase):
     def test_paint_is_one_colour_parking_stalls_their_own(self):
         layers = {layer["id"]: layer for layer in self.style["layers"]}
         palette = make_style.PALETTES[self.theme]
-        for layer_id in ("radar-markings", "radar-markings-solid", "radar-centre-dashed", "radar-centre-solid",
+        for layer_id in ("radar-markings", "radar-centre-dashed", "radar-centre-solid",
                          "radar-zebra", "radar-stop-line", "radar-crossing"):
             self.assertEqual(layers[layer_id]["paint"]["line-color"], palette["paint"], layer_id)
+        # Единственное исключение — сплошные автобусного коридора (жёлтые).
+        self.assertEqual(layers["radar-markings-solid"]["paint"]["line-color"],
+                         ["case", ["has", "bus"], palette["bus_line"], palette["paint"]])
         self.assertEqual(layers["radar-parking-stall"]["paint"]["line-color"], palette["stall"])
 
     def test_junction_has_no_outline_layer(self):
@@ -597,6 +600,36 @@ class LandmarkTests(unittest.TestCase):
         for layer_id in make_style.ORIENTATION_LAYERS:
             self.assertIn(f'"{layer_id}"', ladder, f"{layer_id}: без лестницы останется значок спрайта")
             self.assertIn(layer_id, self.layers(), layer_id)
+
+
+class BusCorridorStyleTests(unittest.TestCase):
+    """Коридор (build_mvt.busway_*): новый стиль рисует жёлтые сплошные, зигзаг
+    и значок остановки; ленту и островок старый стиль рисует своими слоями."""
+
+    def setUp(self):
+        self.style = make_style.build(make_style.APP_BASE, "light", "full", tileset=make_style.APP_TILESET)
+        self.layers = {layer["id"]: layer for layer in self.style["layers"]}
+
+    def test_transit_layer_is_read_only_by_the_new_layers(self):
+        users = sorted(layer["id"] for layer in self.style["layers"] if layer.get("source-layer") == "transit")
+        self.assertEqual(users, ["radar-bus-stop", "radar-bus-zigzag"])
+        self.assertEqual(self.layers["radar-bus-stop"]["filter"], ["==", ["get", "kind"], "stop"])
+        self.assertEqual(self.layers["radar-bus-zigzag"]["filter"], ["==", ["get", "kind"], "zigzag"])
+        self.assertEqual(self.layers["radar-bus-stop"]["layout"]["icon-image"], "radar-poi-bus-stop")
+
+    def test_corridor_ribbon_and_island_need_no_new_layer(self):
+        # Лента — cls 3 без tunnel и stub, островок — вид 9 с island.
+        roads = self.layers["radar-roads"]["filter"]
+        self.assertIn(["<=", ["get", "cls"], 7], roads)
+        self.assertIn(["!", ["has", "tunnel"]], roads)
+        strip = self.layers["radar-median-strip"]["filter"]
+        self.assertIn(["any", ["has", "strip"], ["has", "island"]], strip)
+
+    def test_dashed_markings_of_the_corridor_stay_white(self):
+        solid = self.layers["radar-markings-solid"]["paint"]["line-color"]
+        self.assertEqual(solid[:2], ["case", ["has", "bus"]])
+        self.assertEqual(self.layers["radar-markings"]["paint"]["line-color"],
+                         make_style.PALETTES["light"]["paint"])
 
 
 class AppResourceTests(unittest.TestCase):
@@ -1009,9 +1042,9 @@ class MergedLayersTests(unittest.TestCase):
     # +3 — верхний ярус мостов (этап 7): тень, ограждение и настил поверх нижнего;
     # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5;
     # +2 — лежачие полицейские и указатели у съездов; +3 — ориентиры, достопримечательности
-    # с z15 и входы в метро; +1 — рельеф гор (11.12). Свечение магистрали — в обеих темах
-    # (днём прозрачное, для сумерек).
-    BUDGET = {"light": 166, "dark": 166}
+    # с z15 и входы в метро; +1 — рельеф гор (11.12); +2 — зигзаг и значок остановки
+    # автобусного коридора. Свечение магистрали — в обеих темах (днём прозрачное, для сумерек).
+    BUDGET = {"light": 168, "dark": 168}
 
     @classmethod
     def setUpClass(cls):

@@ -28,7 +28,8 @@ from build_roads import (AREA_DIVIDER, AREA_KERB, FLAG_LANES_INFERRED, AREA_FILL
                          road_width_meters, POINT_LANE_ARROWS, MAX_ARROW_LANES,
                          unpack_turns, turn_count, junction_class, with_junction_class,
                          TURN_LEFT, TURN_RIGHT, TURN_SLIGHT_LEFT, TURN_SLIGHT_RIGHT, TURN_UTURN,
-                         TURN_THROUGH_LEFT, TURN_THROUGH_RIGHT, TURN_LEFT_UTURN, TURN_BUS_A)
+                         TURN_THROUGH_LEFT, TURN_THROUGH_RIGHT, TURN_LEFT_UTURN, TURN_BUS_A,
+                         busway_width, road_contour, surface_pieces)
 
 # Уровень ленты: земля, мост, верхний ярус моста, тоннель. Разметка и ленты
 # разных уровней друг друга не режут.
@@ -1416,6 +1417,8 @@ def _walk_along(points, index, t, metres):
 
 # Запас под настилом верхнего яруса: ограждение шире полотна на пару пикселей.
 UNDER_DECK_MARGIN_METERS = 1.5
+# Разметка проезжей ближе этого к кромке коридора тоже снимается.
+BUS_CLEAR_METERS = 0.3
 
 
 class OverlapIndex:
@@ -1439,6 +1442,7 @@ class OverlapIndex:
         # иначе дырка была бы в пунктире проспекта.
         self._ends = {}
         self._rank = {}
+        self._bus = {}
         degree = defaultdict(int)
         for road in roads:
             if len(road[2]) >= 2:
@@ -1487,8 +1491,37 @@ class OverlapIndex:
                     for gy in range(int((y0 - pad) / self.CELL), int((y1 + pad) / self.CELL) + 1):
                         self._grid[(gx, gy)].append(entry)
 
-    def foreign(self, point, road):
+    def add_busways(self, busways):
+        """Ленты автобусного коридора. Сами в разметку проезжих не входят: только
+        режут её (`foreign(..., bus=True)`) и стрелки (`crowded`)."""
+        self._bus = defaultdict(list)
+        for road in busways:
+            points = road[2]
+            half = busway_width(road) / 2.0
+            level = road[1] & LEVEL_BITS
+            pad = (half + BUS_CLEAR_METERS) / 111_320
+            for a, b in zip(points, points[1:]):
+                entry = (level, a, b, half)
+                for gx in range(int((min(a[0], b[0]) - pad * 1.4) / self.CELL),
+                                int((max(a[0], b[0]) + pad * 1.4) / self.CELL) + 1):
+                    for gy in range(int((min(a[1], b[1]) - pad) / self.CELL),
+                                    int((max(a[1], b[1]) + pad) / self.CELL) + 1):
+                        self._bus[(gx, gy)].append(entry)
+
+    def on_busway(self, point, level=0, clear=BUS_CLEAR_METERS):
+        """Точка на ленте коридора того же уровня (с запасом clear за кромкой)."""
+        if not self._bus:
+            return False
+        kx = 111_320 * math.cos(math.radians(point[1]))
+        for lvl, a, b, half in self._bus.get((int(point[0] / self.CELL), int(point[1] / self.CELL)), ()):
+            if lvl == level and _segment_m(point, a, b, kx) < half + clear:
+                return True
+        return False
+
+    def foreign(self, point, road, bus=False):
         level = road[1] & LEVEL_BITS
+        if bus and self.on_busway(point, level):
+            return True
         own_ends = self._ends.get(id(road), set())
         own_rank = self._rank.get(id(road))
         kx = 111_320 * math.cos(math.radians(point[1]))
@@ -1618,6 +1651,9 @@ class OverlapIndex:
         Нурафшон-айланма накрывали друг друга, и стрелки одной лежали на
         линиях другой) или поперечная улица у устья.
         """
+        # Ряд стрелок проезжей не встаёт на коридор (центр стрелки на его ленте).
+        if self.on_busway(point, clear=0.0):
+            return True
         kx = 111_320 * math.cos(math.radians(point[1]))
         fx, fy = math.sin(math.radians(bearing)), math.cos(math.radians(bearing))
         for _key, level, a, b, half, _oneway, _marked, _points, _index, _asym in self._grid.get(
@@ -1650,7 +1686,7 @@ class OverlapIndex:
         # Разметка нижнего моста под верхним ярусом стирается: в стиле ярус
         # лежит выше настила, но разметка всех мостов — одним слоем над ними.
         lower = road[1] & LEVEL_BITS == FLAG_BRIDGE
-        flags = [self.foreign(p, road) or (lower and self.under_deck(p)) for p in dense]
+        flags = [self.foreign(p, road, bus=True) or (lower and self.under_deck(p)) for p in dense]
         if not any(flags):
             return [line]
         runs, current = [], []
@@ -2077,7 +2113,8 @@ def bus_lane_symbols(roads, widths=None, road_meta=None, mask=None, overlap=None
                 if mask is not None and not flags & FLAG_BRIDGE and mask.covers(spot):
                     continue
                 bearing = (fwd_bearing + 180.0) % 360.0 if rev_dir else fwd_bearing
-                if overlap is not None and (overlap.foreign(spot, road) or overlap.crowded(spot, axis_pt, bearing)):
+                if overlap is not None and (overlap.foreign(spot, road, bus=True)
+                                            or overlap.crowded(spot, axis_pt, bearing)):
                     continue
                 if stops is not None:
                     ah = stops.ahead(spot, bearing, lane_w)
@@ -2091,6 +2128,490 @@ def bus_lane_symbols(roads, widths=None, road_meta=None, mask=None, overlap=None
                     continue
                 yield spot, {"turn": TURN_BUS_A, "bearing": round(bearing) % 360,
                              "lw": round(lane_w, 1), "bus": True}
+
+
+# --- Автобусный коридор (build_roads.collect_busways): лента, своя разметка,
+# остановки на островке. У коридора приоритет: его разметку проезжие не режут,
+# а их разметку под лентой коридора режет OverlapIndex.add_busways.
+LAYER_TRANSIT = "transit"
+BUS_EDGE_INSET_METERS = 0.2
+# Медиану под коридором вырезаем чуть шире ленты: кромка коридора не на газоне.
+BUS_MEDIAN_CLEAR_METERS = 0.05
+BUS_STOP_REACH_METERS = 15.0
+BUS_STOP_HALF_METERS = 20.0
+BUS_PLATFORM_METERS = 2.5
+BUS_ZIGZAG_STEP_METERS = 1.5
+BUS_ZIGZAG_NEAR_METERS = 0.2
+BUS_ZIGZAG_FAR_METERS = 1.2
+
+
+class _Axis:
+    """Ось ленты в метрах от первой точки: точка и направление по длине."""
+
+    def __init__(self, points):
+        self.lon0, self.lat0 = points[0]
+        self.kx = 111_320 * math.cos(math.radians(self.lat0))
+        self.xy = [((p[0] - self.lon0) * self.kx, (p[1] - self.lat0) * 111_320) for p in points]
+        self.at = [0.0]
+        for a, b in zip(self.xy, self.xy[1:]):
+            self.at.append(self.at[-1] + math.dist(a, b))
+        self.length = self.at[-1]
+
+    def frame(self, s):
+        """((x, y), (fx, fy)) на расстоянии s от начала."""
+        s = max(0.0, min(self.length, s))
+        for i in range(1, len(self.xy)):
+            if self.at[i] >= s and self.at[i] > self.at[i - 1]:
+                a, b = self.xy[i - 1], self.xy[i]
+                d = self.at[i] - self.at[i - 1]
+                t = (s - self.at[i - 1]) / d
+                return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), \
+                       ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
+        return self.xy[-1], (0.0, 1.0)
+
+    def project(self, point):
+        """(расстояние по оси, смещение вправо, м) ближайшей точки оси."""
+        px, py = (point[0] - self.lon0) * self.kx, (point[1] - self.lat0) * 111_320
+        best = None
+        for i, (a, b) in enumerate(zip(self.xy, self.xy[1:])):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            d2 = dx * dx + dy * dy
+            if d2 == 0:
+                continue
+            t = max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / d2))
+            fx, fy = a[0] + dx * t, a[1] + dy * t
+            gap = math.hypot(px - fx, py - fy)
+            if best is None or gap < best[0]:
+                d = math.sqrt(d2)
+                right = ((px - fx) * dy - (py - fy) * dx) / d
+                best = (gap, self.at[i] + d * t, right)
+        return (best[1], best[2]) if best else (0.0, 0.0)
+
+    def lonlat(self, x, y):
+        return (self.lon0 + x / self.kx, self.lat0 + y / 111_320)
+
+    def piece(self, start, end):
+        """Кусок оси от start до end (м): концы — точки на оси, между ними — вершины."""
+        head = self.lonlat(*self.frame(start)[0])
+        tail = self.lonlat(*self.frame(end)[0])
+        inner = [self.lonlat(*p) for p, at in zip(self.xy, self.at) if start < at < end]
+        return [head] + inner + [tail]
+
+    def offset(self, s, right):
+        (x, y), (fx, fy) = self.frame(s)
+        return self.lonlat(x + fy * right, y - fx * right)
+
+
+# Переходный участок коридора — автобус уходит из середины улицы к развязке,
+# пересекая полосы машин: в жизни там нет ни ленты, ни сплошных. Признак — по
+# точкам оси: ближайшая попутная проезжая (в BUS_TRANSIT_REACH_METERS) идёт под
+# углом больше BUS_TRANSIT_DEGREES или ось коридора лежит в её полосах глубже
+# BUS_TRANSIT_OVERLAP_METERS от кромки. Кромка — по BUS_TRANSIT_LANE_METERS на
+# полосу, а не по нарисованной ширине: та у Руставели 17 м, и параллельный
+# коридор оказывался «внутри полос». Нет проезжих рядом — коридор остаётся.
+BUS_TRANSIT_REACH_METERS = 25.0
+BUS_TRANSIT_DEGREES = 10.0
+# Попутная — проезжая той же улицы; поперечная улица на перекрёстке не в счёт.
+SAME_STREET_COS = math.cos(math.radians(45))
+BUS_TRANSIT_OVERLAP_METERS = 1.5
+BUS_TRANSIT_LANE_METERS = 3.0
+BUS_TRANSIT_STEP_METERS = 2.0
+BUS_TRANSIT_GAP_METERS = 6.0
+BUS_TRANSIT_MIN_METERS = 20.0
+
+
+def corridor_parallel(busways, roads, widths=None):
+    """(куски коридора вдоль проезжих, выброшенные [(центр, метров)])."""
+    widths = widths or {}
+    ground = [road for road in busways if not road[1] & (FLAG_BRIDGE | FLAG_TUNNEL) and len(road[2]) >= 2]
+    if not ground:
+        return list(busways), []
+    cell = 0.0005
+    wanted = set()
+    for road in ground:
+        for a, b in zip(road[2], road[2][1:]):
+            for gx in range(int(min(a[0], b[0]) / cell) - 1, int(max(a[0], b[0]) / cell) + 2):
+                for gy in range(int(min(a[1], b[1]) / cell) - 1, int(max(a[1], b[1]) / cell) + 2):
+                    wanted.add((gx, gy))
+    grid = defaultdict(list)
+    for road in roads:
+        code, flags, points = road[0], road[1], road[2]
+        if code > 5 or flags & (LEVEL_BITS | FLAG_LINK) or len(points) < 2:
+            continue
+        half = (widths.get(id(road)) or road_width_meters(code, lanes_of(flags))) / 2.0
+        if lanes_of(flags):
+            half = min(half, lanes_of(flags) * BUS_TRANSIT_LANE_METERS / 2.0)
+        for a, b in zip(points, points[1:]):
+            entry = (a, b, half)
+            for gx in range(int(min(a[0], b[0]) / cell), int(max(a[0], b[0]) / cell) + 1):
+                for gy in range(int(min(a[1], b[1]) / cell), int(max(a[1], b[1]) / cell) + 1):
+                    if (gx, gy) in wanted:
+                        grid[(gx, gy)].append(entry)
+    limit = math.cos(math.radians(BUS_TRANSIT_DEGREES))
+
+    def transit(axis, station, half_bus):
+        (x, y), (fx, fy) = axis.frame(station)
+        point = axis.lonlat(x, y)
+        kx = 111_320 * math.cos(math.radians(point[1]))
+        seen, nearest = set(), None
+        for gx in (-1, 0, 1):
+            for gy in (-1, 0, 1):
+                for a, b, half in grid.get((int(point[0] / cell) + gx, int(point[1] / cell) + gy), ()):
+                    if (id(a), id(b)) in seen:
+                        continue
+                    seen.add((id(a), id(b)))
+                    gap = _segment_m(point, a, b, kx)
+                    if gap > BUS_TRANSIT_REACH_METERS:
+                        continue
+                    dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320
+                    length = math.hypot(dx, dy)
+                    if length < 1.0:
+                        continue
+                    cos = abs(dx * fx + dy * fy) / length
+                    if cos < SAME_STREET_COS:
+                        continue
+                    if nearest is None or gap < nearest[0]:
+                        nearest = (gap, cos, half)
+        if nearest is None:
+            return False
+        gap, cos, half = nearest
+        return cos < limit or gap < half - BUS_TRANSIT_OVERLAP_METERS
+
+    kept, dropped = [], []
+    checked = {id(road) for road in ground}
+    for road in busways:
+        if id(road) not in checked:
+            kept.append(road)
+            continue
+        axis = _Axis(road[2])
+        if axis.length < BUS_TRANSIT_STEP_METERS:
+            kept.append(road)
+            continue
+        count = max(1, int(axis.length / BUS_TRANSIT_STEP_METERS))
+        stations = [axis.length * k / count for k in range(count + 1)]
+        bad = [transit(axis, station, busway_width(road) / 2.0) for station in stations]
+        runs = []
+        for station, flag in zip(stations, bad):
+            if runs and runs[-1][0] == flag:
+                runs[-1][2] = station
+            else:
+                runs.append([flag, station, station])
+        # Короткий сбой посреди коридора (стык, узкое место) — не переход.
+        for k in range(1, len(runs) - 1):
+            if runs[k][0] and runs[k][2] - runs[k][1] < BUS_TRANSIT_GAP_METERS:
+                runs[k][0] = False
+        merged = []
+        for flag, start, end in runs:
+            if merged and merged[-1][0] == flag:
+                merged[-1][2] = end
+            else:
+                merged.append([flag, start, end])
+        for flag, start, end in merged:
+            short = end - start < BUS_TRANSIT_MIN_METERS and len(merged) > 1
+            if flag or short:
+                if end > start:
+                    centre = axis.lonlat(*axis.frame((start + end) / 2.0)[0])
+                    dropped.append((centre, end - start))
+                continue
+            whole = start == 0.0 and end == axis.length
+            kept.append(road if whole else (road[0], road[1], axis.piece(start, end), road[3]))
+    return kept, dropped
+
+
+def busway_ribbons(busways, extra=0.0):
+    """Кольца лент коридора (наземных) — для выреза медианы и масок."""
+    out = []
+    for road in busways:
+        if road[1] & (FLAG_BRIDGE | FLAG_TUNNEL) or len(road[2]) < 2:
+            continue
+        out.extend(ring for ring in surface_pieces(road[2], busway_width(road) + 2 * extra) if len(ring) >= 3)
+    return out
+
+
+def busway_props(road):
+    """Свойства ленты коридора в слое roads. Старый стиль рисует её как
+    асфальт проспекта (cls 3), `inner` — без кромки и в стороне от ленты
+    поездки; новый узнаёт её по `bus`."""
+    props = _road_props(road, busway_width(road))
+    props.pop("name", None)
+    props["inner"] = True
+    props["bus"] = True
+    return props
+
+
+# Две встречные односторонние ленты коридора с зазором меньше этого — одна
+# сплошная между ними, а не две в метре друг от друга.
+BUS_PAIR_GAP_METERS = 1.5
+
+
+class _OppositeBusways:
+    """Встречные односторонние ленты коридора рядом: чья внутренняя кромка
+    рисуется, а чья уступает (по порядку первой точки — устойчиво)."""
+
+    CELL = 0.0005
+
+    def __init__(self, busways):
+        self._grid = defaultdict(list)
+        for road in busways:
+            if not road[1] & FLAG_ONEWAY or len(road[2]) < 2:
+                continue
+            half = busway_width(road) / 2.0
+            rank = tuple(road[2][0])
+            for a, b in zip(road[2], road[2][1:]):
+                entry = (id(road), rank, road[1] & LEVEL_BITS, a, b, half)
+                for gx in range(int(min(a[0], b[0]) / self.CELL) - 1, int(max(a[0], b[0]) / self.CELL) + 2):
+                    for gy in range(int(min(a[1], b[1]) / self.CELL) - 1, int(max(a[1], b[1]) / self.CELL) + 2):
+                        self._grid[(gx, gy)].append(entry)
+
+    def yields(self, point, heading, road):
+        """Кромка `road` в точке уступает встречной ленте с бо́льшим рангом."""
+        kx = 111_320 * math.cos(math.radians(point[1]))
+        rank, level = tuple(road[2][0]), road[1] & LEVEL_BITS
+        for key, other, lvl, a, b, half in self._grid.get((int(point[0] / self.CELL), int(point[1] / self.CELL)), ()):
+            if key == id(road) or lvl != level or other <= rank:
+                continue
+            dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320
+            length = math.hypot(dx, dy)
+            if length == 0 or (dx * heading[0] + dy * heading[1]) / length > -0.8:
+                continue
+            if _segment_m(point, a, b, kx) <= half + BUS_PAIR_GAP_METERS:
+                return True
+        return False
+
+
+def _kept_runs(line, bad, step_meters=MARKING_CLIP_STEP_METERS, min_meters=MARKING_MIN_METERS):
+    """Куски линии там, где bad(точка, направление) ложно; короче min_meters — вон."""
+    kx = 111_320 * math.cos(math.radians(line[0][1]))
+    runs, current = [], []
+    for a, b in zip(line, line[1:]):
+        dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320
+        length = math.hypot(dx, dy)
+        if length == 0:
+            continue
+        heading = (dx / length, dy / length)
+        parts = max(1, int(length / step_meters))
+        for i in range(0 if not current and not runs else 1, parts + 1):
+            point = (a[0] + (b[0] - a[0]) * i / parts, a[1] + (b[1] - a[1]) * i / parts)
+            if bad(point, heading):
+                runs.append(current)
+                current = []
+            else:
+                current.append(point)
+    runs.append(current)
+    return [_simplify_straight(run) for run in runs
+            if len(run) >= 2 and _polyline_m(run) >= min_meters]
+
+
+def off_corridor(line, overlap, step_meters=MARKING_CLIP_STEP_METERS, min_meters=MARKING_MIN_METERS):
+    """Бордюр или бетонный разделитель без кусков на ленте коридора; линия,
+    которая коридора не касается, возвращается как есть."""
+    if not overlap._bus or len(line) < 2:
+        return [line]
+    hit = []
+
+    def on_bus(point, _heading):
+        bad = overlap.on_busway(point, clear=0.0)
+        hit.append(bad)
+        return bad
+
+    kept = _kept_runs(line, on_bus, step_meters, min_meters)
+    return kept if any(hit) else [line]
+
+
+def busway_lines(busways, mask=None, platforms=None):
+    """(линия, свойства) разметки коридора: сплошные «автобусные» по кромкам и
+    между встречными полосами, пунктир между попутными. Режут только узлы,
+    переходы и островки остановок — не ленты проезжих."""
+    opposite = _OppositeBusways(busways)
+    for road in busways:
+        flags, points = road[1], road[2]
+        if len(points) < 2 or flags & (FLAG_TUNNEL | FLAG_UNPAVED):
+            continue
+        width = busway_width(road)
+        lanes = max(1, lanes_of(flags))
+        half = width / 2.0 - BUS_EDGE_INSET_METERS
+        specs = [(-half, True), (half, True)]
+        backward = 0 if flags & FLAG_ONEWAY else lanes // 2
+        specs += [(width * (k / lanes - 0.5), k == backward) for k in range(1, lanes)]
+        on_bridge = (2 if flags & UPPER_DECK == UPPER_DECK else 1) if flags & FLAG_BRIDGE else 0
+        for offset, solid in specs:
+            pieces = [_offset_polyline(points, offset)]
+            if flags & FLAG_ONEWAY and offset < 0:
+                pieces = [piece for line in pieces
+                          for piece in _kept_runs(line, lambda p, h: opposite.yields(p, h, road))]
+            if mask is not None and not flags & FLAG_BRIDGE:
+                pieces = [piece for line in pieces for piece in mask.clip(line)]
+            if platforms is not None:
+                pieces = [piece for line in pieces for piece in platforms.clip(line)]
+            props = {"bus": True, "solid": True} if solid else {"bus": True, "verified": True}
+            if on_bridge:
+                props["bridge"] = True
+            if on_bridge == 2:
+                props["level"] = 2
+            for piece in pieces:
+                yield piece, dict(props)
+
+
+def busway_symbols(busways, mask=None, zebra_lines=None, stops=None, arrow_spots=(), platforms=None):
+    """Значки «А» по середине каждой полосы коридора — тот же шаг и те же
+    отступы от краски, что у выделенной полосы проезжей (bus_lane_symbols)."""
+    arrow_grid = defaultdict(list)
+    for ax, ay in arrow_spots:
+        arrow_grid[(int(ax / _SIGNAL_CELL), int(ay / _SIGNAL_CELL))].append((ax, ay))
+
+    def near_arrow(pt):
+        kx = 111_320.0 * math.cos(math.radians(pt[1]))
+        cx, cy = int(pt[0] / _SIGNAL_CELL), int(pt[1] / _SIGNAL_CELL)
+        return any(math.hypot((ax - pt[0]) * kx, (ay - pt[1]) * 111_320.0) < BUS_A_ARROW_CLEAR_METERS
+                   for gx in (cx - 1, cx, cx + 1) for gy in (cy - 1, cy, cy + 1)
+                   for ax, ay in arrow_grid.get((gx, gy), ()))
+
+    for road in busways:
+        flags, points = road[1], road[2]
+        if len(points) < 2 or flags & (FLAG_TUNNEL | FLAG_UNPAVED):
+            continue
+        axis = _Axis(points)
+        if axis.length < 30.0:
+            continue
+        width = busway_width(road)
+        lanes = max(1, lanes_of(flags))
+        lane_w = width / lanes
+        backward = 0 if flags & FLAG_ONEWAY else lanes // 2
+        if axis.length < 2 * BUS_A_END_CLEAR_METERS + 10.0:
+            stations = [axis.length / 2.0]
+        else:
+            stations = []
+            s = BUS_A_END_CLEAR_METERS
+            while s <= axis.length - BUS_A_END_CLEAR_METERS:
+                stations.append(s)
+                s += BUS_A_SPACING_METERS
+        for station in stations:
+            back = axis.frame(station - AXIS_CHORD_METERS)[0]
+            ahead = axis.frame(station + AXIS_CHORD_METERS)[0]
+            (_x, _y), (fx, fy) = axis.frame(station)
+            cx, cy = ahead[0] - back[0], ahead[1] - back[1]
+            if math.hypot(cx, cy) > 0.5:
+                chord = math.degrees(math.atan2(cx, cy)) % 360.0
+                local = math.degrees(math.atan2(fx, fy)) % 360.0
+                if abs((chord - local + 180.0) % 360.0 - 180.0) > 1.5:
+                    continue
+            forward = math.degrees(math.atan2(fx, fy)) % 360.0
+            for lane in range(lanes):
+                spot = axis.offset(station, width * ((lane + 0.5) / lanes - 0.5))
+                bearing = (forward + 180.0) % 360.0 if lane < backward else forward
+                if mask is not None and not flags & FLAG_BRIDGE and mask.covers(spot):
+                    continue
+                if platforms is not None and platforms.covers(spot):
+                    continue
+                if stops is not None:
+                    gap = stops.ahead(spot, bearing, lane_w)
+                    if gap is not None and abs(gap) < BUS_A_PAINT_CLEAR_METERS:
+                        continue
+                if zebra_lines is not None:
+                    gap = zebra_lines.ahead(spot, bearing, lane_w)
+                    if gap is not None and abs(gap) < BUS_A_PAINT_CLEAR_METERS:
+                        continue
+                if near_arrow(spot):
+                    continue
+                yield spot, {"turn": TURN_BUS_A, "bearing": round(bearing) % 360,
+                             "lw": round(lane_w, 1), "bus": True}
+
+
+def _stop_centre(points, area):
+    if area:
+        ring = points[:-1] if len(points) > 1 and points[0] == points[-1] else points
+        return (sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring))
+    if len(points) == 1:
+        return points[0]
+    axis = _Axis(points)
+    (x, y), _ = axis.frame(axis.length / 2.0)
+    return axis.lonlat(x, y)
+
+
+def corridor_stops(stops, busways, roads):
+    """Остановки на островке коридора: [(центр, кольцо платформы или None, имя,
+    [(лента, от, до, сторона)])].
+
+    Остановка — коридора, только если до оси коридора не дальше
+    BUS_STOP_REACH_METERS и ближе, чем до оси любой проезжей: платформа на
+    тротуаре у проезжей — не наша, её значок даёт основа."""
+    ground = [road for road in busways if not road[1] & (FLAG_BRIDGE | FLAG_TUNNEL) and len(road[2]) >= 2]
+    if not ground or not stops:
+        return []
+    pad = (BUS_STOP_REACH_METERS + 5.0) / 111_320
+    boxes = []
+    for road in ground:
+        xs, ys = [p[0] for p in road[2]], [p[1] for p in road[2]]
+        boxes.append((min(xs) - pad * 1.4, min(ys) - pad, max(xs) + pad * 1.4, max(ys) + pad))
+    near = []
+    for points, area, name in stops:
+        centre = _stop_centre(points, area)
+        hits = [road for road, box in zip(ground, boxes)
+                if box[0] <= centre[0] <= box[2] and box[1] <= centre[1] <= box[3]]
+        if hits:
+            near.append((centre, points, area, name, hits))
+    if not near:
+        return []
+    cell = 0.0005
+    wanted = {(int(c[0] / cell) + gx, int(c[1] / cell) + gy)
+              for c, *_ in near for gx in (-1, 0, 1) for gy in (-1, 0, 1)}
+    grid = defaultdict(list)
+    for road in roads:
+        if road[0] > 7 or road[1] & (FLAG_BRIDGE | FLAG_TUNNEL):
+            continue
+        for a, b in zip(road[2], road[2][1:]):
+            for gx in range(int(min(a[0], b[0]) / cell), int(max(a[0], b[0]) / cell) + 1):
+                for gy in range(int(min(a[1], b[1]) / cell), int(max(a[1], b[1]) / cell) + 1):
+                    if (gx, gy) in wanted:
+                        grid[(gx, gy)].append((a, b))
+    out = []
+    for centre, points, area, name, hits in near:
+        kx = 111_320 * math.cos(math.radians(centre[1]))
+        road_gap = min((_segment_m(centre, a, b, kx)
+                        for gx in (-1, 0, 1) for gy in (-1, 0, 1)
+                        for a, b in grid.get((int(centre[0] / cell) + gx, int(centre[1] / cell) + gy), ())),
+                       default=math.inf)
+        sides = []
+        best = math.inf
+        for road in hits:
+            axis = _Axis(road[2])
+            along, right = axis.project(centre)
+            gap = min(_segment_m(centre, a, b, kx) for a, b in zip(road[2], road[2][1:]))
+            if gap > BUS_STOP_REACH_METERS:
+                continue
+            best = min(best, gap)
+            if len(points) > 1:
+                spans = [axis.project(p)[0] for p in points]
+                start, end = min(spans), max(spans)
+            else:
+                start, end = along - BUS_STOP_HALF_METERS, along + BUS_STOP_HALF_METERS
+            start, end = max(0.0, start), min(axis.length, end)
+            if end - start >= 2 * BUS_ZIGZAG_STEP_METERS:
+                sides.append((road, start, end, 1.0 if right >= 0 else -1.0))
+        if not sides or best >= road_gap:
+            continue
+        ring = None
+        if area:
+            ring = list(points)
+        elif len(points) > 1:
+            ring = road_contour(points, BUS_PLATFORM_METERS) or None
+        out.append((centre, ring, name, sides))
+    return out
+
+
+def stop_zigzag(road, start, end, side):
+    """Жёлтый зигзаг 1.17 у кромки полосы коридора со стороны платформы."""
+    axis = _Axis(road[2])
+    half = busway_width(road) / 2.0
+    count = int((end - start) / BUS_ZIGZAG_STEP_METERS)
+    if count < 2:
+        return []
+    step = (end - start) / count
+    line = []
+    for k in range(count + 1):
+        inset = BUS_ZIGZAG_NEAR_METERS if k % 2 == 0 else BUS_ZIGZAG_FAR_METERS
+        line.append(axis.offset(start + k * step, side * (half - inset)))
+    return line
 
 
 def _densify_ends(metric, head, tail, step):
@@ -4170,8 +4691,11 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
               zoom=ZOOM_DETAIL, far_zoom=ZOOM_FAR, handles=64,
               written_sets=("h", "d"), far_areas=(), places=(), widths=None,
               crossings=(), trees=(), parking=(), planted=(), signs=(),
-              surface_path=None, slim=False, road_meta=None):
+              surface_path=None, slim=False, road_meta=None, busways=(), transit_stops=()):
     """Написать .mvt под target_dir/mvt/<z>/<x>/<y>.mvt. Возвращает {путь: байты}.
+
+    `busways` — автобусный коридор (build_roads.collect_busways): в roads сети
+    его нет, он только рисуется. `transit_stops` — build_roads.collect_transit_stops.
 
     `surface_path` — поток полотна в высоком разрешении (1e-6°), если собран рядом.
     `slim=True` — не писать слои, которые современный клиент берёт из OMT
@@ -4186,6 +4710,16 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # жёлтой кромки у неё нет — она рисовала жёлтые клинья посреди
         # проспекта (Навои у Драмтеатра, 07.10.2026).
         overlap = OverlapIndex(roads, widths, road_meta)
+        busways, crossing_over = corridor_parallel(busways, roads, widths)
+        if crossing_over:
+            print(f"        коридор: переходных участков {len(crossing_over)}, "
+                  f"{sum(m for _c, m in crossing_over):.0f} м не рисуются")
+            for (lon, lat), metres in sorted(crossing_over, key=lambda item: -item[1])[:20]:
+                print(f"          переход {lat:.5f},{lon:.5f}  {metres:.0f} м")
+        overlap.add_busways(busways)
+        on_corridor = corridor_stops(transit_stops, busways, roads)
+        platform_rings = [ring for _c, ring, _n, _s in on_corridor if ring]
+        platforms = JunctionMask(platform_rings) if platform_rings else None
         tapers = taper_targets(roads, widths)
         # Мост — одной линией: куски моста с прямыми торцами давали поперечные
         # швы на настиле (аудит 28.G, №2).
@@ -4206,6 +4740,21 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                     piece_props["width"] = width
                     piece_props.pop("stub", None)
                 _put(buckets, zoom, LAYER_ROADS, mvt.LINESTRING, piece, piece_props)
+        for road in busways:
+            _put(buckets, zoom, LAYER_ROADS, mvt.LINESTRING, road[2], busway_props(road))
+        for ring in platform_rings:
+            _put(buckets, zoom, LAYER_SURFACE, mvt.POLYGON, ring,
+                 {"kind": AREA_MEDIAN, "island": True, "concrete": True, "bus": True})
+        for centre, _ring, name, sides in on_corridor:
+            _put(buckets, zoom, LAYER_TRANSIT, mvt.POINT, [centre],
+                 {"kind": "stop", "name": name} if name else {"kind": "stop"})
+            for road, start, end, side in sides:
+                line = stop_zigzag(road, start, end, side)
+                if line:
+                    _put(buckets, zoom, LAYER_TRANSIT, mvt.LINESTRING, line, {"kind": "zigzag"})
+        if busways:
+            print(f"        коридор: лент {len(busways)}, остановок на островке {len(on_corridor)}, "
+                  f"зигзагов {sum(len(item[3]) for item in on_corridor)}")
         for portal in tunnel_portals(roads, widths, tapers):
             _put(buckets, zoom, LAYER_SURFACE, mvt.LINESTRING, portal, {"kind": KIND_TUNNEL_PORTAL})
         if not slim:
@@ -4288,7 +4837,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         kerb_mask = KerbMask(kerb_cover)
         for flags, shape in kerb_lines:
             for piece in kerb_mask.clip_kerb(shape):
-                lay(AREA_KERB, flags, piece)
+                for kept in off_corridor(piece, overlap, KERB_CLIP_STEP_METERS, KERB_MIN_METERS):
+                    lay(AREA_KERB, flags, kept)
         del kerb_lines, kerb_mask
         # Разметка — после узлов: режется их площадью.
         # Маска разметки — только настоящие перекрёстки: ядра пересечений
@@ -4357,7 +4907,9 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         touch_bands = JunctionMask([box for box in (zebra_box(line, STRIP_ZEBRA_EXTEND_METERS + 2.0,
                                                               STRIP_ZEBRA_CLEAR_METERS + 2.0)
                                                      for line, _m in fitted_zebras) if box])
-        strip_cover = JunctionMask(kerb_cover + bands)
+        # Медиана под коридором — асфальт коридора, а не газон.
+        bus_rings = busway_ribbons(busways, BUS_MEDIAN_CLEAR_METERS)
+        strip_cover = JunctionMask(kerb_cover + bands + bus_rings)
         junction_cover = JunctionMask(kerb_cover)
         band_cover = JunctionMask(bands)
         road_classes = {id(road): road[0] for road in roads}
@@ -4371,7 +4923,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             if kind == AREA_DIVIDER:
                 # Двойная линия — как пунктир: режется площадью перекрёстка.
                 for piece in mask.clip(shape):
-                    lay(kind, flags, piece)
+                    for kept in off_corridor(piece, overlap):
+                        lay(kind, flags, kept)
             else:
                 # Сначала рез по площадям узла и переходам, потом проверка
                 # куска: остров теперь доходит до самого узла (median_stops),
@@ -4427,7 +4980,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # Деревья — после полотна: на проезжей части крону не рисуем (в OSM
         # точку дерева ставят и на кромке, и на осевой). У каждой кроны свой
         # размер — одинаковые круги читались «мячиками» (Чорсу, 06.10.2026).
-        on_road = JunctionMask(tree_asphalt)
+        on_road = JunctionMask(tree_asphalt + bus_rings)
         del tree_asphalt
         for tree in trees:
             if on_road.covers(tree):
@@ -4574,6 +5127,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             if on_bridge == 2:
                 props["level"] = 2
             _put(buckets, zoom, LAYER_MARKINGS, mvt.LINESTRING, line, props)
+        for line, props in busway_lines(busways, marks_mask, platforms):
+            _put(buckets, zoom, LAYER_MARKINGS, mvt.LINESTRING, line, props)
         # Индекс лент живёт до стрелок: ряд делит нарисованную ленту под собой.
         crossings = zebra_lines
         arrows_past_stop = 0
@@ -4630,6 +5185,10 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         bus_a_count = 0
         for spot, props in bus_lane_symbols(roads, widths, road_meta, marks_mask, overlap,
                                             zebra_lines, stops, placed_arrow_spots):
+            _put(buckets, zoom, LAYER_ARROWS, mvt.POINT, [spot], props)
+            bus_a_count += 1
+        for spot, props in busway_symbols(busways, marks_mask, zebra_lines, stops,
+                                          placed_arrow_spots, platforms):
             _put(buckets, zoom, LAYER_ARROWS, mvt.POINT, [spot], props)
             bus_a_count += 1
         del overlap

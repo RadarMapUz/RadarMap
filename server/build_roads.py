@@ -2134,6 +2134,117 @@ def collect(source_path):
             sidewalks, arrows, identities)
 
 
+# --- Автобусный коридор (highway=busway): только картинка MVT.
+#
+# В JSON-тайлы, граф склейки, узлы, подписи, полосы и поиск он не идёт: это
+# контракт с приложением и сеть машины, а по коридору машина не ездит.
+# Класс для рисования — проспект: старый стиль рисует его обычным асфальтом.
+BUSWAY_DRAW_CLASS = 3
+BUSWAY_LANE_METERS = 3.5
+BUSWAY_MAX_LANES = 4
+
+
+def busway_lanes(properties, oneway):
+    """Полосы коридора: тег, иначе 1 у односторонней и 2 у двусторонней."""
+    value = _parse_positive_int(properties.get("lanes"))
+    if value is None:
+        value = _lanes_from_directions(properties, oneway)
+    if value is None:
+        value = 1 if oneway else 2
+    return max(1, min(BUSWAY_MAX_LANES, value))
+
+
+def busway_width(road):
+    return max(1, lanes_of(road[1])) * BUSWAY_LANE_METERS
+
+
+def collect_busways(source_path):
+    """Пути highway=busway → [(класс, флаги, точки, "")] по ходу движения."""
+    out = []
+    if not source_path or not os.path.exists(source_path):
+        return out
+    with open(source_path, encoding="utf-8") as handle:
+        for line in handle:
+            if '"busway"' not in line:
+                continue
+            line = line.lstrip("\x1e").strip()
+            try:
+                feature = json.loads(line)
+            except ValueError:
+                continue
+            properties = feature.get("properties") or {}
+            geometry = feature.get("geometry") or {}
+            if properties.get("highway") != "busway" or geometry.get("type") != "LineString":
+                continue
+            points = oriented([(float(x), float(y)) for x, y in geometry.get("coordinates") or []],
+                              properties)
+            if len(points) < 2:
+                continue
+            flags = flags_of(properties, points) & ~(FLAG_RING | FLAG_LINK)
+            oneway = bool(flags & FLAG_ONEWAY)
+            flags = with_lanes(flags, busway_lanes(properties, oneway))
+            if tagged_lanes(properties):
+                flags |= FLAG_LANES_TAGGED
+            out.append((BUSWAY_DRAW_CLASS, flags, points, ""))
+    return out
+
+
+def busway_network(busways, tolerance_deg):
+    """Разрезка по общим узлам, отсев хвостов, упрощение — как generalise, но без
+    склейки: merge_ways переворачивает двусторонний кусок, пристёгнутый к
+    началу цепочки, а у коридора склеивать нечего — OSM и так тянет его длинными путями."""
+    return [(code, flags, simplify(points, tolerance_deg), name)
+            for code, flags, points, name in drop_stubs(split_at_junctions(busways), STUB_METERS)]
+
+
+TRANSIT_STOP_HIGHWAYS = frozenset({"bus_stop", "platform"})
+
+
+def collect_transit_stops(paths):
+    """Остановки и платформы автобуса → [(точки, площадь?, имя)].
+
+    Точка — одна вершина; платформа линией — её линия; площадью — внешнее
+    кольцо (тогда второй элемент True). Платформы поездов и метро не берём.
+    """
+    out, seen = [], set()
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                if "bus_stop" not in line and "platform" not in line:
+                    continue
+                line = line.lstrip("\x1e").strip()
+                try:
+                    feature = json.loads(line)
+                except ValueError:
+                    continue
+                properties = feature.get("properties") or {}
+                if properties.get("railway") or properties.get("train") == "yes":
+                    continue
+                if not (properties.get("highway") in TRANSIT_STOP_HIGHWAYS
+                        or (properties.get("public_transport") == "platform"
+                            and properties.get("bus") == "yes")):
+                    continue
+                geometry = feature.get("geometry") or {}
+                kind, coordinates = geometry.get("type"), geometry.get("coordinates") or []
+                if kind == "Point" and len(coordinates) >= 2:
+                    points, area = [(float(coordinates[0]), float(coordinates[1]))], False
+                elif kind == "LineString" and len(coordinates) >= 2:
+                    points = [(float(x), float(y)) for x, y, *_ in coordinates]
+                    area = len(points) >= 4 and points[0] == points[-1]
+                elif kind == "Polygon" and coordinates and len(coordinates[0]) >= 4:
+                    points, area = [(float(x), float(y)) for x, y, *_ in coordinates[0]], True
+                else:
+                    continue
+                key = tuple((round(x, 6), round(y, 6)) for x, y in points)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append((points, area, properties.get("name") or ""))
+    return out
+
+
 def write_identities(identities, target_dir):
     """Опора правок: id дороги в OSM → где она была на этой сборке.
 
@@ -10731,6 +10842,12 @@ def main():
             print(f"деревья: OSM {len(osm_trees)}, досажено в парках {len(planted)}")
             signs = build_mvt.collect_signs(args.source)
             print(f"указатели у съездов: {len(signs)}")
+            busways = busway_network(collect_busways(args.source), args.tolerance / 111_320.0)
+            transit_stops = (collect_transit_stops([args.source, args.points, args.places, args.venues])
+                             if busways else [])
+            print(f"автобусный коридор: {len(busways)} кусков, "
+                  f"{sum(polyline_meters(r[2]) for r in busways) / 1000:.1f} км; "
+                  f"остановок и платформ в выгрузке {len(transit_stops)}")
             made = build_mvt.build_mvt(roads, args.tiles_dir, areas=areas,
                                        points=mvt_points, far=far,
                                        far_areas=far_areas, places=places,
@@ -10739,8 +10856,9 @@ def main():
                                        widths=widths, crossings=crossings, signs=signs,
                                        surface_path=hires_surface_path,
                                        slim=args.slim_mvt,
-                                       road_meta=road_meta)
-            del widths
+                                       road_meta=road_meta,
+                                       busways=busways, transit_stops=transit_stops)
+            del widths, busways, transit_stops
             print(f"MVT обзор: местности {len(far_areas)} площадей, мест {len(places)}; "
                   f"переходов линиями {len(crossings)}")
             weight = sum(meta["bytes"] for meta in made.values())

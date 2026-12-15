@@ -2897,6 +2897,105 @@ class MainSmokeTests(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(out, "index_payload_v2.json")))
         self.assertFalse([n for n in os.listdir(out) if n.endswith("_d.json")])
 
+    def test_busway_reaches_mvt_only(self):
+        """Коридор — только картинка: JSON-тайлы (контракт RoadTiles.swift,
+        поиск, привязка отметок) с ним и без него байт в байт одинаковы."""
+        street = [self.line([[69.25, 41.30], [69.26, 41.30]],
+                            {"highway": "primary", "name": "Первая", "lanes": "3", "oneway": "yes"}),
+                  self.line([[69.26, 41.3001], [69.25, 41.3001]],
+                            {"highway": "primary", "name": "Первая", "lanes": "3", "oneway": "yes"})]
+        corridor = [self.line([[69.251, 41.30005], [69.259, 41.30005]],
+                              {"highway": "busway", "lanes": "2", "lanes:forward": "1",
+                               "lanes:backward": "1"}),
+                    self.line([[69.2549, 41.30009], [69.2551, 41.30009]],
+                              {"highway": "platform", "public_transport": "platform", "name": "Остановка"})]
+
+        def build(name, features):
+            roads = self.geojsonl(name + ".geojsonl", features)
+            into = os.path.join(self.dir, name)
+            saved, sys.argv = sys.argv, ["build_roads.py", "--in", roads, "--mvt", "--tiles", into]
+            stdout, sys.stdout = sys.stdout, io.StringIO()
+            try:
+                build_roads.main()
+                report = sys.stdout.getvalue()
+            finally:
+                sys.argv, sys.stdout = saved, stdout
+            files = {}
+            for folder, _dirs, names in os.walk(into):
+                for file_name in names:
+                    path = os.path.join(folder, file_name)
+                    with open(path, "rb") as handle:
+                        files[os.path.relpath(path, into)] = handle.read()
+            return files, report
+
+        without, _ = build("without", street)
+        with_bus, report = build("with", street + corridor)
+        self.assertIn("автобусный коридор: 1 кусков", report)
+        json_only = lambda files: {k: v for k, v in files.items()
+                                   if not k.startswith("mvt" + os.sep) and k != "mvt_index_payload.json"}
+        self.assertEqual(json_only(without), json_only(with_bus))
+        self.assertNotEqual(without.get("mvt_index_payload.json"), with_bus.get("mvt_index_payload.json"))
+
+
+class BuswayTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def write(self, features):
+        path = os.path.join(self.dir, "roads.geojsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            for feature in features:
+                handle.write("\x1e" + json.dumps(feature) + "\n")
+        return path
+
+    def feature(self, kind, coordinates, tags):
+        return {"type": "Feature", "properties": tags,
+                "geometry": {"type": kind, "coordinates": coordinates}}
+
+    def test_busway_is_read_apart_from_the_network(self):
+        path = self.write([
+            self.feature("LineString", [[69.25, 41.30], [69.26, 41.30]], {"highway": "busway", "oneway": "yes"}),
+            self.feature("LineString", [[69.26, 41.31], [69.25, 41.31]],
+                         {"highway": "busway", "lanes": "3", "lanes:forward": "2", "lanes:backward": "1"}),
+            self.feature("LineString", [[69.25, 41.32], [69.26, 41.32]], {"highway": "busway", "oneway": "-1"}),
+            self.feature("LineString", [[69.25, 41.33], [69.26, 41.33]], {"highway": "primary", "busway": "lane"}),
+        ])
+        busways = build_roads.collect_busways(path)
+        self.assertEqual(len(busways), 3)
+        one, three, back = busways
+        self.assertEqual(one[0], build_roads.BUSWAY_DRAW_CLASS)
+        self.assertEqual(build_roads.lanes_of(one[1]), 1)
+        self.assertEqual(build_roads.busway_width(one), 3.5)
+        self.assertEqual(build_roads.lanes_of(three[1]), 3)
+        self.assertFalse(three[1] & build_roads.FLAG_ONEWAY)
+        self.assertEqual(back[2][0], (69.26, 41.32), "oneway=-1 — по ходу движения")
+        # В сеть машины коридор не попадает.
+        roads = build_roads.collect(path)[0]
+        self.assertEqual(len(roads), 1)
+
+    def test_busway_network_keeps_two_way_pieces_whole(self):
+        a = (3, build_roads.with_lanes(0, 2), [(69.25, 41.30), (69.255, 41.30)], "")
+        b = (3, build_roads.with_lanes(0, 2), [(69.255, 41.30), (69.26, 41.30)], "")
+        pieces = build_roads.busway_network([b, a], 1 / 111_320.0)
+        covered = sorted(p for road in pieces for p in road[2])
+        self.assertEqual(covered[0], (69.25, 41.30))
+        self.assertEqual(covered[-1], (69.26, 41.30))
+
+    def test_transit_stops_skip_trains(self):
+        path = self.write([
+            self.feature("Point", [69.25, 41.30], {"highway": "bus_stop", "name": "А"}),
+            self.feature("LineString", [[69.25, 41.31], [69.2501, 41.31]], {"highway": "platform"}),
+            self.feature("LineString", [[69.25, 41.32], [69.2501, 41.32]],
+                         {"public_transport": "platform", "railway": "platform", "train": "yes"}),
+            self.feature("Polygon", [[[69.25, 41.33], [69.2501, 41.33], [69.2501, 41.3301], [69.25, 41.33]]],
+                         {"highway": "platform", "area": "yes"}),
+        ])
+        stops = build_roads.collect_transit_stops([path, path])
+        self.assertEqual(len(stops), 3, "поездная платформа и повтор того же файла — не остановки")
+        self.assertEqual(stops[0], ([(69.25, 41.30)], False, "А"))
+        self.assertTrue(stops[2][1])
+
 
 class MedianTests(unittest.TestCase):
     """Разделительная — полоса земли, и только там, где она есть.

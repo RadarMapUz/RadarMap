@@ -614,6 +614,7 @@
   // него остаются в черновике с объяснением, сделанное не теряется.
 
   function stage(step) {
+    step.stagedAt = Date.now();
     pending.push(step);
     renderPending();
     hint(step.label + ' — в черновике. Сохранить: Ctrl+S или кнопка сверху.');
@@ -728,7 +729,11 @@
     if (spec.t === 'edit') { return editStep(spec.label, spec.payload, spec.before); }
     if (spec.t === 'withdraw') { return withdrawStep(spec.edit); }
     if (spec.t === 'chain') { return chain(spec.label, spec.steps.map(rebuildStep)); }
-    if (spec.t === 'spread') { return spreadStep(spec.label, spec.payload); }
+    if (spec.t === 'spread') {
+      const restored = spreadStep(spec.label, spec.payload);
+      if (spec.dry) { restored.spec.dry = spec.dry; }
+      return restored;
+    }
     return null;
   }
 
@@ -1117,6 +1122,13 @@
 
   // Метры → пиксели на широте Ташкента (512-пиксельные тайлы): 58 807 м на
   // пиксель при зуме 0. Своя дорога — той же ширины, что соседняя.
+  // Сдвиг линии в метрах → пиксели на зуме (как metersWide, без запаса).
+  function metersOffset(property) {
+    return ['interpolate', ['exponential', 2], ['zoom'],
+            12, ['*', ['get', property], 4096 / 58807],
+            22, ['*', ['get', property], 4194304 / 58807]];
+  }
+
   function metersWide(property, extra) {
     return ['interpolate', ['exponential', 2], ['zoom'],
             12, ['+', extra + 1, ['*', ['get', property], 4096 / 58807]],
@@ -1128,7 +1140,7 @@
     const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
     ['rm-locks', 'rm-areas', 'rm-lines', 'rm-handles', 'rm-cands', 'rm-picks', 'rm-cams',
      'rm-held', 'rm-draft', 'rm-sel', 'rm-sugg', 'rm-move', 'rm-trace', 'rm-ghost', 'rm-live', 'rm-adds',
-     'rm-cones', 'rm-cover', 'rm-venues', 'rm-houses', 'rm-hints', 'rm-hintlines', 'rm-dens'].forEach(function (id) {
+     'rm-cones', 'rm-cover', 'rm-venues', 'rm-houses', 'rm-hints', 'rm-hintlines', 'rm-dens', 'rm-sketch'].forEach(function (id) {
       if (!map.getSource(id)) { map.addSource(id, JSON.parse(JSON.stringify(empty))); delete lastData[id]; }
     });
     const font = ['Noto Sans Regular'];
@@ -1313,6 +1325,18 @@
                   'text-ignore-placement': true,
                   'text-size': ['interpolate', ['linear'], ['zoom'], 13, 7, 18, 12] },
         paint: { 'text-color': '#1d2026' } },
+      { id: 'rm-sketch-ribbon', type: 'line', source: 'rm-sketch', filter: ['==', ['get', 'what'], 'ribbon'],
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        paint: { 'line-color': day ? '#c9ccd2' : '#4a4f58', 'line-opacity': 0.85, 'line-width': metersWide('w', 0),
+                 'line-offset': metersOffset('off') } },
+      { id: 'rm-sketch-lines', type: 'line', source: 'rm-sketch',
+        filter: ['in', ['get', 'what'], ['literal', ['divider', 'centre']]],
+        paint: { 'line-color': ['case', ['==', ['get', 'what'], 'centre'], '#ffb020', '#ffffff'],
+                 'line-width': 1.6, 'line-dasharray': ['literal', [3, 3]], 'line-offset': metersOffset('off') } },
+      { id: 'rm-sketch-label', type: 'symbol', source: 'rm-sketch', filter: ['==', ['get', 'what'], 'label'],
+        layout: { 'text-field': ['get', 'text'], 'text-font': font, 'text-size': 13, 'text-allow-overlap': true,
+                  'text-ignore-placement': true },
+        paint: { 'text-color': PENDING_COLOUR, 'text-halo-color': halo, 'text-halo-width': 2 } },
       { id: 'rm-handles-label', type: 'symbol', source: 'rm-handles', minzoom: 17, filter: ['!', ['has', 'icon']],
         layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11,
                   'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true },
@@ -1478,6 +1502,7 @@
     setSource('rm-areas', all.areas);
     setSource('rm-lines', all.lines);
     setSource('rm-handles', all.handles);
+    renderSketch();
   }
 
   function renderCandidates() {
@@ -2253,10 +2278,19 @@
       });
       segmentsLeft = segData.left || segments.length;
       segmentsOthers = segData.others || 0;
+      // Сборка сама нашла: число полос спорит со стрелками turn:lanes.
+      const conflicts = (data.conflicts || []).map(function (item) {
+        return { group: 'conflict',
+                 title: 'Полос ' + item.marked + ', а стрелок ' + item.turns_count +
+                        (item.bearing != null ? ' · ' + compass(item.bearing) : ''),
+                 help: 'по ширине асфальта (' + item.width + ' м) вернее ' + item.suggest +
+                       (item.turns && item.turns.length ? ' · стрелки: ' + item.turns.join(', ') : ''),
+                 point: item.point, conflict: item };
+      });
       const hintRows = (data.hints || []).map(function (h) {
         return { group: 'hint', title: h.text, help: HINT_NAMES[h.kind] + ' Нажмите — откроется карточка.', point: h.point, hint: h };
       });
-      queue = failed.concat(drafts, waiting, segments, hintRows, missRows(data.misses), limits, junctions, lanes);
+      queue = failed.concat(drafts, waiting, segments, conflicts, hintRows, missRows(data.misses), limits, junctions, lanes);
       queueAt = -1;
       renderTodo();
     });
@@ -2269,6 +2303,8 @@
   }
 
   const TODO_GROUPS = [
+    ['conflict', 'Полосы спорят со стрелками', 'Сборка нашла: в OSM полос одно число, а стрелок другое, и ряд стрелок '
+                 + 'не рисуется. Нажмите — откроются полосы этого места; «Так и есть» убирает пункт.'],
     ['failed', 'Не легли на карту', 'Сборка не нашла для этих правок места на дороге — их нет в картинке водителя. '
                + 'Нажмите «Показать», сдвиньте правку на проезжую часть или отмените её.'],
     ['draft', 'Не дописаны', 'Начаты, но не отправлены: откройте и допишите или отмените.'],
@@ -2325,12 +2361,25 @@
       const count = group[0] === 'segment' ? Math.max(items.length, segmentsLeft) : items.length;
       box.appendChild(node('div', group[1] + ' · ' + count, 'todo-head'));
       box.appendChild(node('div', group[2], 'muted'));
+      if (group[0] === 'hint') { bulkHints(box, items.map(function (pair) { return pair[0].hint; })); }
       items.slice(0, Math.max(0, 24 - shown)).forEach(function (pair) {
         const item = pair[0], index = pair[1];
         const b = button('', 'todo-row' + (index === queueAt ? ' on' : '') + (item.hint ? ' hint' : item.miss ? ' miss' : ''), function () { goTo(index); });
         b.appendChild(node('b', item.title));
         b.appendChild(node('span', item.help));
         if (item.show) { b.appendChild(node('span', 'Показать →', 'todo-show')); }
+        if (item.conflict) {
+          const ok = node('span', 'Так и есть', 'todo-show todo-no');
+          ok.addEventListener('click', function (e) {
+            e.stopPropagation();
+            post('/api/junction/review', { lon: item.point[0], lat: item.point[1], what: 'lanes' }).then(function (r) {
+              if (r && r.error) { hint('Не сохранилось: ' + r.error); return; }
+              queue = queue.filter(function (other) { return other !== item; });
+              renderTodo();
+            });
+          });
+          b.appendChild(ok);
+        }
         if (item.hint) {
           const no = node('span', 'Не предлагать', 'todo-show todo-no');
           no.addEventListener('click', function (e) { e.stopPropagation(); rejectHint(item.hint); });
@@ -2344,6 +2393,31 @@
     if (!coarse && queue.length > 1) {
       els.todo.appendChild(node('div', 'Следующий пункт — клавиша ], предыдущий — [.', 'muted'));
     }
+  }
+
+  // «Налево никто не поворачивает» с сильной цифрой — пачкой в черновик:
+  // правка точечная, видна в «Моих правках» и отменяется по одной. Развороты,
+  // смещённые оси и лишние дороги — только карточкой: им нужна геометрия.
+  function bulkHints(box, hints) {
+    const strong = hints.filter(function (h) {
+      return h && h.kind === 'no_left' && h.strength === 'strong' && isFinite(h.from_bearing) && isFinite(h.to_bearing);
+    });
+    if (strong.length < 2) { return; }
+    const row = node('div', '', 'acts');
+    row.appendChild(button('Запретить налево в ' + strong.length + ' надёжных местах', 'ghost', function () {
+      if (!window.confirm('Поставить запрет поворота налево в ' + strong.length + ' местах, где по трекам '
+                          + 'налево не поворачивает никто при большом потоке? Шаги лягут в черновик.')) { return; }
+      stage(chain('Запрет налево по трекам · ' + strong.length, strong.map(function (h) {
+        return editStep('Налево нельзя (треки, поток ' + h.flow + ')', {
+          kind: 'turn_ban', geom: h.point, raw: h.point, status: ACCEPTED,
+          note: 'подсказка по трекам: ' + h.text,
+          props: { restriction: 'no_left_turn', from_bearing: h.from_bearing, to_bearing: h.to_bearing },
+        }, null);
+      })));
+      queue = queue.filter(function (item) { return strong.indexOf(item.hint) < 0; });
+      renderTodo();
+    }));
+    box.appendChild(row);
   }
 
   function goTo(index) {
@@ -2365,6 +2439,10 @@
       if (c) { openRoadCard(c, snap, item.point, 'segment'); } else { hint('Дорога участка не нашлась — сдвиньте карту.'); }
     }); }, 500); }
     if (item.junction) { setTimeout(function () { showJunctionCard(item.junction); }, 500); }
+    if (item.conflict) { setTimeout(function () { snapAt(item.point).then(function (snap) {
+      const c = (snap.candidates || [])[0];
+      if (c) { openRoadCard(c, snap, item.point, 'lanes'); } else { hint('Дорога не нашлась — сдвиньте карту.'); }
+    }); }, 500); }
     if (item.limit) {
       setTimeout(function () {
         setTool('maxspeed');
@@ -4291,7 +4369,7 @@
   // Правки, которых нет в тайлах: маршрут, лимиты, поиск.
   const LIVE_SKIP = { turn_ban: 1, no_entry: 1, oneway: 1, unbarrier: 1, maxspeed: 1,
                       address: 1, venue: 1, street_alias: 1 };
-  const live = { tiles: {}, dirty: {}, job: null, timer: null, rev: 0, known: [],
+  const live = { tiles: {}, dirty: {}, job: null, timer: null, rev: 0, known: [], builtAt: {},
                  skipped: [], failed: null, done: 0, started: 0 };
 
   function liveTile(lon, lat) {
@@ -4337,8 +4415,10 @@
     } else if (spec.t === 'chain') {
       (spec.steps || []).forEach(function (inner) { liveWalk(inner, sink); });
     } else if (spec.t === 'spread' && spec.payload) {
-      // «На всю улицу» раскладывает сервер при сохранении — в вид попадёт после него.
+      // Раскладку по кускам делает сервер; пробную он присылает заранее (spec.dry).
       sink.geoms.push([spec.payload.lon, spec.payload.lat]);
+      ((spec.dry && spec.dry.drafts) || []).forEach(function (d) { sink.drafts.push(d); sink.geoms.push(d.geom); });
+      ((spec.dry && spec.dry.hidden) || []).forEach(function (id) { sink.hidden.push(id); });
     }
   }
 
@@ -4401,7 +4481,7 @@
     if (!batch) { renderLive(); return; }
     batch.keys.forEach(function (key) { delete live.dirty[key]; });
     const drafts = liveDrafts();
-    live.job = { keys: batch.keys, token: null };
+    live.job = { keys: batch.keys, token: null, started: Date.now() };
     live.failed = null;
     live.started = Date.now();
     renderLive();
@@ -4434,6 +4514,7 @@
       }
       if (state.state !== 'ready') { setTimeout(livePoll, LIVE_POLL); return; }
       (state.tiles || []).forEach(function (t) { live.tiles[t[1] + '/' + t[2]] = job.token; });
+      job.keys.forEach(function (key) { live.builtAt[key] = job.started; });
       // Тайл рамки без дорог: сборка его не пишет — значит, у водителя он
       // такой же, как в выпуске.
       job.keys.forEach(function (key) {
@@ -4445,6 +4526,7 @@
       live.done = Date.now();
       liveRefresh();
       renderLive();
+      renderSketch();
       liveRun();
     });
   }
@@ -4502,6 +4584,59 @@
       }).join('; '), 'muted'));
     }
     box.hidden = false;
+  }
+
+  // --- Черновой рисунок полос ----------------------------------------------------
+  //
+  // Пока сервер собирает участок (на VPS ~30 с), правка полос рисуется сразу:
+  // лента на столько полос, разделители, осевая между встречными. Это ровно то,
+  // что ввёл модератор, а не догадка сборки, и подписано как черновое. Как
+  // только тайлы участка пересобраны после шага — рисунок уходит, остаётся
+  // настоящая картинка.
+  const LANE_SKETCH_METERS = 3.5;
+  const SKETCH_GLYPH = { left: '↰', through: '↑', right: '↱', slight_left: '↖', slight_right: '↗', reverse: '↶',
+                       uturn: '↶' };
+
+  function laneGlyphs(lanes) {
+    return (lanes || []).map(function (lane) {
+      if (lane && lane.bus) { return 'А'; }
+      const turns = String((lane && lane.turns) || '').split(/[;|]/).filter(Boolean);
+      return turns.length ? turns.map(function (t) { return SKETCH_GLYPH[t] || '·'; }).join('') : '·';
+    }).join(' ');
+  }
+
+  function sketchStale(step, geom) {
+    const keys = Object.keys(liveTilesOf(geom, {}));
+    return keys.some(function (key) { return (live.builtAt[key] || 0) < (step.stagedAt || 0); });
+  }
+
+  function renderSketch() {
+    if (!map || !map.getSource('rm-sketch')) { return; }
+    const features = [];
+    pending.forEach(function (step) {
+      [].concat(step.preview || []).forEach(function (p) {
+        if (!p || p.kind !== 'lane_layout' || !Array.isArray(p.geom) || !Array.isArray(p.geom[0])) { return; }
+        if (!sketchStale(step, p.geom)) { return; }
+        const props = p.props || {};
+        const fwd = (props.fwd || []).length, bwd = (props.bwd || []).length, n = fwd + bwd;
+        if (!n) { return; }
+        const line = { type: 'LineString', coordinates: p.geom };
+        features.push({ type: 'Feature', properties: { what: 'ribbon', w: n * LANE_SKETCH_METERS,
+                                                         off: (fwd - bwd) / 2 * LANE_SKETCH_METERS }, geometry: line });
+        // Разделители слева направо: сначала встречные (bwd), потом попутные (fwd).
+        for (let k = 1; k < n; k++) {
+          features.push({ type: 'Feature', geometry: line,
+                          properties: { what: k === bwd ? 'centre' : 'divider',
+                                        // Левая кромка — на bwd полос левее оси.
+                                        off: (k - bwd) * LANE_SKETCH_METERS } });
+        }
+        const mid = p.geom[Math.floor(p.geom.length / 2)];
+        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: mid },
+                        properties: { what: 'label', text: (bwd ? laneGlyphs(props.bwd) + '  |  ' : '') +
+                                      laneGlyphs(props.fwd) + '\nчерновой вид · перерисовываю' } });
+      });
+    });
+    setSource('rm-sketch', features);
   }
 
   // Весь видимый кусок — для «Показать» из выпуска (#…,p).
@@ -5423,6 +5558,7 @@
     const spreadRow = node('div', '', 'chiprow');
     spreadRow.appendChild(button('На всю улицу', 'chip', function () { applyLayout('street'); }));
     spreadRow.appendChild(button('До перекрёстка', 'chip', function () { applyLayout('segment'); }));
+    spreadRow.appendChild(button('В видимой части карты', 'chip', function () { applyLayout('box'); }));
     const neighbours = neighbourLayouts(rc.road, rc.pool);
     const like = button(neighbours.length ? 'Как у соседнего (' + summaryOfLayout(neighbours[0].props) + ')' : 'Как у соседнего',
                         'chip', function () {
@@ -5477,7 +5613,12 @@
     let step;
     if (scope) {
       const payload = { lat: at[1], lon: at[0], scope: scope, props: props };
-      const spread = spreadStep(label + (scope === 'street' ? ' — на всю улицу' : ' — до перекрёстка'), payload);
+      if (scope === 'box') {
+        const b = map.getBounds();
+        Object.assign(payload, { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() });
+      }
+      const where = { street: ' — на всю улицу', segment: ' — до перекрёстка', box: ' — в видимой части' };
+      const spread = spreadStep(label + where[scope], payload);
       step = legacy.length ? chain(spread.label, legacy.concat([spread])) : spread;
       if (found.layout) { addHide(step, found.layout.id); }
     } else {
@@ -5494,6 +5635,28 @@
     rememberSegment();
     closeCard();
     stage(step);
+    if (scope) { dryRunSpread(step); }
+  }
+
+  // Раскладку по кускам делает сервер при сохранении. Чтобы живой вид показал
+  // её сразу, спрашиваем у него пробную раскладку (без записи) и кладём её в
+  // шаг: вид собирает тайлы с ней, а сохранение идёт обычным путём.
+  function dryRunSpread(step) {
+    const spread = step.spec && (step.spec.t === 'spread' ? step.spec
+      : (step.spec.steps || []).filter(function (s) { return s.t === 'spread'; })[0]);
+    if (!spread) { return; }
+    post('/api/edit/layout-spread', Object.assign({}, spread.payload, { dry: true })).then(function (answer) {
+      if (!answer || answer.error || pending.indexOf(step) < 0) { return; }
+      spread.dry = { drafts: answer.drafts || [], hidden: answer.hidden || [] };
+      step.preview = [].concat(step.preview || [], spread.dry.drafts.map(function (d) {
+        return Object.assign({ label: 'Разметка полос' }, d);
+      }));
+      hint('Раскладка ляжет на ' + spread.dry.drafts.length + ' кусков' +
+           (answer.name ? ' улицы «' + answer.name + '»' : '') + ' — перерисовываю.');
+      renderPending();
+      liveMark(spread.dry.drafts.map(function (d) { return d.geom; }));
+      persistDraft();
+    });
   }
 
   // --- Вкладка «Свойства» --------------------------------------------------------

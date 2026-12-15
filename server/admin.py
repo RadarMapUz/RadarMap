@@ -2981,6 +2981,7 @@ body{{overflow:hidden;padding:0}}
     <select id="todofilter" class="todofilter" title="Какие задачи показывать">
       <option value="all">все задачи</option>
       <option value="segment">участки</option>
+      <option value="conflict">полосы спорят со стрелками</option>
       <option value="junction">перекрёстки</option>
       <option value="hint">подсказки по трекам</option>
       <option value="lanes">число полос</option>

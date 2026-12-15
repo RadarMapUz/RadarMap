@@ -8940,7 +8940,10 @@ def mark_big_rings(chains, arms):
     """Пометить ноги на кусках больших колец сети (leg.big_ring): узлы решают
     по тем же кольцам, что разметка и островки, а не по изгибу своих ног."""
     pieces = [piece for _street, chain in chains for piece in chain]
-    big = {id(piece[2]) for piece in pieces if id(piece) in big_ring_roads(pieces)}
+    # Кольца страны считаются один раз: в цикле по кускам это был квадрат —
+    # сборка страны (1,2 млн кусков) не кончалась никогда (Pi, 15.12).
+    ring_ids = big_ring_roads(pieces)
+    big = {id(piece[2]) for piece in pieces if id(piece) in ring_ids}
     for legs in arms.values():
         for leg in legs:
             leg.big_ring = id(leg.piece) in big

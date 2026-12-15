@@ -283,7 +283,7 @@
     camFilter: document.getElementById('camfilter'),
     lyrMine: document.getElementById('lyr-mine'),
     lyrCand: document.getElementById('lyr-cand'),
-    preview: document.getElementById('preview'),
+    live: document.getElementById('livestate'),
     lyrCover: document.getElementById('lyr-cover'),
     coverSum: document.getElementById('coversum'),
     lyrPlaces: document.getElementById('lyr-places'),
@@ -317,7 +317,6 @@
   let toastTimer = null;
   let sideTab = 'work';
   let radarTiles = null;     // адреса тайлов выпуска — вернуть после предпросмотра
-  let previewToken = null;
   let suggestions = [];     // подсказки полос в кадре
   let suggestionsOn = true;
   const remembered = {};
@@ -690,11 +689,13 @@
     renderAdds();
     renderTraces();
     persistDraft();
+    liveSync(live.saving);
     if (sideTab === 'mine') { reloadMine(); }
   }
 
   function saveAll() {
     if (!pending.length) { return; }
+    live.saving = true;
     els.save.disabled = true;
     els.save.textContent = 'Сохраняю…';
     const done = [];
@@ -710,6 +711,17 @@
     }
     next().then(function (failed) {
       renderPending();
+      live.saving = false;
+      // Что сервер сделал при сохранении сам («на всю улицу», вторая рука),
+      // в тайл с черновиком не попало — эти места перерисовываем.
+      const after = [];
+      done.forEach(function (d) {
+        [].concat(d.result && d.result.results ? d.result.results : d.result).forEach(function (r) {
+          if (r && r.approval) { after.push(d.step.at); }
+          ((r && r.made) || []).forEach(function (m) { after.push(m.geom || d.step.at); });
+        });
+      });
+      liveMark(after.filter(Boolean));
       if (done.length) {
         saved.push(done);
         const second = done.filter(function (d) {
@@ -743,6 +755,11 @@
     const batch = saved.pop();
     hideToast();
     if (!batch) { hint('Возвращать нечего.'); return; }
+    liveMark(batch.map(function (d) {
+      const sink = { drafts: [], hidden: [], geoms: [] };
+      liveWalk(d.step.spec, sink);
+      return sink.geoms.length ? sink.geoms : [d.step.at];
+    }).reduce(function (all, list) { return all.concat(list); }, []).filter(Boolean));
     Promise.all(batch.slice().reverse().map(function (d) { return d.step.revert(d.result); }))
       .then(function (results) {
         const flat = [];
@@ -972,8 +989,6 @@
         if (typeof style.sprite === 'string') { style.sprite = absolute(style.sprite); }
         ['center', 'zoom', 'bearing', 'pitch'].forEach(function (key) { delete style[key]; });
         if (style.sources.radar) { radarTiles = style.sources.radar.tiles.slice(); }
-        previewToken = null;
-        markPreview('');
         return style;
       });
   }
@@ -4146,66 +4161,238 @@
     actions().appendChild(button('Закрыть', 'ghost', closeCard));
   }
 
-  // --- Предпросмотр «как у водителя» ---------------------------------------
+  // --- Живой вид: правка сразу в настоящих тайлах ----------------------------
   //
-  // Между «сохранил» и «увидел у водителя» — воскресная сборка. Предпросмотр
-  // собирает видимый квартал с принятыми правками на сервере (~минута) и
-  // подменяет наши тайлы в этом квартале. Остальная карта — как в выпуске.
+  // Подложка — тайлы выпуска. Каждый шаг черновика, сохранение или отмена
+  // помечают тайлы, которых правка касается; через полторы секунды сервер
+  // собирает только их — той же сборкой, что у водителя (build_roads
+  // --focus-tiles), с несохранённым черновиком, — и редактор подменяет эти
+  // тайлы. Второй отрисовки в браузере нет: она разошлась бы со сборкой.
+  const LIVE_ZOOM = 15;
+  const LIVE_DELAY = 1500;
+  const LIVE_POLL = 1200;
+  // Правки, которых нет в тайлах: маршрут, лимиты, поиск.
+  const LIVE_SKIP = { turn_ban: 1, no_entry: 1, oneway: 1, unbarrier: 1, maxspeed: 1,
+                      address: 1, venue: 1, street_alias: 1 };
+  const live = { tiles: {}, dirty: {}, job: null, timer: null, rev: 0, known: [],
+                 skipped: [], failed: null, done: 0, started: 0 };
 
-  function markPreview(text) {
-    if (els.preview) { els.preview.textContent = text || 'Проверить как у водителя'; }
+  function liveTile(lon, lat) {
+    const n = Math.pow(2, LIVE_ZOOM);
+    const x = (lon + 180) / 360 * n;
+    const r = lat * Math.PI / 180;
+    const y = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+    return [x, y];
   }
 
-  function startPreview() {
-    if (!map) { return; }
-    if (previewToken) { stopPreview(); return; }
-    if (map.getZoom() < 15.3) { hint('Приблизьте карту до квартала — собирается только видимый кусок.'); return; }
-    if (pending.length && !window.confirm('В черновике есть несохранённое (' + pending.length +
-                                          ') — в предпросмотр попадёт только сохранённое. Собрать?')) { return; }
-    const b = map.getBounds();
-    markPreview('Собираю…');
-    post('/api/preview', { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() })
+  function liveTileBounds(x, y) {
+    const n = Math.pow(2, LIVE_ZOOM);
+    const lat = function (ty) { return Math.atan(Math.sinh(Math.PI * (1 - 2 * ty / n))) * 180 / Math.PI; };
+    return { west: x / n * 360 - 180, east: (x + 1) / n * 360 - 180, north: lat(y), south: lat(y + 1) };
+  }
+
+  // Тайлы геометрии; у края тайла — и соседний: дорога у шва лежит в обоих.
+  function liveTilesOf(geom, out) {
+    if (!Array.isArray(geom) || !geom.length) { return out; }
+    const points = Array.isArray(geom[0]) ? geom : [geom];
+    points.forEach(function (p) {
+      if (!isFinite(p[0]) || !isFinite(p[1])) { return; }
+      const t = liveTile(p[0], p[1]);
+      const x = Math.floor(t[0]), y = Math.floor(t[1]);
+      const fx = t[0] - x, fy = t[1] - y, edge = 0.06;
+      const xs = [x].concat(fx < edge ? [x - 1] : fx > 1 - edge ? [x + 1] : []);
+      const ys = [y].concat(fy < edge ? [y - 1] : fy > 1 - edge ? [y + 1] : []);
+      xs.forEach(function (tx) { ys.forEach(function (ty) { out[tx + '/' + ty] = true; }); });
+    });
+    return out;
+  }
+
+  // Что шаг черновика меняет в тайлах: геометрии и снятые правки.
+  function liveWalk(spec, sink) {
+    if (!spec) { return; }
+    if (spec.t === 'edit' && spec.payload && !LIVE_SKIP[spec.payload.kind]) {
+      sink.drafts.push(spec.payload);
+      sink.geoms.push(spec.payload.geom);
+      if (spec.before) { sink.geoms.push(spec.before.geom); }
+    } else if (spec.t === 'withdraw' && spec.edit && !LIVE_SKIP[spec.edit.kind]) {
+      sink.hidden.push(spec.edit.id);
+      sink.geoms.push(spec.edit.geom);
+    } else if (spec.t === 'chain') {
+      (spec.steps || []).forEach(function (inner) { liveWalk(inner, sink); });
+    } else if (spec.t === 'spread' && spec.payload) {
+      // «На всю улицу» раскладывает сервер при сохранении — в вид попадёт после него.
+      sink.geoms.push([spec.payload.lon, spec.payload.lat]);
+    }
+  }
+
+  function liveDrafts() {
+    const sink = { drafts: [], hidden: [], geoms: [] };
+    pending.forEach(function (step) { liveWalk(step.spec, sink); });
+    return sink;
+  }
+
+  function liveMark(geoms) {
+    const before = Object.keys(live.dirty).length;
+    (geoms || []).forEach(function (geom) { liveTilesOf(geom, live.dirty); });
+    if (Object.keys(live.dirty).length === before && !live.timer) { return; }
+    clearTimeout(live.timer);
+    live.timer = setTimeout(function () { live.timer = null; liveRun(); }, LIVE_DELAY);
+    renderLive();
+  }
+
+  // Вызывается при каждом изменении черновика: шаги, которые появились или
+  // ушли, помечают свои тайлы. Ушедшие при сохранении — нет: тайл уже собран
+  // с ними, сохранение его не меняет.
+  function liveSync(saving) {
+    const now = pending.slice();
+    const geoms = [];
+    const touch = function (step) {
+      const sink = { drafts: [], hidden: [], geoms: [] };
+      liveWalk(step.spec, sink);
+      sink.geoms.forEach(function (g) { geoms.push(g); });
+    };
+    now.forEach(function (step) { if (live.known.indexOf(step) < 0) { touch(step); } });
+    if (!saving) { live.known.forEach(function (step) { if (now.indexOf(step) < 0) { touch(step); } }); }
+    live.known = now;
+    if (geoms.length) { liveMark(geoms); }
+  }
+
+  // Следующая пачка: тайлы в окне 3×3 вокруг первого грязного — столько
+  // сервер собирает за раз.
+  function liveBatch() {
+    const keys = Object.keys(live.dirty);
+    if (!keys.length) { return null; }
+    const first = keys[0].split('/').map(Number);
+    const batch = keys.filter(function (key) {
+      const t = key.split('/').map(Number);
+      return t[0] >= first[0] - 1 && t[0] <= first[0] + 1 && t[1] >= first[1] - 1 && t[1] <= first[1] + 1;
+    });
+    let south = 90, west = 180, north = -90, east = -180;
+    batch.forEach(function (key) {
+      const t = key.split('/').map(Number);
+      const b = liveTileBounds(t[0], t[1]);
+      south = Math.min(south, b.south); north = Math.max(north, b.north);
+      west = Math.min(west, b.west); east = Math.max(east, b.east);
+    });
+    const pad = 1e-6;
+    return { keys: batch, box: { south: south + pad, west: west + pad, north: north - pad, east: east - pad } };
+  }
+
+  function liveRun() {
+    if (live.job || !map) { return; }
+    const batch = liveBatch();
+    if (!batch) { renderLive(); return; }
+    batch.keys.forEach(function (key) { delete live.dirty[key]; });
+    const drafts = liveDrafts();
+    live.job = { keys: batch.keys, token: null };
+    live.failed = null;
+    live.started = Date.now();
+    renderLive();
+    post('/api/preview', Object.assign({ drafts: drafts.drafts, hidden: drafts.hidden }, batch.box))
       .then(function (answer) {
-        if (answer.error) { markPreview(''); hint('Предпросмотр: ' + answer.error); return; }
-        const token = answer.token;
-        hint('Собираю квартал с правками — около минуты. Можно продолжать работу.', true);
-        (function poll() {
-          get('/api/preview/' + token).then(function (state) {
-            if (!state || state.error) { markPreview(''); return; }
-            if (state.state === 'ready') { applyPreview(token, state); return; }
-            if (state.state === 'failed') {
-              markPreview('');
-              problem('Сборка не удалась: ' + (state.error || 'без объяснений'), map.getCenter().toArray(), null);
-              return;
-            }
-            markPreview(state.state === 'building' ? 'Собираю…' : 'Готовлю…');
-            setTimeout(poll, 3000);
-          });
-        })();
+        if (!answer || answer.error) {
+          batch.keys.forEach(function (key) { live.dirty[key] = true; });
+          live.job = null;
+          if (answer && answer.busy) { setTimeout(liveRun, 3000); renderLive(); return; }
+          live.failed = (answer && answer.error) || 'сервер не ответил';
+          renderLive();
+          return;
+        }
+        live.job.token = answer.token;
+        live.skipped = answer.skipped || [];
+        livePoll();
       });
   }
 
-  function applyPreview(token, state) {
-    const source = map.getSource('radar');
-    if (!source || !source.setTiles) { markPreview(''); return; }
-    if (!(state.tiles || []).length) {
-      markPreview('');
-      hint('Сборка прошла, но в этом куске нечего рисовать — дорог здесь нет.');
-      return;
-    }
-    previewToken = token;
-    source.setTiles([window.location.origin + base + '/preview/' + token + '/{z}/{x}/{y}.mvt']);
-    markPreview('Вернуть обычную карту');
-    hint('Квартал собран с вашими правками — так его увидит водитель после публикации. '
-         + 'Тайлов: ' + ((state.tiles || []).length) + '.', true);
+  function livePoll() {
+    const job = live.job;
+    if (!job) { return; }
+    get('/api/preview/' + job.token).then(function (state) {
+      if (!state || state.aborted) { setTimeout(livePoll, LIVE_POLL); return; }
+      if (state.error || state.state === 'failed') {
+        live.failed = state.error || 'сборка не прошла';
+        live.job = null;
+        renderLive();
+        return;
+      }
+      if (state.state !== 'ready') { setTimeout(livePoll, LIVE_POLL); return; }
+      (state.tiles || []).forEach(function (t) { live.tiles[t[1] + '/' + t[2]] = job.token; });
+      // Тайл рамки без дорог: сборка его не пишет — значит, у водителя он
+      // такой же, как в выпуске.
+      job.keys.forEach(function (key) {
+        const t = key.split('/').map(Number);
+        const built = (state.tiles || []).some(function (x) { return x[1] === t[0] && x[2] === t[1]; });
+        if (!built) { delete live.tiles[key]; }
+      });
+      live.job = null;
+      live.done = Date.now();
+      liveRefresh();
+      renderLive();
+      liveRun();
+    });
   }
 
-  function stopPreview() {
+  // Подложка берёт тайлы рамки из сборки, остальные — из выпуска
+  // (transformRequest). Новый «rev» в адресе заставляет карту перечитать тайлы.
+  function liveRefresh() {
     const source = map && map.getSource('radar');
-    if (source && source.setTiles && radarTiles) { source.setTiles(radarTiles); }
-    previewToken = null;
-    markPreview('');
-    hint('Обычная карта — как сейчас у водителей.');
+    if (!source || !source.setTiles || !radarTiles) { return; }
+    live.rev += 1;
+    source.setTiles(radarTiles.map(function (url) {
+      return url + (url.indexOf('?') < 0 ? '?' : '&') + 'live=' + live.rev;
+    }));
+  }
+
+  function liveRequest(url, type) {
+    if (type !== 'Tile' || !radarTiles || !Object.keys(live.tiles).length) { return { url: url }; }
+    const match = /\/(\d+)\/(\d+)\/(\d+)\.(?:mvt|pbf)(?:\?|$)/.exec(url);
+    if (!match || Number(match[1]) !== LIVE_ZOOM) { return { url: url }; }
+    const prefix = radarTiles[0].split('{z}')[0];
+    if (url.indexOf(prefix) !== 0) { return { url: url }; }
+    const token = live.tiles[match[2] + '/' + match[3]];
+    if (!token) { return { url: url }; }
+    return { url: window.location.origin + base + '/preview/' + token + '/' + match[1] + '/' +
+                  match[2] + '/' + match[3] + '.mvt' };
+  }
+
+  function renderLive() {
+    const box = els.live;
+    if (!box) { return; }
+    box.className = 'livestate';
+    box.innerHTML = '';
+    const waiting = Object.keys(live.dirty).length;
+    if (live.job || (waiting && live.timer)) {
+      box.classList.add('busy');
+      box.appendChild(node('span', live.job ? 'Перерисовываю участок с правкой…' : 'Сейчас перерисую участок…'));
+    } else if (live.failed) {
+      box.classList.add('bad');
+      box.appendChild(node('span', 'Участок не перерисовался: ' + live.failed + ' '));
+      box.appendChild(button('Ещё раз', 'link', function () { live.failed = null; liveRun(); }));
+    } else if (waiting) {
+      box.classList.add('busy');
+      box.appendChild(node('span', 'Жду очереди на сервере…'));
+    } else if (live.done) {
+      box.classList.add('ok');
+      box.appendChild(node('span', 'Карта показывает правки так, как увидит водитель.'));
+    } else {
+      box.hidden = true;
+      return;
+    }
+    if (live.skipped.length && !live.job) {
+      box.appendChild(node('div', 'Не попало на карту: ' + live.skipped.map(function (row) {
+        const step = pending[row.index];
+        return (step ? step.label + ' — ' : '') + row.error;
+      }).join('; '), 'muted'));
+    }
+    box.hidden = false;
+  }
+
+  // Весь видимый кусок — для «Показать» из выпуска (#…,p).
+  function liveView() {
+    if (!map || map.getZoom() < 14) { return; }
+    const b = map.getBounds();
+    liveMark([[[b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()],
+               [b.getEast(), b.getNorth()], [b.getWest(), b.getNorth()]]]);
   }
 
   // --- Инструменты и клавиши ------------------------------------------------
@@ -6182,7 +6369,7 @@
     map = new maplibregl.Map({
       container: 'map', style: style, center: start.center, zoom: start.zoom,
       maxZoom: 21, minZoom: 5, dragRotate: false, pitchWithRotate: false,
-      attributionControl: { compact: true },
+      attributionControl: { compact: true }, transformRequest: liveRequest,
     });
     map.touchZoomRotate.disableRotation();
     // Двойной щелчок не приближает: контур обводят быстрыми щелчками подряд.
@@ -6211,7 +6398,7 @@
       reloadProgress();
       if (wantedEdit) { setTimeout(function () { select(parseInt(wantedEdit[1], 10)); }, 600); }
       offerDraft();
-      if (token === 'p') { setTimeout(startPreview, 1200); }
+      if (token === 'p') { setTimeout(liveView, 1200); }
       loadCameras().then(function () { if (wanted) { showCamera(parseInt(wanted[1], 10)); } });
       // «Поставить камеру» со страницы камер: #широта,долгота,зум,add.
       if (token === 'add') { setTool('camera'); }
@@ -6254,7 +6441,6 @@
   els.discard.addEventListener('click', discardAll);
   if (els.viewDay) { els.viewDay.addEventListener('click', toggleDay); }
   if (els.viewSat) { els.viewSat.addEventListener('click', openID); }
-  if (els.preview) { els.preview.addEventListener('click', startPreview); }
   [els.lyrCams, els.lyrMine].forEach(function (box) { if (box) { box.addEventListener('change', applyLayerToggles); } });
   if (els.camFilter) { els.camFilter.addEventListener('change', function () { renderCameras(); renderCones(); }); }
   if (els.lyrCand) { els.lyrCand.addEventListener('change', onCandToggle); }

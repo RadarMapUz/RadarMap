@@ -4773,6 +4773,49 @@ class _Buckets:
         self.open.clear()
 
 
+# Рамка предпросмотра: писать только эти тайлы детального зума, остальные
+# фигуры отбрасывать до проекции. None — обычная сборка.
+FOCUS = None
+
+
+def set_focus(tiles, zoom=None):
+    """Ограничить вывод тайлами {(x, y)} детального зума; None снимает рамку."""
+    global FOCUS
+    if tiles is None:
+        FOCUS = None
+        return
+    zoom = ZOOM_DETAIL if zoom is None else zoom
+    tiles = {(int(x), int(y)) for x, y in tiles}
+    xs = [x for x, _ in tiles]
+    ys = [y for _, y in tiles]
+    # Запас в восьмую тайла: буфер линии в _put — 128 из 4096.
+    pad = 0.125
+    west = _tile_lon(min(xs) - pad, zoom)
+    east = _tile_lon(max(xs) + 1 + pad, zoom)
+    north = _tile_lat(min(ys) - pad, zoom)
+    south = _tile_lat(max(ys) + 1 + pad, zoom)
+    FOCUS = {"zoom": zoom, "tiles": tiles, "box": (south, west, north, east)}
+
+
+def _tile_lon(x, zoom):
+    return x / (1 << zoom) * 360.0 - 180.0
+
+
+def _tile_lat(y, zoom):
+    n = math.pi - 2.0 * math.pi * y / (1 << zoom)
+    return math.degrees(math.atan(math.sinh(n)))
+
+
+def _touches_focus(zoom, points):
+    """Может ли фигура задеть тайлы рамки: охват точек против рамки с запасом."""
+    if zoom != FOCUS["zoom"]:
+        return False
+    south, west, north, east = FOCUS["box"]
+    lons = [lon for lon, _ in points]
+    lats = [lat for _, lat in points]
+    return not (max(lons) < west or min(lons) > east or max(lats) < south or min(lats) > north)
+
+
 def _put(buckets, zoom, layer, geom_kind, points, props):
     """Разложить одну фигуру по тайлам зума.
 
@@ -4782,6 +4825,8 @@ def _put(buckets, zoom, layer, geom_kind, points, props):
     за пределами тайла спецификация разрешает, и клиент режет их сам.
     """
     if not points:
+        return
+    if FOCUS is not None and not _touches_focus(zoom, points):
         return
     # Work in projected tile coordinates. Vertex-only assignment drops every
     # intermediate tile of a long segment and the interior of large polygons.
@@ -4823,6 +4868,10 @@ def _put(buckets, zoom, layer, geom_kind, points, props):
                       and ((layer == LAYER_LAND and len(seen) >= 4)
                            or (layer in (LAYER_ROADS, LAYER_MARKINGS) and len(seen) >= 8
                                and not props.get("bridge"))))
+    if FOCUS is not None:
+        # Решение о резке выше принято по ВСЕМ тайлам фигуры: в рамке она
+        # должна лечь так же, как в полной сборке.
+        seen &= FOCUS["tiles"]
     for tile_x, tile_y in sorted(seen):
         shape = [mvt.project(lat, lon, zoom, tile_x, tile_y)
                  for lon, lat in points]

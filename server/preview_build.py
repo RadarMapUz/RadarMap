@@ -53,6 +53,13 @@ NUMBER_RE = re.compile(r"[0-9]{1,7}")
 COORDS_RE = re.compile(rb'"coordinates"\s*:\s*(\[[\[\]0-9eE+\-.,\s]*\])')
 
 ACTIVE_STATES = ("queued", "cutting", "building")
+# Вырезка входов дороже всей сборки рамки (страна читается целиком), а правят
+# обычно подряд в одном районе. Режем с запасом и держим: следующая правка в
+# пределах запаса берёт готовое.
+CUT_SLACK_METERS = 600.0
+CUT_MAX_AGE = 2 * 3600
+CUT_KEEP = 3
+CUTS_DIR = "cuts"
 REPORT_FILE = "edits_report.json"
 # Правки поиска в тайл не попадают, и предпросмотр их не проверяет: заведений и
 # адресов во вырезанных входах нет, и «не найдено» было бы неправдой про правку.
@@ -278,7 +285,8 @@ def cut_inputs(work_dir, out_dir, box_with_margin, wide_box=None):
     return result
 
 
-def build_command(build_roads_py, cut_dir, edits_path, out_dir, python=None, wrap=None):
+def build_command(build_roads_py, cut_dir, edits_path, out_dir, python=None, wrap=None,
+                  focus=None):
     """Аргументы сборки куска: флаги крона, но только вырезанные входы.
 
     wrap — приставка запуска. На сервере панель живёт в юните с потолком
@@ -293,7 +301,93 @@ def build_command(build_roads_py, cut_dir, edits_path, out_dir, python=None, wra
     if edits_path:
         command += ["--edits", edits_path]
     command += ["--mvt", "--tiles", out_dir]
+    if focus:
+        # Сборка считает только окрестность рамки и пишет только её тайлы —
+        # те же байты, что у полной сборки куска (test_build_roads, FocusTests).
+        command += ["--focus-tiles", ",".join(f"{x}:{y}" for x, y in sorted(focus))]
     return command
+
+
+def _contains(outer, inner):
+    return (outer[0] <= inner[0] and outer[1] <= inner[1]
+            and outer[2] >= inner[2] and outer[3] >= inner[3])
+
+
+def inputs_stamp(work_dir):
+    """Подпись выгрузок страны: при новой выгрузке старые вырезки негодны."""
+    stamp = {}
+    for name in INPUTS:
+        path = os.path.join(work_dir, name + ".geojsonl")
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        stamp[name] = [int(info.st_mtime), info.st_size]
+    return stamp
+
+
+class CutCache:
+    """Вырезки входов с запасом: {каталог: рамки и подпись выгрузок}."""
+
+    def __init__(self, root, clock=time.time, slack_meters=CUT_SLACK_METERS,
+                 max_age=CUT_MAX_AGE, keep=CUT_KEEP, cutter=None):
+        self.root = os.path.join(root, CUTS_DIR)
+        self._clock = clock
+        self._slack = slack_meters
+        self._max_age = max_age
+        self._keep = keep
+        self._cutter = cutter or cut_inputs
+
+    def _entries(self):
+        out = []
+        if not os.path.isdir(self.root):
+            return out
+        for name in os.listdir(self.root):
+            if not TOKEN_RE.fullmatch(name):
+                continue
+            meta_path = os.path.join(self.root, name, "meta.json")
+            try:
+                with open(meta_path, encoding="utf-8") as handle:
+                    meta = json.load(handle)
+            except (OSError, ValueError):
+                shutil.rmtree(os.path.join(self.root, name), ignore_errors=True)
+                continue
+            out.append((name, meta))
+        return out
+
+    def get(self, work_dir, tiles, margin, wide_margin):
+        """Каталог вырезки, покрывающей рамку тайлов → (путь, взята_готовой)."""
+        narrow = box_with_margin(tiles, margin)
+        wide = box_with_margin(tiles, wide_margin)
+        stamp = inputs_stamp(work_dir)
+        now = self._clock()
+        for name, meta in self._entries():
+            fresh = now - meta.get("made", 0) <= self._max_age
+            if (fresh and meta.get("stamp") == stamp
+                    and _contains(meta["narrow"], narrow) and _contains(meta["wide"], wide)):
+                return os.path.join(self.root, name), True
+        name = secrets.token_hex(8)
+        path = os.path.join(self.root, name)
+        narrow_cut = box_with_margin(tiles, margin + self._slack)
+        wide_cut = box_with_margin(tiles, wide_margin + self._slack)
+        counts = self._cutter(work_dir, path, narrow_cut, wide_cut)
+        with open(os.path.join(path, "meta.json"), "w", encoding="utf-8") as handle:
+            json.dump({"narrow": list(narrow_cut), "wide": list(wide_cut), "stamp": stamp,
+                       "made": now, "inputs": sorted(counts)}, handle)
+        self.prune(keep_name=name)
+        return path, False
+
+    def prune(self, keep_name=None):
+        """Старые и лишние вырезки — вон; свежая остаётся всегда."""
+        now = self._clock()
+        entries = sorted(self._entries(), key=lambda item: -item[1].get("made", 0))
+        kept = 0
+        for name, meta in entries:
+            stale = now - meta.get("made", 0) > self._max_age
+            if name != keep_name and (stale or kept >= self._keep):
+                shutil.rmtree(os.path.join(self.root, name), ignore_errors=True)
+                continue
+            kept += 1
 
 
 # --- Запуск -----------------------------------------------------------------
@@ -365,6 +459,7 @@ class PreviewJobs:
         self._lock = threading.Lock()
         self._jobs = {}
         self._threads = {}
+        self.cuts = CutCache(root, clock=clock)
 
     # Путь задания — только из проверенного токена.
     def _job_dir(self, token):
@@ -414,7 +509,6 @@ class PreviewJobs:
 
     def _run(self, token, tiles, edits_path, work_dir, build_roads_py):
         job_dir = self._job_dir(token)
-        cut_dir = os.path.join(job_dir, "input")
         out_dir = os.path.join(job_dir, "tiles")
         try:
             os.makedirs(out_dir, exist_ok=True)
@@ -433,14 +527,13 @@ class PreviewJobs:
                     except (OSError, ValueError):
                         items = []
             self._set(token, state="cutting")
-            counts = cut_inputs(work_dir, cut_dir, box_with_margin(tiles, self._margin),
-                                box_with_margin(tiles, self._wide_margin))
-            if "roads" not in counts:
+            cut_dir, reused = self.cuts.get(work_dir, tiles, self._margin, self._wide_margin)
+            if not os.path.isfile(os.path.join(cut_dir, "roads.geojsonl")):
                 self._fail(token, "нет выгрузки дорог (roads.geojsonl) в рабочем каталоге")
                 return
-            self._set(token, state="building")
+            self._set(token, state="building", cut_reused=reused)
             command = build_command(build_roads_py, cut_dir, edits_file, out_dir,
-                                    python=self._python, wrap=self._wrap)
+                                    python=self._python, wrap=self._wrap, focus=tiles)
             code, stdout, stderr = self._runner(command, job_dir, self._timeout)
             with open(os.path.join(job_dir, "build.log"), "w", encoding="utf-8") as log:
                 log.write(stdout or "")
@@ -454,9 +547,6 @@ class PreviewJobs:
             self._set(token, state="ready", tiles=written, report=report, finished=self._clock())
         except Exception as error:  # noqa: BLE001 — задание обязано закончиться статусом
             self._fail(token, f"предпросмотр не собрался: {error}")
-        finally:
-            # Вырезанные входы нужны только сборке; тайлы остаются до cleanup.
-            shutil.rmtree(cut_dir, ignore_errors=True)
 
     def _mvt_path(self, token, x, y):
         return os.path.join(self._job_dir(token), "tiles", "mvt", str(ZOOM), str(x), f"{y}.mvt")
@@ -474,6 +564,7 @@ class PreviewJobs:
             return {"state": job["state"], "error": job["error"],
                     "started": job["started"], "finished": job["finished"],
                     "tiles": [list(t) for t in job["tiles"]],
+                    "cut_reused": bool(job.get("cut_reused")),
                     "report": [dict(row) for row in job.get("report") or []]}
 
     def tile_path(self, token, z, x, y):

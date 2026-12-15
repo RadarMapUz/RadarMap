@@ -2806,6 +2806,14 @@ body{{overflow:hidden;padding:0}}
 .savebar .txt{{font-size:14px;color:var(--text-2)}}
 .savebar .txt b{{color:var(--text)}}
 .savebar button{{margin:0;min-height:36px}}
+.livestate{{grid-column:1 / -1;font-size:12px;line-height:1.45;color:var(--text-2);display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center}}
+.livestate::before{{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}}
+.livestate.busy::before{{background:#3b82f6;animation:livepulse 1s ease-in-out infinite}}
+.livestate.ok::before{{background:#2fb36b}}
+.livestate.bad{{color:#c62828}}
+.livestate .muted{{flex-basis:100%}}
+.livestate button.link{{min-height:0;padding:0}}
+@keyframes livepulse{{50%{{opacity:.25}}}}
 .savebar .links{{grid-column:1 / -1;display:flex;gap:14px;align-items:center;font-size:12px}}
 .savebar button.link{{border:0;background:none;padding:0;min-height:0;color:var(--bad);font-size:12px;font-weight:600}}
 .savebar.dirty{{background:var(--accent-soft)}}
@@ -2941,7 +2949,6 @@ body{{overflow:hidden;padding:0}}
     <div class="found" id="found" hidden></div>
   </div>
   <div class="chips viewbar">
-    <button id="preview" title="Собрать этот квартал с сохранёнными изменениями и показать так, как увидит водитель после выпуска (1–2 мин)">Проверить как у водителя</button>
     <button id="viewday" title="Переключить дневную и ночную карту (Y)">Ночная карта</button>
     <button id="viewsat" title="Открыть это место на спутниковом снимке в редакторе iD (\\)">Спутник</button>
   </div>
@@ -2954,6 +2961,7 @@ body{{overflow:hidden;padding:0}}
     <button id="save" class="primary" disabled title="Сохранить (Ctrl+S)">Сохранить</button>
     <div class="links"><button id="discard" class="link" hidden>Отменить всё</button>
       <a id="publink" href="{esc(u("/release"))}" title="Что уже сохранено и когда дойдёт до водителей">Выпуск к водителям →</a></div>
+    <div class="livestate" id="livestate" hidden></div>
   </div>
   <div id="card" hidden></div>
   <div id="side">
@@ -3662,6 +3670,55 @@ def preview_jobs():
             wrap = ["systemd-run", "--scope", "--quiet", "--collect", "-p", "MemoryMax=800M"]
         _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR, wrap=wrap)
     return _PREVIEW["jobs"]
+
+
+# Сколько несохранённых шагов редактор может прислать в один предпросмотр.
+PREVIEW_MAX_DRAFTS = 200
+
+
+def preview_busy():
+    import preview_build
+    return preview_build.PreviewBusy
+
+
+def preview_items(saved, drafts, hidden):
+    """Правки для сборки предпросмотра → (items, [{index, error}]).
+
+    `saved` — снимок принятых (export_edits). `drafts` — несохранённые шаги
+    редактора: те же поля, что у /api/edit, и та же проверка свойств; в базу
+    они не пишутся. Шаг с `id` заменяет сохранённую правку, `hidden` — id
+    правок, которые черновик снимает. Маршрутные и лимиты в тайл не идут,
+    как и в export_accepted.
+    """
+    hidden_ids = {value for value in (hidden or []) if isinstance(value, int)}
+    out, skipped, replaced = [], [], set()
+    drafts = drafts if isinstance(drafts, list) else []
+    for index, draft in enumerate(drafts[:PREVIEW_MAX_DRAFTS]):
+        if not isinstance(draft, dict):
+            skipped.append({"index": index, "error": "не правка"})
+            continue
+        kind, geom, props = draft.get("kind"), draft.get("geom"), draft.get("props") or {}
+        if kind not in map_edits.KINDS or not isinstance(geom, list) or not isinstance(props, dict):
+            skipped.append({"index": index, "error": "неизвестный вид или нет геометрии"})
+            continue
+        if kind in map_edits.ROUTE_KINDS | map_edits.LIMIT_KINDS:
+            continue
+        problem = map_edits.new_props_problem(kind, props, geom)
+        if not problem and kind == "area" and props.get("area") == map_edits.AREA_JUNCTION:
+            problem = map_edits.ring_problem(geom)
+        if problem:
+            skipped.append({"index": index, "error": problem})
+            continue
+        edit_id = draft.get("id")
+        if isinstance(edit_id, int) and edit_id > 0:
+            replaced.add(edit_id)
+        else:
+            edit_id = -(index + 1)
+        out.append({"id": edit_id, "kind": kind, "geom": geom, "props": props,
+                    "version": draft.get("version") if isinstance(draft.get("version"), int) else 0,
+                    "status": map_edits.ACCEPTED})
+    kept = [item for item in saved if item["id"] not in hidden_ids | replaced]
+    return kept + out, skipped
 
 
 def release_tile_path(z, x, y):
@@ -6064,15 +6121,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "сборки дорог на этом сервере нет"}, 503)
         jobs = preview_jobs()
         jobs.cleanup()
-        os.makedirs(PREVIEWS_DIR, exist_ok=True)
-        edits_path = os.path.join(PREVIEWS_DIR, f"edits-{int(time.time())}.json")
-        with open(edits_path, "w", encoding="utf-8") as handle:
-            json.dump(export_edits(), handle, ensure_ascii=False)
+        items, skipped = preview_items(export_edits()["items"], data.get("drafts"),
+                                       data.get("hidden"))
         try:
-            token = jobs.start(box, edits_path, WORK_DIR, build_roads_py)
+            token = jobs.start(box, items, WORK_DIR, build_roads_py)
         except (ValueError, RuntimeError) as error:
-            return self._json({"error": str(error)}, 409)
-        self._json({"token": token})
+            return self._json({"error": str(error), "busy": isinstance(error, preview_busy())}, 409)
+        self._json({"token": token, "skipped": skipped})
 
     def preview_tile(self, path):
         """Тайл предпросмотра: собранный — из сборки, остальные — из выпуска.

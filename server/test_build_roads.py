@@ -18,6 +18,7 @@ import unittest
 from collections import defaultdict
 
 import build_roads
+import build_mvt
 
 
 def decode(encoded):
@@ -2935,6 +2936,65 @@ class MainSmokeTests(unittest.TestCase):
                                    if not k.startswith("mvt" + os.sep) and k != "mvt_index_payload.json"}
         self.assertEqual(json_only(without), json_only(with_bus))
         self.assertNotEqual(without.get("mvt_index_payload.json"), with_bus.get("mvt_index_payload.json"))
+
+
+class FocusTests(unittest.TestCase):
+    """Предпросмотр рамки (--focus-tiles): тайлы рамки — те же байты, что у
+    полной сборки того же входа, а за рамкой ничего не пишется."""
+
+    setUp = MainSmokeTests.setUp
+    geojsonl = MainSmokeTests.geojsonl
+    line = MainSmokeTests.line
+
+    def build(self, name, features, extra=()):
+        roads = self.geojsonl(name + ".geojsonl", features)
+        into = os.path.join(self.dir, name)
+        saved, sys.argv = sys.argv, ["build_roads.py", "--in", roads, "--mvt", "--tiles", into,
+                                     *extra]
+        stdout, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            build_roads.main()
+        finally:
+            sys.argv, sys.stdout = saved, stdout
+            build_mvt.set_focus(None)
+        tiles = {}
+        root = os.path.join(into, "mvt", "15")
+        for folder, _dirs, names in os.walk(root):
+            for file_name in names:
+                x = int(os.path.basename(folder))
+                with open(os.path.join(folder, file_name), "rb") as handle:
+                    tiles[(x, int(file_name[:-len(".mvt")]))] = handle.read()
+        return tiles
+
+    def test_focus_tile_is_byte_identical_and_alone(self):
+        # Длинная улица через несколько тайлов, перекрёсток и дальняя улица.
+        features = [
+            self.line([[69.240, 41.300], [69.255, 41.300], [69.270, 41.300]],
+                      {"highway": "primary", "name": "Длинная", "lanes": "4"}),
+            self.line([[69.255, 41.295], [69.255, 41.305]],
+                      {"highway": "secondary", "name": "Поперечная", "lanes": "2"}),
+            self.line([[69.300, 41.330], [69.310, 41.330]],
+                      {"highway": "residential", "name": "Дальняя"}),
+        ]
+        full = self.build("full", features)
+        x, y = build_mvt.mvt.tile_of(41.300, 69.255, 15)
+        self.assertIn((x, y), full)
+        focus = self.build("focus", features, ["--focus-tiles", f"{x}:{y}"])
+        self.assertEqual(set(focus), {(x, y)})
+        self.assertEqual(focus[(x, y)], full[(x, y)])
+
+    def test_parse_and_box(self):
+        self.assertIsNone(build_roads.parse_focus_tiles(""))
+        self.assertEqual(build_roads.parse_focus_tiles("1:2,3:4"), {(1, 2), (3, 4)})
+        x, y = build_mvt.mvt.tile_of(41.3, 69.25, 15)
+        south, west, north, east = build_roads.focus_lonlat_box({(x, y)}, 0)
+        self.assertTrue(south <= 41.3 <= north and west <= 69.25 <= east)
+        wide = build_roads.focus_lonlat_box({(x, y)}, 1000)
+        self.assertAlmostEqual((wide[2] - north) * build_roads.LAT_METERS, 1000, delta=1)
+        self.assertTrue(build_roads._touches_box([(69.25, 41.3)], wide))
+        self.assertFalse(build_roads._touches_box([(69.40, 41.3)], wide))
+        # Линия, проходящая через рамку без вершин внутри, — задевает.
+        self.assertTrue(build_roads._touches_box([(west - 1, 41.3), (east + 1, 41.3)], wide))
 
 
 class BuswayTests(unittest.TestCase):

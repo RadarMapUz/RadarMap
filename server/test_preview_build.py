@@ -271,7 +271,9 @@ class FakeBuild:
         self.calls.append((command, cwd, timeout))
         if self.jobs is not None and self.token is not None:
             self.seen_state = self.jobs.status(self.token)["state"]
-        self.inputs = sorted(os.listdir(os.path.dirname(arg(command, "--in"))))
+        self.inputs = sorted(name for name in os.listdir(os.path.dirname(arg(command, "--in")))
+                             if name.endswith(".geojsonl"))
+        self.focus = arg(command, "--focus-tiles") if "--focus-tiles" in command else None
         self.edits = None
         if "--edits" in command:
             with open(arg(command, "--edits"), encoding="utf-8") as handle:
@@ -344,9 +346,48 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(command[:3], ["nice", "-n", "15"])
         self.assertEqual(fake.inputs, ["houses.geojsonl", "roads.geojsonl"])
         self.assertEqual(fake.edits, {"items": [{"op": "probe"}]})
-        # Вырезанные входы после сборки не нужны.
-        self.assertFalse(os.path.exists(os.path.join(self.root, token, "input")))
+        # Сборка считает только тайлы рамки.
+        self.assertEqual(fake.focus, f"{x}:{y},{x + 1}:{y}")
+        self.assertFalse(status["cut_reused"])
         self.assertTrue(os.path.isfile(os.path.join(self.root, token, "build.log")))
+
+    def test_next_job_nearby_reuses_the_cut(self):
+        fake = FakeBuild()
+        jobs, first = self.run_job(fake)
+        cut_dir = os.path.dirname(arg(fake.calls[0][0], "--in"))
+        token = jobs.start(self.box, self.edits, self.work, BUILD_ROADS)
+        jobs.join(token, 10)
+        self.assertTrue(jobs.status(token)["cut_reused"])
+        self.assertEqual(os.path.dirname(arg(fake.calls[1][0], "--in")), cut_dir)
+
+    def test_new_country_extract_makes_a_new_cut(self):
+        fake = FakeBuild()
+        jobs, _ = self.run_job(fake)
+        roads = os.path.join(self.work, "roads.geojsonl")
+        with open(roads, "a", encoding="utf-8") as handle:
+            handle.write(line([[LON, LAT + 0.001], [LON + 0.001, LAT + 0.001]], highway="primary"))
+        token = jobs.start(self.box, self.edits, self.work, BUILD_ROADS)
+        jobs.join(token, 10)
+        self.assertFalse(jobs.status(token)["cut_reused"])
+
+    def test_old_cut_is_not_used_and_cuts_are_capped(self):
+        fake = FakeBuild()
+        jobs, _ = self.run_job(fake)
+        self.clock.now += pb.CUT_MAX_AGE + 1
+        token = jobs.start(self.box, self.edits, self.work, BUILD_ROADS)
+        jobs.join(token, 10)
+        self.assertFalse(jobs.status(token)["cut_reused"])
+        self.assertEqual(len(os.listdir(os.path.join(self.root, pb.CUTS_DIR))), 1)
+
+    def test_far_box_cuts_again(self):
+        fake = FakeBuild()
+        jobs, _ = self.run_job(fake)
+        x, y = TILE
+        south, west, north, east = pb.tile_bounds(x + 6, y)
+        token = jobs.start((south + 1e-6, west + 1e-6, north - 1e-6, east - 1e-6),
+                           self.edits, self.work, BUILD_ROADS)
+        jobs.join(token, 10)
+        self.assertFalse(jobs.status(token)["cut_reused"])
 
     def test_report_keeps_only_edits_inside_the_box(self):
         inside = {"id": 1, "version": 2, "kind": "lanes", "geom": [LON, LAT], "props": {}}

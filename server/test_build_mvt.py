@@ -1858,3 +1858,18 @@ class BigRingMvtTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
+
+
+class CornerSidewalkTests(unittest.TestCase):
+    """Тротуар вокруг угла: справа от бордюра, мимо асфальта."""
+
+    def test_band_lies_right_of_the_kerb(self):
+        kerb = [(69.28, 41.31), (69.2801, 41.31)]              # на восток: справа — юг
+        rings = build_mvt.corner_sidewalk(kerb, build_mvt.JunctionMask([]))
+        self.assertEqual(len(rings), 1)
+        self.assertTrue(all(lat < 41.31 for _lon, lat in rings[0]))
+
+    def test_band_stays_off_asphalt(self):
+        kerb = [(69.28, 41.31), (69.2801, 41.31)]
+        south = [(69.2799, 41.3099), (69.2802, 41.3099), (69.2802, 41.31), (69.2799, 41.31)]
+        self.assertEqual(build_mvt.corner_sidewalk(kerb, build_mvt.JunctionMask([south])), [])

@@ -3906,6 +3906,50 @@ def sidewalk_bands(road, half, overlap, mask):
     return rings
 
 
+CORNER_SIDEWALK_STEP_METERS = 1.5
+CORNER_SIDEWALK_MIN_RUN_METERS = 3.0
+
+
+def corner_sidewalk(line, asphalt):
+    """Кольца тротуара справа от бордюра угла (асфальт у бордюра слева)."""
+    from build_roads import simplify
+    if len(line) < 2:
+        return []
+    kx = 111_320 * math.cos(math.radians(line[0][1]))
+    samples = []
+    for a, b in zip(line, line[1:]):
+        dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * 111_320
+        length = math.hypot(dx, dy)
+        if length <= 0:
+            continue
+        nx, ny = dy / length, -dx / length            # нормаль вправо по ходу
+        steps = max(1, int(length / CORNER_SIDEWALK_STEP_METERS))
+        for k in range(steps + (1 if b is line[-1] else 0)):
+            t = k / steps
+            samples.append(((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), (nx, ny)))
+    inner = SIDEWALK_GAP_METERS
+    outer = inner + SIDEWALK_WIDTH_METERS
+
+    def at(p, n, d):
+        return (p[0] + n[0] * d / kx, p[1] + n[1] * d / 111_320)
+
+    rings, run = [], []
+
+    def flush():
+        if len(run) >= 2 and (len(run) - 1) * CORNER_SIDEWALK_STEP_METERS >= CORNER_SIDEWALK_MIN_RUN_METERS:
+            near = simplify([at(p, n, inner) for p, n in run], 0.25 / 111_320)
+            far = simplify([at(p, n, outer) for p, n in run], 0.25 / 111_320)
+            rings.append(near + list(reversed(far)))
+    for p, n in samples:
+        if not any(asphalt._covers_area(at(p, n, d)) for d in (inner, (inner + outer) / 2, outer)):
+            run.append((p, n))
+        else:
+            flush()
+            run = []
+    flush()
+    return rings
+
+
 BARRIER_THICK_METERS = 0.45
 
 
@@ -5255,10 +5299,12 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             drawn_islands.append(shape)
         # Бордюр угла — после всех площадей узлов: режется их глубиной.
         kerb_mask = KerbMask(kerb_cover)
+        corner_kerbs = []
         for flags, shape in kerb_lines:
             for piece in kerb_mask.clip_kerb(shape):
                 for kept in off_corridor(piece, overlap, KERB_CLIP_STEP_METERS, KERB_MIN_METERS):
                     lay(AREA_KERB, flags, kept)
+                    corner_kerbs.append(kept)
         del kerb_lines, kerb_mask
         # Разметка — после узлов: режется их площадью.
         # Маска разметки — только настоящие перекрёстки: ядра пересечений
@@ -5472,6 +5518,12 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         leaders = arrow_leaders(points)
         asphalt = JunctionMask(asphalt_rings)
         del asphalt_rings
+        # Тротуар огибает угол перекрёстка по его бордюру: без этого полосы
+        # вдоль улиц обрывались у устья, и угол оставался голым газоном.
+        for line in corner_kerbs if SIDEWALKS_ENABLED else ():
+            for ring in corner_sidewalk(line, asphalt):
+                _put(buckets, zoom, LAYER_SIDEWALKS, mvt.POLYGON, ring, {"cls": 0})
+        del corner_kerbs
         junction_centres = defaultdict(list)
         for ring in junction_areas:
             cx, cy = _box_centre(ring)

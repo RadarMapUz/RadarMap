@@ -484,6 +484,9 @@ SIGNAL_STOP_SETBACK = 2.0
 # тега lanes; двусторонние дороги без lanes:forward/backward не угадываем.
 MAX_MARKED_LANES = 8
 JUNCTION_MARKING_MARGIN = 4.0
+# Разметка большого кольца прерывается у примыкания на полуширину въезда
+# (съезда, проезда) и столько ещё — и только там.
+RING_CUT_MARGIN_METERS = 1.0
 
 
 # Шаг проверки линии разметки против узлов и самый короткий кусок, который
@@ -1022,6 +1025,11 @@ def crossing_cores(roads):
     то же имя) в ядро не входят: иначе оно растянулось бы вдоль проспекта.
     """
     names = defaultdict(set)
+    # Узлы большого кольца — не ядро: оболочка его примыканий — весь круг, и
+    # пунктир стирался и на кольце, и на сквозном проезде через центр.
+    big = build_roads.big_ring_roads(roads)
+    on_ring = {(round(p[0], 6), round(p[1], 6)) for road in roads if id(road) in big
+               for p in (road[2][0], road[2][-1])}
     for road in roads:
         code, flags, points = road[0], road[1], road[2]
         name = road[3] if len(road) > 3 else ""
@@ -1030,7 +1038,7 @@ def crossing_cores(roads):
         for p in (points[0], points[-1]):
             key = (round(p[0], 6), round(p[1], 6))
             names[key].add(name or "")
-    spots = [key for key, found in names.items() if len(found - {""}) >= 2]
+    spots = [key for key, found in names.items() if len(found - {""}) >= 2 and key not in on_ring]
     if not spots:
         return []
     # Объединение ближних точек (клетки ~100 м, сосед — в своей и соседних).
@@ -1101,6 +1109,214 @@ class StreetNames:
                     if name not in names and _inside(p, ring):
                         names.add(name)
         return names
+
+
+# Островки большого кольца (Сапёрная): грани сети у кольца — полумесяцы между
+# кольцом и сквозным проездом, треугольники на въездах — за вычетом лент.
+# Рисуются бетонным островком с бордюром поверх площади узла: асфальт между
+# лентами, который не проезжая, — не асфальт.
+RING_ISLAND_REACH_METERS = 45.0
+RING_ISLAND_MIN_M2 = 8.0
+RING_ISLAND_MAX_M2 = 5000.0
+RING_ISLAND_CLEAR_METERS = 0.4
+
+
+def ring_islands(roads, widths=None, busways=(), keep=(), green=()):
+    """[(кольцо lon/lat, бетон?)] островков у больших колец. Середина круга,
+    которую обходит одно кольцо, — газон; полумесяцы и треугольники — бетон.
+
+    Середина, где уже есть своя местность — деревья (keep) или зелень OSM
+    (green), — не рисуется: островок лёг бы поверх парка Кумарика и спрятал
+    его деревья."""
+    widths = widths or {}
+    rings = build_roads._big_rings(roads)
+    if not rings:
+        return []
+    big = {id(road) for group, _c, _r in rings for road in group}
+    cell = 0.002
+    wanted = defaultdict(list)
+    for index, (_group, centre, radius) in enumerate(rings):
+        span = (radius + RING_ISLAND_REACH_METERS) / 111_320 * 1.4
+        for gx in range(int((centre[0] - span) / cell), int((centre[0] + span) / cell) + 1):
+            for gy in range(int((centre[1] - span) / cell), int((centre[1] + span) / cell) + 1):
+                wanted[(gx, gy)].append(index)
+    nearby = defaultdict(list)
+    for road in roads:
+        if road[0] > 7 or len(road[2]) < 2 or road[1] & (FLAG_BRIDGE | FLAG_TUNNEL):
+            continue
+        hits = {index for p in road[2] for index in wanted.get((int(p[0] / cell), int(p[1] / cell)), ())}
+        for index in hits:
+            nearby[index].append(road)
+    green_by_ring = defaultdict(list)
+    ring_boxes = [(c[0] - (r + RING_ISLAND_REACH_METERS) / 111_320 * 1.4, c[1] - (r + RING_ISLAND_REACH_METERS) / 111_320,
+                   c[0] + (r + RING_ISLAND_REACH_METERS) / 111_320 * 1.4, c[1] + (r + RING_ISLAND_REACH_METERS) / 111_320)
+                  for _g, c, r in rings]
+    for shape in green:
+        if len(shape) < 3:
+            continue
+        box = _box_of(shape)
+        for index, ring_box in enumerate(ring_boxes):
+            if _boxes_touch(box, ring_box, 0.0):
+                green_by_ring[index].append(shape)
+    keep_by_ring = defaultdict(list)
+    for spot in keep:
+        for index in wanted.get((int(spot[0] / cell), int(spot[1] / cell)), ()):
+            keep_by_ring[index].append(spot)
+    out = []
+    for index, (_group, centre, radius) in enumerate(rings):
+        reach = radius + RING_ISLAND_REACH_METERS
+        keep = keep_by_ring[index]
+        near = [road for road in nearby[index]
+                if any(build_roads.meters_between(p, centre) <= reach for p in road[2])]
+
+        enclosed = []
+
+        def accept(face):
+            whole = all(id(road) in big for road in face)
+            # Середина круга по составу похожа на разделительную (встречные дуги одного имени).
+            if not any(id(road) in big for road in face) or (not whole and build_roads._is_median_face(face)):
+                return False
+            enclosed.append(whole)
+            return True
+
+        faces = build_roads.build_blocks(near, min_area=RING_ISLAND_MIN_M2, max_area=RING_ISLAND_MAX_M2,
+                                         kind=AREA_MEDIAN, classes=build_roads.ISLAND_CLASSES, accept=accept)
+        lon0, lat0 = centre
+        kx = 111_320 * math.cos(math.radians(lat0))
+        green_shapes = green_by_ring[index]
+
+        def xy(points):
+            local = [((p[0] - lon0) * kx, (p[1] - lat0) * 111_320) for p in points]
+            area = sum(local[i - 1][0] * local[i][1] - local[i][0] * local[i - 1][1] for i in range(len(local)))
+            return local if area >= 0 else local[::-1]
+
+        ribbons = []
+        bus_ids = {id(b) for b in busways}
+        for road in list(near) + [b for b in busways if not b[1] & (FLAG_BRIDGE | FLAG_TUNNEL)]:
+            width = (busway_width(road) if id(road) in bus_ids else
+                     widths.get(id(road)) or road_width_meters(road[0], lanes_of(road[1])))
+            box = _box_of(road[2])
+            ribbons.append((box, [xy(ring) for ring in surface_pieces(road[2], width + 2 * RING_ISLAND_CLEAR_METERS)
+                                  if len(ring) >= 3]))
+        for (_kind, _flags, face), middle in zip(faces, enclosed):
+            fbox = _box_of(face)
+            clips = [ring for box, rings_ in ribbons if _boxes_touch(box, fbox) for ring in rings_]
+            for piece in polygon_difference(xy(face), clips):
+                if _is_shard(piece):
+                    continue
+                if (keep or green_shapes) and _has_ground(
+                        piece, lambda p: ((p[0] - lon0) * kx, (p[1] - lat0) * 111_320), keep, green_shapes):
+                    continue
+                out.append(([(lon0 + x / kx, lat0 + y / 111_320) for x, y in _round_nose(_blunt_tips(piece), set())],
+                            not middle))
+    return out
+
+
+def _has_ground(piece, local, keep, green):
+    """Лежит ли в куске (м, local — перевод точки в те же метры) дерево или часть зелени OSM."""
+    if any(_inside(local(p), piece) for p in keep):
+        return True
+    for shape in green:
+        ring = [local(p) for p in shape]
+        if any(_inside(p, piece) for p in ring) or any(_inside(p, ring) for p in piece):
+            return True
+    return False
+
+
+def _box_of(points):
+    return (min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points))
+
+
+def _boxes_touch(a, b, pad=0.0002):
+    return a[0] - pad <= b[2] and b[0] - pad <= a[2] and a[1] - pad <= b[3] and b[1] - pad <= a[3]
+
+
+def ring_widths(roads, widths):
+    """Ширины лент: кусок, примыкающий к большому кольцу, — по своим полосам,
+    а не по самой широкой ленте улицы. Широкая лента улицы (5 полос у
+    Руставели) на трёхполосном куске у кольца съедала островки между ним и
+    кольцом."""
+    rings = build_roads._big_rings(roads)
+    if not rings:
+        return widths
+    big = {id(road) for group, _c, _r in rings for road in group}
+    on_ring = {build_roads._node(p) for road in roads if id(road) in big for p in (road[2][0], road[2][-1])}
+    out = dict(widths)
+    for road in roads:
+        if id(road) in big or len(road[2]) < 2 or not lanes_of(road[1]) or id(road) not in widths:
+            continue
+        if build_roads._node(road[2][0]) in on_ring or build_roads._node(road[2][-1]) in on_ring:
+            out[id(road)] = min(widths[id(road)], road_width_meters(road[0], lanes_of(road[1])))
+    return out
+
+
+# Светофоры большого кольца: у каждого подхода свой (въезды, проезды внутри
+# круга) — по светофорам OSM, сведённым в RING_LIGHT_GROUP_METERS, значок у
+# ближайшей к ним стоп-линии. Лучи из центра узла тут не годятся: из центра
+# круга первой попадалась стоп-линия внутреннего проезда, а не въезда.
+RING_LIGHT_GROUP_METERS = 15.0
+RING_LIGHT_STOP_METERS = 20.0
+
+
+def ring_lights(signals, stops):
+    groups = []
+    for spot in signals:
+        for group in groups:
+            if _metres(spot, group[0]) <= RING_LIGHT_GROUP_METERS:
+                group.append(spot)
+                break
+        else:
+            groups.append([spot])
+    out = []
+    for group in groups:
+        mean = (sum(p[0] for p in group) / len(group), sum(p[1] for p in group) / len(group))
+        best = None
+        cell = (int(mean[0] / _SIGNAL_CELL), int(mean[1] / _SIGNAL_CELL))
+        for gx in (cell[0] - 1, cell[0], cell[0] + 1):
+            for gy in (cell[1] - 1, cell[1], cell[1] + 1):
+                for line in (stops._grid.get((gx, gy), ()) if stops is not None else ()):
+                    middle = ((line[0][0] + line[-1][0]) / 2, (line[0][1] + line[-1][1]) / 2)
+                    gap = _metres(mean, middle)
+                    if gap <= RING_LIGHT_STOP_METERS and (best is None or gap < best[0]):
+                        best = (gap, line)
+        if best is None:
+            out.append(mean)
+            continue
+        line = best[1]
+        end = min((line[0], line[-1]), key=lambda p: _metres(p, mean))
+        other = line[-1] if end is line[0] else line[0]
+        length = _metres(end, other) or 1.0
+        shift = LIGHT_CURB_OFFSET_METERS / length
+        out.append((end[0] + (end[0] - other[0]) * shift, end[1] + (end[1] - other[1]) * shift))
+    return out
+
+
+def _metres(a, b):
+    kx = 111_320 * math.cos(math.radians(a[1]))
+    return math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 111_320)
+
+
+def off_big_rings(areas, roads):
+    """Площади узлов без тех, внутри которых узел большого кольца."""
+    big = build_roads.big_ring_roads(roads)
+    if not big:
+        return list(areas)
+    cell = 0.001
+    grid = defaultdict(list)
+    for road in roads:
+        if id(road) in big:
+            for p in (road[2][0], road[2][-1]):
+                grid[(int(p[0] / cell), int(p[1] / cell))].append(p)
+    out = []
+    for ring in areas:
+        lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+        hit = any(_inside(p, ring)
+                  for gx in range(int(min(lons) / cell), int(max(lons) / cell) + 1)
+                  for gy in range(int(min(lats) / cell), int(max(lats) / cell) + 1)
+                  for p in grid.get((gx, gy), ()))
+        if not hit:
+            out.append(ring)
+    return out
 
 
 def crossing_areas(areas, centres_of):
@@ -1826,8 +2042,9 @@ def _markings(roads, widths=None, mask=None, overlap=None, road_meta=None, emit_
         return (round(point[0], 6), round(point[1], 6),
                 flags & LEVEL_BITS)
 
-    # Узел: [степень, ширина самой широкой, имена улиц tertiary+].
-    nodes = defaultdict(lambda: [0, 0.0, set()])
+    # Узел: [степень, ширина самой широкой, имена улиц tertiary+, самая широкая не кольца].
+    nodes = defaultdict(lambda: [0, 0.0, set(), 0.0])
+    big_ring = build_roads.big_ring_roads(roads)
     for road in roads:
         code, flags, points = road[0], road[1], road[2]
         if len(points) < 2 or code > 7:
@@ -1841,6 +2058,8 @@ def _markings(roads, widths=None, mask=None, overlap=None, road_meta=None, emit_
             node = nodes[key(p, flags)]
             node[0] += 1
             node[1] = max(node[1], width)
+            if id(road) not in big_ring:
+                node[3] = max(node[3], width)
             if code <= MARKING_BREAK_MAX_CLASS:
                 node[2].add(name or id(road))
 
@@ -1929,10 +2148,18 @@ def _markings(roads, widths=None, mask=None, overlap=None, road_meta=None, emit_
         metric = [((p[0] - origin[0]) * sx, (p[1] - origin[1]) * sy) for p in points]
         at_crossing = []
         for endpoint in (points[0], points[-1]):
-            degree, node_width, streets = nodes[key(endpoint, flags)]
+            degree, node_width, streets, _other = nodes[key(endpoint, flags)]
             crossing = degree >= 3 and len(streets) >= 2
             at_crossing.append(crossing)
-            metric = trim(metric, node_width / 2 + JUNCTION_MARKING_MARGIN if crossing else 0)
+            # Кольцо большой площади у узла не обрезается здесь: ниже его
+            # разметка прерывается только у примыкания, на полуширину въезда
+            # (RING_CUT_MARGIN_METERS). Куски между примыканиями короткие, и с
+            # запасом по самой широкой ленте узла разметки по кругу не было.
+            if id(road) in big_ring:
+                cut = 0.0
+            else:
+                cut = node_width / 2 + JUNCTION_MARKING_MARGIN
+            metric = trim(metric, cut if crossing else 0)
             metric.reverse()
         if len(metric) < 2:
             continue
@@ -1995,6 +2222,19 @@ def _markings(roads, widths=None, mask=None, overlap=None, road_meta=None, emit_
                 else:
                     pieces = [part]
                 on_bridge = (2 if flags & UPPER_DECK == UPPER_DECK else 1) if flags & FLAG_BRIDGE else 0
+                if id(road) in big_ring:
+                    cuts = [(end, nodes[key(end, flags)][3] / 2.0 + RING_CUT_MARGIN_METERS)
+                            for end in (points[0], points[-1]) if nodes[key(end, flags)][0] >= 3]
+                    level = flags & LEVEL_BITS
+
+                    def at_mouth(p, _heading):
+                        return (any(_metres(p, end) < radius for end, radius in cuts)
+                                or overlap.on_busway(p, level))
+
+                    for piece in pieces:
+                        for clean in _kept_runs(piece, at_mouth):
+                            yield clean, kind, solid, on_bridge
+                    continue
                 for piece in pieces:
                     for clean in overlap.clip(piece, road):
                         yield clean, kind, solid, on_bridge
@@ -4704,7 +4944,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
     work = os.path.join(target_dir, "_mvt")
     buckets = _Buckets(work, handles)
     try:
-        widths = widths or {}
+        widths = ring_widths(roads, widths or {})
         road_meta = road_meta or {}
         # Лента внутри асфальта другой (карман поворота, полоса разгона): своей
         # жёлтой кромки у неё нет — она рисовала жёлтые клинья посреди
@@ -4833,6 +5073,11 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                 if kind == AREA_MEDIAN and flags & 1:
                     visible_medians.append(shape)
                 lay(kind, flags, shape)
+        # Островки большого кольца — бетон с бордюром поверх площади узла.
+        for shape, concrete in ring_islands(roads, widths, busways, keep=list(trees) + list(planted),
+                                            green=[shape for kind, _f, shape in areas if kind == build_roads.AREA_GREEN]):
+            lay(AREA_MEDIAN, 1 | 4, shape, concrete=concrete)
+            drawn_islands.append(shape)
         # Бордюр угла — после всех площадей узлов: режется их глубиной.
         kerb_mask = KerbMask(kerb_cover)
         for flags, shape in kerb_lines:
@@ -4860,8 +5105,12 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # неё насквозь, а пунктир пропадал на 100–150 м (Малая кольцевая,
         # 06.10.2026). Разделительные, стрелки и двойная — по полной маске.
         street_names = StreetNames(roads)
-        marks_mask = JunctionMask(cores + boxes + drawn_islands + near_cores
-                                  + marking_junction_areas(junction_areas, street_names))
+        # Площади у узлов большого кольца пунктир не режут: кольцо и сквозной
+        # проезд обрезаются у поперечной дороги сами (_markings).
+        plain_areas = off_big_rings(junction_areas, roads)
+        marks_mask = JunctionMask(cores + boxes + drawn_islands
+                                  + crossing_areas(plain_areas, cores + boxes)
+                                  + marking_junction_areas(plain_areas, street_names))
         # Зебры, которые рисуются, — до разметки: пунктир не идёт сквозь
         # переход (Зарканар, 05.10.2026).
         zebra_nodes = defaultdict(list)
@@ -4963,7 +5212,12 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # перекрёстков двух улиц: середины узла у многих перекрёстков нет вовсе
         # (Беруни × Сакичмон, 05.10.2026), и светофоры там не появлялись.
         confirmed = confirmed_signals(points)
-        junctions = regulated_junctions(boxes + crossing_cores(roads), junction_areas, signals, confirmed)
+        # Большое кольцо — один регулируемый узел с центром в середине круга:
+        # значки встают у стоп-линий въездов, по одному на подход.
+        ring_circles = build_roads.big_ring_circles(roads)
+        ring_discs = [_centre_ring(lon, lat, radius) for (lon, lat), radius in ring_circles]
+        junctions = regulated_junctions(boxes + crossing_cores(roads) + ring_discs, junction_areas, signals,
+                                        confirmed)
         # Светофор, поставленный человеком, рисуется всегда: у своего узла или
         # отдельным значком (place_confirmed).
         junctions, loose = place_confirmed(junctions, confirmed)
@@ -5096,7 +5350,10 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             # регулируемый ли перекрёсток и где его центр. Значки подходов —
             # с 16,5 (approach отличает их от значков старых тайлов), на обзоре
             # 16–16,5 — один значок в центре узла.
-            for light in approach_lights(zone, lights, stops, zebra_lines):
+            centre = waffle_centre(zone)
+            on_ring = any(_metres(centre, c) <= r for c, r in ring_circles)
+            placed = ring_lights(lights, stops) if on_ring else approach_lights(zone, lights, stops, zebra_lines)
+            for light in placed:
                 _put(buckets, zoom, LAYER_SURFACE, mvt.POINT, [light],
                      {"kind": KIND_APPROACH_LIGHT, "approach": True})
             _put(buckets, zoom, LAYER_SURFACE, mvt.POINT, [waffle_centre(zone)], {"kind": KIND_NODE_LIGHT})

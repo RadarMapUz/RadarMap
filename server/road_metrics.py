@@ -250,6 +250,8 @@ LANE_MERGE_METERS = 0.6
 LANE_ICON_SHARE = 0.3
 # Линия разметки «на полотне»: от оси ленты не дальше полуширины минус это.
 MARKING_EDGE_MARGIN_METERS = 0.2
+# Допуск шва: точка не дальше полуширины + столько от двух лент — между ними.
+SEAM_SLACK_METERS = 0.35
 
 
 class _Segments:
@@ -949,10 +951,17 @@ def markings_off_road(markings, road_index, asphalt, examples=None):
             total += SAMPLE_STEP_METERS
             ok = asphalt is not None and asphalt.covers(q)
             if not ok:
-                for a, b, (half, _oneway, _line, _i) in road_index.near(q):
-                    if seg_distance_m(q, a, b) <= half - MARKING_EDGE_MARGIN_METERS:
+                seam = set()
+                for a, b, (half, _oneway, line, _i) in road_index.near(q):
+                    gap = seg_distance_m(q, a, b)
+                    if gap <= half - MARKING_EDGE_MARGIN_METERS:
                         ok = True
                         break
+                    # Шов двух лент вплотную (встречные полосы коридора):
+                    # линия на нём — на асфальте, хотя каждой ленте она «на кромке».
+                    if gap <= half + SEAM_SLACK_METERS:
+                        seam.add(id(line))
+                ok = ok or len(seam) >= 2
             if not ok:
                 off += SAMPLE_STEP_METERS
                 if examples is not None:

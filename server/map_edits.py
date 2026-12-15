@@ -1199,9 +1199,9 @@ def junction_reviews(conn):
             conn.execute("SELECT spot, verdict FROM junction_reviews")}
 
 
-def review_junction(conn, lon, lat, verdict, author=""):
+def review_junction(conn, lon, lat, verdict, author="", key=None):
     conn.execute("INSERT OR REPLACE INTO junction_reviews(spot, verdict, author, at) "
-                 "VALUES(?, ?, ?, ?)", (review_key(lon, lat), verdict, author, time.time()))
+                 "VALUES(?, ?, ?, ?)", (key or review_key(lon, lat), verdict, author, time.time()))
 
 
 def junction_queue(tiles_dir, south, west, north, east, reviewed, drawn, limit=30):
@@ -1246,6 +1246,55 @@ def junction_queue(tiles_dir, south, west, north, east, reviewed, drawn, limit=3
 
 # Площадь узла, с которой он попадает в очередь, пока сборка не прислала свою.
 BIG_JUNCTION_M2 = 1200.0
+
+# Ширина полосы, по которой судим «сколько полос влезает в нарисованную ленту».
+CONFLICT_LANE_METERS = 3.25
+# Правка полос ближе этого к месту спора — спор уже разобран человеком.
+CONFLICT_HANDLED_METERS = 40.0
+TURN_WORDS = {1: "прямо", 2: "налево", 3: "направо", 4: "левее", 5: "правее", 6: "разворот",
+              7: "прямо и налево", 8: "прямо и направо", 9: "налево и направо",
+              10: "налево и разворот", 11: "«А»"}
+
+
+def conflict_key(lon, lat):
+    return "lanes:" + review_key(lon, lat)
+
+
+def lane_conflict_queue(tiles_dir, south, west, north, east, reviewed, edits, limit=30):
+    """Где разметка полос спорит со стрелками turn:lanes (lane_conflicts.json
+    сборки). Предложение — то из двух чисел, что ближе к ширине нарисованной
+    ленты: её сборка уже померила. Разобранные (правка полос рядом или ответ
+    «оставить») — не в очереди."""
+    path = os.path.join(tiles_dir or "", "lane_conflicts.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            spots = json.load(handle).get("spots") or []
+    except (OSError, ValueError, TypeError):
+        return []
+    handled = [edit_point(e) for e in edits
+               if e["kind"] in ("lanes", "lane_layout", "turn_lanes") and e["status"] != WITHDRAWN]
+    out = []
+    for spot in spots:
+        try:
+            lat, lon = float(spot["at"][0]), float(spot["at"][1])
+            marked, turns_count = int(spot["marked"]), int(spot["turns_count"])
+            width = float(spot.get("width") or 0)
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        if not (south <= lat <= north and west <= lon <= east):
+            continue
+        if conflict_key(lon, lat) in reviewed:
+            continue
+        if any(p and meters_between((lon, lat), p) <= CONFLICT_HANDLED_METERS for p in handled):
+            continue
+        fits = width / CONFLICT_LANE_METERS if width > 0 else None
+        suggest = (min((marked, turns_count), key=lambda n: abs(n - fits)) if fits else turns_count)
+        out.append({"point": [lon, lat], "marked": marked, "turns_count": turns_count,
+                    "width": width, "bearing": spot.get("bearing"), "suggest": suggest,
+                    "turns": [TURN_WORDS.get(t, "без стрелки") for t in spot.get("turns") or []]})
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _ring_area_m2(ring):
@@ -2716,6 +2765,15 @@ def _same_spot(one, other):
             and abs(one[1] - other[1]) < PIECE_EPSILON)
 
 
+def inside_frame(points, frame):
+    """Середина куска внутри рамки (south, west, north, east)."""
+    middle = middle_of([tuple(p) for p in points])
+    if middle is None:
+        return False
+    south, west, north, east = frame
+    return south <= middle[1] <= north and west <= middle[0] <= east
+
+
 def street_pieces(roads, seed, limit=60):
     """Все куски ОДНОЙ улицы, начиная с выбранного.
 
@@ -3799,6 +3857,24 @@ def _near_edit(point, edits, kinds, meters=HINT_NEAR_EDIT_METERS, test=None):
     return False
 
 
+# Надёжность подсказки по трекам — по её же числу. «strong» можно принять
+# пачкой (только развороты и «налево никто»: правка точечная и откатывается);
+# смещённую ось и лишнюю дорогу — только глазами, там ошибка дороже.
+HINT_STRENGTH = {"uturn": ("count", 20, 8), "no_left": ("flow", 200, 80),
+                 "no_road": ("pieces", 30, 10), "shifted": ("length_m", 150, 60)}
+BULK_HINT_KINDS = ("uturn", "no_left")
+
+
+def hint_strength(item):
+    """strong / medium / weak по числу подсказки; no_traffic — всегда weak."""
+    rule = HINT_STRENGTH.get(item.get("kind"))
+    if not rule:
+        return "weak"
+    field, strong, medium = rule
+    value = item.get(field) or 0
+    return "strong" if value >= strong else "medium" if value >= medium else "weak"
+
+
 def movement_hints(path, decided, edits=(), box=None):
     """Подсказки по движениям на перекрёстках (этап 7.1) → список для панели.
 
@@ -3825,8 +3901,10 @@ def movement_hints(path, decided, edits=(), box=None):
             if decided.get(key) or _near_edit(point, edits, ("u_turn",)):
                 continue
             count = int(hint.get("count") or 0)
-            out.append({"key": key, "kind": kind, "point": list(point), "count": count,
-                        "text": "здесь разворачиваются: %d раз за 30 дней" % count})
+            item = {"key": key, "kind": kind, "point": list(point), "count": count,
+                    "text": "здесь разворачиваются: %d раз за 30 дней" % count}
+            item["strength"] = hint_strength(item)
+            out.append(item)
             continue
         key = "no_left:%s:%s:%s" % (hint.get("node"), hint.get("from"), hint.get("to"))
         if decided.get(key) or _near_edit(point, edits, ("turn_ban",)):
@@ -3840,6 +3918,7 @@ def movement_hints(path, decided, edits=(), box=None):
                     item["from_bearing"] = round(float(move["in"]) % 360)
                     item["to_bearing"] = round(float(move["out"]) % 360)
                 break
+        item["strength"] = hint_strength(item)
         out.append(item)
     return out
 
@@ -3900,6 +3979,7 @@ def density_hints(path, decided, box=None, edits=()):
             item["offset_m"] = offset
         if _is_number(hint.get("road_class")):
             item["road_class"] = int(hint["road_class"])
+        item["strength"] = hint_strength(item)
         out.append(item)
     return out
 

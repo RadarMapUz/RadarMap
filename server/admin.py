@@ -2617,9 +2617,9 @@ def mvt_stamp():
 ROAD_CARD_CSS = """
 .segbadge{display:block;width:100%;margin:0 0 8px;padding:5px 10px;text-align:left;font-size:12px;font-weight:600;
   border-radius:8px;border:1px solid var(--stroke);background:var(--surface-2);color:var(--text-2)}
-.segbadge.taken{border-color:#3b82f6;background:#eaf1fe;color:#1f4fb8}
-.segbadge.done{border-color:#2fb36b;background:#e6f6ee;color:#17743f}
-.segbadge.changed{border-color:#e6a800;background:#fff5d6;color:#8a6200}
+.segbadge.taken{border-color:#6366f1;background:#eef0fe;color:#3f3fb0}
+.segbadge.done{border-color:#0d9488;background:#e6f6f4;color:#0f6b62}
+.segbadge.changed{border-color:#ea580c;background:#fff0e6;color:#9a3a06}
 .cardtabs{display:flex;gap:2px;margin:0 0 10px;border-bottom:1px solid var(--stroke)}
 .cardtabs button{margin:0;flex:1 1 0;min-width:0;padding:0 4px;border:0;border-radius:0;background:transparent;min-height:34px;
   color:var(--text-2);font-weight:600;font-size:13px;box-shadow:none}
@@ -2654,7 +2654,7 @@ ROAD_CARD_CSS = """
 .spread{margin-top:14px;padding-top:6px;border-top:1px solid var(--stroke)}
 .segname{font-weight:700;font-size:14px;margin:2px 0 6px}
 .segstate{font-size:13px;margin:0 0 8px}.segstate b{font-weight:700}
-.segstate.done b{color:#17743f}.segstate.taken b{color:#1f4fb8}.segstate.changed b{color:#8a6200}
+.segstate.done b{color:#0f6b62}.segstate.taken b{color:#3f3fb0}.segstate.changed b{color:#9a3a06}
 .checklist{display:flex;flex-direction:column;gap:2px;margin:6px 0}
 .check{display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--stroke)}
 .check .mark{flex:none;width:18px;text-align:center;font-weight:800;color:var(--text-3)}
@@ -2664,12 +2664,12 @@ ROAD_CARD_CSS = """
 .check .chip{flex:none}
 .workprog{margin:0 0 10px;padding:8px 10px;border:1px solid var(--stroke);border-radius:10px;background:var(--surface-2)}
 .progline{font-size:13px}.progbar{height:6px;border-radius:3px;background:var(--stroke);margin:6px 0 2px;overflow:hidden}
-.progbar span{display:block;height:100%;background:#2fb36b}.progcity{margin-top:4px}
+.progbar span{display:block;height:100%;background:#0d9488}.progcity{margin-top:4px}
 .coversum{font-size:11px;margin:0 0 0 24px}.coversum:empty{display:none}
 """
 
 
-def render_editor_ml(drafts):
+def render_editor_ml(drafts, who=""):
     """Конструктор на MapLibre — на той же карте, что у водителя.
 
     Устроен вокруг ОБЪЕКТОВ, а не видов правок (владелец, 14.12: «где
@@ -2696,7 +2696,7 @@ def render_editor_ml(drafts):
     rail = "".join([
         ri("select", SELECT_ICON, "Выбрать", "V",
            "Щелчок — открыть объект. Значок можно потянуть мышью, стрелки двигают по 1 м."),
-        ri("box", BOX_ICON, "Рамкой", "X", "Выделить много объектов сразу и убрать или принять их пачкой."),
+        ri("box", BOX_ICON, "Рамкой", "X", "Выделить много объектов сразу и скрыть, отменить или принять их пачкой."),
         rh("Поставить на дорогу"),
         ri("camera", CAMERA_ADD_ICON, "Камера", "K",
            "Щелчок по дороге — новая камера: тип (радар, камера, интеллектуальная) и в какую сторону снимает."),
@@ -2797,6 +2797,9 @@ body{{overflow:hidden;padding:0}}
 .layers{{display:flex;flex-direction:column;gap:2px;margin:6px 0 12px}}
 .layers label{{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);cursor:pointer}}
 .layers input{{margin:0;accent-color:var(--accent)}}
+.kindchips{{display:flex;flex-wrap:wrap;gap:4px 10px;margin:2px 0 6px 24px}}
+.kindchips label{{font-size:12px;gap:4px}}
+.todofilter{{width:100%;margin:0 0 8px;font-size:13px;padding:5px 8px}}
 .layers select{{margin:2px 0 4px 24px;font-size:13px;padding:5px 8px;max-width:calc(100% - 24px)}}
 .chips button{{margin:0;min-height:0;padding:5px 9px;border:0;font-weight:500;color:var(--text-2)}}
 /* Сохранение — наверху правой колонки, всегда на виду. */
@@ -2806,6 +2809,14 @@ body{{overflow:hidden;padding:0}}
 .savebar .txt{{font-size:14px;color:var(--text-2)}}
 .savebar .txt b{{color:var(--text)}}
 .savebar button{{margin:0;min-height:36px}}
+.livestate{{grid-column:1 / -1;font-size:12px;line-height:1.45;color:var(--text-2);display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center}}
+.livestate::before{{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}}
+.livestate.busy::before{{background:#3b82f6;animation:livepulse 1s ease-in-out infinite}}
+.livestate.ok::before{{background:#2fb36b}}
+.livestate.bad{{color:#c62828}}
+.livestate .muted{{flex-basis:100%}}
+.livestate button.link{{min-height:0;padding:0}}
+@keyframes livepulse{{50%{{opacity:.25}}}}
 .savebar .links{{grid-column:1 / -1;display:flex;gap:14px;align-items:center;font-size:12px}}
 .savebar button.link{{border:0;background:none;padding:0;min-height:0;color:var(--bad);font-size:12px;font-weight:600}}
 .savebar.dirty{{background:var(--accent-soft)}}
@@ -2829,10 +2840,6 @@ body{{overflow:hidden;padding:0}}
   font-size:13px;font-weight:500;cursor:pointer;line-height:1.35}}
 .todo-row:hover{{background:var(--hover)}}
 .todo-row.on{{border-color:var(--accent)}}
-.todo-row.draft{{border-left:3px solid var(--warn)}}
-.todo-row.junction{{border-left:3px solid var(--bad)}}
-.todo-row.failed{{border-left:3px solid var(--bad)}}
-.todo-row.waiting{{border-left:3px solid var(--warn)}}
 .todo-show{{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:var(--accent)}}
 .todo-no{{margin-left:12px;color:var(--text-3)}}.todo-no:hover{{color:var(--bad)}}
 .todo-row.hint{{border-left:3px solid #0d9488}}.todo-row.miss{{border-left:3px solid #7c3aed}}
@@ -2851,7 +2858,18 @@ body{{overflow:hidden;padding:0}}
 .mine-row .todo-row{{flex:1 1 auto}}
 .mine-row button.act{{margin:0 0 6px;padding:5px 9px;min-height:0;font-size:12px}}
 .legend-line{{font-size:12px;color:var(--text-3);margin-top:12px;line-height:1.5}}
-.dot{{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 8px;vertical-align:middle}}
+/* Образцы легенды — в колонку шириной 26 px, чтобы подписи стояли ровно. */
+.dot{{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;margin:0 12px 0 4px;box-sizing:border-box}}
+.dot.halo{{width:14px;height:14px;margin:0 10px 0 2px;opacity:.5}}
+.sw{{display:inline-block;flex:none;width:18px;margin:0 8px 0 0;box-sizing:border-box}}
+.sw.line{{border-top:3px solid}}
+.sw.dash{{border-top:3px dashed}}
+.sw.area{{height:12px;border:2px dashed;border-radius:2px}}
+.sw.diamond{{width:9px;height:9px;margin:0 12px 0 5px;transform:rotate(45deg);border-radius:2px}}
+.sw.cone{{width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid;
+  margin:0 10px 0 2px;opacity:.6}}
+.legend-line .lg{{display:flex;align-items:center}}
+.legend-line .lg-h{{font-weight:700;color:var(--text-2);margin-top:10px}}
 .hintbar{{position:absolute;left:240px;right:352px;bottom:12px;z-index:4;pointer-events:none;
   display:flex;justify-content:center}}
 .hintbar span{{background:rgba(28,28,30,.82);color:#fff;font-size:13px;padding:7px 12px;
@@ -2934,14 +2952,13 @@ body{{overflow:hidden;padding:0}}
 </style></head>
 <body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
-<div class="topbar" data-base="{esc(u(''))}" data-drafts="{drafts}" data-next-build="{int(next_roads_build())}">
+<div class="topbar" data-base="{esc(u(''))}" data-who="{esc(who)}" data-drafts="{drafts}" data-next-build="{int(next_roads_build())}">
   <div style="position:relative">
     <input id="find" class="find" placeholder="Адрес, «41.31, 69.28», «#12» или камера"
            autocomplete="off" enterkeyhint="search">
     <div class="found" id="found" hidden></div>
   </div>
   <div class="chips viewbar">
-    <button id="preview" title="Собрать этот квартал с сохранёнными изменениями и показать так, как увидит водитель после выпуска (1–2 мин)">Проверить как у водителя</button>
     <button id="viewday" title="Переключить дневную и ночную карту (Y)">Ночная карта</button>
     <button id="viewsat" title="Открыть это место на спутниковом снимке в редакторе iD (\\)">Спутник</button>
   </div>
@@ -2954,12 +2971,24 @@ body{{overflow:hidden;padding:0}}
     <button id="save" class="primary" disabled title="Сохранить (Ctrl+S)">Сохранить</button>
     <div class="links"><button id="discard" class="link" hidden>Отменить всё</button>
       <a id="publink" href="{esc(u("/release"))}" title="Что уже сохранено и когда дойдёт до водителей">Выпуск к водителям →</a></div>
+    <div class="livestate" id="livestate" hidden></div>
   </div>
   <div id="card" hidden></div>
   <div id="side">
     <div class="tabs"><button data-tab="work" class="on" id="worksum">Что поправить</button>
       <button data-tab="mine" id="minesum">Мои правки</button></div>
     <div id="progress" class="workprog" hidden></div>
+    <select id="todofilter" class="todofilter" title="Какие задачи показывать">
+      <option value="all">все задачи</option>
+      <option value="segment">участки</option>
+      <option value="conflict">полосы спорят со стрелками</option>
+      <option value="junction">перекрёстки</option>
+      <option value="hint">подсказки по трекам</option>
+      <option value="lanes">число полос</option>
+      <option value="limit">знаки ограничения</option>
+      <option value="miss">адреса</option>
+      <option value="failed">не легли на карту</option>
+    </select>
     <div id="todo"></div>
     <div id="mine" hidden></div>
     <div class="legend-line"><b>Что показывать на карте</b>
@@ -2972,22 +3001,62 @@ body{{overflow:hidden;padding:0}}
       <option value="hidden">только скрытые</option>
     </select>
     <label title="Ваши изменения и изменения других модераторов поверх карты"><input type="checkbox" id="lyr-mine" checked>Изменения</label>
+    <select id="editfilter" title="Какие правки показывать на карте">
+      <option value="all">все правки</option>
+      <option value="mine">только мои</option>
+      <option value="waiting">ждут выпуска</option>
+      <option value="live">уже у водителей</option>
+      <option value="failed">не легли на карту</option>
+    </select>
+    <div class="kindchips" id="kindchips" title="Виды правок на карте">
+      <label><input type="checkbox" data-kind="lanes" checked>Полосы</label>
+      <label><input type="checkbox" data-kind="points" checked>Точки</label>
+      <label><input type="checkbox" data-kind="roads" checked>Дороги</label>
+      <label><input type="checkbox" data-kind="areas" checked>Местность</label>
+      <label><input type="checkbox" data-kind="route" checked>Запреты и знаки</label>
+      <label><input type="checkbox" data-kind="search" checked>Поиск</label>
+    </div>
+    <label title="Спрятать дома, деревья, заведения и номера домов — видны только дороги и разметка"><input type="checkbox" id="lyr-roadsonly">Только дороги</label>
     <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
-    <label title="Заведения и номера домов из файлов поиска: щелчок по месту открывает карточку (виден с 16-го масштаба)"><input type="checkbox" id="lyr-places" checked>Адреса и места</label>
+    <label title="Заведения и номера домов из файлов поиска: щелчок по месту открывает карточку (видно при приближении до домов)"><input type="checkbox" id="lyr-places" checked>Адреса и места</label>
     <label title="Подсказки по трекам водителей: здесь разворачиваются, налево никто не поворачивает, дорога смещена, дороги нет"><input type="checkbox" id="lyr-hints" checked>Подсказки по трекам</label>
-    <label title="Где ездят: плотность проездов за 30 дней по анонимным кускам треков (O). Видна с 15-го масштаба"><input type="checkbox" id="lyr-dens">Где ездят</label>
+    <label title="Где ездят: плотность проездов за 30 дней по анонимным кускам треков (O). Видна при приближении до улиц"><input type="checkbox" id="lyr-dens">Где ездят</label>
     <div class="muted coversum" id="denssum"></div>
-    <label title="Покрытие участков: зелёная кайма — проверен, синяя — в работе, жёлтая — изменился после проверки (U)"><input type="checkbox" id="lyr-cover">Участки: что проверено</label>
+    <label title="Кайма по дорогам: какие участки уже проверены (U)"><input type="checkbox" id="lyr-cover">Участки: что проверено</label>
     <div class="muted coversum" id="coversum"></div>
       </div>
       <b>Как читать карту</b>
-      <div><span class="dot" style="background:#3b82f6"></span>ваше изменение, ещё не сохранено</div>
-      <div><span class="dot" style="background:#ffb020"></span>сохранено, ждёт выпуска к водителям</div>
-      <div><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
-      <div><span class="dot" style="background:#fff;border:2px solid #c62828"></span>убрано вами с карты</div>
-      <div><span class="dot" style="background:#9aa0a6"></span>серая перечёркнутая камера — скрыта, ждёт выпуска</div>
-      <div><span class="dot" style="background:#2fb36b"></span>зелёная кайма дороги — участок проверен · <span class="dot" style="background:#3b82f6"></span>синяя — в работе · <span class="dot" style="background:#f5b301"></span>жёлтая — изменился после проверки (слой «Участки»)</div>
-      <div><span class="dot" style="background:#ffb020"></span>жёлтое кольцо у камеры — сдвинута или изменена, ждёт выпуска</div>
+      <div class="lg-h">Правки</div>
+      <div class="lg"><span class="dot" style="background:#3b82f6"></span>ещё не сохранена</div>
+      <div class="lg"><span class="dot" style="background:#ffb020"></span>сохранена, ждёт выпуска к водителям</div>
+      <div class="lg"><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
+      <div class="lg"><span class="dot" style="background:#8b5cf6"></span>ждёт второго модератора</div>
+      <div class="lg"><span class="dot" style="background:#9aa0a6;opacity:.7"></span>правка отменена</div>
+      <div class="lg"><span class="sw dash" style="border-color:#e5484d"></span>дорога убрана с карты</div>
+      <div class="lg"><span class="dot" style="background:linear-gradient(135deg,#fff 40%,#c62828 40% 60%,#fff 60%);border:2px solid #c62828"></span>перечёркнутый кружок — точка скрыта с карты</div>
+      <div class="lg"><span class="sw area" style="border-color:#64748b;background:rgba(100,116,139,.1)"></span>«Не трогать сборке»: здесь сборка ничего не меняет</div>
+      <div class="lg"><span class="dot" style="background:linear-gradient(#d93025 38%,#fff 38% 62%,#d93025 62%)"></span>знаки запрета, одностороннего, скорости — влияют на маршруты и лимиты, водитель их не видит</div>
+      <div class="lg-h">Камеры</div>
+      <div class="lg"><span class="dot" style="background:#d93025"></span>камера или радар из базы</div>
+      <div class="lg"><span class="sw diamond" style="background:#3d4652"></span>тренога или передвижной радар; бледная — не подтверждена</div>
+      <div class="lg"><span class="dot" style="background:#7a2fb0"></span>пост ДПС на сегодня</div>
+      <div class="lg"><span class="dot halo" style="background:#d39a00"></span>ореол: место под вопросом</div>
+      <div class="lg"><span class="dot halo" style="background:#e5484d"></span>ореол: жалоба «стоит не там»</div>
+      <div class="lg"><span class="dot halo" style="background:#2fb36b"></span>ореол: решение по камере принято</div>
+      <div class="lg"><span class="dot halo" style="background:#3b82f6"></span>ореол цвета правки — новая, сдвинутая или изменённая камера</div>
+      <div class="lg"><span class="dot" style="background:#9aa0a6;opacity:.8"></span>серая перечёркнутая — скрыта, ждёт выпуска</div>
+      <div class="lg"><span class="sw cone" style="border-bottom-color:#6b7280"></span>сектор — куда смотрит камера</div>
+      <div class="lg-h">Участки (слой «Участки: что проверено»)</div>
+      <div class="lg"><span class="sw line" style="border-color:#0d9488"></span>проверен</div>
+      <div class="lg"><span class="sw line" style="border-color:#6366f1"></span>в работе</div>
+      <div class="lg"><span class="sw line" style="border-color:#ea580c"></span>изменился после проверки</div>
+      <div class="lg-h">Подсказки</div>
+      <div class="lg"><span class="dot" style="background:#fff;border:2px solid #7c3aed"></span>«4?» — число полос, как у соседних участков</div>
+      <div class="lg"><span class="sw area" style="border-color:#1a9fc0;background:rgba(60,220,255,.18)"></span>дом, найденный нейросетью: щелчок — принять</div>
+      <div class="lg"><span class="dot" style="background:#0d9488"></span>по трекам: здесь разворачиваются или налево не поворачивают</div>
+      <div class="lg"><span class="dot" style="background:#c026d3"></span>по трекам: дорога смещена, дороги нет или по ней не ездят</div>
+      <div class="lg"><span class="dot" style="background:#7c3aed;border:2px solid #fff"></span>место из поиска (слой «Адреса и места»)</div>
+      <div class="lg"><span class="sw line" style="border-top-width:6px;border-color:rgba(37,99,235,.7)"></span>где ездят — чем гуще, тем больше проездов</div>
       <div class="muted">Наведите на любой значок — подпись скажет, что это и что с ним можно сделать.
         Правая кнопка мыши — все действия.</div></div>
   </div>
@@ -3662,6 +3731,55 @@ def preview_jobs():
             wrap = ["systemd-run", "--scope", "--quiet", "--collect", "-p", "MemoryMax=800M"]
         _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR, wrap=wrap)
     return _PREVIEW["jobs"]
+
+
+# Сколько несохранённых шагов редактор может прислать в один предпросмотр.
+PREVIEW_MAX_DRAFTS = 200
+
+
+def preview_busy():
+    import preview_build
+    return preview_build.PreviewBusy
+
+
+def preview_items(saved, drafts, hidden):
+    """Правки для сборки предпросмотра → (items, [{index, error}]).
+
+    `saved` — снимок принятых (export_edits). `drafts` — несохранённые шаги
+    редактора: те же поля, что у /api/edit, и та же проверка свойств; в базу
+    они не пишутся. Шаг с `id` заменяет сохранённую правку, `hidden` — id
+    правок, которые черновик снимает. Маршрутные и лимиты в тайл не идут,
+    как и в export_accepted.
+    """
+    hidden_ids = {value for value in (hidden or []) if isinstance(value, int)}
+    out, skipped, replaced = [], [], set()
+    drafts = drafts if isinstance(drafts, list) else []
+    for index, draft in enumerate(drafts[:PREVIEW_MAX_DRAFTS]):
+        if not isinstance(draft, dict):
+            skipped.append({"index": index, "error": "не правка"})
+            continue
+        kind, geom, props = draft.get("kind"), draft.get("geom"), draft.get("props") or {}
+        if kind not in map_edits.KINDS or not isinstance(geom, list) or not isinstance(props, dict):
+            skipped.append({"index": index, "error": "неизвестный вид или нет геометрии"})
+            continue
+        if kind in map_edits.ROUTE_KINDS | map_edits.LIMIT_KINDS:
+            continue
+        problem = map_edits.new_props_problem(kind, props, geom)
+        if not problem and kind == "area" and props.get("area") == map_edits.AREA_JUNCTION:
+            problem = map_edits.ring_problem(geom)
+        if problem:
+            skipped.append({"index": index, "error": problem})
+            continue
+        edit_id = draft.get("id")
+        if isinstance(edit_id, int) and edit_id > 0:
+            replaced.add(edit_id)
+        else:
+            edit_id = -(index + 1)
+        out.append({"id": edit_id, "kind": kind, "geom": geom, "props": props,
+                    "version": draft.get("version") if isinstance(draft.get("version"), int) else 0,
+                    "status": map_edits.ACCEPTED})
+    kept = [item for item in saved if item["id"] not in hidden_ids | replaced]
+    return kept + out, skipped
 
 
 def release_tile_path(z, x, y):
@@ -5218,7 +5336,7 @@ class Handler(BaseHTTPRequestHandler):
     def editor_ml_page(self, conn):
         drafts = conn.execute("SELECT COUNT(*) n FROM map_edits WHERE status = ?",
                               (map_edits.DRAFT,)).fetchone()["n"]
-        self._send(200, render_editor_ml(drafts), csp=self.csp_gl())
+        self._send(200, render_editor_ml(drafts, self.who()), csp=self.csp_gl())
 
     def style_json(self):
         theme = parse_qs(urlparse(self.path).query).get("theme", ["light"])[0]
@@ -5475,8 +5593,14 @@ class Handler(BaseHTTPRequestHandler):
         (разные опоры и версии), у кусков, нарисованных в обратную сторону,
         стороны меняются местами. Старая раскладка на куске снимается."""
         scope = field.get("scope")
-        if scope not in ("street", "segment"):
-            return self._json({"error": "распространить можно «на улицу» или «до перекрёстка»"}, 400)
+        if scope not in ("street", "segment", "box"):
+            return self._json({"error": "распространить можно «на улицу», «до перекрёстка» или «в рамке»"}, 400)
+        frame = None
+        if scope == "box":
+            try:
+                frame = (float(field["south"]), float(field["west"]), float(field["north"]), float(field["east"]))
+            except (KeyError, TypeError, ValueError):
+                return self._json({"error": "нужна рамка"}, 400)
         props = field.get("props") or {}
         problem = map_edits.new_props_problem("lane_layout", props, [[0, 0], [1, 1]])
         if problem:
@@ -5494,6 +5618,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "вне дороги"}, 400)
         if scope == "street":
             pieces = map_edits.street_pieces(roads, seed.road)
+        elif scope == "box":
+            # Та же улица, но только куски внутри рамки: «отсюда до сюда».
+            pieces = [road for road in map_edits.street_pieces(roads, seed.road)
+                      if road is seed.road or map_edits.inside_frame(road["points"], frame)]
         else:
             segments = map_edits.build_segments(roads)
             owner = map_edits.segment_at(segments, seed.point)
@@ -5502,6 +5630,22 @@ class Handler(BaseHTTPRequestHandler):
         lines = [[tuple(p) for p in r["points"]] for r in pieces]
         existing = [e for e in map_edits.in_bbox(conn, lat - span, lon - span, lat + span, lon + span)
                     if e["kind"] in ("lane_layout", "lanes", "turn_lanes")]
+        if field.get("dry"):
+            # Пробная раскладка для живого вида: какие правки легли бы и какие
+            # прежние снялись бы. В базу ничего не пишется.
+            plan, hides = [], []
+            for line, flipped in map_edits.oriented_pieces(lines, seed_index):
+                middle = map_edits.middle_of(line)
+                if middle is None:
+                    continue
+                plan.append({"kind": "lane_layout", "geom": [list(p) for p in line],
+                             "props": map_edits.mirrored_layout(props) if flipped else dict(props)})
+                hides += [old["id"] for old in existing
+                          if old["status"] != map_edits.WITHDRAWN and old["kind"] == "lane_layout"
+                          and map_edits.edit_point(old)
+                          and map_edits.meters_between(map_edits.edit_point(old), middle) <= 6.0]
+            return self._json({"drafts": plan, "hidden": sorted(set(hides)), "pieces": len(pieces),
+                               "name": (seed.road.get("name") or "").strip()})
         made, replaced = [], []
         who = self.who()
         for line, flipped in map_edits.oriented_pieces(lines, seed_index):
@@ -5932,6 +6076,10 @@ class Handler(BaseHTTPRequestHandler):
                                                   reviewed=map_edits.junction_reviews(conn),
                                                   drawn=drawn),
             "lanes": map_edits.todo(roads, edits),
+            # Сборка сама нашла, где число полос спорит со стрелками из OSM.
+            "conflicts": map_edits.lane_conflict_queue(edits_tiles_dir(), *box,
+                                                       reviewed=map_edits.junction_reviews(conn),
+                                                       edits=edits),
             "hints": self.hint_rows(conn, box),
             "misses": map_edits.miss_queue(conn, time.time(), map_edits.decided_hints(conn), box),
             "segments": self.todo_segments(conn, box, who),
@@ -6064,15 +6212,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "сборки дорог на этом сервере нет"}, 503)
         jobs = preview_jobs()
         jobs.cleanup()
-        os.makedirs(PREVIEWS_DIR, exist_ok=True)
-        edits_path = os.path.join(PREVIEWS_DIR, f"edits-{int(time.time())}.json")
-        with open(edits_path, "w", encoding="utf-8") as handle:
-            json.dump(export_edits(), handle, ensure_ascii=False)
+        items, skipped = preview_items(export_edits()["items"], data.get("drafts"),
+                                       data.get("hidden"))
         try:
-            token = jobs.start(box, edits_path, WORK_DIR, build_roads_py)
+            token = jobs.start(box, items, WORK_DIR, build_roads_py)
         except (ValueError, RuntimeError) as error:
-            return self._json({"error": str(error)}, 409)
-        self._json({"token": token})
+            return self._json({"error": str(error), "busy": isinstance(error, preview_busy())}, 409)
+        self._json({"token": token, "skipped": skipped})
 
     def preview_tile(self, path):
         """Тайл предпросмотра: собранный — из сборки, остальные — из выпуска.
@@ -6121,8 +6267,11 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, TypeError, ValueError):
             return self._json({"error": "нужна точка"}, 400)
         map_edits.ensure_tables(conn)
-        map_edits.review_junction(conn, lon, lat, "ok", author=self.who())
-        log_action(conn, None, "junction-ok", f"{lat:.5f},{lon:.5f}", who=self.who())
+        # «Полосы и стрелки — так и есть»: спор из очереди сборки закрыт.
+        lanes = field.get("what") == "lanes"
+        map_edits.review_junction(conn, lon, lat, "ok", author=self.who(),
+                                  key=map_edits.conflict_key(lon, lat) if lanes else None)
+        log_action(conn, None, "lanes-ok" if lanes else "junction-ok", f"{lat:.5f},{lon:.5f}", who=self.who())
         conn.commit()
         self._json({"ok": True})
 

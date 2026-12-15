@@ -209,7 +209,8 @@ def lane_arrows(code, flags, point, setback=None, carriageway=None, crowded=None
             if why is not None:
                 why.append(("полос по разметке не столько, сколько в turn:lanes",
                             {"разметка": marked, "turn:lanes": used, "ширина": round(width, 1),
-                             "at": (round(centre[1], 5), round(centre[0], 5))}))
+                             "at": (round(centre[1], 5), round(centre[0], 5)),
+                             "азимут": round(bearing), "стрелки": list(turns[:used])}))
             return
     if width <= 0:
         return
@@ -4773,6 +4774,49 @@ class _Buckets:
         self.open.clear()
 
 
+# Рамка предпросмотра: писать только эти тайлы детального зума, остальные
+# фигуры отбрасывать до проекции. None — обычная сборка.
+FOCUS = None
+
+
+def set_focus(tiles, zoom=None):
+    """Ограничить вывод тайлами {(x, y)} детального зума; None снимает рамку."""
+    global FOCUS
+    if tiles is None:
+        FOCUS = None
+        return
+    zoom = ZOOM_DETAIL if zoom is None else zoom
+    tiles = {(int(x), int(y)) for x, y in tiles}
+    xs = [x for x, _ in tiles]
+    ys = [y for _, y in tiles]
+    # Запас в восьмую тайла: буфер линии в _put — 128 из 4096.
+    pad = 0.125
+    west = _tile_lon(min(xs) - pad, zoom)
+    east = _tile_lon(max(xs) + 1 + pad, zoom)
+    north = _tile_lat(min(ys) - pad, zoom)
+    south = _tile_lat(max(ys) + 1 + pad, zoom)
+    FOCUS = {"zoom": zoom, "tiles": tiles, "box": (south, west, north, east)}
+
+
+def _tile_lon(x, zoom):
+    return x / (1 << zoom) * 360.0 - 180.0
+
+
+def _tile_lat(y, zoom):
+    n = math.pi - 2.0 * math.pi * y / (1 << zoom)
+    return math.degrees(math.atan(math.sinh(n)))
+
+
+def _touches_focus(zoom, points):
+    """Может ли фигура задеть тайлы рамки: охват точек против рамки с запасом."""
+    if zoom != FOCUS["zoom"]:
+        return False
+    south, west, north, east = FOCUS["box"]
+    lons = [lon for lon, _ in points]
+    lats = [lat for _, lat in points]
+    return not (max(lons) < west or min(lons) > east or max(lats) < south or min(lats) > north)
+
+
 def _put(buckets, zoom, layer, geom_kind, points, props):
     """Разложить одну фигуру по тайлам зума.
 
@@ -4782,6 +4826,8 @@ def _put(buckets, zoom, layer, geom_kind, points, props):
     за пределами тайла спецификация разрешает, и клиент режет их сам.
     """
     if not points:
+        return
+    if FOCUS is not None and not _touches_focus(zoom, points):
         return
     # Work in projected tile coordinates. Vertex-only assignment drops every
     # intermediate tile of a long segment and the interior of large polygons.
@@ -4823,6 +4869,10 @@ def _put(buckets, zoom, layer, geom_kind, points, props):
                       and ((layer == LAYER_LAND and len(seen) >= 4)
                            or (layer in (LAYER_ROADS, LAYER_MARKINGS) and len(seen) >= 8
                                and not props.get("bridge"))))
+    if FOCUS is not None:
+        # Решение о резке выше принято по ВСЕМ тайлам фигуры: в рамке она
+        # должна лечь так же, как в полной сборке.
+        seen &= FOCUS["tiles"]
     for tile_x, tile_y in sorted(seen):
         shape = [mvt.project(lat, lon, zoom, tile_x, tile_y)
                  for lon, lat in points]
@@ -4925,6 +4975,23 @@ def written_hires_areas(path, scale=MVT_SURFACE_SCALE):
                     lon += flat[i + 1]
                 points.append((lon / scale, lat / scale))
             yield kind, flags, points
+
+
+LANE_CONFLICTS_FILE = "lane_conflicts.json"
+
+
+def write_lane_conflicts(target_dir, conflicts):
+    """Где разметка полос спорит со стрелками turn:lanes — очередь панели
+    рядом с тайлами, вне индекса: телефону она не нужна."""
+    spots = [{"at": list(d["at"]), "marked": d["разметка"], "turns_count": d["turn:lanes"],
+              "width": d["ширина"], "bearing": d.get("азимут"), "turns": d.get("стрелки") or []}
+             for d in conflicts]
+    os.makedirs(target_dir, exist_ok=True)
+    path = os.path.join(target_dir, LANE_CONFLICTS_FILE)
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump({"version": 1, "spots": spots}, handle, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    return len(spots)
 
 
 def build_mvt(roads, target_dir, areas=(), points=(), far=(),
@@ -5456,6 +5523,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         for reason, count in sorted(arrows_skipped.items()):
             print(f"        рядов стрелок без места ({reason}): {count}")
         conflicts.sort(key=lambda d: (-d["ширина"], -max(d["разметка"], d["turn:lanes"]), d["at"]))
+        write_lane_conflicts(target_dir, conflicts)
         for detail in conflicts[:ARROW_CONFLICTS_LOGGED]:
             lat, lon = detail["at"]
             print(f"          lanes ≠ turn:lanes  {lat},{lon}  разметка {detail['разметка']}, "

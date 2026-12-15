@@ -3703,6 +3703,33 @@ class RoadCardApiTests(SegmentStand):
         self.assertTrue(all(e["status"] == map_edits.ACCEPTED and e["props"]["centre"] == "double" for e in edits))
         self.assertTrue(all(len(e["geom"]) >= 2 for e in edits), "правка несёт копию куска, а не точку")
 
+    def test_dry_spread_writes_nothing_and_lists_what_would_change(self):
+        """Пробная раскладка для живого вида: правки и снятия — ответом, не в базу."""
+        self.spread("segment")
+        code, body = _post_json(self.port, "/api/edit/layout-spread",
+                                dict(self.SOUTH, scope="segment", dry=True,
+                                     props={"fwd": [{"turns": "through"}]}))
+        body = json.loads(body)
+        self.assertEqual(code, 200, body)
+        self.assertEqual(len(body["drafts"]), 2)
+        self.assertTrue(all(d["kind"] == "lane_layout" and len(d["geom"]) >= 2 for d in body["drafts"]))
+        self.assertEqual(len(body["hidden"]), 2, "прежняя раскладка снялась бы")
+        live = [e for e in self.edits() if e["status"] != map_edits.WITHDRAWN]
+        self.assertEqual(len(live), 2)
+        self.assertNotEqual(live[0]["props"]["fwd"], [{"turns": "through"}], "база не тронута")
+
+    def test_box_spread_keeps_to_the_frame(self):
+        lat, lon = self.SOUTH["lat"], self.SOUTH["lon"]
+        code, body = _post_json(self.port, "/api/edit/layout-spread",
+                                dict(self.SOUTH, scope="box", dry=True, props=self.LAYOUT,
+                                     south=lat - 0.0005, west=lon - 0.0005, north=lat + 0.0005, east=lon + 0.0005))
+        body = json.loads(body)
+        self.assertEqual(code, 200, body)
+        _code, street = _post_json(self.port, "/api/edit/layout-spread",
+                                   dict(self.SOUTH, scope="street", dry=True, props=self.LAYOUT))
+        self.assertLess(len(body["drafts"]), len(json.loads(street)["drafts"]))
+        self.assertGreaterEqual(len(body["drafts"]), 1)
+
     def test_until_next_junction_stays_inside_the_segment(self):
         code, body = self.spread("segment")
         self.assertEqual(len(body["made"]), 2, "кусок ограничен перекрёстком с Темура")
@@ -4152,3 +4179,41 @@ class SearchPatchChannelTests(SearchStand):
         self.assertEqual((payload["version"], payload["houses"][0]["number"]), (6, "5"))
         self.assertNotIn("author", done.stdout)
 
+
+
+class PreviewItemsTests(unittest.TestCase):
+    """Предпросмотр собирает и несохранённое — с той же проверкой, что /api/edit."""
+
+    SAVED = [{"id": 5, "kind": "lanes", "geom": [69.25, 41.3], "props": {"lanes": 4},
+              "version": 2, "status": 1},
+             {"id": 6, "kind": "point", "geom": [69.26, 41.3], "props": {"point": 1},
+              "version": 1, "status": 1}]
+
+    def test_new_draft_is_added_with_a_negative_id(self):
+        items, skipped = admin.preview_items(self.SAVED, [
+            {"kind": "lanes", "geom": [69.27, 41.3], "props": {"lanes": 3}}], None)
+        self.assertEqual(skipped, [])
+        self.assertEqual([item["id"] for item in items], [5, 6, -1])
+        self.assertEqual(items[-1]["status"], admin.map_edits.ACCEPTED)
+
+    def test_draft_with_id_replaces_saved_and_hidden_drops(self):
+        items, _ = admin.preview_items(self.SAVED, [
+            {"id": 5, "version": 2, "kind": "lanes", "geom": [69.25, 41.3], "props": {"lanes": 2}}],
+            [6])
+        self.assertEqual([(item["id"], item["props"]) for item in items], [(5, {"lanes": 2})])
+
+    def test_bad_draft_is_skipped_with_the_reason_and_route_kinds_are_not_tiles(self):
+        items, skipped = admin.preview_items(self.SAVED, [
+            {"kind": "road_attrs", "geom": [[69.27, 41.3], [69.28, 41.3]], "props": {"cls": 99}},
+            {"kind": "no_entry", "geom": [69.27, 41.3], "props": {"bearing": 90}},
+            {"kind": "nonsense", "geom": [69.27, 41.3]},
+            "garbage"], None)
+        self.assertEqual([item["id"] for item in items], [5, 6])
+        self.assertEqual([row["index"] for row in skipped], [0, 2, 3])
+        self.assertTrue(skipped[0]["error"])
+
+    def test_draft_count_is_capped(self):
+        drafts = [{"kind": "lanes", "geom": [69.27, 41.3], "props": {"lanes": 2}}] * (
+            admin.PREVIEW_MAX_DRAFTS + 5)
+        items, _ = admin.preview_items([], drafts, None)
+        self.assertEqual(len(items), admin.PREVIEW_MAX_DRAFTS)

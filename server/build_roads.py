@@ -10669,6 +10669,45 @@ def merge_overlay_arrows(osm_arrows, overlay_arrows):
     return kept + list(overlay_arrows)
 
 
+# Предпросмотр рамки: насколько дальше её тайлов ещё считаются дороги и точки.
+# Подобрано сравнением с полной сборкой куска (test_build_roads, FocusTests).
+FOCUS_MARGIN_METERS = 800.0
+
+
+def focus_lonlat_box(tiles, margin_meters, zoom=15):
+    """Тайлы {(x, y)} → (south, west, north, east) с запасом в метрах."""
+    xs = [x for x, _ in tiles]
+    ys = [y for _, y in tiles]
+    n = float(1 << zoom)
+    west = min(xs) / n * 360.0 - 180.0
+    east = (max(xs) + 1) / n * 360.0 - 180.0
+    north = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * min(ys) / n))))
+    south = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (max(ys) + 1) / n))))
+    dlat = margin_meters / LAT_METERS
+    dlon = margin_meters / (LAT_METERS * math.cos(math.radians((south + north) / 2)))
+    return (south - dlat, west - dlon, north + dlat, east + dlon)
+
+
+def _touches_box(points, box):
+    """Задевает ли охват точек (lon, lat) рамку (south, west, north, east)."""
+    south, west, north, east = box
+    lons = [pt[0] for pt in points]
+    lats = [pt[1] for pt in points]
+    return bool(lons) and not (max(lons) < west or min(lons) > east
+                               or max(lats) < south or min(lats) > north)
+
+
+def parse_focus_tiles(text):
+    """«x:y,x:y» → {(x, y)}; пусто — None."""
+    if not text:
+        return None
+    tiles = set()
+    for pair in text.split(","):
+        x, _, y = pair.partition(":")
+        tiles.add((int(x), int(y)))
+    return tiles or None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--in", dest="source", required=True)
@@ -10723,6 +10762,9 @@ def main():
                              "(формат build_lane_overlay.py)")
     parser.add_argument("--no-width-rule", dest="no_width_rule", action="store_true", default=False,
                         help="не применять правило ширины по просвету между домами")
+    parser.add_argument("--focus-tiles", dest="focus_tiles", default=None,
+                        help="предпросмотр: писать MVT только этих тайлов z15, «x:y,x:y»; "
+                             "дороги и точки дальше FOCUS_MARGIN_METERS от них не считаются")
     parser.add_argument("--edits", dest="edits", default=None,
                         help="снимок правок панели (необязателен)")
     args = parser.parse_args()
@@ -10736,6 +10778,9 @@ def main():
     # первую секунду.
     if args.mvt:
         import build_mvt
+    focus_tiles = parse_focus_tiles(args.focus_tiles)
+    if focus_tiles and args.mvt:
+        build_mvt.set_focus(focus_tiles)
 
     (raw, classes, flag_counts, read, skipped,
      lanes_tagged, raw_sidewalks, raw_arrows, identities) = collect(args.source)
@@ -10781,10 +10826,27 @@ def main():
     # Раскладка полос от руки — поверх разметки OSM, уже по итоговым дорогам.
     if HAND_META:
         road_meta = merge_hand_meta(roads, road_meta)
+    # Дороги с полосами от руки правило ширины не режет. Номера — по полному
+    # списку, поэтому собираем их до обрезки рамкой.
+    hand_locked = {id(roads[i]) for i in HAND_LANE_INDEX if i < len(roads)}
+    # Предпросмотр: полосы угаданы по широкому кругу, дальше считаем только
+    # окрестность рамки — дальние дороги на её тайлы уже не влияют.
+    focus_box = focus_lonlat_box(focus_tiles, FOCUS_MARGIN_METERS) if focus_tiles else None
+    if focus_box:
+        # Ширина улицы считается по всей её цепочке кусков: обрезанная
+        # посередине улица стала бы в рамке другой ширины. Цепочку берём
+        # целиком, если хоть один её кусок у рамки.
+        near = {id(r) for r in roads if _touches_box(r[2], focus_box)}
+        for _street, chain in street_chains(roads, explicit_widths=explicit_widths):
+            if any(id(piece) in near for piece in chain):
+                near.update(id(piece) for piece in chain)
+        kept = [r for r in roads if id(r) in near]
+        print(f"рамка предпросмотра: дорог {len(kept)} из {len(roads)}")
+        roads = kept
     # Ширина полотна по просвету между домами — после правок модератора:
     # дороги с его полосами правило не режет.
     if WIDTH_RULE_ENABLED and not args.no_width_rule:
-        locked = {id(roads[i]) for i in HAND_LANE_INDEX if i < len(roads)}
+        locked = hand_locked
         began = time.monotonic()
         width_stats = apply_width_rule(roads, explicit_widths, args.houses, args.tiles_dir,
                                        locked=locked, road_meta=road_meta)
@@ -10823,8 +10885,11 @@ def main():
     houses = stream_houses(args.houses, args.tiles_dir, args.grid)
     # Точки садим ПОСЛЕ генерализации: сажать надо на ту геометрию, которая
     # поедет на телефон, а не на сырую.
-    far = build_far(roads)
+    # Обзорный зум предпросмотру не нужен: его тайлы рамка не пишет.
+    far = [] if focus_box else build_far(roads)
     raw_points = hide_points(collect_points(args.points), edits)
+    if focus_box:
+        raw_points = [p for p in raw_points if _touches_box(p[2], focus_box)]
     # Стрелки полос — такой же точечный объект, и идут они тем же путём: снап
     # посадит их на нарисованную ось и посчитает азимут с шириной. Направления
     # приезжают в старших битах и посадкой не стираются.
@@ -10843,7 +10908,8 @@ def main():
     del raw_arrows, all_arrows, overlay_arrows
     at_junctions = attach_to_junctions(raw_points, junction_nodes(roads))
     clustered = cluster_points(at_junctions)
-    points, dropped = snap_points(clustered, roads)
+    # Предпросмотру нужны только точки MVT: JSON-тайлы рамки никто не читает.
+    points, dropped = ([], 0) if focus_box else snap_points(clustered, roads)
     raw_points_count = len(raw_points)
     # Детальная карта сохраняет каждый подъезд; обзорная схема по-прежнему
     # получает один ориентир на перекрёсток. Не теряем данные до кодирования.
@@ -10859,7 +10925,7 @@ def main():
     # Дальний набор: только светофоры. Стоп-знак и лежачий на охвате района —
     # шум: решение по ним принимают, когда они уже видны глазами.
     lights = [p for p in raw_points if p[0] == POINT_TRAFFIC_LIGHT]
-    far_points, far_dropped = snap_points(
+    far_points, far_dropped = ([], 0) if focus_box else snap_points(
         cluster_points(lights, POINT_FAR_CLUSTER_METERS), far)
     del lights, raw_points
     address_rows = apply_address_edits(

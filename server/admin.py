@@ -59,6 +59,7 @@ from urllib.parse import parse_qs, urlparse
 
 import admin_auth
 import camera_checks
+import lane_ml
 import map_edits
 import osm_queue
 
@@ -283,6 +284,12 @@ def init_db():
     except sqlite3.OperationalError:
         pass  # колонка уже есть
     conn.execute("CREATE INDEX IF NOT EXISTS idx_overrides_pub ON overrides(published_at)")
+    # Ответы модераторов о стрелках подхода: на них дообучается lane_ml.
+    conn.execute("""CREATE TABLE IF NOT EXISTS lane_answers(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lon REAL NOT NULL, lat REAL NOT NULL, heading INTEGER NOT NULL,
+        item TEXT NOT NULL, lanes TEXT NOT NULL,
+        author TEXT DEFAULT '', created REAL NOT NULL)""")
     map_edits.ensure_tables(conn)
     scrub_unblock_log(conn)
     conn.commit()
@@ -2980,6 +2987,7 @@ body{{overflow:hidden;padding:0}}
     <div id="progress" class="workprog" hidden></div>
     <select id="todofilter" class="todofilter" title="Какие задачи показывать">
       <option value="all">все задачи</option>
+      <option value="arrows">стрелки на подходах</option>
       <option value="segment">участки</option>
       <option value="conflict">полосы спорят со стрелками</option>
       <option value="junction">перекрёстки</option>
@@ -3780,6 +3788,95 @@ def preview_items(saved, drafts, hidden):
                     "status": map_edits.ACCEPTED})
     kept = [item for item in saved if item["id"] not in hidden_ids | replaced]
     return kept + out, skipped
+
+
+# --- Стрелки полос по ответам модератора (lane_ml) ---------------------------
+
+LANE_QUEUE_PATH = os.environ.get("RADARMAP_LANE_QUEUE", os.path.join(WORK_DIR, "lane_queue.json"))
+_LANE_QUEUE = {"mtime": None, "data": {"labels": [], "queue": []}}
+_LANE_MODEL = {"key": None, "model": None, "answers": 0}
+# Подход считается разобранным, если ответ или правка полос есть ближе этого.
+LANE_DONE_METERS = 30.0
+
+
+def lane_queue_data():
+    try:
+        mtime = os.path.getmtime(LANE_QUEUE_PATH)
+    except OSError:
+        return _LANE_QUEUE["data"]
+    if _LANE_QUEUE["mtime"] != mtime:
+        try:
+            with open(LANE_QUEUE_PATH, encoding="utf-8") as handle:
+                _LANE_QUEUE["data"] = json.load(handle)
+            _LANE_QUEUE["mtime"] = mtime
+        except (OSError, ValueError) as error:
+            print(f"lane_queue.json не прочитан: {error}", file=sys.stderr)
+    return _LANE_QUEUE["data"]
+
+
+def lane_model(conn):
+    """Модель на примерах OSM и ответах модераторов; переобучается при новом ответе."""
+    data = lane_queue_data()
+    count = conn.execute("SELECT COUNT(*) FROM lane_answers").fetchone()[0]
+    key = (_LANE_QUEUE["mtime"], count)
+    if _LANE_MODEL["key"] != key:
+        examples = [(row, row["label"]) for row in data.get("labels") or [] if row.get("label")]
+        for row in conn.execute("SELECT item, lanes FROM lane_answers"):
+            try:
+                examples.append((json.loads(row["item"]), json.loads(row["lanes"])))
+            except ValueError:
+                continue
+        _LANE_MODEL.update(key=key, model=lane_ml.LaneModel().fit(examples), answers=count)
+    return _LANE_MODEL["model"]
+
+
+def lane_model_info(conn):
+    model = lane_model(conn)
+    return {"examples": model.examples, "answers": _LANE_MODEL["answers"]}
+
+
+def lane_answers_problem(item, answers):
+    if not isinstance(item, dict) or not isinstance(answers, dict):
+        return "нужны подход и ответы"
+    try:
+        n = int(answers.get("n"))
+        left, right = int(answers.get("left") or 0), int(answers.get("right") or 0)
+        float(item["at"][0]), float(item["at"][1])
+    except (TypeError, ValueError, KeyError, IndexError):
+        return "ответы — числа, у подхода — точка"
+    moves = answers.get("moves") or ""
+    if not 1 <= n <= 8 or not moves or set(moves) - set(lane_ml.MOVES):
+        return "полос от 1 до 8 и хотя бы одно направление"
+    if not (0 <= left <= n and 0 <= right <= n):
+        return "полос налево и направо — не больше всех полос"
+    return None
+
+
+def lane_queue_in(conn, box, limit=40):
+    """Подходы очереди в рамке без ответа и без правки полос рядом."""
+    south, west, north, east = box
+    rows = [row for row in lane_queue_data().get("queue") or []
+            if south <= row["at"][1] <= north and west <= row["at"][0] <= east]
+    if not rows:
+        return []
+    answered = [(r["lon"], r["lat"]) for r in conn.execute(
+        "SELECT lon, lat FROM lane_answers WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        (south - 0.001, north + 0.001, west - 0.001, east + 0.001))]
+    edited = [map_edits.edit_point(e) for e in map_edits.in_bbox(conn, south - 0.001, west - 0.001,
+                                                                  north + 0.001, east + 0.001)
+              if e["kind"] in ("lane_layout", "turn_lanes") and e["status"] != map_edits.WITHDRAWN]
+    model = lane_model(conn)
+    out = []
+    for row in rows:
+        spot = tuple(row["at"])
+        if any(map_edits.meters_between(spot, p) <= LANE_DONE_METERS for p in answered + edited if p):
+            continue
+        answers = lane_ml.default_answers(row)
+        lanes, sure = model.predict(row, answers)
+        out.append(dict(row, answers=answers, layout=lanes, sure=sure))
+        if len(out) >= limit:
+            break
+    return out
 
 
 def release_tile_path(z, x, y):
@@ -4612,6 +4709,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.segments_progress_json(conn)
             if path == "/api/segment":
                 return self.segment_json(conn)
+            if path == "/api/lanes/arrows":
+                return self.lane_arrows_json(conn)
             if path == "/api/lanes/suggest":
                 box = self._bbox()
                 if box is None:
@@ -4832,6 +4931,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.preview_start_json(self._json_body(raw))
             if path == "/api/junction/review":
                 return self.junction_review_json(conn, self._json_body(raw))
+            if path == "/api/lanes/arrows/predict":
+                return self.lane_predict_json(conn, self._json_body(raw))
+            if path == "/api/lanes/arrows/answer":
+                return self.lane_answer_json(conn, self._json_body(raw))
             if path == "/api/hint/decide":
                 return self.hint_decide_json(conn, self._json_body(raw))
             if path == "/changes/act":
@@ -5354,6 +5457,40 @@ class Handler(BaseHTTPRequestHandler):
         drafts = conn.execute("SELECT COUNT(*) n FROM map_edits WHERE status = ?",
                               (map_edits.DRAFT,)).fetchone()["n"]
         self._send(200, render_editor(api_key, drafts), csp=self.CSP_MAP)
+
+    def lane_arrows_json(self, conn):
+        """Подходы без стрелок в рамке: подставленные ответы и готовая раскладка."""
+        box = self._bbox()
+        if box is None:
+            return self._json({"error": "нужна рамка карты"}, 400)
+        self._json({"items": lane_queue_in(conn, box), "model": lane_model_info(conn)})
+
+    def lane_predict_json(self, conn, field):
+        item, answers = field.get("item"), field.get("answers")
+        problem = lane_answers_problem(item, answers)
+        if problem:
+            return self._json({"error": problem}, 400)
+        lanes, sure = lane_model(conn).predict(item, answers)
+        self._json({"lanes": lanes, "sure": sure, "osm": lane_ml.to_osm(lanes)})
+
+    def lane_answer_json(self, conn, field):
+        """Ответ модератора — пример для модели. Саму стрелку на карту кладёт
+        правка lane_layout из черновика; здесь только то, чему учиться."""
+        item, answers, lanes = field.get("item"), field.get("answers"), field.get("lanes")
+        problem = lane_answers_problem(item, answers)
+        if not problem and not (isinstance(lanes, list) and len(lanes) == int(answers["n"])
+                                and all(isinstance(x, str) and set(x) <= set(lane_ml.MOVES) for x in lanes)):
+            problem = "раскладка не совпадает с числом полос"
+        if problem:
+            return self._json({"error": problem}, 400)
+        keep = {k: item.get(k) for k in ("cls", "oneway", "left_major", "right_major", "signal", "moves", "name")}
+        conn.execute("INSERT INTO lane_answers(lon, lat, heading, item, lanes, author, created) "
+                     "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                     (float(item["at"][0]), float(item["at"][1]), int(item.get("heading") or 0),
+                      json.dumps(keep, ensure_ascii=False), json.dumps(lanes), self.who(), time.time()))
+        conn.commit()
+        _LANE_MODEL["key"] = None
+        self._json({"ok": True})
 
     def _bbox(self):
         """Рамка карты из запроса. Без неё не отвечаем: в тайле Ташкента
@@ -6076,6 +6213,8 @@ class Handler(BaseHTTPRequestHandler):
                                                   reviewed=map_edits.junction_reviews(conn),
                                                   drawn=drawn),
             "lanes": map_edits.todo(roads, edits),
+            # Подходы без стрелок: пара вопросов — и раскладка готова (lane_ml).
+            "arrows": lane_queue_in(conn, box, limit=20),
             # Сборка сама нашла, где число полос спорит со стрелками из OSM.
             "conflicts": map_edits.lane_conflict_queue(edits_tiles_dir(), *box,
                                                        reviewed=map_edits.junction_reviews(conn),

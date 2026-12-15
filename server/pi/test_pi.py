@@ -260,6 +260,7 @@ def roads_archive(path, built_at, files=None, tamper=False, extra_member=None):
         add("meta/SHA256SUMS", sums.encode())
         add("meta/build.json", json.dumps({"built_at": built_at, "pbf_md5": "m" * 32}).encode())
         add("meta/junction_worklist.json", b'{"items":[1]}')
+        add("meta/lane_queue.json", b'{"version":1,"labels":[],"queue":[2]}')
         if extra_member:
             add(extra_member, b"x")
     return path
@@ -284,6 +285,7 @@ class AcceptRoadsTest(Base):
         self.assertFalse(os.path.exists(os.path.join(self.cand, "old.json")))
         self.assertEqual(os.listdir(self.inbox), [])
         self.assertEqual(json.load(open(os.path.join(self.vps, "work", "junction_worklist.json")))["items"], [1])
+        self.assertEqual(json.load(open(os.path.join(self.vps, "work", "lane_queue.json")))["queue"], [2])
         st = self.v.load_status()["roads"]
         self.assertEqual(st["built_at"], FRESH)
         self.assertIsNone(st["rejected"])

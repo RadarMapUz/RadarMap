@@ -682,8 +682,9 @@ def build_roads(job, info, edits, key):
     shutil.rmtree(meta, ignore_errors=True)
     os.makedirs(meta)
     files = write_sums(cand, os.path.join(meta, "SHA256SUMS"))
-    if os.path.exists(os.path.join(work, "junction_worklist.json")):
-        shutil.copy2(os.path.join(work, "junction_worklist.json"), meta)
+    for name in ("junction_worklist.json", "lane_queue.json"):
+        if os.path.exists(os.path.join(work, name)):
+            shutil.copy2(os.path.join(work, name), meta)
     with open(os.path.join(cand, "roads_report.json")) as f:
         report = json.load(f)
     lost = edits_lost(cand)

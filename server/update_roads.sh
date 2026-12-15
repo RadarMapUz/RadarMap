@@ -350,6 +350,11 @@ if [ -f "$WORK/junction_worklist.py" ]; then
              || cp "$WORK/junction_worklist.json" "$WORK/junction_worklist_first.json"; } \
         || echo "    очередь перекрёстков не посчиталась — сборка идёт дальше"
 fi
+# Очередь подходов без стрелок для карточки «Стрелки на подходе» (lane_ml).
+if [ -f "$WORK/lane_ml.py" ]; then
+    python3 "$WORK/lane_ml.py" roads.geojsonl points.geojsonl --out "$WORK/lane_queue.json" \
+        || echo "    очередь стрелок не посчиталась — карточка покажет прежнюю"
+fi
 
 # Отчёт: то, на что смотрят ворота публикации и человек в телеграме.
 python3 - "$CANDIDATE" "$WEBROOT" <<'PY'

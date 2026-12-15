@@ -3718,6 +3718,18 @@ class RoadCardApiTests(SegmentStand):
         self.assertEqual(len(live), 2)
         self.assertNotEqual(live[0]["props"]["fwd"], [{"turns": "through"}], "база не тронута")
 
+    def test_box_spread_keeps_to_the_frame(self):
+        lat, lon = self.SOUTH["lat"], self.SOUTH["lon"]
+        code, body = _post_json(self.port, "/api/edit/layout-spread",
+                                dict(self.SOUTH, scope="box", dry=True, props=self.LAYOUT,
+                                     south=lat - 0.0005, west=lon - 0.0005, north=lat + 0.0005, east=lon + 0.0005))
+        body = json.loads(body)
+        self.assertEqual(code, 200, body)
+        _code, street = _post_json(self.port, "/api/edit/layout-spread",
+                                   dict(self.SOUTH, scope="street", dry=True, props=self.LAYOUT))
+        self.assertLess(len(body["drafts"]), len(json.loads(street)["drafts"]))
+        self.assertGreaterEqual(len(body["drafts"]), 1)
+
     def test_until_next_junction_stays_inside_the_segment(self):
         code, body = self.spread("segment")
         self.assertEqual(len(body["made"]), 2, "кусок ограничен перекрёстком с Темура")

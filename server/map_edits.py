@@ -2765,6 +2765,15 @@ def _same_spot(one, other):
             and abs(one[1] - other[1]) < PIECE_EPSILON)
 
 
+def inside_frame(points, frame):
+    """Середина куска внутри рамки (south, west, north, east)."""
+    middle = middle_of([tuple(p) for p in points])
+    if middle is None:
+        return False
+    south, west, north, east = frame
+    return south <= middle[1] <= north and west <= middle[0] <= east
+
+
 def street_pieces(roads, seed, limit=60):
     """Все куски ОДНОЙ улицы, начиная с выбранного.
 

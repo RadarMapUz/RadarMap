@@ -5561,8 +5561,14 @@ class Handler(BaseHTTPRequestHandler):
         (разные опоры и версии), у кусков, нарисованных в обратную сторону,
         стороны меняются местами. Старая раскладка на куске снимается."""
         scope = field.get("scope")
-        if scope not in ("street", "segment"):
-            return self._json({"error": "распространить можно «на улицу» или «до перекрёстка»"}, 400)
+        if scope not in ("street", "segment", "box"):
+            return self._json({"error": "распространить можно «на улицу», «до перекрёстка» или «в рамке»"}, 400)
+        frame = None
+        if scope == "box":
+            try:
+                frame = (float(field["south"]), float(field["west"]), float(field["north"]), float(field["east"]))
+            except (KeyError, TypeError, ValueError):
+                return self._json({"error": "нужна рамка"}, 400)
         props = field.get("props") or {}
         problem = map_edits.new_props_problem("lane_layout", props, [[0, 0], [1, 1]])
         if problem:
@@ -5580,6 +5586,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "вне дороги"}, 400)
         if scope == "street":
             pieces = map_edits.street_pieces(roads, seed.road)
+        elif scope == "box":
+            # Та же улица, но только куски внутри рамки: «отсюда до сюда».
+            pieces = [road for road in map_edits.street_pieces(roads, seed.road)
+                      if road is seed.road or map_edits.inside_frame(road["points"], frame)]
         else:
             segments = map_edits.build_segments(roads)
             owner = map_edits.segment_at(segments, seed.point)

@@ -148,7 +148,6 @@ PALETTES = {
         "kerb": "#b9bfc8", "kerb_trunk": "#eeb65e", "trees": "trees", "asphalt": "asphalt", "gutter": "#c8cdd5",
         # Парковка — бледная площадка без кромки проспекта (Чорсу).
         "parking": "#e8eaee", "parking_edge": "#d5d9df", "barrier": "#eceef1",
-        "sidewalk": "#e4e7ec",
         # Мост: светлый край-ограждение и тень под пролётом; тоннель —
         # полупрозрачный асфальт с пунктирной кромкой (как у Яндекса).
         "bridge_edge": "#ffffff", "bridge_shadow": "rgba(40,48,60,0.30)", "tunnel": "#dcdfe4",
@@ -230,7 +229,6 @@ PALETTES = {
         "kerb": "#575c66", "kerb_trunk": "#7c8797", "trees": "trees-dark", "asphalt": "asphalt-dark",
         "gutter": "#1d2025",
         "parking": "#212429", "parking_edge": "#2c2f36", "barrier": "#4a4f58",
-        "sidewalk": "#2b2e35",
         "bridge_edge": "#7a808b", "bridge_shadow": "rgba(0,0,0,0.6)", "tunnel": "#262a30",
         "tunnel_portal": "#0d0e11",
         # Ночью свет объёма — 0,5: при прежних #152a1f–#2a4a37 стены крон были
@@ -1516,13 +1514,6 @@ def _layers_in_draw_order(p):
                                         16.5, ["literal", [-1, -1]], 18, ["literal", [-3, -3]],
                                         20, ["literal", [-11, -11]]],
                    "circle-opacity": ["interpolate", ["linear"], ["zoom"], 16.5, 0, 17.2, 0.8]}},
-        # Тротуар полосой у свободной кромки и вокруг углов. Без своего
-        # контура: бордюр рисует дорога, а контур куска давал шов на каждом
-        # стыке полосы с углом.
-        {"id": "radar-sidewalk", "type": "fill", "source": "radar", "source-layer": "sidewalks",
-         "minzoom": 15.5,
-         "paint": {"fill-color": p["sidewalk"], "fill-antialias": True,
-                   "fill-opacity": ["interpolate", ["linear"], ["zoom"], 15.5, 0, 16.2, 1]}},
         # Парковка: площадка асфальта с бордюром и белые черты мест (как у
         # Яндекса у аэропорта). Под дорогами — проезды площадки лежат сверху.
         {"id": "radar-parking", "type": "fill", "source": "radar", "source-layer": "parking",

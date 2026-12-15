@@ -19,6 +19,7 @@
   if (!topbar || typeof maplibregl === 'undefined') { return; }
   const base = topbar.getAttribute('data-base') || '';
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const who = topbar.getAttribute('data-who') || '';
 
   // --- Словари -------------------------------------------------------------
 
@@ -201,6 +202,65 @@
         !ROUTE_KIND[edit.kind]) { return 2; }
     return 1;
   }
+  // --- Фильтры ----------------------------------------------------------------
+  //
+  // Что из правок показывать на карте и какие задачи в очереди. Черновик
+  // (несохранённое) виден всегда — фильтр не должен прятать то, что вы только
+  // что сделали. Выбор запоминается между заходами.
+  const KIND_GROUP = { lanes: 'lanes', turn_lanes: 'lanes', lane_layout: 'lanes', u_turn: 'lanes',
+                       point: 'points', point_hide: 'points', hide_generated: 'points',
+                       geometry: 'roads', remove: 'roads', road_attrs: 'roads', name: 'roads', lock: 'roads',
+                       area: 'areas', area_hide: 'areas',
+                       turn_ban: 'route', no_entry: 'route', oneway: 'route', unbarrier: 'route', maxspeed: 'route',
+                       address: 'search', venue: 'search', street_alias: 'search' };
+  const FILTER_KEY = 'radarmap.editor.filters.v1:' + base;
+  const filters = (function () {
+    let saved = null;
+    try { saved = JSON.parse(window.localStorage.getItem(FILTER_KEY) || 'null'); } catch (error) { saved = null; }
+    return Object.assign({ edits: 'all', kinds: {}, roadsOnly: false, todo: 'all' }, saved || {});
+  }());
+
+  function saveFilters() {
+    try { window.localStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch (error) { /* ничего */ }
+  }
+
+  function kindShown(kind) {
+    return filters.kinds[KIND_GROUP[kind] || 'roads'] !== false;
+  }
+
+  function editShown(edit) {
+    if (!kindShown(edit.kind)) { return false; }
+    const stage = stageOf(edit);
+    if (filters.edits === 'mine') { return !who || edit.author === who; }
+    if (filters.edits === 'waiting') { return stage === 1 || stage === 2; }
+    if (filters.edits === 'live') { return stage === 3; }
+    if (filters.edits === 'failed') { return notLaid(edit); }
+    return true;
+  }
+
+  // «Только дороги»: подложка без домов, деревьев, заведений и подписей мест —
+  // для работы с полосами и разметкой.
+  const NOT_ROADS = /^(building|poi-|radar-poi|housenumber|radar-tree|trees$|radar-parking|landcover|landuse|place-|airport-label|water-name|waterway-name)/;
+
+  function applyRoadsOnly() {
+    if (!map || !map.getStyle()) { return; }
+    map.getStyle().layers.forEach(function (layer) {
+      if (!NOT_ROADS.test(layer.id)) { return; }
+      map.setLayoutProperty(layer.id, 'visibility', filters.roadsOnly ? 'none' : 'visible');
+    });
+  }
+
+  function syncFilterControls() {
+    if (els.editFilter) { els.editFilter.value = filters.edits; }
+    if (els.roadsOnly) { els.roadsOnly.checked = !!filters.roadsOnly; }
+    if (els.todoFilter) { els.todoFilter.value = filters.todo; }
+    if (els.kindChips) {
+      [].forEach.call(els.kindChips.querySelectorAll('input[data-kind]'), function (box) {
+        box.checked = filters.kinds[box.getAttribute('data-kind')] !== false;
+      });
+    }
+  }
+
 
   function buildDate(ts) {
     const d = new Date(ts * 1000);
@@ -297,6 +357,10 @@
     lyrCams: document.getElementById('lyr-cams'),
     camFilter: document.getElementById('camfilter'),
     lyrMine: document.getElementById('lyr-mine'),
+    editFilter: document.getElementById('editfilter'),
+    kindChips: document.getElementById('kindchips'),
+    roadsOnly: document.getElementById('lyr-roadsonly'),
+    todoFilter: document.getElementById('todofilter'),
     lyrCand: document.getElementById('lyr-cand'),
     live: document.getElementById('livestate'),
     lyrCover: document.getElementById('lyr-cover'),
@@ -1239,6 +1303,7 @@
     ];
     layers.forEach(function (layer) { if (!map.getLayer(layer.id)) { map.addLayer(layer); } });
     applyLayerToggles();
+    applyRoadsOnly();
     renderEdits();
     renderCameras();
     renderCandidates();
@@ -1384,7 +1449,7 @@
     pending.forEach(function (step) { [].concat(step.hides || []).forEach(function (id) { hidden[id] = true; }); });
     function add(parts) { Object.keys(all).forEach(function (k) { all[k] = all[k].concat(parts[k]); }); }
     editsInFrame.forEach(function (edit) {
-      if (hidden[edit.id]) { return; }
+      if (hidden[edit.id] || !editShown(edit)) { return; }
       add(featuresOf(edit, stateOf(edit).colour, edit.id, editLabel(edit)));
     });
     pending.forEach(function (step) {
@@ -2215,7 +2280,7 @@
     }
     els.todo.appendChild(node('div', 'Список по видимой части карты. Нажмите строку — карта переедет к месту, '
                               + 'справа появится, что сделать.', 'muted todo-lead'));
-    if (suggestions.length) {
+    if (suggestions.length && (filters.todo === 'all' || filters.todo === 'lanes')) {
       const box = node('div', '', 'todo-group');
       box.appendChild(node('div', 'Предлагаем число полос · ' + suggestions.length, 'todo-head'));
       box.appendChild(node('div', 'Фиолетовые кружки «4?» на карте — число полос, как у соседних участков той же '
@@ -2232,6 +2297,7 @@
     }
     let shown = 0;
     TODO_GROUPS.forEach(function (group) {
+      if (filters.todo !== 'all' && group[0] !== filters.todo) { return; }
       const items = [];
       queue.forEach(function (item, index) { if (item.group === group[0]) { items.push([item, index]); } });
       if (!items.length || shown >= 24) { return; }
@@ -6470,6 +6536,25 @@
   if (els.viewDay) { els.viewDay.addEventListener('click', toggleDay); }
   if (els.viewSat) { els.viewSat.addEventListener('click', openID); }
   [els.lyrCams, els.lyrMine].forEach(function (box) { if (box) { box.addEventListener('change', applyLayerToggles); } });
+  syncFilterControls();
+  if (els.editFilter) {
+    els.editFilter.addEventListener('change', function () { filters.edits = els.editFilter.value; saveFilters(); renderEdits(); });
+  }
+  if (els.kindChips) {
+    els.kindChips.addEventListener('change', function (e) {
+      const kind = e.target && e.target.getAttribute('data-kind');
+      if (!kind) { return; }
+      filters.kinds[kind] = e.target.checked;
+      saveFilters();
+      renderEdits();
+    });
+  }
+  if (els.roadsOnly) {
+    els.roadsOnly.addEventListener('change', function () { filters.roadsOnly = els.roadsOnly.checked; saveFilters(); applyRoadsOnly(); });
+  }
+  if (els.todoFilter) {
+    els.todoFilter.addEventListener('change', function () { filters.todo = els.todoFilter.value; saveFilters(); renderTodo(); });
+  }
   if (els.camFilter) { els.camFilter.addEventListener('change', function () { renderCameras(); renderCones(); }); }
   if (els.lyrCand) { els.lyrCand.addEventListener('change', onCandToggle); }
   if (els.lyrCover) { els.lyrCover.addEventListener('change', onCoverToggle); }

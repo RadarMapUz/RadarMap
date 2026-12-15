@@ -2669,7 +2669,7 @@ ROAD_CARD_CSS = """
 """
 
 
-def render_editor_ml(drafts):
+def render_editor_ml(drafts, who=""):
     """Конструктор на MapLibre — на той же карте, что у водителя.
 
     Устроен вокруг ОБЪЕКТОВ, а не видов правок (владелец, 14.12: «где
@@ -2797,6 +2797,9 @@ body{{overflow:hidden;padding:0}}
 .layers{{display:flex;flex-direction:column;gap:2px;margin:6px 0 12px}}
 .layers label{{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);cursor:pointer}}
 .layers input{{margin:0;accent-color:var(--accent)}}
+.kindchips{{display:flex;flex-wrap:wrap;gap:4px 10px;margin:2px 0 6px 24px}}
+.kindchips label{{font-size:12px;gap:4px}}
+.todofilter{{width:100%;margin:0 0 8px;font-size:13px;padding:5px 8px}}
 .layers select{{margin:2px 0 4px 24px;font-size:13px;padding:5px 8px;max-width:calc(100% - 24px)}}
 .chips button{{margin:0;min-height:0;padding:5px 9px;border:0;font-weight:500;color:var(--text-2)}}
 /* Сохранение — наверху правой колонки, всегда на виду. */
@@ -2942,7 +2945,7 @@ body{{overflow:hidden;padding:0}}
 </style></head>
 <body class="{"two" if two else ""}" data-base="{esc(BASE)}">{header}
 <div id="map"></div>
-<div class="topbar" data-base="{esc(u(''))}" data-drafts="{drafts}" data-next-build="{int(next_roads_build())}">
+<div class="topbar" data-base="{esc(u(''))}" data-who="{esc(who)}" data-drafts="{drafts}" data-next-build="{int(next_roads_build())}">
   <div style="position:relative">
     <input id="find" class="find" placeholder="Адрес, «41.31, 69.28», «#12» или камера"
            autocomplete="off" enterkeyhint="search">
@@ -2968,6 +2971,16 @@ body{{overflow:hidden;padding:0}}
     <div class="tabs"><button data-tab="work" class="on" id="worksum">Что поправить</button>
       <button data-tab="mine" id="minesum">Мои правки</button></div>
     <div id="progress" class="workprog" hidden></div>
+    <select id="todofilter" class="todofilter" title="Какие задачи показывать">
+      <option value="all">все задачи</option>
+      <option value="segment">участки</option>
+      <option value="junction">перекрёстки</option>
+      <option value="hint">подсказки по трекам</option>
+      <option value="lanes">число полос</option>
+      <option value="limit">знаки ограничения</option>
+      <option value="miss">адреса</option>
+      <option value="failed">не легли на карту</option>
+    </select>
     <div id="todo"></div>
     <div id="mine" hidden></div>
     <div class="legend-line"><b>Что показывать на карте</b>
@@ -2980,6 +2993,22 @@ body{{overflow:hidden;padding:0}}
       <option value="hidden">только скрытые</option>
     </select>
     <label title="Ваши изменения и изменения других модераторов поверх карты"><input type="checkbox" id="lyr-mine" checked>Изменения</label>
+    <select id="editfilter" title="Какие правки показывать на карте">
+      <option value="all">все правки</option>
+      <option value="mine">только мои</option>
+      <option value="waiting">ждут выпуска</option>
+      <option value="live">уже у водителей</option>
+      <option value="failed">не легли на карту</option>
+    </select>
+    <div class="kindchips" id="kindchips" title="Виды правок на карте">
+      <label><input type="checkbox" data-kind="lanes" checked>Полосы</label>
+      <label><input type="checkbox" data-kind="points" checked>Точки</label>
+      <label><input type="checkbox" data-kind="roads" checked>Дороги</label>
+      <label><input type="checkbox" data-kind="areas" checked>Местность</label>
+      <label><input type="checkbox" data-kind="route" checked>Запреты и знаки</label>
+      <label><input type="checkbox" data-kind="search" checked>Поиск</label>
+    </div>
+    <label title="Спрятать дома, деревья, заведения и номера домов — видны только дороги и разметка"><input type="checkbox" id="lyr-roadsonly">Только дороги</label>
     <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
     <label title="Заведения и номера домов из файлов поиска: щелчок по месту открывает карточку (виден с 16-го масштаба)"><input type="checkbox" id="lyr-places" checked>Адреса и места</label>
     <label title="Подсказки по трекам водителей: здесь разворачиваются, налево никто не поворачивает, дорога смещена, дороги нет"><input type="checkbox" id="lyr-hints" checked>Подсказки по трекам</label>
@@ -5275,7 +5304,7 @@ class Handler(BaseHTTPRequestHandler):
     def editor_ml_page(self, conn):
         drafts = conn.execute("SELECT COUNT(*) n FROM map_edits WHERE status = ?",
                               (map_edits.DRAFT,)).fetchone()["n"]
-        self._send(200, render_editor_ml(drafts), csp=self.csp_gl())
+        self._send(200, render_editor_ml(drafts, self.who()), csp=self.csp_gl())
 
     def style_json(self):
         theme = parse_qs(urlparse(self.path).query).get("theme", ["light"])[0]

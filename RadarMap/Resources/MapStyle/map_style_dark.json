@@ -9943,6 +9943,31 @@
    "type": "circle"
   },
   {
+   "id": "radar-sidewalk",
+   "minzoom": 15.5,
+   "paint": {
+    "fill-antialias": true,
+    "fill-color": "#2b2e35",
+    "fill-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16.2,
+     1
+    ],
+    "fill-outline-color": "#4a4f58"
+   },
+   "source": "radar",
+   "source-layer": "sidewalks",
+   "type": "fill"
+  },
+  {
    "filter": [
     "==",
     [

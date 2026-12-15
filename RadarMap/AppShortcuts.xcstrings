@@ -2,6 +2,7 @@
   "sourceLanguage" : "ru",
   "strings" : {
     "Accident here in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18,6 +19,7 @@
       }
     },
     "Cancel report in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34,6 +36,7 @@
       }
     },
     "End trip in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -49,7 +52,25 @@
         }
       }
     },
+    "Find address in ${applicationName}" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find address in ${applicationName}"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}da manzilni top"
+          }
+        }
+      }
+    },
     "Police here in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -66,6 +87,7 @@
       }
     },
     "Radar here in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -81,23 +103,8 @@
         }
       }
     },
-    "Find address in ${applicationName}" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Find address in ${applicationName}"
-          }
-        },
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}da manzilni top"
-          }
-        }
-      }
-    },
     "Start trip in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -114,6 +121,7 @@
       }
     },
     "Take me home in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -130,6 +138,7 @@
       }
     },
     "Take me to work in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -146,6 +155,7 @@
       }
     },
     "Tripod here in ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -162,6 +172,7 @@
       }
     },
     "Включи ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -172,6 +183,7 @@
       }
     },
     "Выключи ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -181,37 +193,8 @@
         }
       }
     },
-    "ДТП здесь в ${applicationName}" : {
-      "localizations" : {
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}da bu yerda YTH"
-          }
-        }
-      }
-    },
-    "Найди адрес в ${applicationName}" : {
-      "localizations" : {
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}da manzilni top"
-          }
-        }
-      }
-    },
-    "Маршрут по адресу в ${applicationName}" : {
-      "localizations" : {
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}da manzil boʻyicha yoʻnalish"
-          }
-        }
-      }
-    },
     "Домой в ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -221,17 +204,61 @@
         }
       }
     },
-    "Завершить поездку в ${applicationName}" : {
+    "ДТП здесь в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "ДТП здесь в ${applicationName}",
+              "Отметь аварию в ${applicationName}",
+              "Accident here in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
+            "value" : "${applicationName}da bu yerda YTH"
+          }
+        }
+      }
+    },
+    "Завершить поездку в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Завершить поездку в ${applicationName}",
+              "Выключи ${applicationName}",
+              "End trip in ${applicationName}"
+            ]
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
             "value" : "${applicationName}da safarni tugat"
           }
         }
       }
     },
+    "Маршрут по адресу в ${applicationName}" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}da manzil boʻyicha yoʻnalish"
+          }
+        }
+      }
+    },
     "На работу в ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -241,37 +268,70 @@
         }
       }
     },
-    "Начать поездку в ${applicationName}" : {
+    "Найди адрес в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Найди адрес в ${applicationName}",
+              "Маршрут по адресу в ${applicationName}",
+              "Find address in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
+            "value" : "${applicationName}da manzilni top"
+          }
+        }
+      }
+    },
+    "Начать поездку в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Начать поездку в ${applicationName}",
+              "Включи ${applicationName}",
+              "Start trip in ${applicationName}"
+            ]
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
             "value" : "${applicationName}da safarni boshla"
           }
         }
       }
     },
     "Отмени отметку в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Отмени отметку в ${applicationName}",
+              "Cancel report in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "${applicationName}da belgini bekor qil"
           }
         }
       }
     },
-    "Отметь ДПС в ${applicationName}" : {
-      "localizations" : {
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}da YPXni belgila"
-          }
-        }
-      }
-    },
     "Отметь аварию в ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -281,7 +341,19 @@
         }
       }
     },
+    "Отметь ДПС в ${applicationName}" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}da YPXni belgila"
+          }
+        }
+      }
+    },
     "Отметь радар в ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -292,6 +364,7 @@
       }
     },
     "Отметь треногу в ${applicationName}" : {
+      "extractionState" : "stale",
       "localizations" : {
         "uz" : {
           "stringUnit" : {
@@ -302,50 +375,105 @@
       }
     },
     "Поехали домой в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Поехали домой в ${applicationName}",
+              "Домой в ${applicationName}",
+              "Take me home in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "${applicationName}da uyga ketdik"
           }
         }
       }
     },
     "Поехали на работу в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Поехали на работу в ${applicationName}",
+              "На работу в ${applicationName}",
+              "Take me to work in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "${applicationName}da ishga ketdik"
           }
         }
       }
     },
     "Пост здесь в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Пост здесь в ${applicationName}",
+              "Отметь ДПС в ${applicationName}",
+              "Police here in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "${applicationName}da bu yerda YPX posti"
           }
         }
       }
     },
     "Радар здесь в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Радар здесь в ${applicationName}",
+              "Отметь радар в ${applicationName}",
+              "Radar here in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "${applicationName}da bu yerda radar"
           }
         }
       }
     },
     "Тренога здесь в ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "ru" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Тренога здесь в ${applicationName}",
+              "Отметь треногу в ${applicationName}",
+              "Tripod here in ${applicationName}"
+            ]
+          }
+        },
         "uz" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "${applicationName}da bu yerda uch oyoq kamera"
           }
         }

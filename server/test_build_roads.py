@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import io
+import itertools
 import math
 import sys
 import unittest
@@ -184,6 +185,42 @@ class GeneraliseTests(unittest.TestCase):
         self.assertEqual(len(merged), 1, "два куска одной улицы — одна ломаная")
         self.assertEqual(merged[0][2][0], a[2][0])
         self.assertEqual(merged[0][2][-1], b[2][-1])
+
+    def test_two_way_street_merges_the_same_in_any_order(self):
+        # Склейка назад разворачивала кусок не в ту сторону: терялась первая
+        # точка улицы, а точка стыка повторялась.
+        a = self.road(3, 0, [(41.300, 69.25), (41.301, 69.25)])
+        b = self.road(3, 0, [(41.301, 69.25), (41.302, 69.25)])
+        c = self.road(3, 0, [(41.302, 69.25), (41.303, 69.25)])
+        line = [(69.25, lat) for lat in (41.300, 41.301, 41.302, 41.303)]
+        flip = lambda r: (r[0], r[1], list(reversed(r[2])), r[3])
+        for order in itertools.permutations([a, b, c]):
+            for mask in range(8):
+                pieces = [flip(r) if mask >> i & 1 else r for i, r in enumerate(order)]
+                merged = build_roads.merge_ways(pieces)
+                self.assertEqual(len(merged), 1)
+                self.assertIn(merged[0][2], (line, line[::-1]), pieces)
+
+    def test_backward_hairpin_is_not_merged(self):
+        # Шпилька в начале цепочки: проверка угла должна смотреть на точку
+        # куска рядом с узлом, а не на его дальний конец.
+        b = self.road(3, 0, [(41.301, 69.25), (41.302, 69.25)])
+        h = self.road(3, 0, [(41.3019, 69.25005), (41.301, 69.25)])
+        for order in ([b, h], [h, b], [b, (3, 0, h[2][::-1], "")]):
+            merged = build_roads.merge_ways(order)
+            self.assertEqual(sorted(r[2] for r in merged),
+                             sorted(r[2] for r in order))
+
+    def test_one_way_glues_only_forward(self):
+        # Одностороннюю цепочку назад не наращиваем: порядок входа решает,
+        # склеится ли улица, но точки не теряются и не повторяются.
+        one = build_roads.FLAG_ONEWAY
+        a = self.road(3, one, [(41.300, 69.25), (41.301, 69.25)])
+        b = self.road(3, one, [(41.301, 69.25), (41.302, 69.25)])
+        self.assertEqual([r[2] for r in build_roads.merge_ways([a, b])],
+                         [a[2] + b[2][1:]])
+        self.assertEqual([r[2] for r in build_roads.merge_ways([b, a])],
+                         [b[2], a[2]])
 
     def test_different_classes_never_merge(self):
         big = self.line_north(3, 0, 69.25, 41.300, 41.301)

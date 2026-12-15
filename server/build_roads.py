@@ -515,8 +515,9 @@ def merge_ways(roads):
             # улица с поворотом, а две, встретившиеся в тупике. Склеенная
             # шпилька рисуется штрихом, идущим туда и обратно, — на экране это
             # шип, торчащий из дороги, и именно он приехал в симулятор.
+            # Кусок, оканчивающийся в узле, наружу от узла идёт развёрнутым.
             tail = roads[found[0]][2]
-            outgoing = list(reversed(tail)) if found[1] else tail
+            outgoing = list(reversed(tail)) if found[1] == forward else tail
             here = chain[-1] if forward else chain[0]
             incoming = chain[-2] if forward else chain[1]
             if _turn_degrees(incoming, here, outgoing[1]) > MAX_MERGE_TURN:
@@ -549,7 +550,7 @@ def merge_ways(roads):
             j, reverse = found
             used[j] = True
             absorb(roads[j][1])
-            head = roads[j][2] if reverse else list(reversed(roads[j][2]))
+            head = list(reversed(roads[j][2])) if reverse else roads[j][2]
             chain = head[:-1] + chain
         final_lanes = tagged_lanes_val if tagged_lanes_val else untagged_max
         out.append((code, with_lanes(chain_flags, final_lanes), chain, name))

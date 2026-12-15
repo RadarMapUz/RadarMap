@@ -149,6 +149,21 @@
     ICON_SVG['mark-tripod-p'] = diamondSvg(PENDING_COLOUR, GLYPH.t);
     ICON_SVG['mark-radar-p'] = diamondSvg(PENDING_COLOUR, GLYPH.r);
     ICON_SVG['mark-post-p'] = discSvg(PENDING_COLOUR, GLYPH.post);
+    // Правки, которых в тайлах нет никогда (маршрут, лимиты): свой знак на
+    // карте редактора, а не безликий кружок. Стрелки смотрят вверх и
+    // поворачиваются на азимут слоем.
+    const RING = '<circle cx="14" cy="14" r="12" fill="#fff" stroke="#d93025" stroke-width="3"/>';
+    ICON_SVG['k-turn_ban'] = RING + '<path d="M16 21v-8h-5l2.5-3M11 13l2.5 3" fill="none" stroke="#1d2026" ' +
+      'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M6.5 21.5L21.5 6.5" stroke="#d93025" stroke-width="2.6"/>';
+    ICON_SVG['k-no_entry'] = '<circle cx="14" cy="14" r="12" fill="#d93025" stroke="#fff" stroke-width="1.6"/>' +
+      '<rect x="6.5" y="11.8" width="15" height="4.4" rx="1" fill="#fff"/>';
+    ICON_SVG['k-oneway'] = '<rect x="3" y="3" width="22" height="22" rx="4" fill="#0b62d0" stroke="#fff" stroke-width="1.6"/>' +
+      '<path d="M14 6l6 7h-4v9h-4v-9H8z" fill="#fff"/>';
+    ICON_SVG['k-unbarrier'] = '<rect x="3" y="11" width="22" height="6" rx="2" fill="#fff" stroke="#1d2026" stroke-width="1.4"/>' +
+      '<path d="M8 11v6M14 11v6M20 11v6" stroke="#d93025" stroke-width="2"/>' +
+      '<path d="M4 24L24 4" stroke="#2fb36b" stroke-width="2.6"/>';
+    ICON_SVG['k-maxspeed'] = RING;
     Object.keys(ICON_SVG).forEach(function (key) {
       const id = 'rm-pt-' + key;
       if (map.hasImage(id)) { return; }
@@ -1209,8 +1224,14 @@
                  'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', ['has', 'icon'], 0, 2] } },
       { id: 'rm-icons', type: 'symbol', source: 'rm-handles', filter: ['has', 'icon'],
         layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+                  'icon-rotate': ['coalesce', ['get', 'rot'], 0], 'icon-rotation-alignment': 'map',
                   'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.55, 18, 1] } },
       // У значка подписи нет: что это, говорит сам рисунок и подсказка при наведении.
+      { id: 'rm-icons-limit', type: 'symbol', source: 'rm-handles', filter: ['has', 'limit'],
+        layout: { 'text-field': ['get', 'limit'], 'text-font': font, 'text-allow-overlap': true,
+                  'text-ignore-placement': true,
+                  'text-size': ['interpolate', ['linear'], ['zoom'], 13, 7, 18, 12] },
+        paint: { 'text-color': '#1d2026' } },
       { id: 'rm-handles-label', type: 'symbol', source: 'rm-handles', minzoom: 17, filter: ['!', ['has', 'icon']],
         layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11,
                   'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true },
@@ -1345,6 +1366,12 @@
       const properties = { id: id, colour: colour, label: label };
       if (item.kind === 'point' && ICON_SVG[props.point]) { properties.icon = 'rm-pt-' + props.point; }
       if (item.kind === 'point_hide' || item.kind === 'hide_generated' || item.kind === 'area_hide') { properties.icon = 'rm-pt-hide'; }
+      if (ICON_SVG['k-' + item.kind]) {
+        properties.icon = 'rm-pt-k-' + item.kind;
+        // Поворачивается только стрелка одностороннего: знак — это знак.
+        if (item.kind === 'oneway' && isFinite(props.bearing)) { properties.rot = Number(props.bearing); }
+        if (item.kind === 'maxspeed' && props.limit) { properties.limit = String(props.limit); }
+      }
       out.handles.push({ type: 'Feature', properties: properties,
                          geometry: { type: 'Point', coordinates: at } });
     }
@@ -3278,7 +3305,7 @@
     });
   }
 
-  function showRoadCard(edit) {
+  function showOwnRoadCard(edit) {
     const props = edit.props || {};
     const cls = props.cls || 6;
     openCard(className(cls) + ' · #' + edit.id, stateOf(edit).what + ' · ' + drawnMeters(edit.geom) + ' м');
@@ -3396,7 +3423,7 @@
       showRouteCard();
       return;
     }
-    if (edit.kind === 'geometry') { showRoadCard(edit); return; }
+    if (edit.kind === 'geometry') { showOwnRoadCard(edit); return; }
     if (edit.kind === 'address') {
       const at = pointOf(edit.geom);
       get('/api/address/near?lat=' + at[1].toFixed(6) + '&lon=' + at[0].toFixed(6)).then(function (near) {
@@ -3566,7 +3593,8 @@
     if (tool === 'select') {
       // Порядок — от своего и редкого к общему: своя правка, камера, точка
       // с карты, и только потом улица.
-      const mine = featureAt(e.point, ['rm-handles', 'rm-lines-body', 'rm-lines-removed', 'rm-areas-fill']);
+      const mine = featureAt(e.point, ['rm-handles', 'rm-lines-body', 'rm-lines-removed', 'rm-areas-fill',
+                                        'rm-locks-line']);
       if (mine && mine.properties && mine.properties.id) { select(mine.properties.id); return; }
       const add = featureAt(e.point, ['rm-adds-icon'], 9);
       if (add && add.properties.id > 0) {
@@ -4569,7 +4597,7 @@
     openCard('Горячие клавиши', 'Буквы работают и в русской раскладке.');
     [['V', 'выбрать: тянуть, скрыть, заменить'],
      ['A S D G F B', 'светофор, переход, стоп-линия, лежачий, разворот, шлагбаум'],
-     ['Q W E R', 'нарисовать проспект, улицу, жилую, проезд'], ['1 2 3', 'полосы, направления, разворот'],
+     ['Q W E R', 'нарисовать проспект, улицу, жилую, проезд'], ['1 · 3', 'полосы и разметка · разворот в разрыве'],
      ['N M', 'адрес дома, место (заведение)'], ['O', 'слой «Где ездят»'],
      ['J', 'контур перекрёстка'], ['H I', 'дом, островок'], ['Z', 'разметить область'],
      ['X или Shift+потянуть', 'выделить рамкой'], ['L', 'ограничение скорости'],
@@ -6433,7 +6461,7 @@
       if (target) { map.jumpTo(target); }
     });
   }, function (error) {
-    hint('Карта не загрузилась: ' + error.message + '. Есть старый конструктор — ссылка справа внизу.', true);
+    hint('Карта не загрузилась: ' + error.message + '. Обновите страницу; если повторится — проверьте связь.', true);
   });
 
   setupTools();

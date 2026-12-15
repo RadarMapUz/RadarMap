@@ -10826,20 +10826,9 @@ def main():
     # Раскладка полос от руки — поверх разметки OSM, уже по итоговым дорогам.
     if HAND_META:
         road_meta = merge_hand_meta(roads, road_meta)
-    # Ширина полотна по просвету между домами — после правок модератора:
-    # дороги с его полосами правило не режет.
-    if WIDTH_RULE_ENABLED and not args.no_width_rule:
-        locked = {id(roads[i]) for i in HAND_LANE_INDEX if i < len(roads)}
-        began = time.monotonic()
-        width_stats = apply_width_rule(roads, explicit_widths, args.houses, args.tiles_dir,
-                                       locked=locked, road_meta=road_meta)
-        print(f"ширина по просвету между домами: проверено {width_stats['evaluated']} кусков, "
-              f"уже прежней формулы {width_stats['narrowed']}, домов {width_stats['houses']}, "
-              f"блоков {width_stats['blocks']}, {time.monotonic() - began:.1f} с")
-    else:
-        RULE_WIDTHS.clear()
-    print(f"имена улиц восстановлены у кусков: {healed_names}")
-    print(f"полосы угаданы по соседям: {inferred_count} кусков")
+    # Дороги с полосами от руки правило ширины не режет. Номера — по полному
+    # списку, поэтому собираем их до обрезки рамкой.
+    hand_locked = {id(roads[i]) for i in HAND_LANE_INDEX if i < len(roads)}
     # Предпросмотр: полосы угаданы по широкому кругу, дальше считаем только
     # окрестность рамки — дальние дороги на её тайлы уже не влияют.
     focus_box = focus_lonlat_box(focus_tiles, FOCUS_MARGIN_METERS) if focus_tiles else None
@@ -10854,6 +10843,20 @@ def main():
         kept = [r for r in roads if id(r) in near]
         print(f"рамка предпросмотра: дорог {len(kept)} из {len(roads)}")
         roads = kept
+    # Ширина полотна по просвету между домами — после правок модератора:
+    # дороги с его полосами правило не режет.
+    if WIDTH_RULE_ENABLED and not args.no_width_rule:
+        locked = hand_locked
+        began = time.monotonic()
+        width_stats = apply_width_rule(roads, explicit_widths, args.houses, args.tiles_dir,
+                                       locked=locked, road_meta=road_meta)
+        print(f"ширина по просвету между домами: проверено {width_stats['evaluated']} кусков, "
+              f"уже прежней формулы {width_stats['narrowed']}, домов {width_stats['houses']}, "
+              f"блоков {width_stats['blocks']}, {time.monotonic() - began:.1f} с")
+    else:
+        RULE_WIDTHS.clear()
+    print(f"имена улиц восстановлены у кусков: {healed_names}")
+    print(f"полосы угаданы по соседям: {inferred_count} кусков")
     # Сырьё дальше не нужно, и держать его — не мелочь.
     #
     # Замерено: сырые дороги стоят 1056 байт на штуку, то есть 0,64 ГБ на
@@ -10905,7 +10908,8 @@ def main():
     del raw_arrows, all_arrows, overlay_arrows
     at_junctions = attach_to_junctions(raw_points, junction_nodes(roads))
     clustered = cluster_points(at_junctions)
-    points, dropped = snap_points(clustered, roads)
+    # Предпросмотру нужны только точки MVT: JSON-тайлы рамки никто не читает.
+    points, dropped = ([], 0) if focus_box else snap_points(clustered, roads)
     raw_points_count = len(raw_points)
     # Детальная карта сохраняет каждый подъезд; обзорная схема по-прежнему
     # получает один ориентир на перекрёсток. Не теряем данные до кодирования.

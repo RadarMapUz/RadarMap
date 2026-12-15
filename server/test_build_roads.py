@@ -2983,6 +2983,26 @@ class FocusTests(unittest.TestCase):
         self.assertEqual(set(focus), {(x, y)})
         self.assertEqual(focus[(x, y)], full[(x, y)])
 
+    def test_focus_with_a_hand_lane_edit_is_byte_identical(self):
+        """Полосы от руки запирают дорогу от правила ширины по номеру в полном
+        списке — рамка не должна сдвинуть номера."""
+        features = [
+            self.line([[69.240, 41.300], [69.255, 41.300], [69.270, 41.300]],
+                      {"highway": "primary", "name": "Длинная", "lanes": "4"}),
+            self.line([[69.255, 41.295], [69.255, 41.305]],
+                      {"highway": "secondary", "name": "Поперечная", "lanes": "2"}),
+        ] + [self.line([[69.20 + i * 0.002, 41.32], [69.201 + i * 0.002, 41.32]],
+                       {"highway": "residential", "name": f"Дальняя {i}"}) for i in range(20)]
+        edits = os.path.join(self.dir, "edits.json")
+        with open(edits, "w", encoding="utf-8") as handle:
+            json.dump({"items": [{"id": 1, "version": 1, "status": 1, "kind": "lane_layout",
+                                  "geom": [[69.2505, 41.300], [69.2545, 41.300]],
+                                  "props": {"fwd": [{}, {}, {}, {}, {}]}}]}, handle)
+        full = self.build("full", features, ["--edits", edits])
+        x, y = build_mvt.mvt.tile_of(41.300, 69.252, 15)
+        focus = self.build("focus", features, ["--edits", edits, "--focus-tiles", f"{x}:{y}"])
+        self.assertEqual(focus[(x, y)], full[(x, y)])
+
     def test_parse_and_box(self):
         self.assertIsNone(build_roads.parse_focus_tiles(""))
         self.assertEqual(build_roads.parse_focus_tiles("1:2,3:4"), {(1, 2), (3, 4)})

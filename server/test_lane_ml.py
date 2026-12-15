@@ -98,3 +98,43 @@ class DrawableTests(unittest.TestCase):
         model = lane_ml.LaneModel().fit([(item, ["LTU", "T", "TR"])] * 6)
         lanes, _ = model.predict(item, {"n": 3, "moves": "LTRU", "left": 1, "right": 1})
         self.assertTrue(all(lane in lane_ml.DRAWABLE for lane in lanes), lanes)
+
+
+class ServiceExitTests(unittest.TestCase):
+    """Выезд с парковки посреди квартала — не перекрёсток для стрелок."""
+
+    def test_service_road_does_not_make_an_approach(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "roads.geojsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            for feature in (
+                line([[69.25, 41.299], [69.25, 41.300]], highway="primary", oneway="yes", lanes="3", name="Проспект"),
+                line([[69.25, 41.300], [69.25, 41.301]], highway="primary", oneway="yes", lanes="3", name="Проспект"),
+                line([[69.25, 41.300], [69.249, 41.300]], highway="service", service="parking_aisle"),
+            ):
+                handle.write(json.dumps(feature) + "\n")
+        rows = lane_ml.approaches(lane_ml.read_ways(path, (41.0, 69.0, 42.0, 70.0)))
+        self.assertFalse([r for r in rows if r["name"] == "Проспект"], rows)
+
+
+class LabelledNeighbourTests(unittest.TestCase):
+    """Кусок без стрелок рядом с куском со стрелками того же подхода — не в очередь."""
+
+    def test_neighbour_piece_with_arrows_keeps_the_approach_out(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "roads.geojsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            for feature in (
+                # Два параллельных куска одного подхода, у одного стрелки.
+                line([[69.25, 41.299], [69.25, 41.300]], highway="primary", oneway="yes", lanes="3",
+                     name="Север", **{"turn:lanes": "left|through|right"}),
+                line([[69.2501, 41.299], [69.2501, 41.300]], highway="primary", oneway="yes", lanes="3", name="Север"),
+                line([[69.249, 41.300], [69.25, 41.300], [69.2501, 41.300], [69.251, 41.300]],
+                     highway="secondary", name="Поперёк"),
+            ):
+                handle.write(json.dumps(feature) + "\n")
+        payload = lane_ml.build(path, None, (41.0, 69.0, 42.0, 70.0))
+        self.assertEqual([r["name"] for r in payload["queue"] if r["name"] == "Север"], [])
+        self.assertEqual(len([r for r in payload["labels"] if r["name"] == "Север"]), 1)

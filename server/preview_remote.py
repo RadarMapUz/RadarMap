@@ -141,6 +141,9 @@ def build(job, work=WORK, runner=None):
 
 
 def main(argv=None):
+    # Windows пишет stderr в своей кодировке; VPS читает UTF-8.
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
     words = (os.environ.get("SSH_ORIGINAL_COMMAND") or " ".join(argv or sys.argv[1:])).split()
     mode = words[0] if words else "hello"
     out = sys.stdout.buffer

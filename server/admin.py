@@ -3726,6 +3726,22 @@ PREVIEWS_DIR = os.environ.get("RADARMAP_PREVIEWS", os.path.join(WORK_DIR, "previ
 _PREVIEW = {"jobs": None}
 
 
+# Сборщик на ноутбуке владельца: одна строка — команда ssh до него (ключ на
+# ноутбуке ограничен preview_remote.py). Нет файла — участки собирает VPS.
+PREVIEW_REMOTE_CONF = os.environ.get("RADARMAP_PREVIEW_REMOTE_CONF", "/opt/radarmap/preview_remote.conf")
+
+
+def preview_remote_builder():
+    import preview_build
+    import shlex
+    try:
+        with open(PREVIEW_REMOTE_CONF, encoding="utf-8") as handle:
+            line = handle.read().strip()
+    except OSError:
+        return None
+    return preview_build.RemoteBuilder(shlex.split(line)) if line else None
+
+
 def preview_jobs():
     """Менеджер сборок предпросмотра — один на процесс панели."""
     if _PREVIEW["jobs"] is None:
@@ -3737,7 +3753,7 @@ def preview_jobs():
         wrap = None
         if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):
             wrap = ["systemd-run", "--scope", "--quiet", "--collect", "-p", "MemoryMax=800M"]
-        _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR, wrap=wrap)
+        _PREVIEW["jobs"] = preview_build.PreviewJobs(PREVIEWS_DIR, wrap=wrap, remote=preview_remote_builder())
     return _PREVIEW["jobs"]
 
 

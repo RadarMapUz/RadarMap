@@ -5107,5 +5107,107 @@ class WidthRuleTests(unittest.TestCase):
         self.assertTrue(build_roads.WIDTH_RULE_ENABLED)
 
 
+
+def ring_square(through=True, radius=32.0, centre=(69.27, 41.30)):
+    """Синтетическая круговая площадь: кольцо в 3 полосы против часовой, въезды
+    с севера и юга и сквозной проспект двумя лентами в 6 м от центра (through)
+    или въезд с востока.
+    Куски уже разрезаны по узлам. Возвращает (дороги, куски кольца)."""
+    kx = build_roads.LAT_METERS * math.cos(math.radians(centre[1]))
+
+    def pt(x, y):
+        return (round(centre[0] + x / kx, 9), round(centre[1] + y / build_roads.LAT_METERS, 9))
+
+    def on_ring(angle):
+        return pt(radius * math.cos(math.radians(angle)), radius * math.sin(math.radians(angle)))
+
+    side = math.degrees(math.asin(6.0 / radius))
+    nodes = [90.0, 270.0] + ([side, 180 - side, 180 + side, 360 - side] if through else [0.0])
+    nodes.sort()
+    ring_flags = (build_roads.FLAG_ONEWAY | build_roads.FLAG_RING | build_roads.FLAG_LANES_TAGGED
+                  | (3 << build_roads.FLAG_LANES_SHIFT))
+    ring = []
+    for i, a0 in enumerate(nodes):
+        a1 = nodes[(i + 1) % len(nodes)] + (360.0 if i + 1 == len(nodes) else 0.0)
+        steps = max(2, int((a1 - a0) / 5))
+        ring.append((3, ring_flags, [on_ring(a0 + (a1 - a0) * k / steps) for k in range(steps + 1)], "Кольцо"))
+    roads = list(ring)
+    two_way = build_roads.FLAG_LANES_TAGGED | (4 << build_roads.FLAG_LANES_SHIFT)
+    roads.append((3, two_way, [on_ring(90.0), pt(0, 90)], "Северная"))
+    roads.append((3, two_way, [on_ring(270.0), pt(0, -90)], "Южная"))
+    if not through:
+        roads.append((3, two_way, [on_ring(0.0), pt(90, 0)], "Восточная"))
+    if through:
+        oneway = build_roads.FLAG_ONEWAY | build_roads.FLAG_LANES_TAGGED | (3 << build_roads.FLAG_LANES_SHIFT)
+        x = radius * math.cos(math.radians(side))
+        east = [pt(-90, 6), on_ring(180 - side), on_ring(side), pt(90, 6)]
+        west = [pt(90, -6), on_ring(360 - side), on_ring(180 + side), pt(-90, -6)]
+        for line in (east, west):
+            for a, b in zip(line, line[1:]):
+                roads.append((3, oneway, [a, b], "Проспект"))
+    return roads, ring
+
+
+class BigRingTests(unittest.TestCase):
+    """Большая круговая площадь (Сапёрная): кольцо лентами, узлы — устьями."""
+
+    def test_big_ring_is_recognised_by_size_and_class(self):
+        roads, ring = ring_square()
+        self.assertEqual(build_roads.big_ring_roads(roads), {id(r) for r in ring})
+        (_centre, radius), = build_roads.big_ring_circles(roads)
+        self.assertAlmostEqual(radius, 32.0, delta=1.0)
+        small, _ = ring_square(through=False, radius=12.0)
+        self.assertEqual(build_roads.big_ring_roads(small), set())
+        yard = [(7, r[1], r[2], "") for r in ring_square(through=False)[1]]
+        self.assertEqual(build_roads.big_ring_roads(yard), set(), "дворовая петля — не площадь")
+
+    def test_ring_is_not_narrowed_as_two_carriageways(self):
+        roads, ring = ring_square()
+        widths = {id(piece): street[4] for street, chain in build_roads.street_chains(roads) for piece in chain}
+        for piece in ring:
+            self.assertAlmostEqual(widths[id(piece)], build_roads.road_width_meters(3, 3), delta=0.1)
+
+    def test_ring_nodes_get_small_mouths_not_a_hull(self):
+        roads, ring = ring_square()
+        build_roads.JUNCTION_OUTLINES.clear()
+        figures = build_roads.build_road_surface(roads)
+        self.assertEqual(build_roads.JUNCTION_OUTLINES["hull"], 0)
+        self.assertGreater(build_roads.JUNCTION_OUTLINES["ring"], 0)
+        areas = [shape for kind, flags, shape in figures
+                 if kind == build_roads.AREA_JUNCTION and flags & 1 and not flags & 2]
+        self.assertTrue(areas)
+        widths = {id(piece): street[4] for street, chain in build_roads.street_chains(roads) for piece in chain}
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.30))
+
+        def on_ribbon(p):
+            for road in roads:
+                for a, b in zip(road[2], road[2][1:]):
+                    ax, ay = (a[0] - p[0]) * kx, (a[1] - p[1]) * build_roads.LAT_METERS
+                    bx, by = (b[0] - p[0]) * kx, (b[1] - p[1]) * build_roads.LAT_METERS
+                    dx, dy = bx - ax, by - ay
+                    t = max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy)))
+                    if math.hypot(ax + t * dx, ay + t * dy) <= widths[id(road)] / 2 + 0.01:
+                        return True
+            return False
+
+        # Площадь узла кольца — устье: почти вся на лентах, вне их только скругления.
+        for shape in areas:
+            xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+            inside = outside = 0
+            for i in range(40):
+                for j in range(40):
+                    p = (min(xs) + (max(xs) - min(xs)) * (i + 0.5) / 40,
+                         min(ys) + (max(ys) - min(ys)) * (j + 0.5) / 40)
+                    if build_roads._point_in_ring(p, shape):
+                        inside += 1
+                        outside += not on_ribbon(p)
+            self.assertLess(outside / inside, 0.2)
+        # Середины длинных дуг (север—запад, юг—восток) — не площадь узла.
+        for piece in ring:
+            if build_roads.polyline_meters(piece[2]) > 40:
+                middle = piece[2][len(piece[2]) // 2]
+                self.assertFalse(any(build_roads._point_in_ring(middle, shape) for shape in areas))
+
+
 if __name__ == "__main__":
     unittest.main()

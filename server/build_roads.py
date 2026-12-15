@@ -2768,7 +2768,13 @@ def carriageway_gap(one, other):
 def fit_carriageways(streets):
     """Сузить встречные ленты одной улицы так, чтобы разделительная была видна."""
     groups = {}
-    for index, (street, _chain) in enumerate(streets):
+    # Противоположные дуги большого кольца — не две проезжие одной улицы: у
+    # Сапёрной кольцо в 3 полосы сужалось до 5 м по сходу дуг у примыканий.
+    big = big_ring_roads([piece for _street, chain in streets for piece in chain])
+    for index, (street, chain) in enumerate(streets):
+        ring = sum(polyline_meters(piece[2]) for piece in chain if id(piece) in big)
+        if ring and ring >= 0.5 * sum(polyline_meters(piece[2]) for piece in chain):
+            continue
         if street[3] and street[1] & FLAG_ONEWAY and len(street[2]) >= 2:
             groups.setdefault((street[0], street[3]), []).append(index)
     caps = {}
@@ -5907,6 +5913,8 @@ class Leg(tuple):
         leg.tunnel = tunnel
         leg.level_up = level_up
         leg.ring = ring
+        # Кусок большого кольца площади (mark_big_rings); None — не размечено.
+        leg.big_ring = None
         # Другой конец куска (ключ узла) и длина куска, м: перемычку между
         # узлами одного перекрёстка видно по ним (cluster_junctions).
         leg.far = far
@@ -8730,6 +8738,9 @@ def _junction_figures(legs, outlined, retry=True, colour=_UNSET):
     if colour is _UNSET:
         colour = junction_colour_code(legs)
     flags = with_junction_class(flags, colour)
+    if retry and _big_ring(legs):
+        yield from _ring_figures(legs, outlined, flags, colour)
+        return
     kerbs = []
     report = {}
     outline = _mouth_figure(legs, kerbs)
@@ -8849,6 +8860,132 @@ def _junction_figures(legs, outlined, retry=True, colour=_UNSET):
             if len(small) >= 3:
                 yield (AREA_JUNCTION, with_junction_class(flags & ~(JUNCTION_CLASS_MASK << JUNCTION_CLASS_SHIFT),
                                                           _level_colour(alone, colour)), small)
+                yield _hull_kerb(alone, small)
+
+
+# Большая круговая площадь (Сапёрная): кольцо — лентами с разметкой по кругу,
+# площадь узла — только у каждого примыкания по устьям. Кластером узлы кольца
+# заливались целиком, вместе с островками и полосами. Малые круги (радиус до
+# RING_BIG_RADIUS_METERS) строятся по-прежнему — одним узлом с островом.
+RING_BIG_RADIUS_METERS = 22.0
+RING_MAX_RADIUS_METERS = 80.0
+RING_MAX_CLASS = 5
+RING_MIN_TURN_RADIANS = 0.15
+
+
+def ring_radius(legs):
+    """Радиус кольца по изгибу его кусков в кластере, м; None — не понять."""
+    radii = []
+    for leg in legs:
+        if not getattr(leg, "ring", False):
+            continue
+        path = leg.path() if hasattr(leg, "path") else None
+        if not path or len(path) < 3:
+            continue
+        turn = sum(math.radians(_turn_degrees(a, b, c)) for a, b, c in zip(path, path[1:], path[2:]))
+        if turn >= RING_MIN_TURN_RADIANS:
+            radii.append(polyline_meters(path) / turn)
+    if not radii:
+        return None
+    radii.sort()
+    return radii[len(radii) // 2]
+
+
+def big_ring_roads(roads):
+    """id кусков колец радиусом от RING_BIG_RADIUS_METERS."""
+    return {id(road) for group, _centre, _radius in _big_rings(roads) for road in group}
+
+
+def big_ring_circles(roads):
+    """[(центр, радиус)] больших колец."""
+    return [(centre, radius) for _group, centre, radius in _big_rings(roads)]
+
+
+def _big_rings(roads):
+    """[(куски, центр, радиус)] колец площадей: круговое движение магистралей
+    (класс до tertiary) радиусом RING_BIG_RADIUS_METERS…RING_MAX_RADIUS_METERS.
+    Замкнутые дворовые петли и сквер-кольцо Амира Темура сюда не попадают."""
+    rings = [road for road in roads if road[1] & FLAG_RING and len(road[2]) >= 2]
+    parent = list(range(len(rings)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    by_end = defaultdict(list)
+    for index, road in enumerate(rings):
+        for end in (road[2][0], road[2][-1]):
+            by_end[_node(end)].append(index)
+    for members in by_end.values():
+        for other in members[1:]:
+            parent[root(other)] = root(members[0])
+    groups = defaultdict(list)
+    for index, road in enumerate(rings):
+        groups[root(index)].append(road)
+    big = []
+    for group in groups.values():
+        if any(road[0] > RING_MAX_CLASS for road in group):
+            continue
+        points = [p for road in group for p in road[2]]
+        centre = (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
+        radius = sum(meters_between(p, centre) for p in points) / len(points)
+        if RING_BIG_RADIUS_METERS <= radius <= RING_MAX_RADIUS_METERS:
+            big.append((group, centre, radius))
+    return big
+
+
+def mark_big_rings(chains, arms):
+    """Пометить ноги на кусках больших колец сети (leg.big_ring): узлы решают
+    по тем же кольцам, что разметка и островки, а не по изгибу своих ног."""
+    pieces = [piece for _street, chain in chains for piece in chain]
+    big = {id(piece[2]) for piece in pieces if id(piece) in big_ring_roads(pieces)}
+    for legs in arms.values():
+        for leg in legs:
+            leg.big_ring = id(leg.piece) in big
+
+
+def _big_ring(legs):
+    ring_legs = [leg for leg in legs if getattr(leg, "ring", False)]
+    if not ring_legs:
+        return False
+    marked = [getattr(leg, "big_ring", None) for leg in ring_legs]
+    if any(flag is not None for flag in marked):
+        return any(marked)
+    if any((getattr(leg, "code", None) or 0) > RING_MAX_CLASS for leg in ring_legs):
+        return False
+    radius = ring_radius(legs)
+    return radius is not None and RING_BIG_RADIUS_METERS <= radius <= RING_MAX_RADIUS_METERS
+
+
+def _ring_figures(legs, outlined, flags, colour):
+    """Узлы большого кольца — каждый своим контуром по устьям; не вышел —
+    оболочкой, обрезанной кругом досягаемости."""
+    JUNCTION_OUTLINES["ring"] += 1
+    by_node = defaultdict(list)
+    for leg in legs:
+        by_node[_node_key(leg[0])].append(leg)
+    for key in sorted(by_node):
+        alone = by_node[key]
+        if len(alone) < MIN_JUNCTION_ARMS and not _seam_needs_patch(alone):
+            continue
+        piece_flags = with_junction_class(flags & ~(JUNCTION_CLASS_MASK << JUNCTION_CLASS_SHIFT),
+                                          _level_colour(alone, colour))
+        kerbs = []
+        outline = _mouth_figure(alone, kerbs)
+        if outline:
+            if outlined is not None:
+                outlined.add(key)
+            yield (AREA_JUNCTION, piece_flags, outline)
+            for major, line in kerbs:
+                yield (AREA_KERB, FILLET_MAJOR if major else 0, line)
+            continue
+        small = _hull_of(alone)
+        if small and _hull_fits(alone, small):
+            small = clip_to_reach(alone, small)
+            if len(small) >= 3:
+                yield (AREA_JUNCTION, piece_flags, small)
                 yield _hull_kerb(alone, small)
 
 
@@ -9079,6 +9216,7 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
     try:
         chains = street_chains(roads, explicit_widths=explicit_widths)
         arms = junction_arms(chains)
+        mark_big_rings(chains, arms)
 
         def put(figure):
             if not surface_gate(figure):
@@ -9965,6 +10103,7 @@ def build_road_surface(roads):
     """
     chains = street_chains(roads)
     arms = junction_arms(chains)
+    mark_big_rings(chains, arms)
     outlined = set()
     colours = JunctionColours()
     junctions = list(iter_junctions(arms, outlined, colours))
@@ -10814,6 +10953,7 @@ def main():
     if JUNCTION_OUTLINES:
         total = sum(JUNCTION_OUTLINES.values())
         print(f"контур перекрёстков: по устьям {JUNCTION_OUTLINES['mouth']}, "
+              f"больших колец по примыканиям {JUNCTION_OUTLINES['ring']}, "
               f"объединением лент {JUNCTION_OUTLINES['union']}, по узлам {JUNCTION_OUTLINES['nodes']}, "
               f"оболочкой {JUNCTION_OUTLINES['hull']} "
               f"({100.0 * JUNCTION_OUTLINES['hull'] / total:.1f} %)")

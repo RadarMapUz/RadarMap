@@ -1745,5 +1745,79 @@ class BuswayTests(unittest.TestCase):
         self.assertTrue(islands[0].get("concrete"))
 
 
+
+class BigRingMvtTests(unittest.TestCase):
+    """Большая круговая площадь: пунктир по кругу, островки, ядра узлов."""
+
+    def setUp(self):
+        from test_build_roads import ring_square
+        self.ring_square = ring_square
+        self.kx = 111_320 * math.cos(math.radians(41.30))
+
+    def widths(self, roads):
+        return {id(piece): street[4] for street, chain in build_roads.street_chains(roads) for piece in chain}
+
+    def test_ring_dashes_run_round_except_mouths(self):
+        roads, ring = self.ring_square()
+        widths = self.widths(roads)
+        lines = [line for line, centre, _solid, _bridge in
+                 build_mvt._markings(roads, widths, None, build_mvt.OverlapIndex(roads, widths), {}, True)
+                 if not centre]
+
+        def on_ring(p):
+            return min(build_mvt._segment_m(p, a, b, self.kx) for r in ring for a, b in zip(r[2], r[2][1:])) < 5.0
+
+        drawn = sum(build_mvt._polyline_m(line) for line in lines if all(on_ring(p) for p in line))
+        length = sum(build_mvt._polyline_m(r[2]) for r in ring)
+        # Устья: у каждого примыкания — ширина въезда и метр с каждой стороны.
+        mouths = 2 * 2 * (7.5 + build_mvt.RING_CUT_MARGIN_METERS) + 4 * 2 * (5.6 + build_mvt.RING_CUT_MARGIN_METERS)
+        self.assertGreaterEqual(drawn, 0.8 * 2 * (length - mouths), (drawn, length, mouths))
+        # Проспект через центр — со своей разметкой.
+        through = [line for line in lines if not all(on_ring(p) for p in line)
+                   and all(abs((p[1] - 41.30) * 111_320) < 12 and abs((p[0] - 69.27) * self.kx) < 25 for p in line)]
+        self.assertTrue(through)
+
+    def test_middle_with_own_park_or_trees_is_left_to_them(self):
+        plain, _ = self.ring_square(through=False)
+        widths = self.widths(plain)
+        self.assertEqual(len(build_mvt.ring_islands(plain, widths)), 1)
+        tree = (69.27 + 3 / self.kx, 41.30 + 4 / 111_320)
+        self.assertEqual(build_mvt.ring_islands(plain, widths, keep=[tree]), [], "деревья OSM не прячутся")
+        park = [(69.27 + x / self.kx, 41.30 + y / 111_320) for x, y in ((-8, -8), (8, -8), (8, 8), (-8, 8))]
+        self.assertEqual(build_mvt.ring_islands(plain, widths, green=[park]), [], "парк OSM не накрывается")
+        far = (69.27 + 300 / self.kx, 41.30)
+        self.assertEqual(len(build_mvt.ring_islands(plain, widths, keep=[far])), 1)
+
+    def test_ring_lights_stand_at_their_own_stop_lines(self):
+        def at(x, y):
+            return (69.27 + x / self.kx, 41.30 + y / 111_320)
+        north_stop = [at(-6, 45), at(6, 45)]
+        inner_stop = [at(-6, 10), at(6, 10)]
+        signals = [at(8, 48), at(9, 49), at(40, -40)]
+        lights = build_mvt.ring_lights(signals, build_mvt.StopIndex([north_stop, inner_stop]))
+        self.assertEqual(len(lights), 2, "свой значок у каждого подхода")
+        north = min(lights, key=lambda p: abs(p[1] - 41.30 - 45 / 111_320))
+        self.assertAlmostEqual((north[1] - 41.30) * 111_320, 45.0, delta=0.5)
+        self.assertGreater((north[0] - 69.27) * self.kx, 6.0, "у края своей стоп-линии, не внутренней")
+        lone = max(lights, key=lambda p: -(p[1] - 41.30))
+        self.assertAlmostEqual((lone[0] - 69.27) * self.kx, 40.0, delta=0.5)
+
+    def test_ring_nodes_are_not_a_crossing_core(self):
+        roads, _ring = self.ring_square()
+        self.assertEqual(build_mvt.crossing_cores(roads), [])
+
+    def test_crescents_are_concrete_islands_and_the_middle_is_green(self):
+        roads, _ring = self.ring_square()
+        islands = build_mvt.ring_islands(roads, self.widths(roads))
+        concrete = [shape for shape, is_concrete in islands if is_concrete]
+        self.assertEqual(len(concrete), 2, "полумесяцы над и под проспектом")
+        for shape in concrete:
+            ys = [(p[1] - 41.30) * 111_320 for p in shape]
+            self.assertTrue(all(y > 0 for y in ys) or all(y < 0 for y in ys))
+        plain, _ = self.ring_square(through=False)
+        middle = build_mvt.ring_islands(plain, self.widths(plain))
+        self.assertEqual([is_concrete for _shape, is_concrete in middle], [False], "середина круга — газон")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

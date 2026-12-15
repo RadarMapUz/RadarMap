@@ -2617,9 +2617,9 @@ def mvt_stamp():
 ROAD_CARD_CSS = """
 .segbadge{display:block;width:100%;margin:0 0 8px;padding:5px 10px;text-align:left;font-size:12px;font-weight:600;
   border-radius:8px;border:1px solid var(--stroke);background:var(--surface-2);color:var(--text-2)}
-.segbadge.taken{border-color:#3b82f6;background:#eaf1fe;color:#1f4fb8}
-.segbadge.done{border-color:#2fb36b;background:#e6f6ee;color:#17743f}
-.segbadge.changed{border-color:#e6a800;background:#fff5d6;color:#8a6200}
+.segbadge.taken{border-color:#6366f1;background:#eef0fe;color:#3f3fb0}
+.segbadge.done{border-color:#0d9488;background:#e6f6f4;color:#0f6b62}
+.segbadge.changed{border-color:#ea580c;background:#fff0e6;color:#9a3a06}
 .cardtabs{display:flex;gap:2px;margin:0 0 10px;border-bottom:1px solid var(--stroke)}
 .cardtabs button{margin:0;flex:1 1 0;min-width:0;padding:0 4px;border:0;border-radius:0;background:transparent;min-height:34px;
   color:var(--text-2);font-weight:600;font-size:13px;box-shadow:none}
@@ -2654,7 +2654,7 @@ ROAD_CARD_CSS = """
 .spread{margin-top:14px;padding-top:6px;border-top:1px solid var(--stroke)}
 .segname{font-weight:700;font-size:14px;margin:2px 0 6px}
 .segstate{font-size:13px;margin:0 0 8px}.segstate b{font-weight:700}
-.segstate.done b{color:#17743f}.segstate.taken b{color:#1f4fb8}.segstate.changed b{color:#8a6200}
+.segstate.done b{color:#0f6b62}.segstate.taken b{color:#3f3fb0}.segstate.changed b{color:#9a3a06}
 .checklist{display:flex;flex-direction:column;gap:2px;margin:6px 0}
 .check{display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--stroke)}
 .check .mark{flex:none;width:18px;text-align:center;font-weight:800;color:var(--text-3)}
@@ -2664,7 +2664,7 @@ ROAD_CARD_CSS = """
 .check .chip{flex:none}
 .workprog{margin:0 0 10px;padding:8px 10px;border:1px solid var(--stroke);border-radius:10px;background:var(--surface-2)}
 .progline{font-size:13px}.progbar{height:6px;border-radius:3px;background:var(--stroke);margin:6px 0 2px;overflow:hidden}
-.progbar span{display:block;height:100%;background:#2fb36b}.progcity{margin-top:4px}
+.progbar span{display:block;height:100%;background:#0d9488}.progcity{margin-top:4px}
 .coversum{font-size:11px;margin:0 0 0 24px}.coversum:empty{display:none}
 """
 
@@ -2696,7 +2696,7 @@ def render_editor_ml(drafts, who=""):
     rail = "".join([
         ri("select", SELECT_ICON, "Выбрать", "V",
            "Щелчок — открыть объект. Значок можно потянуть мышью, стрелки двигают по 1 м."),
-        ri("box", BOX_ICON, "Рамкой", "X", "Выделить много объектов сразу и убрать или принять их пачкой."),
+        ri("box", BOX_ICON, "Рамкой", "X", "Выделить много объектов сразу и скрыть, отменить или принять их пачкой."),
         rh("Поставить на дорогу"),
         ri("camera", CAMERA_ADD_ICON, "Камера", "K",
            "Щелчок по дороге — новая камера: тип (радар, камера, интеллектуальная) и в какую сторону снимает."),
@@ -2840,10 +2840,6 @@ body{{overflow:hidden;padding:0}}
   font-size:13px;font-weight:500;cursor:pointer;line-height:1.35}}
 .todo-row:hover{{background:var(--hover)}}
 .todo-row.on{{border-color:var(--accent)}}
-.todo-row.draft{{border-left:3px solid var(--warn)}}
-.todo-row.junction{{border-left:3px solid var(--bad)}}
-.todo-row.failed{{border-left:3px solid var(--bad)}}
-.todo-row.waiting{{border-left:3px solid var(--warn)}}
 .todo-show{{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:var(--accent)}}
 .todo-no{{margin-left:12px;color:var(--text-3)}}.todo-no:hover{{color:var(--bad)}}
 .todo-row.hint{{border-left:3px solid #0d9488}}.todo-row.miss{{border-left:3px solid #7c3aed}}
@@ -2862,7 +2858,18 @@ body{{overflow:hidden;padding:0}}
 .mine-row .todo-row{{flex:1 1 auto}}
 .mine-row button.act{{margin:0 0 6px;padding:5px 9px;min-height:0;font-size:12px}}
 .legend-line{{font-size:12px;color:var(--text-3);margin-top:12px;line-height:1.5}}
-.dot{{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 8px;vertical-align:middle}}
+/* Образцы легенды — в колонку шириной 26 px, чтобы подписи стояли ровно. */
+.dot{{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;margin:0 12px 0 4px;box-sizing:border-box}}
+.dot.halo{{width:14px;height:14px;margin:0 10px 0 2px;opacity:.5}}
+.sw{{display:inline-block;flex:none;width:18px;margin:0 8px 0 0;box-sizing:border-box}}
+.sw.line{{border-top:3px solid}}
+.sw.dash{{border-top:3px dashed}}
+.sw.area{{height:12px;border:2px dashed;border-radius:2px}}
+.sw.diamond{{width:9px;height:9px;margin:0 12px 0 5px;transform:rotate(45deg);border-radius:2px}}
+.sw.cone{{width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid;
+  margin:0 10px 0 2px;opacity:.6}}
+.legend-line .lg{{display:flex;align-items:center}}
+.legend-line .lg-h{{font-weight:700;color:var(--text-2);margin-top:10px}}
 .hintbar{{position:absolute;left:240px;right:352px;bottom:12px;z-index:4;pointer-events:none;
   display:flex;justify-content:center}}
 .hintbar span{{background:rgba(28,28,30,.82);color:#fff;font-size:13px;padding:7px 12px;
@@ -3010,21 +3017,45 @@ body{{overflow:hidden;padding:0}}
     </div>
     <label title="Спрятать дома, деревья, заведения и номера домов — видны только дороги и разметка"><input type="checkbox" id="lyr-roadsonly">Только дороги</label>
     <label title="Дома, которые нашла нейросеть по снимкам и которых нет на карте (C)"><input type="checkbox" id="lyr-cand">Дома от нейросети</label>
-    <label title="Заведения и номера домов из файлов поиска: щелчок по месту открывает карточку (виден с 16-го масштаба)"><input type="checkbox" id="lyr-places" checked>Адреса и места</label>
+    <label title="Заведения и номера домов из файлов поиска: щелчок по месту открывает карточку (видно при приближении до домов)"><input type="checkbox" id="lyr-places" checked>Адреса и места</label>
     <label title="Подсказки по трекам водителей: здесь разворачиваются, налево никто не поворачивает, дорога смещена, дороги нет"><input type="checkbox" id="lyr-hints" checked>Подсказки по трекам</label>
-    <label title="Где ездят: плотность проездов за 30 дней по анонимным кускам треков (O). Видна с 15-го масштаба"><input type="checkbox" id="lyr-dens">Где ездят</label>
+    <label title="Где ездят: плотность проездов за 30 дней по анонимным кускам треков (O). Видна при приближении до улиц"><input type="checkbox" id="lyr-dens">Где ездят</label>
     <div class="muted coversum" id="denssum"></div>
-    <label title="Покрытие участков: зелёная кайма — проверен, синяя — в работе, жёлтая — изменился после проверки (U)"><input type="checkbox" id="lyr-cover">Участки: что проверено</label>
+    <label title="Кайма по дорогам: какие участки уже проверены (U)"><input type="checkbox" id="lyr-cover">Участки: что проверено</label>
     <div class="muted coversum" id="coversum"></div>
       </div>
       <b>Как читать карту</b>
-      <div><span class="dot" style="background:#3b82f6"></span>ваше изменение, ещё не сохранено</div>
-      <div><span class="dot" style="background:#ffb020"></span>сохранено, ждёт выпуска к водителям</div>
-      <div><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
-      <div><span class="dot" style="background:#fff;border:2px solid #c62828"></span>убрано вами с карты</div>
-      <div><span class="dot" style="background:#9aa0a6"></span>серая перечёркнутая камера — скрыта, ждёт выпуска</div>
-      <div><span class="dot" style="background:#2fb36b"></span>зелёная кайма дороги — участок проверен · <span class="dot" style="background:#3b82f6"></span>синяя — в работе · <span class="dot" style="background:#f5b301"></span>жёлтая — изменился после проверки (слой «Участки»)</div>
-      <div><span class="dot" style="background:#ffb020"></span>жёлтое кольцо у камеры — сдвинута или изменена, ждёт выпуска</div>
+      <div class="lg-h">Правки</div>
+      <div class="lg"><span class="dot" style="background:#3b82f6"></span>ещё не сохранена</div>
+      <div class="lg"><span class="dot" style="background:#ffb020"></span>сохранена, ждёт выпуска к водителям</div>
+      <div class="lg"><span class="dot" style="background:#2fb36b"></span>уже у водителей</div>
+      <div class="lg"><span class="dot" style="background:#8b5cf6"></span>ждёт второго модератора</div>
+      <div class="lg"><span class="dot" style="background:#9aa0a6;opacity:.7"></span>правка отменена</div>
+      <div class="lg"><span class="sw dash" style="border-color:#e5484d"></span>дорога убрана с карты</div>
+      <div class="lg"><span class="dot" style="background:linear-gradient(135deg,#fff 40%,#c62828 40% 60%,#fff 60%);border:2px solid #c62828"></span>перечёркнутый кружок — точка скрыта с карты</div>
+      <div class="lg"><span class="sw area" style="border-color:#64748b;background:rgba(100,116,139,.1)"></span>«Не трогать сборке»: здесь сборка ничего не меняет</div>
+      <div class="lg"><span class="dot" style="background:linear-gradient(#d93025 38%,#fff 38% 62%,#d93025 62%)"></span>знаки запрета, одностороннего, скорости — влияют на маршруты и лимиты, водитель их не видит</div>
+      <div class="lg-h">Камеры</div>
+      <div class="lg"><span class="dot" style="background:#d93025"></span>камера или радар из базы</div>
+      <div class="lg"><span class="sw diamond" style="background:#3d4652"></span>тренога или передвижной радар; бледная — не подтверждена</div>
+      <div class="lg"><span class="dot" style="background:#7a2fb0"></span>пост ДПС на сегодня</div>
+      <div class="lg"><span class="dot halo" style="background:#d39a00"></span>ореол: место под вопросом</div>
+      <div class="lg"><span class="dot halo" style="background:#e5484d"></span>ореол: жалоба «стоит не там»</div>
+      <div class="lg"><span class="dot halo" style="background:#2fb36b"></span>ореол: решение по камере принято</div>
+      <div class="lg"><span class="dot halo" style="background:#3b82f6"></span>ореол цвета правки — новая, сдвинутая или изменённая камера</div>
+      <div class="lg"><span class="dot" style="background:#9aa0a6;opacity:.8"></span>серая перечёркнутая — скрыта, ждёт выпуска</div>
+      <div class="lg"><span class="sw cone" style="border-bottom-color:#6b7280"></span>сектор — куда смотрит камера</div>
+      <div class="lg-h">Участки (слой «Участки: что проверено»)</div>
+      <div class="lg"><span class="sw line" style="border-color:#0d9488"></span>проверен</div>
+      <div class="lg"><span class="sw line" style="border-color:#6366f1"></span>в работе</div>
+      <div class="lg"><span class="sw line" style="border-color:#ea580c"></span>изменился после проверки</div>
+      <div class="lg-h">Подсказки</div>
+      <div class="lg"><span class="dot" style="background:#fff;border:2px solid #7c3aed"></span>«4?» — число полос, как у соседних участков</div>
+      <div class="lg"><span class="sw area" style="border-color:#1a9fc0;background:rgba(60,220,255,.18)"></span>дом, найденный нейросетью: щелчок — принять</div>
+      <div class="lg"><span class="dot" style="background:#0d9488"></span>по трекам: здесь разворачиваются или налево не поворачивают</div>
+      <div class="lg"><span class="dot" style="background:#c026d3"></span>по трекам: дорога смещена, дороги нет или по ней не ездят</div>
+      <div class="lg"><span class="dot" style="background:#7c3aed;border:2px solid #fff"></span>место из поиска (слой «Адреса и места»)</div>
+      <div class="lg"><span class="sw line" style="border-top-width:6px;border-color:rgba(37,99,235,.7)"></span>где ездят — чем гуще, тем больше проездов</div>
       <div class="muted">Наведите на любой значок — подпись скажет, что это и что с ним можно сделать.
         Правая кнопка мыши — все действия.</div></div>
   </div>

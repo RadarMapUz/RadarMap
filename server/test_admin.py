@@ -3703,6 +3703,21 @@ class RoadCardApiTests(SegmentStand):
         self.assertTrue(all(e["status"] == map_edits.ACCEPTED and e["props"]["centre"] == "double" for e in edits))
         self.assertTrue(all(len(e["geom"]) >= 2 for e in edits), "правка несёт копию куска, а не точку")
 
+    def test_dry_spread_writes_nothing_and_lists_what_would_change(self):
+        """Пробная раскладка для живого вида: правки и снятия — ответом, не в базу."""
+        self.spread("segment")
+        code, body = _post_json(self.port, "/api/edit/layout-spread",
+                                dict(self.SOUTH, scope="segment", dry=True,
+                                     props={"fwd": [{"turns": "through"}]}))
+        body = json.loads(body)
+        self.assertEqual(code, 200, body)
+        self.assertEqual(len(body["drafts"]), 2)
+        self.assertTrue(all(d["kind"] == "lane_layout" and len(d["geom"]) >= 2 for d in body["drafts"]))
+        self.assertEqual(len(body["hidden"]), 2, "прежняя раскладка снялась бы")
+        live = [e for e in self.edits() if e["status"] != map_edits.WITHDRAWN]
+        self.assertEqual(len(live), 2)
+        self.assertNotEqual(live[0]["props"]["fwd"], [{"turns": "through"}], "база не тронута")
+
     def test_until_next_junction_stays_inside_the_segment(self):
         code, body = self.spread("segment")
         self.assertEqual(len(body["made"]), 2, "кусок ограничен перекрёстком с Темура")

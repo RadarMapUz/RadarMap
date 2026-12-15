@@ -5588,6 +5588,22 @@ class Handler(BaseHTTPRequestHandler):
         lines = [[tuple(p) for p in r["points"]] for r in pieces]
         existing = [e for e in map_edits.in_bbox(conn, lat - span, lon - span, lat + span, lon + span)
                     if e["kind"] in ("lane_layout", "lanes", "turn_lanes")]
+        if field.get("dry"):
+            # Пробная раскладка для живого вида: какие правки легли бы и какие
+            # прежние снялись бы. В базу ничего не пишется.
+            plan, hides = [], []
+            for line, flipped in map_edits.oriented_pieces(lines, seed_index):
+                middle = map_edits.middle_of(line)
+                if middle is None:
+                    continue
+                plan.append({"kind": "lane_layout", "geom": [list(p) for p in line],
+                             "props": map_edits.mirrored_layout(props) if flipped else dict(props)})
+                hides += [old["id"] for old in existing
+                          if old["status"] != map_edits.WITHDRAWN and old["kind"] == "lane_layout"
+                          and map_edits.edit_point(old)
+                          and map_edits.meters_between(map_edits.edit_point(old), middle) <= 6.0]
+            return self._json({"drafts": plan, "hidden": sorted(set(hides)), "pieces": len(pieces),
+                               "name": (seed.road.get("name") or "").strip()})
         made, replaced = [], []
         who = self.who()
         for line, flipped in map_edits.oriented_pieces(lines, seed_index):

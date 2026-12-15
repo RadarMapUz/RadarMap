@@ -3847,9 +3847,9 @@ def _superseded(line, fresh):
     return False
 
 
-# Полоса тротуара выключена по решению владельца (07.10.2026): на карте она
-# читалась лишней. Код оставлен — включается этим флагом.
-SIDEWALKS_ENABLED = False
+# Выключалась 07.10.2026 («читалась лишней»), включена снова 15.12.2026 по
+# слову владельца: асфальт, упёртый прямо в газон, читался хуже.
+SIDEWALKS_ENABLED = True
 SIDEWALK_MIN_CODE, SIDEWALK_MAX_CODE = 2, 5
 SIDEWALK_GAP_METERS = 0.35       # от кромки асфальта — бордюр
 SIDEWALK_WIDTH_METERS = 2.6

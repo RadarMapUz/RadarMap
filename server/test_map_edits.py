@@ -2933,3 +2933,35 @@ class DensityAnswerTests(unittest.TestCase):
     def test_far_edit_does_not_answer(self):
         far = self.edit("geometry", [[69.30, 41.40], [69.301, 41.40]])
         self.assertEqual(self.kinds([far]), ["no_road", "no_traffic", "shifted"])
+
+
+class LaneConflictQueueTests(unittest.TestCase):
+    """Споры «разметка ≠ стрелки» из сборки — в очередь с предложением."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        with open(os.path.join(self.dir, "lane_conflicts.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "spots": [
+                {"at": [41.31, 69.28], "marked": 3, "turns_count": 5, "width": 16.0, "bearing": 90,
+                 "turns": [2, 1, 1, 1, 3]},
+                {"at": [41.32, 69.29], "marked": 5, "turns_count": 3, "width": 10.0, "bearing": 0,
+                 "turns": [2, 1, 3]},
+                {"at": [45.0, 60.0], "marked": 2, "turns_count": 3, "width": 9.0}]}, handle)
+
+    def queue(self, reviewed=None, edits=()):
+        return map_edits.lane_conflict_queue(self.dir, 41.0, 69.0, 42.0, 70.0,
+                                             reviewed=reviewed or {}, edits=list(edits))
+
+    def test_suggestion_follows_the_drawn_width(self):
+        rows = self.queue()
+        self.assertEqual([(r["marked"], r["turns_count"], r["suggest"]) for r in rows], [(3, 5, 5), (5, 3, 3)])
+        self.assertEqual(rows[0]["turns"], ["налево", "прямо", "прямо", "прямо", "направо"])
+
+    def test_answered_and_already_edited_spots_leave_the_queue(self):
+        reviewed = {map_edits.conflict_key(69.28, 41.31): "ok"}
+        edit = {"kind": "lane_layout", "status": map_edits.ACCEPTED, "geom": [[69.2901, 41.3201], [69.2903, 41.3201]]}
+        self.assertEqual(self.queue(reviewed, [edit]), [])
+
+    def test_no_file_no_queue(self):
+        self.assertEqual(map_edits.lane_conflict_queue(os.path.join(self.dir, "нет"), 41, 69, 42, 70, {}, []), [])

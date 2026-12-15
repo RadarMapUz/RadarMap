@@ -6034,6 +6034,10 @@ class Handler(BaseHTTPRequestHandler):
                                                   reviewed=map_edits.junction_reviews(conn),
                                                   drawn=drawn),
             "lanes": map_edits.todo(roads, edits),
+            # Сборка сама нашла, где число полос спорит со стрелками из OSM.
+            "conflicts": map_edits.lane_conflict_queue(edits_tiles_dir(), *box,
+                                                       reviewed=map_edits.junction_reviews(conn),
+                                                       edits=edits),
             "hints": self.hint_rows(conn, box),
             "misses": map_edits.miss_queue(conn, time.time(), map_edits.decided_hints(conn), box),
             "segments": self.todo_segments(conn, box, who),
@@ -6221,8 +6225,11 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, TypeError, ValueError):
             return self._json({"error": "нужна точка"}, 400)
         map_edits.ensure_tables(conn)
-        map_edits.review_junction(conn, lon, lat, "ok", author=self.who())
-        log_action(conn, None, "junction-ok", f"{lat:.5f},{lon:.5f}", who=self.who())
+        # «Полосы и стрелки — так и есть»: спор из очереди сборки закрыт.
+        lanes = field.get("what") == "lanes"
+        map_edits.review_junction(conn, lon, lat, "ok", author=self.who(),
+                                  key=map_edits.conflict_key(lon, lat) if lanes else None)
+        log_action(conn, None, "lanes-ok" if lanes else "junction-ok", f"{lat:.5f},{lon:.5f}", who=self.who())
         conn.commit()
         self._json({"ok": True})
 

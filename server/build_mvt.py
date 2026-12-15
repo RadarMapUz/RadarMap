@@ -209,7 +209,8 @@ def lane_arrows(code, flags, point, setback=None, carriageway=None, crowded=None
             if why is not None:
                 why.append(("полос по разметке не столько, сколько в turn:lanes",
                             {"разметка": marked, "turn:lanes": used, "ширина": round(width, 1),
-                             "at": (round(centre[1], 5), round(centre[0], 5))}))
+                             "at": (round(centre[1], 5), round(centre[0], 5)),
+                             "азимут": round(bearing), "стрелки": list(turns[:used])}))
             return
     if width <= 0:
         return
@@ -4976,6 +4977,23 @@ def written_hires_areas(path, scale=MVT_SURFACE_SCALE):
             yield kind, flags, points
 
 
+LANE_CONFLICTS_FILE = "lane_conflicts.json"
+
+
+def write_lane_conflicts(target_dir, conflicts):
+    """Где разметка полос спорит со стрелками turn:lanes — очередь панели
+    рядом с тайлами, вне индекса: телефону она не нужна."""
+    spots = [{"at": list(d["at"]), "marked": d["разметка"], "turns_count": d["turn:lanes"],
+              "width": d["ширина"], "bearing": d.get("азимут"), "turns": d.get("стрелки") or []}
+             for d in conflicts]
+    os.makedirs(target_dir, exist_ok=True)
+    path = os.path.join(target_dir, LANE_CONFLICTS_FILE)
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump({"version": 1, "spots": spots}, handle, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    return len(spots)
+
+
 def build_mvt(roads, target_dir, areas=(), points=(), far=(),
               zoom=ZOOM_DETAIL, far_zoom=ZOOM_FAR, handles=64,
               written_sets=("h", "d"), far_areas=(), places=(), widths=None,
@@ -5505,6 +5523,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         for reason, count in sorted(arrows_skipped.items()):
             print(f"        рядов стрелок без места ({reason}): {count}")
         conflicts.sort(key=lambda d: (-d["ширина"], -max(d["разметка"], d["turn:lanes"]), d["at"]))
+        write_lane_conflicts(target_dir, conflicts)
         for detail in conflicts[:ARROW_CONFLICTS_LOGGED]:
             lat, lon = detail["at"]
             print(f"          lanes ≠ turn:lanes  {lat},{lon}  разметка {detail['разметка']}, "

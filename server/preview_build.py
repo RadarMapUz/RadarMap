@@ -15,6 +15,9 @@
 садится по точкам дальних узлов, и с запасом в 300 м пунктир и стрелки
 в предпросмотре расходились со сборкой страны (замер на Ташкенте, 14.12).
 """
+import gzip
+import hashlib
+import io
 import json
 import math
 import os
@@ -23,6 +26,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 
@@ -438,6 +442,122 @@ def _number(value):
     return None
 
 
+# --- Сборщик на ноутбуке ------------------------------------------------------
+#
+# Домашний ноутбук владельца (WireGuard 10.20.0.3) собирает участок втрое
+# быстрее VPS. Панель сначала отдаёт задание ему (preview_remote.py по SSH с
+# ключом, ограниченным этой одной командой), а если он выключен, спит, не
+# ответил вовремя или у него другая версия кода/выгрузок — собирает у себя.
+REMOTE_CONNECT_SECONDS = 3
+REMOTE_HELLO_SECONDS = 8
+REMOTE_BUILD_SECONDS = 120
+REMOTE_HELLO_TTL = 60
+
+
+def code_signature(folder):
+    """Та же подпись, что preview_remote.code_hash: *.py папки сборки."""
+    digest = hashlib.sha256()
+    for name in sorted(os.listdir(folder)):
+        if re.fullmatch(r"[a-z_][a-z0-9_]*\.py", name):
+            with open(os.path.join(folder, name), "rb") as handle:
+                digest.update(name.encode() + b"\0" + hashlib.sha256(handle.read()).digest())
+    return digest.hexdigest()[:16]
+
+
+class RemoteBuilder:
+    """Обёртка над `ssh … preview_remote.py`: hello, build, install-code, put-input.
+
+    `command` — приставка запуска (`ssh -o … builder`); режим идёт аргументом,
+    на ноутбуке его прочтёт forced command из SSH_ORIGINAL_COMMAND."""
+
+    def __init__(self, command, run=subprocess.run, clock=time.time):
+        self.command = list(command)
+        self._run = run
+        self._clock = clock
+        self._hello = None
+        self._hello_at = 0.0
+        self.syncing = False
+        self.last_error = None
+
+    def call(self, words, data=b"", timeout=REMOTE_BUILD_SECONDS):
+        done = self._run(self.command + list(words), input=data, capture_output=True, timeout=timeout)
+        if done.returncode != 0:
+            raise RuntimeError((done.stderr or b"").decode("utf-8", "replace").strip()[-300:] or
+                               f"код {done.returncode}")
+        return done.stdout
+
+    def hello(self, force=False):
+        if not force and self._hello is not None and self._clock() - self._hello_at < REMOTE_HELLO_TTL:
+            return self._hello
+        try:
+            self._hello = json.loads(self.call(["hello"], timeout=REMOTE_HELLO_SECONDS) or b"{}")
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            self.last_error = f"ноутбук не ответил: {error}"
+            self._hello = None
+        self._hello_at = self._clock()
+        return self._hello
+
+    def ready_for(self, work_dir, code_dir):
+        """Можно ли собирать на ноутбуке: он отвечает, код и выгрузки — как у нас."""
+        info = self.hello()
+        if not info:
+            return False
+        if info.get("code") != code_signature(code_dir):
+            return False
+        stamp = inputs_stamp(work_dir)
+        return all(info.get("inputs", {}).get(name) == value for name, value in stamp.items())
+
+    def build(self, tiles, items, out_dir):
+        """Собрать на ноутбуке и распаковать в out_dir → {seconds, cut_reused}."""
+        job = json.dumps({"tiles": sorted([x, y] for x, y in tiles), "items": items},
+                         ensure_ascii=False).encode()
+        blob = self.call(["build"], job, timeout=REMOTE_BUILD_SECONDS)
+        meta = {}
+        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
+            for member in tar.getmembers():
+                name = member.name
+                if not member.isfile() or name.startswith(("/", "\\")) or ".." in name.split("/"):
+                    raise RuntimeError(f"в ответе ноутбука лишнее: {name!r}")
+                data = tar.extractfile(member).read()
+                if name == "remote.json":
+                    meta = json.loads(data or b"{}")
+                    continue
+                target = os.path.join(out_dir, *name.split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "wb") as handle:
+                    handle.write(data)
+        return meta
+
+    def sync(self, work_dir, code_dir):
+        """Довезти до ноутбука код и выгрузки, которые у него другие. → что довезли."""
+        info = self.hello(force=True)
+        if not info:
+            return []
+        done = []
+        if info.get("code") != code_signature(code_dir):
+            buffer = io.BytesIO()
+            # dereference: на стенде и в установках кода .py бывают ссылками.
+            with tarfile.open(fileobj=buffer, mode="w:gz", dereference=True) as tar:
+                for name in sorted(os.listdir(code_dir)):
+                    if re.fullmatch(r"[a-z_][a-z0-9_]*\.py", name):
+                        tar.add(os.path.join(code_dir, name), arcname=name)
+            self.call(["install-code"], buffer.getvalue(), timeout=120)
+            done.append("код")
+        remote = info.get("inputs") or {}
+        for name, value in inputs_stamp(work_dir).items():
+            if remote.get(name) == value:
+                continue
+            path = os.path.join(work_dir, name + ".geojsonl")
+            pipe = io.BytesIO()
+            with open(path, "rb") as src, gzip.GzipFile(fileobj=pipe, mode="wb", compresslevel=4) as gz:
+                shutil.copyfileobj(src, gz, 1 << 20)
+            stamp = json.dumps(value, separators=(",", ":"))
+            self.call(["put-input", name, stamp], pipe.getvalue(), timeout=3600)
+            done.append(name)
+        self.hello(force=True)
+        return done
+
+
 class PreviewJobs:
     """Задания предпросмотра в памяти процесса панели, по одному за раз.
 
@@ -447,7 +567,7 @@ class PreviewJobs:
 
     def __init__(self, root, clock=time.time, runner=run_command,
                  timeout=BUILD_TIMEOUT, margin_meters=MARGIN_METERS,
-                 wide_margin_meters=WIDE_MARGIN_METERS, python=None, wrap=None):
+                 wide_margin_meters=WIDE_MARGIN_METERS, python=None, wrap=None, remote=None):
         self.root = root
         self._wrap = wrap
         self._clock = clock
@@ -460,6 +580,7 @@ class PreviewJobs:
         self._jobs = {}
         self._threads = {}
         self.cuts = CutCache(root, clock=clock)
+        self.remote = remote
 
     # Путь задания — только из проверенного токена.
     def _job_dir(self, token):
@@ -526,6 +647,8 @@ class PreviewJobs:
                             items = json.load(handle).get("items") or []
                     except (OSError, ValueError):
                         items = []
+            if self._try_remote(token, tiles, items, out_dir, work_dir, build_roads_py):
+                return
             self._set(token, state="cutting")
             cut_dir, reused = self.cuts.get(work_dir, tiles, self._margin, self._wide_margin)
             if not os.path.isfile(os.path.join(cut_dir, "roads.geojsonl")):
@@ -548,6 +671,47 @@ class PreviewJobs:
         except Exception as error:  # noqa: BLE001 — задание обязано закончиться статусом
             self._fail(token, f"предпросмотр не собрался: {error}")
 
+    def _try_remote(self, token, tiles, items, out_dir, work_dir, build_roads_py):
+        """Собрать на ноутбуке; True — готово. Любой сбой — False, и сборка
+        идёт здесь же: ноутбук ускоряет, но не нужен для работы."""
+        remote = self.remote
+        if remote is None or remote.syncing:
+            return False
+        code_dir = os.path.dirname(os.path.abspath(build_roads_py))
+        try:
+            if not remote.ready_for(work_dir, code_dir):
+                self._sync_later(work_dir, code_dir)
+                return False
+            self._set(token, state="building", where="ноутбук")
+            meta = remote.build(tiles, items, out_dir)
+        except Exception as error:  # noqa: BLE001 — запасной путь на VPS
+            remote.last_error = str(error)
+            remote._hello = None
+            self._set(token, where="VPS")
+            return False
+        written = [[ZOOM, x, y] for x, y in sorted(tiles) if os.path.isfile(self._mvt_path(token, x, y))]
+        report = box_report(out_dir, items, box_with_margin(tiles, self._margin))
+        self._set(token, state="ready", tiles=written, report=report, finished=self._clock(),
+                  cut_reused=bool(meta.get("cut_reused")), where="ноутбук")
+        return True
+
+    def _sync_later(self, work_dir, code_dir):
+        """Довезти код и выгрузки в фоне, по одной синхронизации за раз."""
+        remote = self.remote
+        if remote is None or remote.syncing or remote.hello() is None:
+            return
+
+        def go():
+            try:
+                remote.sync(work_dir, code_dir)
+            except Exception as error:  # noqa: BLE001 — останемся на сборке VPS
+                remote.last_error = f"не довёз на ноутбук: {error}"
+            finally:
+                remote.syncing = False
+
+        remote.syncing = True
+        threading.Thread(target=go, name="preview-remote-sync", daemon=True).start()
+
     def _mvt_path(self, token, x, y):
         return os.path.join(self._job_dir(token), "tiles", "mvt", str(ZOOM), str(x), f"{y}.mvt")
 
@@ -565,6 +729,7 @@ class PreviewJobs:
                     "started": job["started"], "finished": job["finished"],
                     "tiles": [list(t) for t in job["tiles"]],
                     "cut_reused": bool(job.get("cut_reused")),
+                    "where": job.get("where") or "VPS",
                     "report": [dict(row) for row in job.get("report") or []]}
 
     def tile_path(self, token, z, x, y):

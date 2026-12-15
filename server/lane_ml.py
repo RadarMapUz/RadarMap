@@ -38,9 +38,13 @@ CLASS = {"motorway": 1, "trunk": 2, "primary": 3, "secondary": 4, "tertiary": 5,
 # конце своей проезжей (замер 15.12: 83 из 260 «налево» иначе терялись).
 CLUSTER_METERS = 45.0
 ARM_METERS = 30.0
+# Выездом считается улица не мельче жилой (класс 6); проезды (7) — нет.
+EXIT_MAX_CLASS = 6
 SIGNAL_METERS = 40.0
 # В очередь — подходы магистралей, проспектов и улиц с поворотами.
 QUEUE_MAX_CLASS = 4
+# Подход со стрелками OSM ближе этого (и в ту же сторону) — уже размечен.
+LABELLED_NEAR_METERS = 80.0
 TOKENS = {"left": "L", "slight_left": "L", "sharp_left": "L", "through": "T",
           "right": "R", "slight_right": "R", "sharp_right": "R", "reverse": "U"}
 MOVES = "LTRU"
@@ -184,6 +188,12 @@ def approaches(ways, signals=()):
                     if j == i:
                         continue
                     hw2, props2, coords2 = ways[j]
+                    # Выезд с парковки, двора, сервисный проезд — не перекрёсток:
+                    # иначе пешеходный светофор посреди квартала с выездом из
+                    # парковки становился «подходом», и стрелки вставали у зебры
+                    # (Амира Темура у Юридического университета, 15.12).
+                    if CLASS[hw2] > EXIT_MAX_CLASS:
+                        continue
                     for step in ((1,) if _oneway(props2) else (1, -1)):
                         if not 0 <= k + step < len(coords2) or coords2[k + step] in cluster:
                             continue
@@ -348,8 +358,20 @@ def default_answers(item):
 def build(roads_path, points_path=None, box=TASHKENT):
     rows = approaches(read_ways(roads_path, box), read_signals(points_path, box))
     labels = [row for row in rows if row["label"]]
+    labelled = _Grid([tuple(row["at"]) for row in labels])
+    headings = {tuple(row["at"]): row["heading"] for row in labels}
+
+    def has_arrows_nearby(row):
+        # Стрелки уже стоят на соседнем куске того же подхода: OSM режет улицу
+        # на куски, и кусок без turn:lanes в очереди перезаписал бы хорошие
+        # стрелки своими (Навои у Амира Темура, 15.12).
+        for spot in labelled.near(tuple(row["at"]), LABELLED_NEAR_METERS):
+            if abs((headings[spot] - row["heading"] + 540) % 360 - 180) <= 30:
+                return True
+        return False
+
     queue = [row for row in rows if not row["label"] and row["cls"] <= QUEUE_MAX_CLASS
-             and ("L" in row["moves"] or "R" in row["moves"])]
+             and ("L" in row["moves"] or "R" in row["moves"]) and not has_arrows_nearby(row)]
     # Сначала магистрали со светофором — там стрелки видит каждый.
     queue.sort(key=lambda row: (row["cls"], not row["signal"], row["at"]))
     for row in queue:

@@ -4663,7 +4663,8 @@
         renderLive();
         return;
       }
-      if (state.state !== 'ready') { setTimeout(livePoll, LIVE_POLL); return; }
+      live.where = state.where || '';
+      if (state.state !== 'ready') { renderLive(); setTimeout(livePoll, LIVE_POLL); return; }
       (state.tiles || []).forEach(function (t) { live.tiles[t[1] + '/' + t[2]] = job.token; });
       job.keys.forEach(function (key) { live.builtAt[key] = job.started; });
       // Тайл рамки без дорог: сборка его не пишет — значит, у водителя он
@@ -4713,7 +4714,8 @@
     const waiting = Object.keys(live.dirty).length;
     if (live.job || (waiting && live.timer)) {
       box.classList.add('busy');
-      box.appendChild(node('span', live.job ? 'Перерисовываю участок с правкой…' : 'Сейчас перерисую участок…'));
+      box.appendChild(node('span', live.job ? 'Перерисовываю участок с правкой' +
+                           (live.where === 'ноутбук' ? ' (быстрый сборщик)…' : '…') : 'Сейчас перерисую участок…'));
     } else if (live.failed) {
       box.classList.add('bad');
       box.appendChild(node('span', 'Участок не перерисовался: ' + live.failed + ' '));

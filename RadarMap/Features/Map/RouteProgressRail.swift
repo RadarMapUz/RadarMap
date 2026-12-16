@@ -7,7 +7,8 @@
 //  маршрута красными точками, «я» — синей отметкой. Камеры на ней — наше:
 //  ни у кого такой нет. Раскладка — RouteProgressBar (чистая, тестирована),
 //  считается раз на маршрут и на новые пробки вне главного потока; на тике
-//  двигается только отметка «я», шагами по 2 pt.
+//  двигается только отметка «я», шагами по 2 pt. С 16.12 та же полоса и
+//  то же состояние — в машине (CarPlayRouteRailGate, облик `.car`).
 //
 
 import MapKit
@@ -35,6 +36,34 @@ final class RouteRailState {
         if layout != .empty { layout = .empty }
     }
 
+    /// Что пересчитывает раскладку: маршрут, пробки и камеры маршрута — не тик.
+    struct Key: Equatable {
+        var route: ObjectIdentifier?
+        var traffic: Int
+        var cameras: Int
+    }
+
+    /// Ключ для полосы на экране (`shown`) — общий у телефона и машины.
+    static func key(env: AppEnvironment, shown: Bool) -> Key {
+        Key(route: shown ? env.route.polyline.map(ObjectIdentifier.init) : nil,
+            traffic: env.traffic.revision * 2 + (env.traffic.isShown ? 1 : 0),
+            cameras: env.route.camerasOnRoute.count)
+    }
+
+    /// Раскладка под ключ: полосы нет — пусто.
+    func sync(_ key: Key, env: AppEnvironment) async {
+        guard key.route != nil, let variant = env.route.selected else {
+            clear()
+            return
+        }
+        let cameras = variant.cameras.filter(\.countsAsOurs).map {
+            RouteProgressBar.CameraInput(id: $0.camera.id, along: $0.distanceAlong, kind: $0.camera.kind)
+        }
+        await refresh(route: variant.points,
+                      snapshot: env.traffic.isShown ? env.traffic.snapshot : nil,
+                      cameras: cameras)
+    }
+
     @concurrent
     private static func build(route: [MKMapPoint], snapshot: TrafficSnapshot?,
                               cameras: [RouteProgressBar.CameraInput]) async -> RouteProgressBar.Layout {
@@ -48,17 +77,9 @@ struct RouteProgressRailGate: View {
     let frame: MapFrameState
     @State private var state = RouteRailState()
 
-    private struct Key: Equatable {
-        var route: ObjectIdentifier?
-        var traffic: Int
-        var cameras: Int
-    }
-
     var body: some View {
         let shown = RouteProgressRail.isShown(env: env, frame: frame)
-        let key = Key(route: shown ? env.route.polyline.map(ObjectIdentifier.init) : nil,
-                      traffic: env.traffic.revision * 2 + (env.traffic.isShown ? 1 : 0),
-                      cameras: env.route.camerasOnRoute.count)
+        let key = RouteRailState.key(env: env, shown: shown)
         ZStack {
             if shown, let rail = frame.rail, state.layout.length > 0 {
                 let height = Double(rail.upperBound - rail.lowerBound)
@@ -78,18 +99,7 @@ struct RouteProgressRailGate: View {
             }
         }
         .allowsHitTesting(false)
-        .task(id: key) {
-            guard key.route != nil, let variant = env.route.selected else {
-                state.clear()
-                return
-            }
-            let cameras = variant.cameras.filter(\.countsAsOurs).map {
-                RouteProgressBar.CameraInput(id: $0.camera.id, along: $0.distanceAlong, kind: $0.camera.kind)
-            }
-            await state.refresh(route: variant.points,
-                                snapshot: env.traffic.isShown ? env.traffic.snapshot : nil,
-                                cameras: cameras)
-        }
+        .task(id: key) { await state.sync(key, env: env) }
     }
 }
 
@@ -100,8 +110,17 @@ struct RouteProgressRail: View, Equatable {
     let layout: RouteProgressBar.Layout
     let progress: Double
     let height: Double
+    var look: Look = .phone
 
-    private var track: CGFloat { AppConfig.routeRailTrackWidth }
+    /// Облик. Машина (этап Б плана 16.12, как у Яндекса): крупнее, путь без
+    /// данных о пробках — серый, «я» — треугольник.
+    enum Look: Equatable {
+        case phone, car
+
+        var track: CGFloat { self == .car ? AppConfig.carPlayRailTrackWidth : AppConfig.routeRailTrackWidth }
+        var me: CGFloat { self == .car ? CGFloat(AppConfig.carPlayRailMarkSize) : AppConfig.routeRailMeSize }
+        var camera: CGFloat { self == .car ? AppConfig.carPlayRailCameraSize : AppConfig.routeRailCameraSize }
+    }
 
     /// Полоса на экране: поездка с маршрутом и просвет между панелями.
     static func isShown(env: AppEnvironment, frame: MapFrameState) -> Bool {
@@ -110,8 +129,9 @@ struct RouteProgressRail: View, Equatable {
 
     var body: some View {
         let h = CGFloat(height)
-        let camera = AppConfig.routeRailCameraSize
-        let me = AppConfig.routeRailMeSize
+        let track = look.track
+        let camera = look.camera
+        let me = look.me
         let passed = CGFloat(progress) * h
         ZStack(alignment: .bottom) {
             // Кайма: полоса читается и на светлой, и на тёмной карте.
@@ -122,7 +142,7 @@ struct RouteProgressRail: View, Equatable {
             ZStack(alignment: .bottom) {
                 ForEach(Array(layout.segments.enumerated()), id: \.offset) { _, segment in
                     Rectangle()
-                        .fill(Self.colour(segment.tone))
+                        .fill(colour(segment.tone))
                         .frame(width: track, height: max(0, CGFloat(segment.to - segment.from) * h))
                         .offset(y: -CGFloat(segment.from) * h)
                 }
@@ -141,18 +161,13 @@ struct RouteProgressRail: View, Equatable {
                     .offset(y: -CGFloat(mark.fraction) * h + camera / 2)
             }
             Image(systemName: "flag.checkered")
-                .font(.uiFree(9, .bold))
+                .font(.uiFree(look == .car ? 11 : 9, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: me, height: me)
                 .background(Theme.surface, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.edgeOverMap, lineWidth: 1))
                 .offset(y: -h + me / 2)
-            Image(systemName: "location.north.fill")
-                .font(.uiFree(9, .bold))
-                .foregroundStyle(Theme.onAccentFill)
-                .frame(width: me, height: me)
-                .background(Theme.accentFill, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.onAccentFill, lineWidth: 2))
+            meMark(size: me)
                 .offset(y: -passed + me / 2)
         }
         .frame(width: me, height: h, alignment: .bottom)
@@ -161,14 +176,45 @@ struct RouteProgressRail: View, Equatable {
         .accessibilityValue(Text(String(format: String(localized: "Пройдено %lld %%"), Int((progress * 100).rounded()))))
     }
 
-    /// Нет данных о пробках — цвет самой линии маршрута, а не зелёный:
-    /// зелёный сказал бы «свободно» там, где мы ничего не знаем.
-    private static func colour(_ tone: RouteProgressBar.Tone) -> Color {
+    /// «Я»: на телефоне — кружок со стрелкой, в машине — треугольник остриём
+    /// к финишу (как у Яндекса), с каймой цвета поверхности.
+    @ViewBuilder private func meMark(size: CGFloat) -> some View {
+        if look == .car {
+            RailMeTriangle()
+                .fill(Theme.accentFill)
+                .overlay(RailMeTriangle().stroke(Theme.surface, style: StrokeStyle(lineWidth: 2, lineJoin: .round)))
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: "location.north.fill")
+                .font(.uiFree(9, .bold))
+                .foregroundStyle(Theme.onAccentFill)
+                .frame(width: size, height: size)
+                .background(Theme.accentFill, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.onAccentFill, lineWidth: 2))
+        }
+    }
+
+    /// Нет данных о пробках: на телефоне — цвет самой линии маршрута, в машине —
+    /// серый, как у Яндекса; не зелёный: зелёный сказал бы «свободно» там, где
+    /// мы ничего не знаем.
+    private func colour(_ tone: RouteProgressBar.Tone) -> Color {
         switch tone {
-        case .unknown: return Theme.route
+        case .unknown: return look == .car ? Theme.trafficUnknown : Theme.route
         case .free:    return Theme.trafficFree
         case .slow:    return Theme.trafficSlow
         case .jam:     return Theme.trafficJam
         }
+    }
+}
+
+/// Треугольник «я» на полосе пути в машине, остриём вверх.
+private struct RailMeTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.08))
+        path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.08, y: rect.maxY - rect.height * 0.12))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.08, y: rect.maxY - rect.height * 0.12))
+        path.closeSubpath()
+        return path
     }
 }

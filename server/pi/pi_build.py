@@ -565,6 +565,17 @@ def should_start_roads(want, unit_state):
     return bool(want and want.get("want")) and unit_state not in BUSY_UNIT_STATES
 
 
+def repeat_of_failure(want, st, key):
+    """Запрос панели уже отработан сборкой с теми же выгрузкой, правками и
+    кодом, и она упала (ворота качества): повтор даст то же самое. Без этого
+    висящий запрос перезапускал четырёхчасовую сборку каждые 10 минут."""
+    if st.get("failed_key") != key:
+        return False
+    failed = parse_time((st.get("failed") or "")[:25])
+    at = parse_time((want or {}).get("at"))
+    return failed is not None and (at is None or failed > at)
+
+
 def unit_state(unit=ROADS_UNIT):
     r = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True)
     return r.stdout.strip()
@@ -576,6 +587,18 @@ def cmd_poll(_args):
     if not should_start_roads(want, state):
         log(f"опрос: запроса нет или сборка идёт ({'запрос' if want else 'нет'}, юнит {state})")
         return 0
+    st = load_state().get("roads", {})
+    if st.get("failed_key"):
+        try:
+            info = gate_json("info")
+            code, raw = gate("get-edits", timeout=600)
+            key = roads_key(info, json.loads(raw)) if code == 0 and "roads_pbf" in info else None
+        except (ValueError, KeyError, TypeError):
+            key = None
+        if key and repeat_of_failure(want, st, key):
+            log("опрос: те же выгрузка, правки и код уже не прошли ворота — не запускаю, "
+                "жду новых данных или разрешения пропустить ворота")
+            return 0
     log(f"опрос: панель просит дороги ({want['at']}) — запускаю {ROADS_UNIT}")
     return subprocess.run(["systemctl", "start", "--no-block", ROADS_UNIT]).returncode
 
@@ -598,6 +621,9 @@ def cmd_roads(args):
         key = roads_key(info, edits)
         st = load_state().get(job, {})
         want = gate_want()
+        if want_needs_build(want, st) and repeat_of_failure(want, st, key):
+            log("→ дороги: с этими выгрузкой, правками и кодом сборка уже не прошла ворота — не повторяю")
+            return 0
         if want_needs_build(want, st):
             log(f"→ дороги: запрос панели от {want['at']}, прежняя сборка старше — собираем заново")
             args.force = True
@@ -674,7 +700,8 @@ def build_roads(job, info, edits, key):
                                      os.path.join(base, "logs", f"{stamp}.log"), env=env, cwd=work)
     if code != 0:
         log(f"✗ дороги: update_roads.sh код {code} за {minutes} мин — кандидата нет, VPS ждёт мак")
-        update_state(job, failed=f"{now_iso()} код {code}", log=os.path.join(base, "logs", f"{stamp}.log"))
+        update_state(job, failed=f"{now_iso()} код {code}", failed_key=key,
+                     log=os.path.join(base, "logs", f"{stamp}.log"))
         kuma(job, False, f"сборка упала, код {code}")
         return None
     cand = os.path.join(work, "roads_tiles_candidate")
@@ -706,7 +733,7 @@ def build_roads(job, info, edits, key):
     if len(lost) > 20:
         log(f"  … и ещё {len(lost) - 20}")
     update_state(job, built_key=key, built=now_iso(), archive=path, archive_sha=sha, archive_bytes=size,
-                 minutes=minutes, peak_mb=peak, failed=None)
+                 minutes=minutes, peak_mb=peak, failed=None, failed_key=None)
     return path
 
 

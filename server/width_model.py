@@ -9,7 +9,7 @@
 Модель видит то, чего правило не видит: просвет между домами по обе стороны
 оси, встречную ленту рядом, ширину тегнутых продолжений и соседей, лимит.
 
-Обучение — на маке (train_width_model.py), веса — файл width_model.json в репо,
+Обучение — на маке (train_width_abroad.py), веса — модуль width_model_weights.py,
 ТОЛЬКО если модель обгоняет правило (docs/plan_ml_roads.md §3). Здесь — признаки
 и проход по деревьям: чистый stdlib, как lane_model.py. Признаки считает ОДНА
 функция и при обучении, и при применении.
@@ -45,7 +45,6 @@ NEIGHBOUR_REACH_METERS = 150.0
 FEATURES = ("code", "oneway", "lanes", "rule_width", "maxspeed", "length", "sinuosity",
             "named", "bridge", "twin_gap", "clear_left", "clear_right", "clear_min",
             "clear_sum", "nb_width", "nb_count", "nb_lanes")
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "width_model.json")
 
 # Нижняя и верхняя границы ширины, которые вообще имеет смысл возвращать.
 MIN_WIDTH_METERS = 2.5
@@ -231,14 +230,22 @@ def features(piece, clearance, neighbourhood):
 
 # --- применение деревьев ------------------------------------------------------
 
-def load_model(path=MODEL_PATH):
-    """Модель из файла или None: нет файла или он битый — работает правило."""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            model = json.load(handle)
-    except (OSError, ValueError):
-        return None
-    if model.get("features") != list(FEATURES):
+def load_model(path=None):
+    """Модель из файла (path) или из width_model_weights.py; None — работает правило.
+    Веса — модуль .py, потому что на Pi уходит только *.py (pi_vps.code_entries)."""
+    if path is None:
+        try:
+            import width_model_weights
+        except (ImportError, ValueError):
+            return None
+        model = width_model_weights.MODEL
+    else:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                model = json.load(handle)
+        except (OSError, ValueError):
+            return None
+    if not isinstance(model, dict) or model.get("features") != list(FEATURES):
         return None
     return model
 

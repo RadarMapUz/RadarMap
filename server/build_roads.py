@@ -2423,8 +2423,9 @@ def apply_width_rule(roads, explicit_widths, houses_path, work_dir, locked=(), r
     """Поправленное правило ширины: заполняет RULE_WIDTHS, возвращает {счётчики}.
 
     Куски без тега ширины считаются по признакам из графа и домов
-    (width_model.features → width_for, без обученной модели) и попадают в
-    RULE_WIDTHS, только если правило даёт УЖЕ прежней формулы. Не трогаем: явный
+    (width_model.features → width_for; обученная модель — только для классов,
+    где она обогнала правило на экзамене по Узбекистану) и попадают в
+    RULE_WIDTHS, только если ответ УЖЕ прежней формулы. Не трогаем: явный
     тег width, нарисованное руками, мосты и тоннели (над ними дома — не просвет),
     дороги, где полосы поставил модератор (`locked` — id(дорога)): человек видел
     спутник, и потолок класса с просветом его не режут.
@@ -2435,7 +2436,9 @@ def apply_width_rule(roads, explicit_widths, houses_path, work_dir, locked=(), r
     """
     import width_model
     RULE_WIDTHS.clear()
-    stats = {"evaluated": 0, "narrowed": 0, "houses": 0, "blocks": 0}
+    model = width_model.load_model()
+    stats = {"evaluated": 0, "narrowed": 0, "by_model": 0, "houses": 0, "blocks": 0,
+             "model_codes": list(model["proven_codes"]) if model else []}
     if not houses_path or not os.path.exists(houses_path):
         return stats
     meta = road_meta or {}
@@ -2528,7 +2531,7 @@ def apply_width_rule(roads, explicit_widths, houses_path, work_dir, locked=(), r
             road = roads[index]
             piece = by_id[id(road)]
             row = width_model.features(piece, clearance, hood)
-            value, _confidence = width_model.width_for(row)
+            value, _confidence = width_model.width_for(row, model)
             # Пол: полосы из OSM должны поместиться, иначе разметка сожмётся в
             # нитку; и никакая улица не уже одной полосы.
             floor = WIDTH_RULE_MIN_LANE_METERS * (piece["lanes"] if road[1] & FLAG_LANES_TAGGED else 1)
@@ -2537,6 +2540,8 @@ def apply_width_rule(roads, explicit_widths, houses_path, work_dir, locked=(), r
             if value < row[width_model.FEATURES.index("rule_width")] - 0.01:
                 RULE_WIDTHS[id(road)] = value
                 stats["narrowed"] += 1
+                if model and piece["code"] in model["proven_codes"]:
+                    stats["by_model"] += 1
         stats["blocks"] += 1
         if key in seen:
             os.remove(path)
@@ -10854,7 +10859,8 @@ def main():
         width_stats = apply_width_rule(roads, explicit_widths, args.houses, args.tiles_dir,
                                        locked=locked, road_meta=road_meta)
         print(f"ширина по просвету между домами: проверено {width_stats['evaluated']} кусков, "
-              f"уже прежней формулы {width_stats['narrowed']}, домов {width_stats['houses']}, "
+              f"уже прежней формулы {width_stats['narrowed']} (из них моделью {width_stats['by_model']}, "
+              f"классы {width_stats['model_codes']}), домов {width_stats['houses']}, "
               f"блоков {width_stats['blocks']}, {time.monotonic() - began:.1f} с")
     else:
         RULE_WIDTHS.clear()

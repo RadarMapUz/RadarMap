@@ -2766,6 +2766,7 @@ final class RouteService {
                                                 cachePolicy: .reloadIgnoringLocalCacheData)
                 return OSRMQuery.Answer(status: raw.status, data: raw.data)
             } catch {
+                Self.noteTransportFailure(error)
                 throw Self.transportFailure(error)
             }
         }
@@ -2776,6 +2777,7 @@ final class RouteService {
         // сбой сервера, а не «дороги не существует».
         if let refusal = OSRMQuery.refusal(status: answer.status, data: answer.data) {
             Log.route.error("OSRM HTTP \(answer.status, privacy: .public): \(refusal == .noRoute ? "пути нет" : "сбой сервера", privacy: .public)")
+            if refusal != .noRoute { FailureTally.shared.note(.routeError) }
             throw refusal == .noRoute ? RouteError.noRoute : RouteError.serverFailed
         }
         let data = answer.data
@@ -3956,6 +3958,15 @@ final class RouteService {
     nonisolated static func isCancellation(_ error: Error) -> Bool {
         if case APIClient.Failure.transport(let inner) = error { return isCancellation(inner) }
         return error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
+    /// Откат маршрута в дневную сводку: таймаут отдельно от прочего; отмена — не откат.
+    nonisolated static func noteTransportFailure(_ error: Error) {
+        guard !isCancellation(error) else { return }
+        var inner = error
+        if case APIClient.Failure.transport(let wrapped) = error { inner = wrapped }
+        let timedOut = (inner as? URLError)?.code == .timedOut
+        FailureTally.shared.note(timedOut ? .routeTimeout : .routeError)
     }
 
     /// Чем считать сбой запроса к OSRM: отмена остаётся отменой, остальное —

@@ -30,6 +30,8 @@ final class UsageStatsTests: XCTestCase {
         // идентификатора камеры, ни одной дистанции, ни одного времени.
         stats.alertRecall = ["passed": 49, "warned": 47, "late": 1,
                              "silent": 1, "unused": 4]
+        // Откаты — тоже только суточные суммы по видам, без адреса и времени.
+        stats.failures = Dictionary(uniqueKeysWithValues: FailureTally.Kind.allCases.map { ($0.rawValue, 2) })
         let data = try JSONEncoder().encode(stats)
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
 
@@ -77,7 +79,7 @@ final class UsageStatsTests: XCTestCase {
         "day", "onboarded", "locationAuth", "notificationsAllowed",
         "trips", "kilometres", "alerts", "passes", "reports", "screens",
         "limitSource", "maneuvers", "tripsDropped", "alertRecall", "voiced",
-        "memoryWarnings", "searchEmpty",
+        "memoryWarnings", "searchEmpty", "failures",
     ]
 
     nonisolated private static func allKeys(of value: Any) -> [String] {
@@ -152,5 +154,37 @@ final class UsageStatsTests: XCTestCase {
             UsageStatsFile.self, from: JSONEncoder().encode(file))
         XCTAssertEqual(decoded.current, stats)
         XCTAssertEqual(decoded.pending.map(\.day), ["2026-08-05"])
+    }
+
+    func testFailuresAreOptionalForOlderFiles() throws {
+        let old = Data(#"{"day":"2026-08-06","trips":1}"#.utf8)
+        let decoded = try JSONDecoder().decode(UsageStats.self, from: old)
+        XCTAssertNil(decoded.failures)
+        var stats = UsageStats(day: "2026-08-06")
+        stats.failures = ["tileSha": 3]
+        XCTAssertEqual(try JSONDecoder().decode(UsageStats.self, from: JSONEncoder().encode(stats)).failures,
+                       ["tileSha": 3])
+    }
+
+    func testFailureTallyCountsDrainsAndMeasuresBanner() {
+        let tally = FailureTally()
+        tally.note(.tileSha)
+        tally.note(.tileSha)
+        tally.note(.routeTimeout)
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        tally.noteBanner(down: true, now: t0)
+        tally.noteBanner(down: false, now: t0.addingTimeInterval(5 * 60))
+        XCTAssertEqual(tally.drain(now: t0.addingTimeInterval(400)),
+                       ["tileSha": 2, "routeTimeout": 1, "bannerMinutes": 5])
+        XCTAssertTrue(tally.drain(now: t0.addingTimeInterval(500)).isEmpty, "забранное не повторяется")
+    }
+
+    func testRunningBannerIsCountedOnDrainAndContinues() {
+        let tally = FailureTally()
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        tally.noteBanner(down: true, now: t0)
+        XCTAssertEqual(tally.drain(now: t0.addingTimeInterval(120)), ["bannerMinutes": 2])
+        tally.noteBanner(down: false, now: t0.addingTimeInterval(240))
+        XCTAssertEqual(tally.drain(now: t0.addingTimeInterval(300)), ["bannerMinutes": 2])
     }
 }

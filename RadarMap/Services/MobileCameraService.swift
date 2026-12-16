@@ -596,6 +596,7 @@ final class MobileCameraService {
                 savePending()
             }
             lastRefusal = refusal
+            if refusal == nil { FailureTally.shared.note(.reportSend) }
             return .failed(failure)
         }
     }

@@ -68,6 +68,7 @@ actor TileReleaseStore {
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let release = Self.verify(data) else {
                 Log.network.error("корень выпуска тайлов не прошёл проверку — остаёмся на прежнем")
+                FailureTally.shared.note(.rootMissing)
                 return Self.current
             }
             refreshed = Date()
@@ -78,6 +79,7 @@ actor TileReleaseStore {
             }
         } catch {
             Log.network.error("корень выпуска тайлов не пришёл: \(error.localizedDescription, privacy: .public)")
+            FailureTally.shared.note(.rootMissing)
             ServerHealth.noteFailure(error)
         }
         return Self.current
@@ -137,6 +139,7 @@ actor TileReleaseStore {
                 // Корзина идёт ДО тайла: без её отказа сторож не узнавал, что
                 // сервер лёг (07.12 — ни плашки, ни чипа в машине).
                 ServerHealth.noteFailure(error)
+                FailureTally.shared.note(.tileFetch)
                 Log.network.error("корзина \(key, privacy: .public) не пришла: \(error.localizedDescription, privacy: .public)")
                 return nil
             }
@@ -145,6 +148,7 @@ actor TileReleaseStore {
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let index = Self.parse(data, digest: digest) else {
                 Log.network.error("корзина \(key, privacy: .public) не прошла проверку")
+                FailureTally.shared.note(.tileSha)
                 return nil
             }
             Self.writeBucket(data, version: release.version, key: key)

@@ -15,7 +15,8 @@ final class ReportNoticeTests: XCTestCase {
 
     private static let everyOutcome: [Outcome] = {
         let failures: [MobileCameraService.ReportResult.Failure] = [
-            .offline, .tooOften, .refused, .serverBroken, .disabled, .badAnswer, .tooLate]
+            .offline, .refused, .serverBroken, .disabled, .badAnswer, .tooLate]
+            + ReportRateLimit.Reason.allCases.map { .rateLimited($0) }
         var all: [Outcome] = [.sent(.created), .sent(.confirmed), .sent(.amended), .sent(.mine),
                               .refused(.duplicate), .refused(.noPosition), .refused(.notDriving),
                               .queued(.offline), .queued(.serverBroken)]

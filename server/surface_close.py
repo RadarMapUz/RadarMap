@@ -17,6 +17,8 @@ CELL_METERS = 0.5
 CLOSE_RADIUS_METERS = 1.75
 ISLAND_RADIUS_METERS = 4.0
 SIMPLIFY_METERS = 0.35
+# Островку — грубее шага сетки: косой край иначе выходит лесенкой.
+ISLAND_SIMPLIFY_METERS = 0.75
 MIN_REGION_CELLS = 6
 
 
@@ -214,7 +216,7 @@ def _simplify(points, tolerance):
     return _simplify(points[:at + 1], tolerance)[:-1] + _simplify(points[at:], tolerance)
 
 
-def added_rings(original, closed, grid, keep=None):
+def added_rings(original, closed, grid, keep=None, tolerance_meters=SIMPLIFY_METERS):
     """Многоугольники (lon, lat) из клеток, которые добавило замыкание.
     keep(ix, iy) → False — клетка не наша (поле окна, площадь узла)."""
     added = closed - original
@@ -229,7 +231,7 @@ def added_rings(original, closed, grid, keep=None):
             continue
         # Замкнутая ломаная: упрощаем двумя половинами, чтобы концы остались.
         middle = len(ring) // 2
-        tol = SIMPLIFY_METERS / grid.cell
+        tol = tolerance_meters / grid.cell
         simple = _simplify(ring[:middle + 1], tol)[:-1] + _simplify(ring[middle:] + [ring[0]], tol)[:-1]
         if len(simple) < 3:
             continue

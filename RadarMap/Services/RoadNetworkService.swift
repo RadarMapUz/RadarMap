@@ -533,13 +533,43 @@ final class RoadNetworkService {
     /// Вместе с файлом улиц клетки (7.1): улицы без домов с адресом и
     /// перекрёстки — записями без номера дома. Нет адресов, но есть улицы —
     /// книга из одних улиц; нет файла улиц (старый индекс) — как раньше.
-    func addressBook(for coordinate: CLLocationCoordinate2D) async -> AddressBook? {
-        let book = await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode)
+    ///
+    /// `allowDownload: false` — только то, что уже на диске (словарь имён
+    /// улиц для манёвров: ради имени радио не будим).
+    func addressBook(for coordinate: CLLocationCoordinate2D, allowDownload: Bool = true) async -> AddressBook? {
+        let book = await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode,
+                                  allowDownload: allowDownload)
         guard let extras = await cellFile(key: AddressBook.streetsKey(for: coordinate), what: "улицы",
-                                          decode: AddressBook.decodeExtras), !extras.isEmpty else { return book }
+                                          decode: AddressBook.decodeExtras, allowDownload: allowDownload),
+              !extras.isEmpty else { return book }
         let base = book ?? AddressBook(addresses: [])
         return await Task.detached(priority: .utility) { base.adding(extras) }.value
     }
+
+    /// Словарь имён улиц (StreetNameBook) по клеткам точек — из файлов
+    /// поиска на диске. Собирается один раз на набор клеток и их sha:
+    /// перестроение маршрута на ходу файл заново не читает. nil — файлов нет.
+    func streetNameBook(around points: [CLLocationCoordinate2D]) async -> StreetNameBook? {
+        var cells: [CLLocationCoordinate2D] = []
+        for point in points where !cells.contains(where: { AddressBook.key(for: $0) == AddressBook.key(for: point) }) {
+            cells.append(point)
+        }
+        let version = cells.flatMap { [AddressBook.key(for: $0), AddressBook.streetsKey(for: $0)] }
+            .map { "\($0):\(index?.tiles[$0]?.sha256 ?? "-")" }.joined(separator: "|")
+        if let cached = nameBook, cached.version == version { return cached.book }
+        var books: [AddressBook] = []
+        for cell in cells {
+            if let book = await addressBook(for: cell, allowDownload: false) { books.append(book) }
+        }
+        guard !books.isEmpty else { return nil }
+        // Ждёт построение маршрута — приоритет вызывающего, не utility.
+        let book = await offMain { StreetNameBook(books) }
+        nameBook = (version, book)
+        return book
+    }
+
+    /// Последний собранный словарь имён и версия его файлов.
+    @ObservationIgnored private var nameBook: (version: String, book: StreetNameBook)?
 
     /// Версия файлов поиска клетки и соседних у границы 0,5° (sha по
     /// подписанному индексу): по ней SearchIndexStore понимает, что собранный

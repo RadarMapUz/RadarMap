@@ -2002,6 +2002,11 @@ nonisolated enum AppConfig {
     /// Сервер отверг параметры (4xx) — повтор прежним запросом
     /// (`OSRMQuery.retriesLegacy`): маршрут обязан построиться.
     nonisolated static let osrmArriveCurbSide = true
+    /// Сколько домов улицы держит словарь имён (StreetNameBook), чтобы
+    /// развести одноимённые улицы разных районов по месту манёвра: районы
+    /// лежат в километрах друг от друга, двух десятков домов на улицу хватает,
+    /// а 100 тысяч домов Ташкента в памяти маршрута не нужны.
+    nonisolated static let streetNameBookPointsPerStreet = 24
 
     /// Отклонение от линии маршрута (метры), после которого считаем «свернул не туда».
     static let rerouteDeviationMeters: CLLocationDistance = 150

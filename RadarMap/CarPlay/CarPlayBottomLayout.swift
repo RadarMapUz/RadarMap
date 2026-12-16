@@ -8,7 +8,8 @@
 //  ширина и по 12 pt с боков); не хватает — сначала уходит улица и сжимается
 //  прибор, а плитка, где места нет и сжатому прибору, ставит машину над ним.
 //
-//  Чистое решение, покрыто CarPlayTileTests.
+//  Чистое решение, покрыто CarPlayTileTests; полоса пути (carRail) —
+//  CarPlayRailLayoutTests.
 //
 
 import Foundation
@@ -262,5 +263,41 @@ extension CarPlaySurface {
         return CarDockLayout(streetWidth: street >= AppConfig.carPlayStreetMinWidth ? street : nil,
                              secondWidth: speed == .full && second >= AppConfig.carPlayDockSecondMinWidth ? second : nil,
                              speed: speed, room: right)
+    }
+
+    // MARK: - Полоса пути (этап Б плана 16.12)
+
+    /// Полоса пути на экране машины, точки окна.
+    struct CarRail: Equatable, Sendable {
+        /// Ось полосы от левого края окна.
+        var centerX: Double
+        /// Концы дорожки от верха окна: сверху финиш, снизу старт.
+        var top: Double
+        var bottom: Double
+        /// Отметка «я» и флажок финиша — на концах дорожки выходят за них на полразмера.
+        var mark: Double
+
+        var height: Double { bottom - top }
+        /// Что занимает полоса вместе с отметками.
+        var minX: Double { centerX - mark / 2 }
+        var maxX: Double { centerX + mark / 2 }
+        var minY: Double { top - mark / 2 }
+        var maxY: Double { bottom + mark / 2 }
+    }
+
+    /// Полоса пути у правого края: правой кромкой — на кромке дока (поле HUD
+    /// от безопасной зоны и зазор от колонки кнопок карты, `buttonsTrailing` —
+    /// mapButtonSafeAreaLayoutGuide), сверху — от бара с полем HUD, снизу — над
+    /// доком. nil — дорожка короче `carPlayRailMinHeight`.
+    static func carRail(windowWidth: Double, windowHeight: Double, safeTop: Double, safeBottom: Double,
+                        safeTrailing: Double, buttonsTrailing: Double, hudInset: Double, buttonGap: Double,
+                        mark: Double = AppConfig.carPlayRailMarkSize) -> CarRail? {
+        let trailing = max(max(0, safeTrailing) + hudInset, max(0, buttonsTrailing) + buttonGap)
+        let centerX = windowWidth - trailing - mark / 2
+        let top = max(0, safeTop) + hudInset + mark / 2
+        let dockTop = windowHeight - max(0, safeBottom) - hudInset - Double(AppConfig.carPlayDockHeight)
+        let bottom = dockTop - buttonGap - mark / 2
+        guard centerX - mark / 2 >= 0, bottom - top >= AppConfig.carPlayRailMinHeight else { return nil }
+        return CarRail(centerX: centerX, top: top, bottom: bottom, mark: mark)
     }
 }

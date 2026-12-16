@@ -2606,6 +2606,13 @@ nonisolated enum AppConfig {
     static let routeRailCameraSize: CGFloat = 10
     /// Шаг отметки «я»: полоса не перерисовывается чаще, pt.
     static let routeRailStepPoints: Double = 2
+    /// Полоса пути на экране машины (этап Б плана 16.12): дорожка, отметка «я»
+    /// и флажок, значок камеры — крупнее телефона: экран читают с 60–80 см.
+    static let carPlayRailTrackWidth: CGFloat = 10
+    static let carPlayRailMarkSize: Double = 22
+    static let carPlayRailCameraSize: CGFloat = 12
+    /// Короче — полосы в машине нет: на ней не различить ни пробку, ни камеру.
+    static let carPlayRailMinHeight: Double = 120
 
     // MARK: - Светофор впереди (SignalAhead, 12.12)
 

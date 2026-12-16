@@ -56845,6 +56845,22 @@
           }
         }
       }
+    },
+    "Открывает карточку камеры" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывает карточку камеры"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera kartochkasini ochadi"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

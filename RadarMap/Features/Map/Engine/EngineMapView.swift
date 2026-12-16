@@ -137,7 +137,9 @@ struct EngineMapView: UIViewRepresentable {
     var places: Bool = true
     /// Ориентиры при выключенных «Местах» (машина, Р5): первый ряд основы
     /// только мечетью, больницей и торговым центром (MapDetailLayers.landmarkLayer).
-    /// Постоянен для карты — смена стиль не перезагружает.
+    /// При включённых (телефон, план 16.12) — их копия для поездки
+    /// (MapDetailLayers.tripLandmarks). Постоянен для карты — смена стиль не
+    /// перезагружает.
     var landmarks: Bool = false
     /// Режим «в поездке»: без общих POI, номеров домов и подписей дорожек,
     /// дома тише цветом поездки (EngineModernStyle.drivingLayers, map_drive_*).

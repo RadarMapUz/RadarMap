@@ -803,11 +803,11 @@ final class CarPlayGuidance {
         // Цвет стрелки — под фактический фон карточки в теме машины: до
         // машины доезжает одна картинка, та, что создана. Баннеры поверх
         // чужого приложения и плитка панели рисуются в теме МАШИНЫ без нашей
-        // карточки — им свой цвет.
-        let symbolName = step.kind?.isDrawable == false ? "flag.checkered" : step.icon
-        next.symbolImage = symbol(symbolName, pointSize: 34, onDark: whiteArrow(on: cardColor, dark: carDark))
+        // карточки — им свой цвет. На развилке — развилка, как на телефоне
+        // (CarPlayForkSymbol).
+        next.symbolImage = maneuverSymbol(step, pointSize: 34, onDark: whiteArrow(on: cardColor, dark: carDark))
         // Уведомление и плитка — в одной теме машины: одна картинка на обе.
-        let carThemed = symbol(symbolName, pointSize: 34, onDark: carDark)
+        let carThemed = maneuverSymbol(step, pointSize: 34, onDark: carDark)
         next.notificationSymbolImage = carThemed
         next.dashboardSymbolImage = carThemed
         // Схемы развязки (junctionImage) больше нет (21.10, владелец: «мини-
@@ -841,12 +841,11 @@ final class CarPlayGuidance {
         then.instructionVariants = [String(format: String(localized: "Затем: %@"), command),
                                     String(localized: "Затем")]
         then.cardBackgroundColor = cardColor
-        let symbolName = step.kind?.isDrawable == false ? "flag.checkered" : step.icon
-        then.symbolImage = symbol(symbolName, pointSize: 22, onDark: whiteArrow(on: cardColor, dark: carDark))
+        then.symbolImage = maneuverSymbol(step, pointSize: 22, onDark: whiteArrow(on: cardColor, dark: carDark))
         // Плитка рисует в теме машины без нашей синей карточки: белая стрелка
         // на светлом фоне не видна (та же причина, что у первого манёвра).
         then.dashboardInstructionVariants = then.instructionVariants
-        then.dashboardSymbolImage = symbol(symbolName, pointSize: 22, onDark: carDark)
+        then.dashboardSymbolImage = maneuverSymbol(step, pointSize: 22, onDark: carDark)
         then.maneuverType = CarPlayGuidanceMapping.maneuverType(step.kind)
         then.trafficSide = .right
         return then

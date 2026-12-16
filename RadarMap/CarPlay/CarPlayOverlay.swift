@@ -234,10 +234,15 @@ struct CarPlayOverlay: View {
     private func maneuverBanner(step: RouteStep) -> some View {
         HStack(spacing: Theme.Space.inset) {
             // Стрелка без подложки: синяя карточка сама и есть фон (принцип 3).
-            Image(systemName: step.icon)
-                .font(.dense(30, .bold))
-                .foregroundStyle(Theme.onAccentFill)
-                .frame(width: 44, height: 44)
+            // На развилке — развилка с нашей веткой, как в системной карточке.
+            if step.isFork, let side = step.kind?.side {
+                ForkGlyph(side: side, color: Theme.onAccentFill, size: 44)
+            } else {
+                Image(systemName: step.icon)
+                    .font(.dense(30, .bold))
+                    .foregroundStyle(Theme.onAccentFill)
+                    .frame(width: 44, height: 44)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 CarManeuverDistance()
                 Text(step.compactInstruction)

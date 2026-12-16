@@ -56877,6 +56877,22 @@
           }
         }
       }
+    },
+    "Отметка осталась на карте" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отметка осталась на карте"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belgi xaritada qoldi"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

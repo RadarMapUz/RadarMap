@@ -4,7 +4,8 @@
 //
 //  «Дорога на работу / домой» подробно (Итоги). Сверху вниз (разбор 10.11,
 //  docs/commute_review_2026-11-10.md): сколько обычно и как последняя
-//  поездка против этого (CommuteCard), когда выезжать (CommuteChartCard),
+//  поездка против этого (CommuteCard), неотвеченный вопрос о распорядке
+//  (CommuteQuestionRow), когда выезжать (CommuteChartCard),
 //  где ушло время в последней поездке (CommuteLossCard), последние поездки
 //  с итогом за 30 дней.
 //
@@ -41,6 +42,12 @@ struct CommuteDetailSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 CommuteCard(summary: summary, crowdUsual: env.crowdUsual(summary.direction))
+                // Запасной путь вопроса: карточки конца поездки после автостопа
+                // с погашенным экраном не было.
+                if let question = env.commuteQuestion(at: .commute(summary.direction)) {
+                    CommuteQuestionRow(question: question)
+                        .statCard()
+                }
                 if summary.trips.count >= 2 {
                     CommuteChartCard(summary: summary)
                 }

@@ -87,6 +87,22 @@ final class ReportNoticeTests: XCTestCase {
         }
     }
 
+    /// Отзыв не прошёл: «Отменить» возвращается, только когда повтор может
+    /// пройти. Точку подтвердил другой водитель (409) — кнопки нет, итог
+    /// словами: точка осталась.
+    func testUndoFailureFinalOrRetryable() {
+        typealias Failure = MobileCameraService.ReportResult.Failure
+        XCTAssertTrue(ReportNotice.undoCanRetry(after: .offline))
+        XCTAssertTrue(ReportNotice.undoCanRetry(after: .serverBroken))
+        for final: Failure in [.tooLate, .refused, .disabled, .badAnswer, .rateLimited(.dailyCap)] {
+            XCTAssertFalse(ReportNotice.undoCanRetry(after: final), "\(final)")
+        }
+        let notice = ReportNotice(undoRefused: .tooLate)
+        XCTAssertEqual(notice.tone, .refused)
+        XCTAssertEqual(notice.title, Failure.tooLate.spoken)
+        XCTAssertEqual(notice.detail, String(localized: "Отметка осталась на карте"))
+    }
+
     /// Отказ телефона до отправки (прицел далеко) — причина и «не ушла».
     func testPhoneRefusal() {
         let notice = ReportNotice(refusal: "Только рядом с вами")

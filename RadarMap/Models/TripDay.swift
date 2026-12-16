@@ -84,11 +84,13 @@ nonisolated enum TripDayBook {
         // бы одна новая поездка, а старые того же дня — нет.
         let countsEdge = day.trips == 0 || day.edgePasses != nil
         if countsEdge, day.edgePasses == nil { day.edgePasses = 0 }
-        // То же правило: в строку по прежней шкале баллы не дописываем.
+        // То же правило: в строку по прежней шкале баллы не дописываем, а
+        // деньги кладём по ней же (previousScale).
         let countsLawPoints = day.trips == 0 || day.lawPoints != nil
         if countsLawPoints {
             day.lawPoints = record.passed.reduce(day.lawPoints ?? 0) { $0 + $1.lawPoints }
         }
+        let previousScale = !countsLawPoints
 
         day.trips += 1
         day.distanceMeters += record.distanceMeters
@@ -114,10 +116,12 @@ nonisolated enum TripDayBook {
             // постановления — факт и без нашего лимита (PassedCamera.paidAmount).
             // Условие обязано совпадать с unfolded — иначе починка дня «снять
             // старую запись, положить новую» разъедется на суммах.
-            if let paid = pass.paidAmount { day.finePaid = (day.finePaid ?? 0) + paid }
+            if let paid = Self.paid(pass, previousScale: previousScale) {
+                day.finePaid = (day.finePaid ?? 0) + paid
+            }
             // Без известного лимита нарушения не выдумываем — как везде.
             guard let limit = pass.limitKmh else { continue }
-            let fine = FineSchedule.fine(overKmh: pass.speedKmh - Double(limit))
+            let fine = Self.fine(overKmh: pass.speedKmh - Double(limit), previousScale: previousScale)
             if fine > 0 {
                 day.overPasses += 1
                 // Деньги — только по достоверному лимиту: сумма в сумах,
@@ -156,6 +160,7 @@ nonisolated enum TripDayBook {
         if let had = day.lawPoints {
             day.lawPoints = max(0, record.passed.reduce(had) { $0 - $1.lawPoints })
         }
+        let previousScale = day.lawPoints == nil
         day.trips = max(0, day.trips - 1)
         day.distanceMeters = max(0, day.distanceMeters - record.distanceMeters)
         day.movingDuration = max(0, day.movingDuration - record.movingDuration)
@@ -173,9 +178,11 @@ nonisolated enum TripDayBook {
         }
         for pass in record.passed {
             // Зеркально folded: вычитаем ровно то, что туда попало.
-            if let paid = pass.paidAmount { day.finePaid = max(0, (day.finePaid ?? 0) - paid) }
+            if let paid = Self.paid(pass, previousScale: previousScale) {
+                day.finePaid = max(0, (day.finePaid ?? 0) - paid)
+            }
             guard let limit = pass.limitKmh else { continue }
-            let fine = FineSchedule.fine(overKmh: pass.speedKmh - Double(limit))
+            let fine = Self.fine(overKmh: pass.speedKmh - Double(limit), previousScale: previousScale)
             if fine > 0 {
                 day.overPasses = max(0, day.overPasses - 1)
                 if pass.limitIsCertain, pass.countsTowardFines {
@@ -195,6 +202,24 @@ nonisolated enum TripDayBook {
         if day.trips > 0 { result.append(day) }
         result.sort { $0.day > $1.day }
         return result
+    }
+
+    /// Штраф проезда по шкале строки. Строка до правки 06.11 (`lawPoints ==
+    /// nil`) вся по прежней шкале: и кладём, и снимаем по ней. Иначе «не
+    /// пришёл», чистка и склейка снимали бы новую ступень с суммы по старой, а
+    /// поездка, сложенная в такую строку до правки (окно запуска, процесс без
+    /// доверия), получала бы от FineLawRescale разницу второй раз.
+    private static func fine(overKmh: Double, previousScale: Bool) -> Double {
+        previousScale ? FineLawRescale.previousFine(overKmh: overKmh) : FineSchedule.fine(overKmh: overKmh)
+    }
+
+    /// «Пришло» проезда по шкале строки: оценка без суммы постановления — по
+    /// шкале строки, внесённая сумма — как есть.
+    private static func paid(_ pass: PassedCamera, previousScale: Bool) -> Double? {
+        guard previousScale, pass.finePaid == true, pass.fineAmount == nil else { return pass.paidAmount }
+        guard pass.limitIsCertain, let limit = pass.limitKmh else { return nil }
+        let estimate = FineLawRescale.previousFine(overKmh: pass.speedKmh - Double(limit))
+        return estimate > 0 ? estimate : nil
     }
 
     /// Пересборка из истории: обновление приложения (агрегатов ещё нет, поездки
@@ -273,8 +298,10 @@ nonisolated enum TripDayBook {
 
     /// Есть ли в окне сумма штрафов по прежней шкале: день, чьи поездки не
     /// сохранились и потому не переведены (FineLawRescale). Подпись на экране
-    /// говорит об этом, а не выдаёт смесь шкал за одну.
-    static func hasPreviousFineScale(_ days: [TripDay], in interval: DateInterval) -> Bool {
+    /// говорит об этом, а не выдаёт смесь шкал за одну. Без окна — за всё время.
+    static func hasPreviousFineScale(_ days: [TripDay],
+                                     in interval: DateInterval = DateInterval(start: .distantPast,
+                                                                              end: .distantFuture)) -> Bool {
         self.days(days, in: interval).contains { $0.lawPoints == nil && $0.fineRisk > 0 }
     }
 

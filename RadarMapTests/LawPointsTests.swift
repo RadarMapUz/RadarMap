@@ -135,6 +135,28 @@ final class LawPointsTests: XCTestCase {
         XCTAssertEqual(result.unknown, 1)
     }
 
+    /// Постановление сверено с днём, чья строка уже несёт баллы того же
+    /// проезда (запись вычищена): одно нарушение — один раз. Камера мерила
+    /// больше нас — счёт по постановлению, а не ниже него.
+    func testFineLinkedToADayIsNotCountedOnTopOfItsPoints() {
+        let day = date(2026, 9, 1)
+        let link = FineLink.day(day, riskMoved: 0, paidAdded: 0)
+        let now = date(2026, 10, 1)
+        let same = LawPoints.estimate(days: [row(day, points: 1, over: 1)],
+                                      fines: [fine(at: day.addingTimeInterval(3600), speed: 90, limit: 60, link: link)],
+                                      now: now, calendar: utc)
+        XCTAssertEqual(same.points, 1)
+        let higher = LawPoints.estimate(days: [row(day, points: 1, over: 1)],
+                                        fines: [fine(at: day, speed: 112, limit: 60, link: link)],
+                                        now: now, calendar: utc)
+        XCTAssertEqual(higher.points, 1.5)
+        // Строка по прежней шкале баллов не несёт: постановление — единственный счёт дня.
+        let previous = LawPoints.estimate(days: [row(day, points: nil, over: 1)],
+                                          fines: [fine(at: day, speed: 90, limit: 60, link: link)],
+                                          now: now, calendar: utc)
+        XCTAssertEqual(previous.points, 1)
+    }
+
     /// Баллы дня идут за отметками водителя: «не пришёл» снимает, возврат кладёт.
     func testDayRowMirrorsTheOutcomeMarks() throws {
         let now = date(2026, 9, 2)

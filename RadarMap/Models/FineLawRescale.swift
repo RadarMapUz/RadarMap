@@ -20,6 +20,11 @@
 //  Граница «штрафа нет» (+5) у шкал общая, поэтому счётчики проездов и серии
 //  не меняются. Тесты — FineLawRescaleTests.
 //
+//  Строка с `lawPoints == nil` вся по прежней шкале, даже если поездку в неё
+//  сложила уже новая сборка (TripDayBook.folded) — разница положена каждой её
+//  поездке. Счётчик «за всё время» — другое дело: поездку новой сборки он
+//  принял по новой шкале, и разница ему не нужна (`currentScaleIDs`).
+//
 
 import Foundation
 
@@ -27,7 +32,8 @@ nonisolated enum FineLawRescale {
     struct Result {
         var history: [TripRecord]
         var days: [TripDay]
-        var lifetime: LifetimeStats
+        /// Прибавка к `LifetimeStats.riskFinesSum` (TripStats.LifetimeOp.fineRisk).
+        var riskFinesDelta: Double
         var changed: Bool
     }
 
@@ -39,9 +45,11 @@ nonisolated enum FineLawRescale {
         return 9 * FineSchedule.brv
     }
 
-    static func applied(history: [TripRecord], days: [TripDay], lifetime: LifetimeStats,
+    /// `currentScaleIDs` — поездки, чей вклад в «за всё время» уже по новой
+    /// шкале: закончились в этом процессе до чтения истории (окно запуска).
+    static func applied(history: [TripRecord], days: [TripDay], currentScaleIDs: Set<Double> = [],
                         calendar: Calendar = .current) -> Result {
-        var result = Result(history: history, days: days, lifetime: lifetime, changed: false)
+        var result = Result(history: history, days: days, riskFinesDelta: 0, changed: false)
         guard days.contains(where: { $0.lawPoints == nil }) else { return result }
 
         var positions: [Date: [Int]] = [:]
@@ -54,6 +62,7 @@ nonisolated enum FineLawRescale {
             var row = days[rowIndex]
             var points = 0.0
             for position in owned {
+                let countedOld = !currentScaleIDs.contains(history[position].id)
                 for passIndex in history[position].passed.indices {
                     let pass = history[position].passed[passIndex]
                     points += pass.lawPoints
@@ -62,7 +71,7 @@ nonisolated enum FineLawRescale {
                     let previous = previousFine(overKmh: over)
                     let delta = FineSchedule.fine(overKmh: over) - previous
                     guard delta != 0 else { continue }
-                    result.lifetime.riskFinesSum = max(0, result.lifetime.riskFinesSum + delta)
+                    if countedOld { result.riskFinesDelta += delta }
                     guard pass.limitIsCertain else { continue }
                     if pass.countsTowardFines { row.fineRisk = max(0, row.fineRisk + delta) }
                     if pass.finePaid == true, pass.fineAmount == nil {

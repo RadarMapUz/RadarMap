@@ -57,6 +57,8 @@ struct ItogiMethodLink: View {
 
 /// Тексты страницы — отдельно: разбор рейтинга ставит их под свои числа.
 struct ItogiMethodSections: View {
+    @Environment(AppEnvironment.self) private var env
+
     var body: some View {
         section(String(localized: "Шкала")) {
             ForEach(ItogiRating.Level.allCases.reversed(), id: \.self) { level in
@@ -87,8 +89,10 @@ struct ItogiMethodSections: View {
             paragraph(String(format: String(localized: "Из замеренной скорости закон вычитает %lld км/ч, и только потом выбирается ступень; в таблице вычет уже учтён. Отдельной ступени за повтор в статье нет, но при повторе в течение года не действует скидка за быструю оплату. Суммы — без скидки."), Int(FineSchedule.toleranceKmh)),
                       secondary: true)
             paragraph(String(localized: "Берём каждый проезд камеры, у которой известен лимит дороги, и сравниваем с ним скорость в точке фиксации. Попал в штрафную ступень — прибавляем её сумму к риску. Проезды камер без известного лимита не считаем нарушением: выдумывать превышение мы не вправе."))
-            paragraph(String(localized: "Часть суммы за прошлые дни посчитана по прежней шкале: их проезды не сохранились."),
-                      secondary: true)
+            if env.trip.hasPreviousFineScale {
+                paragraph(String(localized: "Часть суммы за прошлые дни посчитана по прежней шкале: их проезды не сохранились."),
+                          secondary: true)
+            }
         }
         section(String(localized: "Штрафные баллы ГАИ — ст. 34-1 КоАО")) {
             ForEach(FineSchedule.steps.indices, id: \.self) { index in

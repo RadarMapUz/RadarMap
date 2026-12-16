@@ -63,6 +63,9 @@ final class TripStats {
     /// через неделю и записи через 30 дней). По ним считается статистика за
     /// месяц и дальше, поэтому она не «худеет» вместе с историей.
     private(set) var days: [TripDay] = [] { didSet { dataRevision &+= 1 } }
+    /// За всё время есть дни, чьи суммы штрафов остались по прежней шкале
+    /// (FineLawRescale) — только тогда «Как считаем» об этом говорит.
+    var hasPreviousFineScale: Bool { TripDayBook.hasPreviousFineScale(days) }
     /// Пожизненные счётчики — живут отдельно от истории (она обрезается до 50 поездок).
     private(set) var lifetime = LifetimeStats()
     /// Охват предупреждений за всё время: сколько камер проехали и о скольких
@@ -1397,6 +1400,9 @@ final class TripStats {
         case resumed(base: [DrivingScore.Pass], all: [DrivingScore.Pass], distanceDelta: Double)
         case trips(Int)
         case recall(AlertRecall.Tally)
+        /// Разовая правка суммы риска (FineLawRescale): в журнале процесса без
+        /// доверия она ждёт переноса вместе с его поездками.
+        case fineRisk(delta: Double)
 
         func applied(to file: LifetimeFile) -> LifetimeFile {
             var next = file
@@ -1410,6 +1416,8 @@ final class TripStats {
                 next.lifetime.trips = max(0, file.lifetime.trips + change)
             case .recall(let tally):
                 next.alertRecall = file.alertRecall + tally
+            case .fineRisk(let delta):
+                next.lifetime.riskFinesSum = max(0, file.lifetime.riskFinesSum + delta)
             }
             return next
         }
@@ -1650,6 +1658,7 @@ final class TripStats {
         lastMergedSession = base.file.mergedSession
         let lifetimeChanged = base.needsWrite || !ops.isEmpty
         pendingRecall = AlertRecall.Tally()
+        let windowIDs = windowRecordIDs
         windowRecordIDs = []
         isLoaded = true
         var indexWritten = false
@@ -1678,7 +1687,7 @@ final class TripStats {
             Storage.remove(.lifetimeStats)
             Storage.remove(.alertRecallTotal)
         }
-        finishLoading()
+        finishLoading(windowIDs: windowIDs)
         onHistoryLoaded?()
         verifyOlderMonths(launch.unknown)
     }
@@ -1853,7 +1862,8 @@ final class TripStats {
         return result.sorted { $0.startedAt < $1.startedAt }
     }
 
-    private func finishLoading() {
+    /// `windowIDs` — поездки окна: их вклад в «за всё время» уже по новой шкале.
+    private func finishLoading(windowIDs: Set<Double> = []) {
         // Обновились с версии без дневных агрегатов — собираем из того, что
         // ещё осталось в истории. Полнее уже не будет: удалённые записи не
         // воскресить, зато дальше история копится честно.
@@ -1863,14 +1873,18 @@ final class TripStats {
         }
         // Суммы дней — на ступени действующей ст. 128-3. До восстановления
         // слепка: его запись уже по новой шкале, поправка к ней не относится.
-        if isLifetimeTrusted, !Storage.bool(.fineLawRescale1) {
-            let rescaled = FineLawRescale.applied(history: history, days: days, lifetime: lifetime)
+        // И без доверия к счётчикам: повтор ничего не меняет (метка — баллы в
+        // строке дня), а разница «за всё время» ляжет в журнал процесса.
+        // Отложенная правка дала бы поездкам этого процесса, принятым счётчиком
+        // по новой шкале, разницу второй раз.
+        if !Storage.bool(.fineLawRescale1) {
+            let rescaled = FineLawRescale.applied(history: history, days: days, currentScaleIDs: windowIDs)
             if rescaled.changed {
                 // Сначала записи и дни, счётчики последними: метка в строке дня
                 // не даст поправить дважды, а счётчик риска нигде не показан.
                 history = rescaled.history
                 days = rescaled.days
-                lifetime = rescaled.lifetime
+                if rescaled.riskFinesDelta != 0 { applyLifetime(.fineRisk(delta: rescaled.riskFinesDelta)) }
                 persist()
                 persistDays()
                 persistLifetime()

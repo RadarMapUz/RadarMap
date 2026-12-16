@@ -160,12 +160,31 @@ final class ReportDraftTests: XCTestCase {
         let sent = draft.sent!
         draft.undone()
         XCTAssertEqual(draft.phase, .idle)
-        draft.undoFailed(sent)
+        XCTAssertEqual(draft.undoFailed(sent, now: t0.addingTimeInterval(1)), sent.undoUntil)
         XCTAssertEqual(draft.sent, sent)
         _ = draft.tap(touch(), refusal: nil, showsChoice: false)
         let busy = draft.phase
-        draft.undoFailed(sent)
+        XCTAssertNil(draft.undoFailed(sent, now: t0.addingTimeInterval(2)))
         XCTAssertEqual(draft.phase, busy, "новая отметка уже начата — старую не возвращаем")
+    }
+
+    /// «Отменить» нажата на 7-й секунде, сервер думал 4 с и не ответил: окно
+    /// вышло, пока ждали. Кнопка возвращается со своим сроком — не меньше
+    /// `reportUndoResumeSeconds` — и закрывается по нему, а не залипает.
+    func testFailedUndoAfterTheWindowGetsItsOwnDeadline() throws {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        draft.finished(delivered: true, serverID: 42, queued: false, now: t0)
+        let sent = try XCTUnwrap(draft.sent)
+        draft.undone()
+        let answered = t0.addingTimeInterval(11)
+        let until = try XCTUnwrap(draft.undoFailed(sent, now: answered))
+        XCTAssertEqual(until, answered.addingTimeInterval(AppConfig.reportUndoResumeSeconds))
+        XCTAssertEqual(draft.sent?.undoUntil, until)
+        XCTAssertGreaterThan(draft.undoRemaining(now: answered), 0)
+        XCTAssertFalse(draft.closeUndo(now: until.addingTimeInterval(-0.1)))
+        XCTAssertTrue(draft.closeUndo(now: until), "карточка уходит по сроку")
+        XCTAssertEqual(draft.phase, .idle)
     }
 
     /// Без сети: отметка в очереди — «Отменить» снимает её оттуда по времени

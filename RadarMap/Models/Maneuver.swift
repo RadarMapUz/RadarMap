@@ -215,6 +215,10 @@ nonisolated struct RouteStep: Equatable, Sendable {
     /// левым поворотом/разворотом до этого манёвра — чтобы не звать в крайний
     /// левый ряд до проезда предыдущего перекрёстка. nil — помех не найдено.
     var clearApproachMeters: CLLocationDistance? = nil
+    /// Шаг последних метров (ArrivalPhase.lastMeters): ведёт к самой точке
+    /// цели, а не к концу линии; сторона цели — данными, не только текстом
+    /// (тип манёвра в машине, CarPlayArrival). nil — обычный шаг.
+    var lastMeters: ArrivalDoor.Approach? = nil
 
     /// Развилка или съезд: два близких выхода, и значок — развилка, а не стрелка.
     var isFork: Bool {

@@ -5269,7 +5269,7 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
                         tree_asphalt.append(shape)
                 if kind == AREA_JUNCTION_BOX:
                     boxes.append(shape)
-                if kind == AREA_FILLET and flags & 1:
+                if kind == AREA_FILLET and flags & 1 and not flags & build_roads.FILLET_GAP:
                     corner_areas.append(shape)
                 # Перемычка между двумя направлениями одной улицы (вид 8 с
                 # флагом полосы) — не перекрёсток. Попадая в маску больших

@@ -4390,6 +4390,9 @@ MEDIAN_ROW_SKEW_DEGREES = 20.0
 # Уже этого между кромками — конец клина разделительной обрезается.
 MEDIAN_EDGE_MIN_METERS = 1.5
 FILLET_MAJOR = 2
+# Заливка щели между лентами (build_closing), не скругление угла: tile-писатель
+# не кладёт её в маску углов, иначе разделительная на ней выбрасывалась целиком.
+FILLET_GAP = 8
 AREA_FLAG_CLOSED = 1
 # Разделительная ПОЛОСА между встречными лентами (build_medians), в отличие от
 # островка из грани графа. Полоса построена по тем же ширинам, что и полотно,
@@ -9530,9 +9533,15 @@ CLOSE_PARALLEL_DEGREES = 35.0
 CLOSE_CELL_METERS = 40.0
 CLOSE_MARGIN_METERS = 8.0
 CLOSE_CLUSTER_CELLS = 5
-CLOSE_ISLAND_MIN_WIDTH_METERS = 2.0
+# Щель уже 2·CLOSE_ASPHALT_RADIUS_METERS заливается асфальтом; если она шире
+# CLOSE_LINE_FROM_METERS, по середине идёт разделительная линией с бордюром
+# (вид 15, как узкие медианы build_medians): в жизни там бордюр (владелец,
+# 16.12.2026: «в середине бордюр есть»). Шире — островок по форме щели.
+CLOSE_ASPHALT_RADIUS_METERS = 1.25
+CLOSE_ISLAND_MIN_WIDTH_METERS = 1.5
 CLOSE_LINE_FROM_METERS = 1.0
 CLOSE_LINE_MIN_METERS = 12.0
+CLOSE_LINES = True
 
 
 def _closest_on_segment(p, a, b):
@@ -9604,7 +9613,8 @@ def build_closing(chains, junctions=(), medians=()):
             # Линия разделительной — по середине залитой щели, если щель была шире
             # CLOSE_LINE_FROM_METERS: иначе два направления сливаются в одно.
             middle = None
-            if best is not None and not at_junction and best[0] >= CLOSE_LINE_FROM_METERS and index < best[1]:
+            if (CLOSE_LINES and best is not None and not at_junction and index < best[1]
+                    and CLOSE_LINE_FROM_METERS <= best[0] < 2 * CLOSE_ASPHALT_RADIUS_METERS):
                 edge, other_index, a, b, distance = best
                 near = _closest_on_segment(spot, a, b)
                 share = (half_one + edge / 2.0) / max(distance, 0.1)
@@ -9664,10 +9674,10 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
         return not (junctions and _at_junction(point, junctions))
 
     out = []
-    small = surface_close.close(cells, grid)
+    small = surface_close.close(cells, grid, CLOSE_ASPHALT_RADIUS_METERS)
     for ring in surface_close.added_rings(cells, small, grid, keep):
         if surface_check.defect(ring, shape_checks=False) is None:
-            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR, ring))
+            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
     taken = set()
     seen = set()
     for mx in range(int(west / median_cell) - 1, int(east / median_cell) + 2):
@@ -9677,12 +9687,13 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
                     seen.add(id(ring))
                     surface_close.rasterize_polygon(taken, grid, ring)
     big = surface_close.close(cells | taken, grid, surface_close.ISLAND_RADIUS_METERS)
-    for ring in surface_close.added_rings(small | taken, big - taken, grid, keep):
+    for ring in surface_close.added_rings(small | taken, big - taken, grid, keep,
+                                          surface_close.ISLAND_SIMPLIFY_METERS):
         # Тонкий край (средняя ширина меньше CLOSE_ISLAND_MIN_WIDTH_METERS) —
         # не островок, а та же щель: асфальтом, иначе на карте клин-игла.
         if _mean_width_meters(ring) < CLOSE_ISLAND_MIN_WIDTH_METERS:
             if surface_check.defect(ring, shape_checks=False) is None:
-                out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR, ring))
+                out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
         elif _strip_defect(ring) is None:
             out.append((AREA_MEDIAN, AREA_FLAG_CLOSED | AREA_FLAG_STRIP, ring))
     return out

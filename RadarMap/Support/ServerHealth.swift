@@ -8,8 +8,14 @@
 //  тайлам: 07.12 сервер лежал часами, а корень выпуска и корзины индекса,
 //  которые идут ДО тайла, отказывали молча — флаг не поднимался, плашки не
 //  было, а маршрут и отметки говорили водителю «проверьте интернет», хотя
-//  интернет был. Теперь исходы пишут сторож тайлов, корень выпуска, корзины и
-//  APIClient; логика порога — TileServerHealth.
+//  интернет был. Теперь исходы пишут сторож тайлов, корень выпуска и корзины;
+//  маршрут, отметки и база своих исходов сюда не пишут, а только узнают по
+//  `blame`, чья вина в их отказе. Логика порога — TileServerHealth.
+//
+//  Таймаут и обрыв соединения сами по себе — не вина сервера: на слабой
+//  сотовой связи они обычны, а ложное «сервер лежит» выключает «Поделиться
+//  прибытием», ставит паузы файлам дорог и пишет «Маршруты временно
+//  недоступны» (ревью 17.12).
 //
 
 import Foundation
@@ -42,7 +48,7 @@ nonisolated enum ServerHealth {
 
     static func noteSuccess() { apply { $0.noteSuccess() } }
 
-    /// Отказ запроса к нашему серверу; отмены и отказы без сети не считаются.
+    /// Отказ запроса к нашему серверу; считается только вина сервера (`isServerSide`).
     static func noteFailure(_ error: Error) {
         guard isServerSide(error) else { return }
         apply { $0.noteFailure(at: Date()) }
@@ -77,21 +83,49 @@ nonisolated enum ServerHealth {
         lock.withLock { $0.health.resetForProbe() }
     }
 
-    /// Отказ — вина сервера, а не сети телефона: сеть есть, а сервер не
-    /// соединяется, молчит до таймаута или отвечает 5xx.
-    static func isServerSide(_ error: Error) -> Bool {
-        if case APIClient.Failure.badStatus(let status) = error { return status >= 500 }
-        if case APIClient.Failure.transport(let inner) = error { return isServerSide(inner) }
-        guard let code = (error as? URLError)?.code else { return false }
-        guard lock.withLock({ $0.pathOnline }) else { return false }
-        switch code {
-        case .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
-             .networkConnectionLost, .secureConnectionFailed, .badServerResponse,
-             .cannotParseResponse, .zeroByteResource:
-            return true
-        default:
-            return false
+    /// Чья вина в отказе запроса к нашему серверу.
+    enum Blame: Equatable, Sendable {
+        /// Сервер ответил 5xx или мусором, не соединяется при живой сети.
+        case server
+        /// Таймаут при живой сети: мог зависнуть сервер, могла и слабая
+        /// сотовая — «сервер лежит» по нему не ставится.
+        case timeout
+        /// Ответ пришёл, но не разобрался — данные сервера.
+        case data
+        /// Нет сети, обрыв соединения, отмена, ответ 4xx — не о сервере.
+        case notServer
+    }
+
+    /// Одно правило на всё приложение: кто виноват в отказе. `pathOnline` —
+    /// есть ли у телефона сеть (без неё любой отказ транспорта — о сети).
+    static func blame(_ error: Error, pathOnline: Bool) -> Blame {
+        switch error {
+        case APIClient.Failure.transport(let inner): return blame(inner, pathOnline: pathOnline)
+        case APIClient.Failure.badStatus(let status): return status >= 500 ? .server : .notServer
+        case is DecodingError: return .data
+        default: break
         }
+        guard let code = (error as? URLError)?.code, pathOnline else { return .notServer }
+        switch code {
+        case .timedOut:
+            return .timeout
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .secureConnectionFailed,
+             .badServerResponse, .cannotParseResponse, .zeroByteResource:
+            return .server
+        default:
+            return .notServer
+        }
+    }
+
+    /// То же — по нынешней сети телефона.
+    static func blame(_ error: Error) -> Blame {
+        blame(error, pathOnline: pathOnline)
+    }
+
+    /// Отказ — вина сервера, а не сети телефона: сеть есть, а сервер не
+    /// соединяется или отвечает 5xx. Таймаут сюда не входит (`Blame.timeout`).
+    static func isServerSide(_ error: Error) -> Bool {
+        blame(error) == .server
     }
 
     private static func apply(_ change: (inout TileServerHealth) -> Bool) {

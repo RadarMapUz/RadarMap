@@ -83,10 +83,14 @@ nonisolated enum ActivityGuidance {
         return String(name.prefix(Guidance.maxStreet - 1)) + "…"
     }
 
-    /// Состояние ведения. `layout` — раскладка полосы (может быть пустой,
-    /// пока считается: тогда полоса серая и без камер); `progress` — метры от
-    /// старта в той же мере, что раскладка.
-    static func make(step: RouteStep?, stepMeters: Double, layout: RouteProgressBar.Layout,
+    /// Состояние ведения. `street` — улица после манёвра уже на языке
+    /// приложения, тем же именем, что карточка и голос
+    /// (`RouteService.nextStepStreetName`), а не сырое имя OSM из шага.
+    /// `layout` — раскладка полосы (может быть пустой, пока считается: тогда
+    /// полоса серая и без камер); `progress` — метры от старта в той же мере,
+    /// что раскладка.
+    static func make(step: RouteStep?, street streetName: String?, stepMeters: Double,
+                     layout: RouteProgressBar.Layout,
                      progress: Double, routeMeters: Double, leftMeters: Double, eta: Date?,
                      now: Date) -> Guidance {
         let length = layout.length > 0 ? layout.length : routeMeters
@@ -94,7 +98,7 @@ nonisolated enum ActivityGuidance {
         let lanes = step.map { step in step.lanes.prefix(Guidance.maxLanes).map { $0.glyph(for: step.kind).raw } }
         return Guidance(turn: turn(step?.kind),
                         turnMeters: step == nil ? nil : max(0, stepMeters),
-                        street: street(step?.street),
+                        street: step == nil ? nil : street(streetName),
                         lanes: lanes?.isEmpty == false ? lanes : nil,
                         routeMeters: routeMeters, leftMeters: leftMeters,
                         done: permille(done), eta: eta, since: now,

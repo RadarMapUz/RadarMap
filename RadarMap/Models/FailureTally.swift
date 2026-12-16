@@ -34,6 +34,20 @@ nonisolated final class FailureTally: Sendable {
         lock.withLock { $0.counts[kind, default: 0] += 1 }
     }
 
+    /// Откат по ошибке запроса — только если она о сервере или его данных.
+    func note(_ kind: Kind, after error: Error, pathOnline: Bool = ServerHealth.pathOnline) {
+        guard Self.counts(error, pathOnline: pathOnline) else { return }
+        note(kind)
+    }
+
+    /// Считать ли отказ запроса откатом: 5xx, мусор вместо ответа, отказ
+    /// соединения или таймаут при живой сети. Нет сети, обрыв на слабой связи,
+    /// отмена и 4xx — нет: у навигатора без связи в дороге проверка сервера
+    /// `check_phone_failures` иначе желтела всегда (ревью 17.12).
+    static func counts(_ error: Error, pathOnline: Bool) -> Bool {
+        ServerHealth.blame(error, pathOnline: pathOnline) != .notServer
+    }
+
     /// Плашка «сервер недоступен» появилась или ушла.
     func noteBanner(down: Bool, now: Date = Date()) {
         lock.withLock { state in

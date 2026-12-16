@@ -270,7 +270,7 @@ final class RemoteSyncService {
             state = .updated(count: count)
         } catch {
             Log.network.error("синк базы: \(error.localizedDescription, privacy: .public)")
-            if !RouteService.isCancellation(error) { FailureTally.shared.note(.dbFetch) }
+            FailureTally.shared.note(.dbFetch, after: error)
             failure = Self.failure(for: error)
             state = .failed
         }
@@ -296,7 +296,7 @@ final class RemoteSyncService {
         case APIClient.Failure.badStatus, is DecodingError: .server
         // Сеть у телефона есть, а сервер не соединяется или молчит — «Сервер
         // базы не ответил», а не «Ошибка сети» (07.12.2026).
-        case _ where ServerHealth.isServerSide(error): .server
+        case _ where ServerHealth.blame(error) != .notServer: .server
         default: .network
         }
     }

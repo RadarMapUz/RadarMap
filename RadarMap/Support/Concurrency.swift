@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os
 
 extension Task where Success == Never, Failure == Never {
     /// Пауза для UI-таймингов (автоскрытие, дебаунс, задержки анимаций).
@@ -26,6 +27,32 @@ extension Task where Success == Never, Failure == Never {
 @concurrent
 nonisolated func offMain<T: Sendable>(_ work: @Sendable () throws -> T) async rethrows -> T {
     try work()
+}
+
+/// Результат задачи, но не дольше `seconds`: по сроку — nil, а сама задача не
+/// отменяется и доводит дело (её итог, сложенный в кэш, пригодится в другой раз).
+nonisolated func valueWithin<T: Sendable>(_ seconds: Double, of task: Task<T?, Never>) async -> T? {
+    let pending = OSAllocatedUnfairLock<CheckedContinuation<T?, Never>?>(initialState: nil)
+    let finish: @Sendable (T?) -> Void = { value in
+        let continuation = pending.withLock { slot in
+            defer { slot = nil }
+            return slot
+        }
+        continuation?.resume(returning: value)
+    }
+    return await withCheckedContinuation { continuation in
+        pending.withLock { $0 = continuation }
+        let timer = Task {
+            // Ошибка sleep — только отмена: задача успела раньше срока.
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            finish(nil)
+        }
+        Task {
+            finish(await task.value)
+            timer.cancel()
+        }
+    }
 }
 
 /// Дело к сроку: отменяется только ожидание, а не само дело. Дело идёт в своей

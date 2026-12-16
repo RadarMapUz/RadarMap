@@ -2144,6 +2144,27 @@ final class RouteService {
         return other
     }
 
+    /// Улица после ближайшего манёвра на языке приложения — тем же именем, что
+    /// во фразе манёвра и на карте. Плашке экрана блокировки (ActivityGuidance):
+    /// туда уходило сырое имя OSM («Abdulla Qodiriy ko'chasi»). nil — улицы нет.
+    func nextStepStreetName() -> String? {
+        guard let step = nextStep, let variant = selected else { return nil }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        return Self.streetName(of: step, points: variant.points, cumulative: selectedCumulative,
+                               book: streetNames, language: streetNameLanguage?() ?? "ru")
+    }
+
+    /// Имя улицы шага через словарь (StreetNameBook) у точки манёвра на линии;
+    /// без словаря или записи — транслитерация StreetName, как во фразе.
+    nonisolated static func streetName(of step: RouteStep, points: [MKMapPoint], cumulative: [CLLocationDistance],
+                                       book: StreetNameBook?, language: String) -> String? {
+        guard let street = step.street else { return nil }
+        let point = JunctionInset.point(at: step.distanceAlong, points, cumulative)?.coordinate
+        return StreetNameBook.display(street, book: book, near: point, language: language)
+    }
+
     /// Линия маршрута у манёвра в `along` — для врезки развязки (JunctionInset).
     /// nil — маршрута нет или узла на линии нет.
     func junctionGeometry(along: CLLocationDistance, reason: JunctionInset.Reason?) -> JunctionInset.Geometry? {
@@ -2785,7 +2806,12 @@ final class RouteService {
 
         // Один язык на весь ответ: фраза баннера и голос получают одно имя.
         let language = streetNameLanguage?() ?? "ru"
-        let names = await namesTask?.value
+        // Готовый словарь (кэш RoadNetworkService) приходит сразу; сборку
+        // заново маршрут ждёт не дольше предела — она доедет в кэш сама.
+        var names: StreetNameBook?
+        if let namesTask {
+            names = await valueWithin(AppConfig.routeStreetNamesWaitSeconds, of: namesTask)
+        }
         if let names { streetNames = names }
         guard let parsed = await Self.parseOSRM(data, language: language, stopName: stop?.name,
                                                 names: names) else {
@@ -3961,13 +3987,11 @@ final class RouteService {
         return error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
-    /// Откат маршрута в дневную сводку: таймаут отдельно от прочего; отмена — не откат.
+    /// Откат маршрута в дневную сводку: таймаут отдельно от прочего; отмена и
+    /// отказ без сети — не откат (`FailureTally.counts`).
     nonisolated static func noteTransportFailure(_ error: Error) {
-        guard !isCancellation(error) else { return }
-        var inner = error
-        if case APIClient.Failure.transport(let wrapped) = error { inner = wrapped }
-        let timedOut = (inner as? URLError)?.code == .timedOut
-        FailureTally.shared.note(timedOut ? .routeTimeout : .routeError)
+        let blame = ServerHealth.blame(error)
+        FailureTally.shared.note(blame == .timeout ? .routeTimeout : .routeError, after: error)
     }
 
     /// Чем считать сбой запроса к OSRM: отмена остаётся отменой, остальное —

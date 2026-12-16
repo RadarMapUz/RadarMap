@@ -596,7 +596,7 @@ final class MobileCameraService {
                 savePending()
             }
             lastRefusal = refusal
-            if refusal == nil { FailureTally.shared.note(.reportSend) }
+            if refusal == nil { FailureTally.shared.note(.reportSend, after: error) }
             return .failed(failure)
         }
     }
@@ -632,7 +632,7 @@ final class MobileCameraService {
         case .transport:
             // Сеть есть, а сервер не соединяется или молчит — это его сбой, не
             // «нет связи» (07.12.2026): водителю — «сервер не отвечает».
-            return ServerHealth.isServerSide(failure) ? .serverBroken : .offline
+            return ServerHealth.blame(failure) != .notServer ? .serverBroken : .offline
         case .badStatus(let code):
             switch code {
             case 429:        return .rateLimited(.other)

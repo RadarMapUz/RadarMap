@@ -95,6 +95,7 @@ final class EtaShareService {
         sentArrival = nil
         sentRemaining = nil
         sentAt = nil
+        sentApproaching = false
         Log.network.notice("прибытие: делимся")
         // Первое время — сразу (водитель только что отправил ссылку), дальше
         // планировщик сети (NetScheduler, 36B) везёт обновления в такте
@@ -125,20 +126,24 @@ final class EtaShareService {
     var isUpdateDue: Bool {
         guard isSharing, let route, route.isActive, let arrival = route.arrival else { return false }
         return EtaShare.shouldSend(lastArrival: sentArrival, lastRemaining: sentRemaining, lastSentAt: sentAt,
-                                   arrival: arrival, remaining: route.remainingDistance, now: Date())
+                                   arrival: arrival, remaining: route.remainingDistance, now: Date(),
+                                   approaching: EtaShare.isApproaching(route.arrivalPhase),
+                                   lastApproaching: sentApproaching)
     }
 
     /// Отправить новое время, если пора.
     func sendUpdateIfDue() async {
         guard isUpdateDue, let route, let arrival = route.arrival else { return }
         let remaining = route.remainingDistance
+        let approaching = EtaShare.isApproaching(route.arrivalPhase)
         // Запоминаем только доставленное — иначе после сбоя ссылка молчала бы
         // до 10 минут; и не после «Перестать» (finish уже обнулил).
-        let delivered = await send(.driving, arrival: arrival, remaining: remaining)
+        let delivered = await send(.driving, arrival: arrival, remaining: remaining, approaching: approaching)
         if delivered, isSharing {
             sentArrival = arrival
             sentRemaining = remaining
             sentAt = Date()
+            sentApproaching = approaching
         }
     }
 
@@ -158,6 +163,7 @@ final class EtaShareService {
     @ObservationIgnored private var sentArrival: Date?
     @ObservationIgnored private var sentRemaining: Double?
     @ObservationIgnored private var sentAt: Date?
+    @ObservationIgnored private var sentApproaching = false
 
     private func finish(_ status: EtaShare.Status) async {
         loop?.cancel()
@@ -165,6 +171,7 @@ final class EtaShareService {
         sentArrival = nil
         sentRemaining = nil
         sentAt = nil
+        sentApproaching = false
         await send(status, arrival: Date(), remaining: 0)
         isSharing = false
         write = nil
@@ -172,9 +179,11 @@ final class EtaShareService {
     }
 
     @discardableResult
-    private func send(_ status: EtaShare.Status, arrival: Date, remaining: CLLocationDistance) async -> Bool {
+    private func send(_ status: EtaShare.Status, arrival: Date, remaining: CLLocationDistance,
+                      approaching: Bool = false) async -> Bool {
         guard let write, allowedByConfig() else { return false }
         return await api.postAccepted("api/eta", json: EtaShare.payload(write: write, arrival: arrival,
-                                                                       remainingMeters: remaining, status: status))
+                                                                       remainingMeters: remaining, status: status,
+                                                                       approaching: approaching))
     }
 }

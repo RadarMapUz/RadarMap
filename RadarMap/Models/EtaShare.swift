@@ -108,8 +108,12 @@ nonisolated enum EtaShare {
     /// ссылка работает и там (без защиты, как раньше); новый сервер пишет
     /// только по ключу и проверяет, что token — его адрес. Так телефону не
     /// нужно знать версию сервера, и выкладка посреди поездки ничего не ломает.
+    ///
+    /// «Подъезжает» — не новый статус, а флаг `approaching` при «в пути»:
+    /// сервер до 16.12 неизвестных полей не читает и показывает «в пути», а
+    /// новый статус отверг бы целиком (400) — и ссылка замолчала бы.
     static func payload(write: WriteKey, arrival: Date, remainingMeters: Double,
-                        status: Status) -> [String: Any] {
+                        status: Status, approaching: Bool = false) -> [String: Any] {
         var body: [String: Any] = [
             "token": write.address,
             "eta": arrival.timeIntervalSince1970.rounded(),
@@ -117,16 +121,28 @@ nonisolated enum EtaShare {
             "status": status.rawValue,
         ]
         if case .secret(let key) = write { body["key"] = key }
+        if approaching, status == .driving { body["approaching"] = true }
         return body
+    }
+
+    /// «Подъезжает» (план 11.12, кейс 10): телефон в последних метрах цели —
+    /// линия кончилась или цель рядом (ArrivalPhase). Это знает только
+    /// телефон; «через 2 минуты» страница считает сама по времени прибытия.
+    /// «На месте» — по-прежнему только фаза arrived (снятый прибытием маршрут).
+    static func isApproaching(_ phase: ArrivalPhase) -> Bool {
+        phase == .lastMeters
     }
 
     /// Слать ли обновление в пути. До 19.10 — каждую минуту, даже стоя в
     /// пробке с тем же прибытием: радио будилось ради тех же байтов. Теперь
     /// — когда прибытие сдвинулось на минуту, остаток на полкилометра, или
     /// для «живости» ссылки (сервер гасит её через 2 ч без обновлений).
+    /// «Подъезжает» сменилось — сразу: знакомый ждёт у подъезда.
     static func shouldSend(lastArrival: Date?, lastRemaining: Double?, lastSentAt: Date?,
-                           arrival: Date, remaining: Double, now: Date) -> Bool {
+                           arrival: Date, remaining: Double, now: Date,
+                           approaching: Bool = false, lastApproaching: Bool = false) -> Bool {
         guard let lastArrival, let lastRemaining, let lastSentAt else { return true }
+        if approaching != lastApproaching { return true }
         if now.timeIntervalSince(lastSentAt) >= AppConfig.etaShareKeepAliveSeconds { return true }
         if abs(arrival.timeIntervalSince(lastArrival)) >= AppConfig.etaShareArrivalStepSeconds { return true }
         return abs(remaining - lastRemaining) >= AppConfig.etaShareRemainingStepMeters

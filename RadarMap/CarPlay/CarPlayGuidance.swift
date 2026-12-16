@@ -524,8 +524,9 @@ final class CarPlayGuidance {
         // любому маршруту — после «Стоп» и под «Поехали» на телефоне. Ведение
         // уступлено (Р8) — сессии по этому маршруту нет, маршрут на карте остаётся.
         let phase = NavigationFlow.phase(hasRoute: route.isActive, isTripActive: env.location.isTripActive)
-        if NavigationFlow.carGuides(phase: phase, choosing: model.isPreviewing, yielded: yielded),
-           let destination = route.destinationCoordinate {
+        let guides = NavigationFlow.carGuides(phase: phase, choosing: model.isPreviewing, yielded: yielded)
+            && route.destinationCoordinate != nil
+        if guides, let destination = route.destinationCoordinate {
             let metadataChanged = Self.metadataNeedsNewSession(
                 hasSession: session != nil, sessionMetadata: sessionMetadata,
                 wanted: env.settings.carPlayNavigationMetadata)
@@ -541,12 +542,19 @@ final class CarPlayGuidance {
             optionsPanel?.refresh()
             updateEstimates(on: template)
         } else if let session {
-            // Маршрут снят или поездка кончилась: доехали — «завершить»,
-            // иначе — «отменить».
-            // Разница видна водителю: CarPlay по-разному прощается с поездкой.
-            let arrived = route.lastArrival
-                .map { Date().timeIntervalSince($0.at) < AppConfig.carPlayArrivalFreshSeconds } ?? false
-            dropSession(arrived ? .finish : .cancel, session, reason: .tripEnded)
+            // Маршрут снят или поездка кончилась: доехали (фаза arrived
+            // телефона) — «завершить», иначе — «отменить». Разница видна
+            // водителю: CarPlay по-разному прощается с поездкой.
+            switch CarPlayArrival.sessionEnd(guides: guides, arrivedAt: route.lastArrival?.at, now: Date()) {
+            case .keep:
+                break
+            case .finish:
+                Log.carplay.notice("CarPlay: навигационная сессия завершена — прибыли (\(route.lastArrival?.reason.rawValue ?? "—", privacy: .public))")
+                dropSession(.finish, session, reason: .tripEnded)
+            case .cancel:
+                Log.carplay.notice("CarPlay: навигационная сессия отменена — без прибытия")
+                dropSession(.cancel, session, reason: .tripEnded)
+            }
         }
         updateCameraBanner()
     }
@@ -814,7 +822,8 @@ final class CarPlayGuidance {
         // карту убери, там лучше — с какого края нужно повернуть»): грубая
         // схема узла занимала место, где система показывает второй манёвр, —
         // а там теперь ряд полос; без полос край стоит в тексте выше.
-        next.maneuverType = CarPlayGuidanceMapping.maneuverType(step.kind)
+        // Последние метры — «цель справа/слева» и типом (CarPlayArrival).
+        next.maneuverType = CarPlayArrival.maneuverType(step)
         next.trafficSide = .right
         next.junctionType = CarPlayGuidanceMapping.junctionType(step.kind)
         if let angle = CarPlayGuidanceMapping.exitAngle(step.kind) {
@@ -962,7 +971,8 @@ final class CarPlayGuidance {
             }
         }
         if let trip {
-            let distance = route.remainingDistance
+            let distance = CarPlayArrival.tripMeters(remainingAlong: route.remainingDistance, step: maneuverStep,
+                                                     stepDistance: route.nextStepDistance)
             // Камера впереди — строкой в оценках поездки (CPRouteDetail, iOS
             // 27): своя камера и «нет тревоги» — без строки (CarPlayCameraCue).
             let camera = Self.cameraDetail()

@@ -2000,7 +2000,8 @@ final class RouteService {
         if arrivalPhase == .lastMeters, let meters = lastMetersDistance,
            index.map({ $0 == variant.steps.count - 1 && variant.steps[$0].kind == .arrive }) ?? true {
             let step = RouteStep(distanceAlong: variant.distance, text: ArrivalDoor.approachText(lastMetersSide),
-                                 icon: "flag.checkered", kind: .arrive)
+                                 icon: "flag.checkered", kind: .arrive,
+                                 lastMeters: ArrivalDoor.Approach(side: lastMetersSide))
             if nextStep != step { nextStep = step }
             nextStepDistance = meters
             return

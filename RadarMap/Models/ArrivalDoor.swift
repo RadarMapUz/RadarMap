@@ -16,6 +16,12 @@ nonisolated struct ArrivalDoor: Sendable {
 
     enum Side: Equatable, Sendable { case left, right }
 
+    /// Шаг последних метров (RouteStep.lastMeters): сторона цели; nil — по
+    /// курсу не понять (впереди, позади, стоим без курса).
+    struct Approach: Equatable, Sendable {
+        let side: Side?
+    }
+
     let destination: CLLocationCoordinate2D
     let routeEnd: CLLocationCoordinate2D
     let side: Side?

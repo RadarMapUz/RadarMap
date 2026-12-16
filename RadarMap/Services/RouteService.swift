@@ -480,6 +480,15 @@ final class RouteService {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: streetNameLanguage,
                                                "RouteService.streetNameLanguage") }
     }
+    /// Словарь имён улиц у точек маршрута (StreetNameBook) — из файлов поиска,
+    /// уже лежащих на телефоне. nil — файлов нет: имя переписывает StreetName.
+    @ObservationIgnored var streetNameBook: (([CLLocationCoordinate2D]) async -> StreetNameBook?)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: streetNameBook,
+                                               "RouteService.streetNameBook") }
+    }
+    /// Словарь последнего построения — подписи развилки и врезки узла берут
+    /// имя оттуда же, откуда фраза манёвра.
+    @ObservationIgnored private var streetNames: StreetNameBook?
     /// Фраза манёвра и она же событием для записанного голоса (этап 16);
     /// событие nil — фраза с улицей, её говорит только синтезатор.
     @ObservationIgnored var onManeuver: ((String, VoiceEvent?) -> Void)? {
@@ -2005,7 +2014,7 @@ final class RouteService {
         if step.junction != nil { step.junction?.multiLevel = junctionLevels(step: index, of: variant) }
         if step.junction?.type == "fork", let other = forkOther(step: index, of: variant) {
             step.forkOther = other
-            step.forkCaption = ForkBranch.caption(other, language: streetNameLanguage?() ?? "ru")
+            step.forkCaption = ForkBranch.caption(other, language: streetNameLanguage?() ?? "ru", names: streetNames)
         }
         let distance = step.distanceAlong - along
         // Присваиваем только смену: свойство наблюдаемое, а тик — раз в секунду.
@@ -2156,12 +2165,16 @@ final class RouteService {
         if let step, step.isFork {
             let language = streetNameLanguage?() ?? "ru"
             if let street = step.street, let tip = geometry.arrow.last {
-                geometry.labels.append(.init(coordinate: tip, text: StreetName.display(street, language: language),
+                geometry.labels.append(.init(coordinate: tip,
+                                             text: StreetNameBook.display(street, book: streetNames, near: tip,
+                                                                          language: language),
                                              ours: true))
             }
             if let other = step.forkOther {
                 geometry.labels.append(.init(coordinate: other.point,
-                                             text: StreetName.display(other.name, language: language), ours: false))
+                                             text: StreetNameBook.display(other.name, book: streetNames,
+                                                                          near: other.point, language: language),
+                                             ours: false))
             }
         }
         return geometry
@@ -2738,6 +2751,8 @@ final class RouteService {
         let path = waypoints
             .map { String(format: "%.6f,%.6f", $0.longitude, $0.latitude) }
             .joined(separator: ";")
+        // Словарь имён читается с диска, пока сервер считает маршрут.
+        let namesTask = streetNameBook.map { lookup in Task { await lookup([source, destination]) } }
 
         // Отказ сервера на новые параметры (29.E) — один повтор прежним
         // запросом (OSRMQuery.send): маршрут обязан построиться.
@@ -2767,7 +2782,10 @@ final class RouteService {
 
         // Один язык на весь ответ: фраза баннера и голос получают одно имя.
         let language = streetNameLanguage?() ?? "ru"
-        guard let parsed = await Self.parseOSRM(data, language: language, stopName: stop?.name) else {
+        let names = await namesTask?.value
+        if let names { streetNames = names }
+        guard let parsed = await Self.parseOSRM(data, language: language, stopName: stop?.name,
+                                                names: names) else {
             throw RouteError.noRoute
         }
         return parsed
@@ -2783,7 +2801,8 @@ final class RouteService {
     /// второго считаются от начала маршрута, а прибытие первого — это заезд.
     @concurrent
     nonisolated static func parseOSRM(_ data: Data, language: String,
-                                              stopName: String?) async -> [BuiltVariant]? {
+                                              stopName: String?,
+                                              names: StreetNameBook? = nil) async -> [BuiltVariant]? {
         let response: OSRMResponse
         do {
             response = try JSONDecoder().decode(OSRMResponse.self, from: data)
@@ -2832,7 +2851,7 @@ final class RouteService {
                     }
                     var built = maneuverStep(step, at: along, language: language,
                                              stopName: isLast ? nil : stopName,
-                                             currentName: currentName, bend: bend)
+                                             currentName: currentName, bend: bend, names: names)
                     if built != nil,
                        let lastBlocking = leftJunctionAlongs.last(where: {
                            along - $0 > AppConfig.laneAdviceSameJunctionMeters
@@ -2975,7 +2994,8 @@ final class RouteService {
                                          language: String,
                                          stopName: String? = nil,
                                          currentName: String? = nil,
-                                         bend: TurnBend.Measure? = nil) -> RouteStep? {
+                                         bend: TurnBend.Measure? = nil,
+                                         names: StreetNameBook? = nil) -> RouteStep? {
         let m = step.maneuver
         let osrmType = spokenType(m.type)
         let sameName = sameStreet(step.name, currentName)
@@ -3077,9 +3097,11 @@ final class RouteService {
         let bendInPlace = (bendTurn || ruled != nil) && sameName
         if !step.name.isEmpty, osrmType != "arrive", !uturnInPlace, !bendInPlace {
             // «на улицу Беруни», а не «на Beruniy shoh ko'chasi»: фраза просит
-            // винительный падеж.
-            let street = StreetName.display(step.name, language: language,
-                                            grammaticalCase: .accusative)
+            // винительный падеж. Имя — то же, что на карте (StreetNameBook).
+            let place = m.location.flatMap { $0.count == 2
+                ? CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) : nil }
+            let street = StreetNameBook.display(step.name, book: names, near: place, language: language,
+                                                grammaticalCase: .accusative)
             result += String(format: String(localized: " на %@"), street)
         }
         // Тип манёвра — отдельно от фразы. Фраза зависит ещё и от типа

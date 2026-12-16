@@ -1220,6 +1220,8 @@ final class AppEnvironment {
         }
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }
+        // Само имя — из файлов поиска (name:ru, как на карте), иначе транслитерация.
+        route.streetNameBook = { [weak roads] points in await roads?.streetNameBook(around: points) }
         route.onManeuver = { [weak alerts, weak self] text, event in
             guard let self, self.speaks(.maneuver) else { return }
             alerts?.speak(text, event: event)

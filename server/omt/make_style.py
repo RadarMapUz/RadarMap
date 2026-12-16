@@ -1588,8 +1588,11 @@ def _layers_in_draw_order(p):
                                   ["<=", ["get", "cls"], 4], p["kerb"],
                                   ["<=", ["get", "cls"], 5], p["casing"], p["minor_edge"]],
                    "line-width": measured(ROAD_KERB_EXTRA_PX)}},
+        # Лента внутри контура проезжей части из OSM (traced) асфальт не
+        # рисует: его рисует контур, а лента шире или сдвинута — вылезала бы.
         {"id": "radar-roads", "type": "line", "source": "radar", "source-layer": "roads",
-         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7], ["!", ["has", "stub"]]],
+         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7], ["!", ["has", "stub"]],
+                                              ["!", ["has", "traced"]]],
          "layout": {"line-cap": "round", "line-join": "round", "line-sort-key": ["-", 0, ["get", "cls"]]},
          "paint": {"line-color": road_color(p),
                    "line-width": measured()}},
@@ -1660,7 +1663,9 @@ def _layers_in_draw_order(p):
         # досягаемости — цвет магистрального асфальта им честен.
         {"id": "radar-junction", "type": "fill", "source": "radar", "source-layer": "surface",
          "minzoom": OUR_ROADS_FROM,
-         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["in", ["get", "kind"], ["literal", [8, 10]]]],
+         # Вид 19 — контур проезжей части, обведённый в OSM (build_roads.carriageway):
+         # там асфальт по нему, а не по угаданной ширине ленты (16.12.2026).
+         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["in", ["get", "kind"], ["literal", [8, 10, 19]]]],
          # Цвет — по классу старшего подхода (свойство cls узла, 28.G): узел
          # магистрали — цвета магистрали, без заплаток цвета проспекта у
          # торцов эстакад. Тайлы без cls — прежний цвет проспекта.

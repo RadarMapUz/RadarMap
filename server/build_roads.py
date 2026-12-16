@@ -54,6 +54,7 @@ from collections import Counter, OrderedDict, defaultdict
 
 import search_names
 import search_streets
+import carriageway
 import surface_check
 import tree_planting
 
@@ -9257,6 +9258,108 @@ def surface_gate(figure):
     return True
 
 
+# Контуры проезжей части из OSM текущей сборки и ленты, посаженные по ним
+# (id дороги): у таких лент нет своей кромки — бордюр рисует контур.
+CARRIAGEWAYS = []
+TRACED_ROADS = set()
+TRACED_FILL = set()    # куски внутри контура: асфальт у них рисует контур
+
+
+def fit_roads_to_carriageways(roads, explicit_widths):
+    """Ленты внутри контура проезжей части → ось по его середине, ширина по
+    нему. Возвращает (дороги, сколько посажено, [(id старой, новая)])."""
+    TRACED_ROADS.clear()
+    TRACED_FILL.clear()
+    if not CARRIAGEWAYS:
+        return roads, 0, []
+    index = carriageway.Index(CARRIAGEWAYS)
+    out, renamed = [], []
+    for road in roads:
+        code, flags, points = road[0], road[1], road[2]
+        if code > SURFACE_MAX_CLASS or flags & (FLAG_BRIDGE | FLAG_TUNNEL) or len(points) < 2:
+            out.append(road)
+            continue
+        if flags & FLAG_LINK:
+            # Съезд и карман внутри контура стоят где нарисованы; только без
+            # своей кромки — бордюр у контура.
+            if carriageway.inside_share(points, index) >= carriageway.INSIDE_SHARE:
+                TRACED_ROADS.add(id(road))
+            out.append(road)
+            continue
+        fitted = carriageway.fit(points, index)
+        if fitted is None:
+            out.append(road)
+            continue
+        line, width = fitted
+        explicit_widths.pop(id(road), None)
+        # Внутри контура асфальт рисует контур, а не лента: лента там только
+        # несёт разметку. Снаружи (у торцов) — обычная лента.
+        for run, inside in _runs_by_contour(line, index):
+            piece = (code, flags, simplify(run, 0.3 / LAT_METERS)) + tuple(road[3:])
+            explicit_widths[id(piece)] = width
+            if inside:
+                TRACED_ROADS.add(id(piece))
+                TRACED_FILL.add(id(piece))
+            renamed.append((id(road), piece))
+            out.append(piece)
+    return out, len(TRACED_ROADS), renamed
+
+
+CONTOUR_RUN_MIN_METERS = 6.0
+
+
+def _runs_by_contour(line, index):
+    """[(кусок, внутри ли контура)] — ломаная, разрезанная по краю контура.
+    Куски короче CONTOUR_RUN_MIN_METERS прилипают к соседу."""
+    flags = [index.containing(point) is not None for point in line]
+    runs = []
+    for point, inside in zip(line, flags):
+        if runs and runs[-1][1] == inside:
+            runs[-1][0].append(point)
+        elif runs:
+            runs.append(([runs[-1][0][-1], point], inside))
+        else:
+            runs.append(([point], inside))
+    merged = []
+    for run, inside in runs:
+        if merged and (polyline_meters(run) < CONTOUR_RUN_MIN_METERS or merged[-1][1] == inside):
+            merged[-1] = (merged[-1][0] + run[1:], merged[-1][1])
+        else:
+            merged.append((run, inside))
+    if len(merged) > 1 and polyline_meters(merged[0][0]) < CONTOUR_RUN_MIN_METERS:
+        merged[1] = (merged[0][0] + merged[1][0][1:], merged[1][1])
+        merged.pop(0)
+    return [(run, inside) for run, inside in merged if len(run) >= 2]
+
+
+def carriageway_kerbs(roads):
+    """Бордюры контуров проезжей части: (AREA_KERB, флаги, линия)."""
+    for code, ring in CARRIAGEWAYS:
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        index = carriageway.Index([(code, ring)])
+        through, side = [], []
+        for road in roads:
+            if road[0] > 7 or road[1] & (FLAG_BRIDGE | FLAG_TUNNEL):
+                continue
+            if not any(box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3] for p in road[2]):
+                continue
+            inside = carriageway.inside_share(road[2], index)
+            (through if inside >= 0.5 else side).append(road[2])
+        for line in carriageway.kerb_lines(ring, through, side):
+            yield (AREA_KERB, FILLET_MAJOR if code <= 4 else 0, line)
+
+
+def _untraced(figures, index):
+    """Угаданное у контура проезжей части не строится: там правда из OSM.
+    Асфальт узлов и галтели остаются — они под контуром не видны."""
+    for figure in figures:
+        if index is not None and figure[0] in (AREA_MEDIAN, AREA_DIVIDER, AREA_KERB) \
+                and carriageway.near_any(index, figure[2]):
+            continue
+        yield figure
+
+
 def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
                    hires_path=None, explicit_widths=None):
     """Поверхность — на диск потоком, по тому же закону, что дома.
@@ -9310,7 +9413,8 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
         outlined = set()
         colours = JunctionColours()
         placed = JunctionRings()
-        for figure in iter_junctions(arms, outlined, colours):
+        traced = carriageway.Index(CARRIAGEWAYS) if CARRIAGEWAYS else None
+        for figure in _untraced(iter_junctions(arms, outlined, colours), traced):
             if figure[0] == AREA_JUNCTION and figure[1] & AREA_FLAG_CLOSED and len(figure[2]) >= 3:
                 placed.add(figure[2])
             put(figure)
@@ -9324,10 +9428,10 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
             put(figure)
         spots = junction_spots(arms)
         stops_index = junction_index(median_stops(arms, chains, outlined))
-        medians = build_medians(chains, stops_index, colours)
+        medians = list(_untraced(build_medians(chains, stops_index, colours), traced))
         for figure in medians:
             put(figure)
-        for figure in build_closing(chains, stops_index, medians):
+        for figure in _untraced(build_closing(chains, stops_index, medians), traced):
             put(figure)
         del chains
         # Середина перекрёстка — не островок и не разделительная: у Навои ×
@@ -9337,7 +9441,7 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
         inner = junction_index([(node, radius * JUNCTION_CORE_REACH) for node, radius in spots])
         for figure in islands:
             put(figure)
-        for figure in build_islands(roads):
+        for figure in _untraced(build_islands(roads), traced):
             if islands and _covered_by_drawn(figure[2], islands):
                 continue
             if area_hidden("island", figure[2]):
@@ -10372,12 +10476,15 @@ def build_road_surface(roads):
     colours = JunctionColours()
     junctions = list(iter_junctions(arms, outlined, colours))
     flares = list(iter_flares(arms)) if FLARES_ENABLED else []
-    medians = build_medians(chains, median_stops(arms, chains, outlined), colours)
+    traced = carriageway.Index(CARRIAGEWAYS) if CARRIAGEWAYS else None
+    junctions = list(_untraced(junctions, traced))
+    medians = list(_untraced(build_medians(chains, median_stops(arms, chains, outlined), colours), traced))
     return (list(iter_surface(street for street, _chain in chains))
             + junctions + flares + list(iter_fillets(arms, outlined))
             + medians
-            + build_closing(chains, junction_index(median_stops(arms, chains, outlined)), medians)
-            + build_islands(roads))
+            + list(_untraced(build_closing(chains, junction_index(median_stops(arms, chains, outlined)),
+                                           medians), traced))
+            + list(_untraced(build_islands(roads), traced)))
 
 
 def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
@@ -10479,6 +10586,8 @@ def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
                AREA_SIDEWALK: SET_SIDEWALK, AREA_HOUSE: SET_HOUSES}
     by_code[AREA_MEDIAN] = SET_SURFACE
     for kind, flags, shape in areas:
+        if kind in (carriageway.AREA_CARRIAGEWAY, AREA_KERB):
+            continue        # только в MVT: JSON-тайлы их не знают
         area_sets[by_code[kind]].append((kind, flags, shape))
     # Кварталы считаются из САМОЙ сети, а не приходят из OSM.
     area_sets[SET_BLOCKS].extend(build_blocks(roads))
@@ -11119,6 +11228,17 @@ def main():
               f"блоков {width_stats['blocks']}, {time.monotonic() - began:.1f} с")
     else:
         RULE_WIDTHS.clear()
+    # Контуры проезжей части из OSM — после ширины: где контур есть, ось и
+    # ширина ленты берутся по нему, а не по правилу.
+    CARRIAGEWAYS[:] = carriageway.collect(args.areas)
+    roads, fitted, renamed = fit_roads_to_carriageways(roads, explicit_widths)
+    for old_id, new_road in renamed:
+        if old_id in RULE_WIDTHS:
+            RULE_WIDTHS[id(new_road)] = RULE_WIDTHS.pop(old_id)
+        if road_meta and old_id in road_meta:
+            road_meta[id(new_road)] = road_meta.pop(old_id)
+    if CARRIAGEWAYS:
+        print(f"контуров проезжей части из OSM: {len(CARRIAGEWAYS)}, лент по ним: {fitted}")
     print(f"имена улиц восстановлены у кусков: {healed_names}")
     print(f"полосы угаданы по соседям: {inferred_count} кусков")
     # Сырьё дальше не нужно, и держать его — не мелочь.
@@ -11140,6 +11260,12 @@ def main():
     # Обведённое руками — тем же слоем, что и пришедшее из OSM: телефон не
     # знает и не должен знать, откуда взялся газон.
     areas = areas + drawn_areas(edits)
+    # Контур проезжей части из OSM — асфальтом поверх лент, бордюр — по его
+    # кромкам без торцов и устьев (вид 16, как бордюр угла перекрёстка).
+    areas = areas + [(carriageway.AREA_CARRIAGEWAY,
+                      AREA_FLAG_CLOSED | (min(code, SURFACE_CLASS_MASK) << SURFACE_CLASS_SHIFT), ring)
+                     for code, ring in CARRIAGEWAYS]
+    areas = areas + list(carriageway_kerbs(roads))
     # Дома — последними и своим порогом. Их больше, чем всего остального
     # вместе взятого, и упрощаются они грубее: за рулём дом отвечает на
     # вопрос «мне вот сюда сворачивать», а не «где именно у него угол».

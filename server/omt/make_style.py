@@ -1660,7 +1660,9 @@ def _layers_in_draw_order(p):
         # досягаемости — цвет магистрального асфальта им честен.
         {"id": "radar-junction", "type": "fill", "source": "radar", "source-layer": "surface",
          "minzoom": OUR_ROADS_FROM,
-         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["in", ["get", "kind"], ["literal", [8, 10]]]],
+         # Вид 19 — контур проезжей части, обведённый в OSM (build_roads.carriageway):
+         # там асфальт по нему, а не по угаданной ширине ленты (16.12.2026).
+         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["in", ["get", "kind"], ["literal", [8, 10, 19]]]],
          # Цвет — по классу старшего подхода (свойство cls узла, 28.G): узел
          # магистрали — цвета магистрали, без заплаток цвета проспекта у
          # торцов эстакад. Тайлы без cls — прежний цвет проспекта.
@@ -1689,8 +1691,10 @@ def _layers_in_draw_order(p):
                    "fill-antialias": True}},
         {"id": "radar-median-kerb", "type": "line", "source": "radar", "source-layer": "surface",
          "minzoom": 16,
-         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "kind"], 9],
-                    ["any", ["has", "strip"], ["has", "island"]]],
+         # И бордюр контура проезжей части из OSM (вид 19).
+         "filter": ["all", ["==", ["geometry-type"], "Polygon"],
+                    ["any", ["all", ["==", ["get", "kind"], 9], ["any", ["has", "strip"], ["has", "island"]]],
+                     ["==", ["get", "kind"], 19]]],
          "layout": {"line-join": "round"},
          "paint": {"line-color": p["kerb"],
                    "line-width": ["interpolate", ["linear"], ["zoom"], 16, 0.6, 19, 1.6]}},

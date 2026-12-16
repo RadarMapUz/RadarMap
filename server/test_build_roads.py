@@ -5363,3 +5363,40 @@ class HairpinArcTests(unittest.TestCase):
         arc = [(69.27 + 10 / 83_700 * math.sin(math.radians(a)), 41.3 + 10 / 111_320 * math.cos(math.radians(a)))
                for a in range(-90, 91, 15)]
         self.assertEqual(build_roads.straighten_hairpins(arc), arc)
+
+
+class CarriagewayFitTests(unittest.TestCase):
+    """Лента в контуре проезжей части из OSM: ось по середине, съезд на месте."""
+
+    def setUp(self):
+        import carriageway
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        self.p = lambda e, n: (69.24 + e / kx, 41.32 + n / build_roads.LAT_METERS)
+        build_roads.CARRIAGEWAYS[:] = [(3, [self.p(-20, 0), self.p(220, 0), self.p(220, 12), self.p(-20, 12)])]
+        self.carriageway = carriageway
+
+    def tearDown(self):
+        build_roads.CARRIAGEWAYS[:] = []
+        build_roads.TRACED_ROADS.clear()
+
+    def test_main_road_is_fitted_and_link_stays(self):
+        b = build_roads
+        main = (3, b.FLAG_ONEWAY, [self.p(0, 3), self.p(200, 3)], "Navoiy")
+        link = (3, b.FLAG_ONEWAY | b.FLAG_LINK, [self.p(20, 9), self.p(120, 10)], "")
+        widths = {}
+        roads, count, renamed = b.fit_roads_to_carriageways([main, link], widths)
+        self.assertEqual(count, 2)
+        self.assertIs(roads[1], link)
+        self.assertIn(id(roads[0]), b.TRACED_ROADS)
+        self.assertIn(id(link), b.TRACED_ROADS)
+        self.assertAlmostEqual(widths[id(roads[0])], 12.0, delta=0.5)
+        self.assertEqual(renamed[0][0], id(main))
+
+    def test_guessed_median_by_the_contour_is_not_built(self):
+        b = build_roads
+        index = self.carriageway.Index(b.CARRIAGEWAYS)
+        near = (b.AREA_MEDIAN, b.AREA_FLAG_CLOSED, [self.p(10, 13), self.p(90, 13), self.p(90, 15), self.p(10, 15)])
+        far = (b.AREA_MEDIAN, b.AREA_FLAG_CLOSED, [self.p(10, 60), self.p(90, 60), self.p(90, 62), self.p(10, 62)])
+        junction = (b.AREA_JUNCTION, b.AREA_FLAG_CLOSED, [self.p(10, 13), self.p(30, 13), self.p(30, 20)])
+        kept = list(b._untraced([near, far, junction], index))
+        self.assertEqual(kept, [far, junction])

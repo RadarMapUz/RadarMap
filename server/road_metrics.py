@@ -1218,7 +1218,7 @@ def measure(tiles_dir, islands_path=None, bbox=None, reference=None):
     layers = load_build(tiles_dir, bbox=bbox)
     surface = layers.get("surface", [])
     asphalt_rings = [parts[0] for g, parts, props in surface
-                     if g == 3 and props.get("kind") in (7, 8, 10, 13) and parts]
+                     if g == 3 and props.get("kind") in (7, 8, 10, 13, 19) and parts]
     # Настоящие узлы — по площади: заплатки на стыках лент одной улицы (тоже
     # вид 8) пунктир проходит законно.
     junction_rings = [parts[0] for g, parts, props in surface

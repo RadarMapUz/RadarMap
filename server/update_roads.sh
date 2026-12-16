@@ -120,7 +120,7 @@ osmium tags-filter uzbekistan.osm.pbf \
     wa/leisure=park,garden,pitch,playground,track,stadium,swimming_pool,sports_centre \
     wa/amenity=parking,fountain wa/place=square \
     w/waterway=river,canal wa/waterway=riverbank w/railway=rail \
-    wa/area:highway=traffic_island \
+    wa/area:highway \
     -o areas.osm.pbf --overwrite
 osmium export areas.osm.pbf -f geojsonseq \
     --geometry-types=linestring,polygon -o areas.geojsonl --overwrite

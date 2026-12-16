@@ -101,7 +101,7 @@ final class EngineGroundDetail {
             let cg = context.cgContext
             let halo = UIColor.white
             let post = Theme.rgb(daylight ? 0x3A3F48 : 0x5A616D)
-            let red = Theme.rgb(0xD93A3A)
+            let red = Theme.rgb(MapIconColors.stopSign)
             // Кайма.
             cg.setFillColor(halo.cgColor)
             cg.fill(CGRect(x: 1, y: 1, width: 6, height: 12))

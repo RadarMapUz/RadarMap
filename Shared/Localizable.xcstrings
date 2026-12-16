@@ -56711,7 +56711,6 @@
       }
     },
     "Ваш голос добавлен к отметке другого водителя" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56721,14 +56720,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Ovozingiz boshqa haydovchi belgisiga qoʻshildi"
           }
         }
       }
     },
     "Ваша отметка здесь уже стоит — вторая не нужна" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56738,14 +56736,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Belgingiz bu yerda allaqachon bor — ikkinchisi kerak emas"
           }
         }
       }
     },
     "Ваша отметка рядом уже на карте — повтор не отправлен" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56755,14 +56752,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Belgingiz yaqinda xaritada bor — takrori yuborilmadi"
+            "state" : "translated",
+            "value" : "Yoningizdagi belgingiz xaritada bor — takrori yuborilmadi"
           }
         }
       }
     },
     "Ваша отметка теперь — «%@»" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56772,14 +56768,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Belgingiz endi — «%@»"
           }
         }
       }
     },
     "Нет точного места — отметка не ушла. Нажмите ещё раз" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56789,14 +56784,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Aniq joy yoʻq — belgi yuborilmadi. Yana bosing"
           }
         }
       }
     },
     "Отметка ждёт и уйдёт сама" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56806,14 +56800,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Belgi kutmoqda va oʻzi yuboriladi"
           }
         }
       }
     },
     "Стоя отметку ставят долгим нажатием на карте" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56823,14 +56816,13 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Toʻxtab turganda belgi xaritani uzoq bosib qoʻyiladi"
           }
         }
       }
     },
     "Затем отметка водителей: %@, %lld метров после камеры" : {
-      "comment" : "uz — требует проверки носителем (94)",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -56840,7 +56832,7 @@
         },
         "uz" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Keyin haydovchilar belgisi: %@, kameradan %lld metr keyin"
           }
         }

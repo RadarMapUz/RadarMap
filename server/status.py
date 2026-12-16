@@ -1430,19 +1430,38 @@ def record(conn, report):
 
 
 def changes(before, report):
-    """Сообщение о сменах цвета; None — менять нечего.
+    """Сообщение о сменах цвета (Telegram, HTML); None — менять нечего.
 
     idle и ok — одно и то же для тревоги: «пользователей нет» не будит владельца.
+    Сломанное — сверху и с тем, что это значит для водителей; починенное — одной
+    строкой внизу. Ссылка — на пульт в панели.
     """
-    lines = []
+    broke, warned, fixed = [], [], []
     for r in report["checks"]:
         was = before.get(r["id"])
         now = r["state"]
         if was is None or RANK.get(was, 0) == RANK[now]:
             continue
-        icon = {BAD: "🔴", WARN: "🟡"}.get(now, "🟢")
-        lines.append("%s %s: %s" % (icon, r["title"], r["summary"]))
-    return "RadarMap\n" + "\n".join(lines) if lines else None
+        title, summary = escape(r["title"]), escape(r["summary"])
+        if now == BAD:
+            meaning = r.get("meaning")
+            broke.append("🔴 <b>%s</b> — %s" % (title, summary)
+                         + ("\n<i>%s</i>" % escape(meaning) if meaning else ""))
+        elif now == WARN:
+            warned.append("🟡 <b>%s</b> — %s" % (title, summary))
+        else:
+            fixed.append("✅ <b>%s</b> — снова в порядке" % title)
+    if not (broke or warned or fixed):
+        return None
+    head = ("🔴 <b>RadarMap: сбой на сервере</b>" if broke else
+            "🟡 <b>RadarMap: требует внимания</b>" if warned else
+            "✅ <b>RadarMap: всё снова в порядке</b>")
+    body = "\n".join(broke + warned + fixed)
+    return "%s\n\n%s\n\nПульт: %s/admin/status" % (head, body, BASE)
+
+
+def escape(text):
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def write_json(path, data):

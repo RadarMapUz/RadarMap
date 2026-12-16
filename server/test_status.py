@@ -680,8 +680,8 @@ class CapacityCheckTests(unittest.TestCase):
 
 class AlertTests(unittest.TestCase):
     def report(self, **states):
-        return {"at": 1, "checks": [{"id": k, "title": k, "state": v, "summary": "s"}
-                                    for k, v in states.items()]}
+        return {"at": 1, "checks": [{"id": k, "title": k, "state": v, "summary": "s",
+                                     "meaning": "что видит водитель"} for k, v in states.items()]}
 
     def test_first_run_is_silent(self):
         self.assertIsNone(st.changes({}, self.report(api=st.BAD)))
@@ -689,7 +689,24 @@ class AlertTests(unittest.TestCase):
     def test_only_changes_alert(self):
         self.assertIsNone(st.changes({"api": st.BAD}, self.report(api=st.BAD)))
         self.assertIn("🔴", st.changes({"api": st.OK}, self.report(api=st.BAD)))
-        self.assertIn("🟢", st.changes({"api": st.BAD}, self.report(api=st.OK)))
+        self.assertIn("✅", st.changes({"api": st.BAD}, self.report(api=st.OK)))
+
+    def test_message_is_structured_worst_first_with_meaning_and_link(self):
+        report = self.report(api=st.BAD, limits=st.WARN, backup=st.OK)
+        text = st.changes({"api": st.OK, "limits": st.OK, "backup": st.BAD}, report)
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "🔴 <b>RadarMap: сбой на сервере</b>")
+        self.assertTrue(lines[2].startswith("🔴 <b>"), "сломанное — первым")
+        self.assertTrue(lines[3].startswith("<i>"), "под сломанным — что это значит")
+        self.assertTrue(lines[4].startswith("🟡 <b>") and lines[5].startswith("✅ <b>"))
+        self.assertTrue(lines[-1].startswith("Пульт: ") and lines[-1].endswith("/admin/status"))
+
+    def test_server_text_is_escaped_for_telegram_html(self):
+        report = {"checks": [{"id": "api", "title": "API", "state": st.BAD,
+                              "summary": "ответ <html>", "meaning": "a & b"}]}
+        text = st.changes({"api": st.OK}, report)
+        self.assertIn("ответ &lt;html&gt;", text)
+        self.assertIn("a &amp; b", text)
 
     def test_idle_and_ok_are_the_same_for_alerts(self):
         self.assertIsNone(st.changes({"crowd": st.OK}, self.report(crowd=st.IDLE)))

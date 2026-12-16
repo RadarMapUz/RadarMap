@@ -3827,9 +3827,9 @@ def _carriageways_at(roads, cells, point, skip):
     return out
 
 
-def _street_line_near(roads, cells, name, bearing, point):
+def _street_line_near(roads, cells, name, bearing, point, widths=None):
     """Ближайшая к точке проезжая с этим именем и почти этим азимутом:
-    (точка, азимут, ширина) или None."""
+    (точка, азимут, ширина) или None. `widths` — id(кусок) → итоговая ширина."""
     best = None
     for index in _near_indexes(cells, point):
         road = roads[index]
@@ -3840,7 +3840,8 @@ def _street_line_near(roads, cells, name, bearing, point):
             continue
         distance = meters_between(point, near)
         if best is None or distance < best[0]:
-            width = RULE_WIDTHS.get(id(road)) or road_width_meters(road[0], lanes_of(road[1]))
+            width = ((widths or {}).get(id(road)) or RULE_WIDTHS.get(id(road))
+                     or road_width_meters(road[0], lanes_of(road[1])))
             best = (distance, near, here, width)
     return None if best is None else best[1:]
 
@@ -3862,11 +3863,16 @@ def _cubic(p0, p1, p2, p3, steps=8):
     return out
 
 
-def shape_median_pockets(roads):
+def shape_median_pockets(roads, explicit_widths=None):
     """Съезды разворота в разделительной → карманы вдоль своей проезжей. Возвращает
     (дороги, число карманов, [(id старой дороги, новая дорога)])."""
     del POCKET_KERBS[:]
     cells = _road_cells(roads)
+    # Ширины — итоговые, после подгонки встречных лент (fit_carriageways):
+    # по ширине «по полосам» карман уезжал от своей проезжей на метр.
+    widths = {id(piece): street[4]
+              for street, chain in street_chains(roads, explicit_widths=explicit_widths)
+              for piece in chain}
     out = list(roads)
     renamed = []
     dropped = set()
@@ -3911,8 +3917,8 @@ def shape_median_pockets(roads):
                    for t in _carriageways_at(roads, cells, end, index)):
             continue
         middle = _point_along(points, length / 2.0)
-        mid_source = _street_line_near(roads, cells, name, source_bearing, middle)
-        mid_other = _street_line_near(roads, cells, name, (source_bearing + 180.0) % 360.0, middle)
+        mid_source = _street_line_near(roads, cells, name, source_bearing, middle, widths)
+        mid_other = _street_line_near(roads, cells, name, (source_bearing + 180.0) % 360.0, middle, widths)
         if mid_source is None or mid_other is None:
             continue
         across = meters_between(mid_source[0], mid_other[0])
@@ -3928,7 +3934,7 @@ def shape_median_pockets(roads):
         # лентой в 7,5 м съедали всю разделительную.
         flags = (flags & ~FLAG_LANES_MASK) | FLAG_LANES_TAGGED | (1 << FLAG_LANES_SHIFT)
         half_link = road_width_meters(code, lanes_of(flags)) / 2.0
-        foot_end = _street_line_near(roads, cells, name, source_bearing, end)
+        foot_end = _street_line_near(roads, cells, name, source_bearing, end, widths)
         if foot_end is None:
             continue
         gap = meters_between(end, foot_end[0])
@@ -3937,7 +3943,7 @@ def shape_median_pockets(roads):
         body = []
         for k, spot in enumerate(samples):
             along = length * k / steps
-            foot = _street_line_near(roads, cells, name, source_bearing, spot)
+            foot = _street_line_near(roads, cells, name, source_bearing, spot, widths)
             if foot is None:
                 body = None
                 break
@@ -3945,7 +3951,7 @@ def shape_median_pockets(roads):
             offset = foot[2] / 2.0 + bar + half_link + POCKET_SHAPE_KERB_METERS
             # Не помещается — карман наезжает на встречную ленту наверняка, а
             # не встаёт впритык: в щели в сантиметры видны кромки обеих лент.
-            other = _street_line_near(roads, cells, name, (source_bearing + 180.0) % 360.0, spot)
+            other = _street_line_near(roads, cells, name, (source_bearing + 180.0) % 360.0, spot, widths)
             if other is not None:
                 room = meters_between(foot[0], other[0]) - other[2] / 2.0 - half_link
                 if offset > room - POCKET_SHAPE_OVERLAP_METERS:
@@ -11373,7 +11379,7 @@ def main():
         RULE_WIDTHS.clear()
     # Карманы — после ширины: встают за кромку проезжей той ширины, что
     # поедет на телефон, иначе между карманом и проезжей оставалась щель.
-    roads, pockets_shaped, renamed = shape_median_pockets(roads)
+    roads, pockets_shaped, renamed = shape_median_pockets(roads, explicit_widths)
     for old_id, new_road in renamed:
         if old_id in RULE_WIDTHS:
             RULE_WIDTHS[id(new_road)] = RULE_WIDTHS.pop(old_id)

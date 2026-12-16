@@ -148,6 +148,44 @@ nonisolated struct LaneHint: Equatable, Sendable {
     }
 }
 
+nonisolated extension LaneArrow {
+    /// Стрелка в общем рисунке полос (Shared/LaneGlyph): набор тот же.
+    var glyph: LaneGlyph.Direction {
+        switch self {
+        case .straight:     return .straight
+        case .slightLeft:   return .slightLeft
+        case .left:         return .left
+        case .sharpLeft:    return .sharpLeft
+        case .uturn:        return .uturn
+        case .slightRight:  return .slightRight
+        case .right:        return .right
+        case .sharpRight:   return .sharpRight
+        case .mergeToLeft:  return .mergeToLeft
+        case .mergeToRight: return .mergeToRight
+        }
+    }
+}
+
+nonisolated extension LaneHint {
+    /// Какую стрелку подсветить на полосе по маршруту: та, что совпала с
+    /// манёвром; затем — его сторона; на прямом проезде — «прямо». Без этого
+    /// «налево и разворот» на левом повороте подсвечивал разворот (у обоих
+    /// сторона левая), а «налево и прямо» на прямом проезде — «налево».
+    /// nil — полоса не по маршруту.
+    func litArrow(for kind: ManeuverKind?) -> LaneArrow? {
+        guard isValid else { return nil }
+        if let kind, let exact = arrows.first(where: { $0.rawValue == kind.rawValue }) { return exact }
+        if let side = kind?.side, let match = arrows.first(where: { $0.side == side }) { return match }
+        if arrows.contains(.straight) { return .straight }
+        return arrows.first
+    }
+
+    /// Код полосы для общего рисунка — все её стрелки и подсвеченная.
+    func glyph(for kind: ManeuverKind?) -> LaneGlyph.Code {
+        LaneGlyph.Code(arrows: Set(arrows.map(\.glyph)), lit: litArrow(for: kind)?.glyph)
+    }
+}
+
 /// Откуда ряд полос: от OSRM (`turn:lanes` в OSM) или из нашего слоя полос
 /// (LaneOverlay, 20.8). Показываются одинаково; различие — для журнала и для
 /// того, чтобы слой можно было снять или заменить, не трогая ряды OSRM.

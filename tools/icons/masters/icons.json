@@ -81,6 +81,11 @@
     ["weather-thunder",   "weather", "none",     "thunder",      "w_thunder",      1.0,  []],
     ["weather-heat",      "weather", "none",     "heat",         "w_heat",         1.0,  []],
     ["weather-frost",     "weather", "none",     "frost",        "w_frost",        1.0,  []],
+    ["weather-sun",    "weather", "none",     "sun",           "w_sun",           1.0,  []],
+    ["weather-moon",   "weather", "none",     "moon",          "w_moon",          1.0,  []],
+    ["weather-partly", "weather", "none",     "partly",        "w_partly",        1.0,  []],
+    ["weather-partly-night","weather", "none",     "partly_night",  "w_partly-night",  1.0,  []],
+    ["weather-thermo", "weather", "none",     "thermo",        "w_thermo",        1.0,  []],
     ["route-flag",        "route",   "pin",      "flag",         "route",          1.0,  []],
     ["route-waypoint",    "route",   "disc",     "waypoint",     "route",          0.72,  []],
     ["route-parked",      "route",   "disc",     "parkedCar",    "route",          1.0,  []]

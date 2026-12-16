@@ -67,6 +67,11 @@
     "w_dust":         {"day": {"bare": "#7D5F22"}, "night": {"bare": "#D9B36A"}},
     "w_thunder":      {"day": {"bare": "#6A47C2"}, "night": {"bare": "#B9A0F5"}},
     "w_heat":         {"day": {"bare": "#A84F08"}, "night": {"bare": "#F0A24F"}},
-    "w_frost":        {"day": {"bare": "#2A5FC0"}, "night": {"bare": "#94BBFF"}}
+    "w_frost":        {"day": {"bare": "#2A5FC0"}, "night": {"bare": "#94BBFF"}},
+    "w_sun":          {"day": {"bare": "#A84F08"}, "night": {"bare": "#F0A24F"}},
+    "w_moon":         {"day": {"bare": "#556070"}, "night": {"bare": "#AEB6C2"}},
+    "w_partly":       {"day": {"bare": "#556070"}, "night": {"bare": "#AEB6C2"}},
+    "w_partly-night": {"day": {"bare": "#556070"}, "night": {"bare": "#AEB6C2"}},
+    "w_thermo":       {"day": {"bare": "#556070"}, "night": {"bare": "#AEB6C2"}}
   }
 }

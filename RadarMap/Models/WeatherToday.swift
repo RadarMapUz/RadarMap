@@ -213,8 +213,27 @@ nonisolated enum WeatherToday {
 
     // MARK: - Значки
 
-    /// Значок явления. Одно место выбора: набор значков этапа 5 заменит SF Symbols здесь.
+    /// Имена значков погоды из набора (`WeatherIconArt`, мастер weather.json).
+    static let glyphNames: Set<String> = ["cloud", "ice", "snow", "fog", "wind", "rain", "dust", "thunder", "heat",
+                                          "frost", "sun", "moon", "partly", "partly_night", "thermo"]
+
+    /// Значок явления — имя глифа набора. Одно место выбора.
     static func symbol(_ hazard: Hazard) -> String {
+        switch hazard {
+        case .ice:       return "ice"
+        case .snow:      return "snow"
+        case .fog:       return "fog"
+        case .storm:     return "thunder"
+        case .dust:      return "dust"
+        case .wind:      return "wind"
+        case .rainHeavy: return "rain"
+        case .frost:     return "frost"
+        case .heat:      return "heat"
+        }
+    }
+
+    /// Значок явления для виджета: целевой объект виджета не видит набор, там системные символы.
+    static func widgetSymbol(_ hazard: Hazard) -> String {
         switch hazard {
         case .ice:       return "thermometer.snowflake"
         case .snow:      return "cloud.snow.fill"
@@ -231,15 +250,14 @@ nonisolated enum WeatherToday {
     /// Значок погоды по коду WMO для чипа без явления.
     static func symbol(code: Int?, daylight: Bool) -> String {
         switch code ?? -1 {
-        case 0:            return daylight ? "sun.max.fill" : "moon.stars.fill"
-        case 1, 2:         return daylight ? "cloud.sun.fill" : "cloud.moon.fill"
-        case 3:            return "cloud.fill"
-        case 45, 48:       return "cloud.fog.fill"
-        case 51...57:      return "cloud.drizzle.fill"
-        case 61...67, 80...82: return "cloud.rain.fill"
-        case 71...77, 85, 86:  return "cloud.snow.fill"
-        case 95...99:      return "cloud.bolt.rain.fill"
-        default:           return "thermometer.medium"
+        case 0:            return daylight ? "sun" : "moon"
+        case 1, 2:         return daylight ? "partly" : "partly_night"
+        case 3:            return "cloud"
+        case 45, 48:       return "fog"
+        case 51...57, 61...67, 80...82: return "rain"
+        case 71...77, 85, 86:  return "snow"
+        case 95...99:      return "thunder"
+        default:           return "thermo"
         }
     }
 

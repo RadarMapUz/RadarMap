@@ -23,15 +23,15 @@ nonisolated struct WeatherMotion: Equatable, Sendable {
 
     init(symbol: String) {
         switch symbol {
-        case "cloud.snow.fill", "cloud.sleet.fill":
-            self.init(falling: .snow, effect: .none, liveSymbol: "cloud.fill")
-        case "cloud.rain.fill", "cloud.heavyrain.fill", "cloud.drizzle.fill":
-            self.init(falling: .rain, effect: .none, liveSymbol: "cloud.fill")
-        case "cloud.bolt.rain.fill":
-            self.init(falling: .storm, effect: .none, liveSymbol: "cloud.bolt.fill")
-        case "sun.max.fill", "snowflake":
+        case "snow":
+            self.init(falling: .snow, effect: .none, liveSymbol: "cloud")
+        case "rain":
+            self.init(falling: .rain, effect: .none, liveSymbol: "cloud")
+        case "thunder":
+            self.init(falling: .storm, effect: .none, liveSymbol: "cloud")
+        case "sun":
             self.init(falling: nil, effect: .rotate, liveSymbol: symbol)
-        case "thermometer.sun.fill", "thermometer.snowflake", "cloud.fog.fill", "aqi.medium":
+        case "heat", "ice", "frost", "fog", "dust":
             self.init(falling: nil, effect: .breathe, liveSymbol: symbol)
         case "wind":
             self.init(falling: nil, effect: .wiggle, liveSymbol: symbol)

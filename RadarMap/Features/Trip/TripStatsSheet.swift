@@ -158,7 +158,9 @@ struct TripStatsSheet: View {
 
     /// Поездок ещё не было ни одной: экран-приглашение без даты и стрелок.
     var isFirstRun: Bool {
-        env.trip.history.isEmpty && env.trip.lifetime.isEmpty
+        ItogiEmptiness.isFirstRun(isLoaded: env.trip.isLoaded,
+                                  historyIsEmpty: env.trip.history.isEmpty,
+                                  lifetimeIsEmpty: env.trip.lifetime.isEmpty)
     }
 
     var segment: Binding<ItogiSegment> {
@@ -337,8 +339,8 @@ struct TripStatsSheet: View {
     @ViewBuilder
     func bandTop(_ itogi: ItogiScreen) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.inset) {
-            ItogiSegmentBar(selection: segment)
             if !isFirstRun {
+                ItogiSegmentBar(selection: segment)
                 if lifetime {
                     lifetimeSince
                 } else {

@@ -41,18 +41,6 @@ struct CommuteDetailSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 CommuteCard(summary: summary, crowdUsual: env.crowdUsual(summary.direction))
-                // Вопросы о распорядке (быть к 9:00? напоминать?) — здесь,
-                // у самой дороги на работу, а не лентой в «Итогах» (34b).
-                if summary.direction == .toWork, let minute = env.workTargetSuggestion,
-                   env.settings.workArrivalTarget == nil, !env.settings.workTargetAsked {
-                    ArrivalTargetQuestion(minute: minute) { yes in
-                        env.settings.workTargetAsked = true
-                        if yes { env.settings.workArrivalTarget = ArrivalTarget(minute: minute) }
-                    }
-                } else if summary.direction == .toWork, env.departureReminderAvailable,
-                          !env.settings.departureReminders, !env.settings.departureRemindersAsked {
-                    DepartureReminderOffer { env.setDepartureReminders($0) }
-                }
                 if summary.trips.count >= 2 {
                     CommuteChartCard(summary: summary)
                 }

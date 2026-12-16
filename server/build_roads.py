@@ -2903,8 +2903,68 @@ def generalise(roads, tolerance_deg):
     Всё глобально: улица не обязана лежать внутри одного тайла.
     """
     solid = drop_stubs(merge_ways(split_at_junctions(roads)), STUB_METERS)
-    return [(code, flags, simplify(points, tolerance_deg), name)
-            for code, flags, points, name in solid]
+    out = []
+    for code, flags, points, name in solid:
+        # Петля — до упрощения: Дуглас—Пекер оставляет от дуги одну-две
+        # точки, и петля сливается с подходом к ней.
+        if flags & FLAG_LINK:
+            points = straighten_hairpins(points)
+        out.append((code, flags, simplify(points, tolerance_deg), name))
+    return out
+
+
+# Петля разворота в конце съезда: в OSM её рисуют дугой радиусом 3–5 м, а
+# полотно шириной 7,5 м на такой дуге выворачивается, и между съездом и
+# встречной проезжей остаётся щель фона (Навои у «Театра драмы», 16.12.2026).
+# Поворот на HAIRPIN_TURN_DEGREES и больше на пути не длиннее HAIRPIN_PATH_METERS
+# (радиус меньше полуширины ленты; дугу разворота радиусом 10 м не трогаем)
+# заменяется прямым поперечным отрезком: разрыв разделительной тогда заливает
+# правило разворота (RoadIndex.crossing), а островок кончается носом.
+HAIRPIN_TURN_DEGREES = 120.0
+HAIRPIN_PATH_METERS = 12.0
+HAIRPIN_MIN_CHORD_METERS = 1.0
+HAIRPIN_START_DEGREES = 15.0
+
+
+def straighten_hairpins(points):
+    """Тугие петли разворота → хорда между точками до и после петли.
+    Концы ломаной (узлы сети) не трогаются никогда."""
+    if len(points) < 4:
+        return points
+
+    def heading(a, b):
+        kx = math.cos(math.radians(a[1]))
+        return math.degrees(math.atan2((b[0] - a[0]) * kx, b[1] - a[1]))
+
+    def turn_at(i):
+        delta = heading(points[i], points[i + 1]) - heading(points[i - 1], points[i])
+        return (delta + 180.0) % 360.0 - 180.0
+
+    out = [points[0]]
+    i = 1
+    last = len(points) - 1
+    while i < last:
+        best = None
+        total, path = 0.0, 0.0
+        # Петля начинается там, где ломаная правда сворачивает: окно от почти
+        # прямой точки съело бы и длинный подход к петле.
+        span = range(i, last) if abs(turn_at(i)) >= HAIRPIN_START_DEGREES else ()
+        for e in span:
+            if e > i:
+                path += meters_between(points[e - 1], points[e])
+            if path > HAIRPIN_PATH_METERS:
+                break
+            total += turn_at(e)
+            if abs(total) >= HAIRPIN_TURN_DEGREES:
+                best = e
+        chord = meters_between(out[-1], points[best + 1]) if best is not None else 0.0
+        if best is not None and HAIRPIN_MIN_CHORD_METERS <= chord <= HAIRPIN_PATH_METERS:
+            i = best + 1
+            continue
+        out.append(points[i])
+        i += 1
+    out.append(points[last])
+    return out
 
 
 # --- Отчёт сборки по правкам панели ----------------------------------------

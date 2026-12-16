@@ -31,7 +31,7 @@
   const NAMES = { lanes: 'Полосы', turn_lanes: 'Направления полос',
                   u_turn: 'Разворот', geometry: 'Своя геометрия',
                   point: 'Обстановка', remove: 'Убрана дорога',
-                  lock: 'Размеченная область', name: 'Название',
+                  lock: 'Не менять автоматически', name: 'Название',
                   area: 'Местность', turn_ban: 'Запрет поворота',
                   no_entry: 'Кирпич', oneway: 'Одностороннее',
                   unbarrier: 'Убран барьер', point_hide: 'Скрыта точка',
@@ -494,7 +494,7 @@
     const lanes = (current.props && current.props.lanes) || '';
     const where = anchor
       ? 'Класс ' + anchor.cls + (anchor.name ? ' · ' + anchor.name : '') +
-        ' · азимут ' + anchor.bearing + '°'
+        ' · направление ' + anchor.bearing + '°'
       : 'Вне дороги';
     els.card.innerHTML = '';
     els.card.appendChild(node('h3', NAMES[current.kind] || current.kind));
@@ -647,8 +647,8 @@
 
   // --- Правки маршрута (91) ---------------------------------------------
   //
-  // Едут не в тайлы, а в граф маршрутов: еженедельная сборка на маке ищет
-  // опору в OSM по месту и азимутам. Узлов OSM у панели нет, поэтому карточка
+  // Едут не в тайлы, а в маршруты: ежемесячная сборка на маке ищет
+  // опору в OSM по месту и направлениям. Узлов OSM у панели нет, поэтому карточка
   // спрашивает ровно то, по чему сборка найдёт опору, — откуда и куда.
   const ROUTE = { turn_ban: true, no_entry: true, oneway: true, unbarrier: true };
   const RESTRICTIONS = [['no_left_turn', 'налево нельзя'], ['no_right_turn', 'направо нельзя'],
@@ -743,8 +743,8 @@
     els.card.innerHTML = '';
     const props = current.props || {};
     els.card.appendChild(node('h3', NAMES[current.kind] || current.kind));
-    els.card.appendChild(node('div', 'В граф маршрутов, не в тайлы. Опору в OSM найдёт '
-      + 'еженедельная сборка; неоднозначно — правка подождёт проверки.', 'muted'));
+    els.card.appendChild(node('div', 'В маршруты, не в тайлы. Опору в OSM найдёт '
+      + 'ежемесячная сборка; неоднозначно — правка подождёт проверки.', 'muted'));
     let fields = {};
     if (current.kind === 'turn_ban') {
       const arms = current.arms || [];
@@ -816,7 +816,7 @@
     post('/api/edit', payload).then(function (result) {
       if (result.error) { hint(result.error); return; }
       closeCard();
-      hint('Принято. В граф маршрутов — со следующей еженедельной сборкой.');
+      hint('Принято. В маршруты — со следующей ежемесячной сборкой.');
       offerUndo(NAMES[payload.kind], function () {
         return post('/api/edit/withdraw', { id: result.id, version: result.version });
       });
@@ -2627,7 +2627,7 @@
     els.card.appendChild(cancel);
   }
 
-  // --- Размеченная область -------------------------------------------------
+  // --- Не менять автоматически -------------------------------------------------
   //
   // Заявление «здесь разбирались руками». Внутри неё воскресная пересборка
   // смотрит и докладывает, но НИЧЕГО НЕ ДВИГАЕТ. Без этого правила своя карта
@@ -2641,7 +2641,7 @@
     }).then(function (result) {
       if (result.error) { hint(result.error); return; }
       hint('Область размечена: автоматика здесь больше ничего не двигает.');
-      offerUndo('Размеченная область', function () {
+      offerUndo('Не менять автоматически', function () {
         return post('/api/edit/withdraw',
                     { id: result.id, version: result.version });
       });

@@ -183,6 +183,9 @@ nonisolated enum TripHistory {
         // nil, а не false: непомеченная запись не должна раздуваться полями.
         updated.passed[index].fineDismissed = outcome == .dismissed ? true : nil
         updated.passed[index].finePaid = outcome == .paid ? true : nil
+        // Сумма без постановления бывает только застывшей (FineLawRescale) и
+        // живёт, пока стоит отметка: снятая отметка снова считается по ступени.
+        if outcome != .paid { updated.passed[index].fineAmount = nil }
         return updated
     }
 

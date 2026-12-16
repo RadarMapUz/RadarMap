@@ -44,6 +44,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// когда ответ уже не нужен (CarPlayAlerts.presentPendingConfirmIfNeeded).
     var confirmBanner: CPNavigationAlert?
     var confirmBannerID: Int?
+    /// Итог отметки словами, уже показанный тостом (ReportFlow.told).
+    var reportToldSerial: Int?
     /// Погода на перевале впереди (19.2) — свой баннер в общей очереди.
     let roadWeatherBanner = CarPlayRoadWeatherBanner()
     /// «Сегодня гололёд» при старте поездки — ниже всего, кроме подтверждений.
@@ -53,6 +55,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Вопрос, который истёк или закрыт без ответа: это «Пропустить», и
     /// второй раз о той же отметке не спрашиваем.
     var skippedConfirmID: Int?
+    /// Вопрос, вытесненный с экрана машины (камерой, объездом, своим
+    /// касанием), и вернулся ли он уже: возвращается один раз, пока проезд
+    /// свежий (RoadPromptPolicy.canTopUp) — то же правило, что у телефона.
+    var confirmComeback: (id: Int, returned: Bool)?
     /// Баннер отметки (выбор → «отмечена · Отменить»), номер черновика и
     /// этап, который на нём показан (CarPlaySceneDelegate+Report).
     var reportBanner: CPNavigationAlert?
@@ -245,6 +251,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         observeCalmNote()
         observeArrival()
         observeReportDraft()
+        observeReportTold()
         startFreezeWatch(scene: scene)
         Log.carplay.notice("CarPlay подключён, сцена \(Self.stateName(scene), privacy: .public), метаданные приборки \(self.env.settings.carPlayNavigationMetadata ? "вкл" : "выкл", privacy: .public)")
         // Без анимации: анимированная установка корня у сцены в фоне
@@ -306,6 +313,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         confirmWatch = nil
         confirmBanner = nil
         confirmBannerID = nil
+        confirmComeback = nil
         // Машину отключили, пока предложение было на её экране: время на ответ
         // начнётся заново, когда его увидят на телефоне.
         if let id = detourAlertID { env.route.noteDetourHidden(id: id) }

@@ -49,6 +49,54 @@ extension FinesScreen {
             .sorted { $0.pass.date > $1.pass.date }
     }
 
+    /// Штрафные баллы закона, оценка. Отдельной карточкой и своим именем: слово
+    /// «баллы» в приложении занято рейтингом, а эти начисляет ГАИ.
+    func lawPointsCard(_ estimate: LawPoints.Estimate) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Штрафные баллы ГАИ")
+                .font(.ui(13, .medium))
+                .foregroundStyle(Theme.textSecondary)
+            Text(String(format: String(localized: "≈ %1$@ из %2$lld"),
+                        Formatting.lawPoints(estimate.points), Int(FineSchedule.lawPointsLimit)))
+                .font(.ui(17, .bold).monospacedDigit())
+                .foregroundStyle(estimate.overLimit ? Theme.danger
+                                 : estimate.nearLimit ? Theme.warning : Theme.textPrimary)
+            ForEach(lawPointsLines(estimate), id: \.self) { line in
+                Text(line)
+                    .font(.ui(11))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .statCard()
+    }
+
+    private func lawPointsLines(_ estimate: LawPoints.Estimate) -> [String] {
+        var lines: [String] = []
+        if let start = estimate.periodStart {
+            lines.append(String(format: String(localized: "за год с %@ · оценка, настоящий счёт — в E-jarimaball"),
+                                start.formatted(.dateTime.day().month(.wide).locale(Formatting.numberLocale))))
+        } else {
+            lines.append(String(localized: "оценка, настоящий счёт — в E-jarimaball"))
+        }
+        if estimate.relief > 0 {
+            lines.append(String(format: String(localized: "снято %@ за полгода без нарушений"),
+                                Formatting.lawPoints(estimate.relief)))
+        }
+        if estimate.unknown > 0 {
+            lines.append(String(format: String(localized: "Без данных о скорости, не считаем: %lld"), estimate.unknown))
+        }
+        if estimate.overLimit {
+            lines.append(String(format: String(localized: "Больше %lld за год — материалы уходят в суд, лишение прав от полугода."),
+                                Int(FineSchedule.lawPointsLimit)))
+        } else if estimate.nearLimit {
+            lines.append(String(format: String(localized: "С %lld баллов ГАИ предупреждает по СМС."),
+                                Int(FineSchedule.lawPointsWarning)))
+        }
+        return lines
+    }
+
     @ViewBuilder func possibleTab(_ items: [FineItem], sum: Double) -> some View {
         if items.isEmpty {
             emptyPossible

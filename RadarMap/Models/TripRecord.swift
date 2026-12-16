@@ -130,6 +130,19 @@ nonisolated struct PassedCamera: Codable, Identifiable, Equatable {
         let fine = FineSchedule.fine(overKmh: speedKmh - Double(limitKmh))
         return fine > 0 ? fine : nil
     }
+
+    /// Штрафные баллы закона за проезд (LawPoints) — оценка, с рейтингом не
+    /// связаны. Правила те же, что у денег: «не пришёл» и предположенный лимит
+    /// не считаются. Внесённое постановление — факт: нарушение точно было,
+    /// поэтому хотя бы младшая ступень, даже если мы считали проезд чистым.
+    /// Камера до `lawPointsFromCamerasSince` баллов не давала.
+    /// Условие обязано совпадать в folded и unfolded — оно здесь одно.
+    var lawPoints: Double {
+        guard date >= FineSchedule.lawPointsFromCamerasSince, fineOutcome != .dismissed else { return 0 }
+        let step = limitKmh.map { FineSchedule.lawPoints(overKmh: speedKmh - Double($0)) } ?? 0
+        if fineReceiptID != nil { return max(step, FineSchedule.steps[0].lawPoints) }
+        return limitIsCertain ? step : 0
+    }
 }
 
 /// Остановка внутри склеенной поездки: заехал в магазин, на заправку, за человеком.

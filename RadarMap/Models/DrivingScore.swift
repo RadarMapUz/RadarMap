@@ -11,25 +11,71 @@ import Foundation
 
 // MARK: - Штрафная арифметика (ст. 128-3 КоАО РУз)
 
-/// Ступени штрафов за превышение скорости. Первая фиксация (повторность нам неизвестна),
-/// поэтому все суммы в UI подписываются как «оценка».
+/// Ступени штрафа и штрафные баллы закона за превышение скорости.
+///
+/// ст. 128-3 КоАО (ЗРУ-1033 от 20.02.2025): четыре части по превышению, пятая
+/// велит вычесть 5 км/ч из зафиксированной скорости и только потом выбирать
+/// часть. Отдельной ступени за повтор и отдельной суммы для камеры в статье
+/// нет. Баллы — таблица ПКМ № 296 (приложение 2), предел и срок — ст. 34-1.
+///
+/// Скорость у нас своя, по GPS, а не прибора камеры, поэтому суммы и баллы в
+/// интерфейсе — всегда «оценка, не постановления».
 nonisolated enum FineSchedule {
-    /// БРВ (базовая расчётная величина) с 01.07.2026. Меняется раз в год — обновлять здесь.
+    /// БРВ с 01.09.2026 (Указ УП-115 от 23.06.2026; до этого 412 000).
+    /// Меняется раз в год — обновлять здесь. Суммы считаются по нынешней БРВ
+    /// и для прошлых проездов: это оценка, а постановление покажет свою.
     static let brv: Double = 440_000
-    /// Камеры на практике не штрафуют за первые ~5 км/ч сверх лимита.
+    /// Часть 5 ст. 128-3: столько вычитается из зафиксированной скорости
+    /// (погрешность прибора и спидометра) до выбора ступени.
     static let toleranceKmh: Double = 5
 
-    /// Штраф первой фиксации для данного превышения (сум); 0 — в допуске.
-    /// до +20 → 1 БРВ, +20…40 → 5 БРВ, свыше 40 → 9 БРВ.
-    nonisolated static func fine(overKmh: Double) -> Double {
-        if overKmh <= toleranceKmh { return 0 }
-        if overKmh <= 20 { return brv }
-        if overKmh <= 40 { return 5 * brv }
-        return 9 * brv
+    /// Ступень: превышение уже ПОСЛЕ вычета допуска, кратность БРВ и баллы закона.
+    struct Step: Equatable, Sendable {
+        /// Верхняя граница включительно; nil — выше предыдущей без предела.
+        let upToKmh: Double?
+        let brvCount: Double
+        let lawPoints: Double
+    }
+
+    static let steps: [Step] = [
+        Step(upToKmh: 20, brvCount: 1, lawPoints: 0.5),
+        Step(upToKmh: 40, brvCount: 5, lawPoints: 1),
+        Step(upToKmh: 60, brvCount: 9, lawPoints: 1.5),
+        Step(upToKmh: nil, brvCount: 15, lawPoints: 2),
+    ]
+
+    /// Ступень для сырого превышения (скорость минус лимит); nil — штрафа нет.
+    static func step(overKmh: Double) -> Step? {
+        let counted = overKmh - toleranceKmh
+        guard counted > 0 else { return nil }
+        return steps.first { step in step.upToKmh.map { counted <= $0 } ?? true }
+    }
+
+    /// Штраф для сырого превышения (сум); 0 — штрафа нет.
+    /// +5 и меньше → 0, до +25 → 1 БРВ, до +45 → 5, до +65 → 9, выше → 15.
+    static func fine(overKmh: Double) -> Double {
+        step(overKmh: overKmh).map { $0.brvCount * brv } ?? 0
+    }
+
+    /// Штрафные баллы закона для сырого превышения: 0,5 / 1 / 1,5 / 2; 0 — нет.
+    static func lawPoints(overKmh: Double) -> Double {
+        step(overKmh: overKmh)?.lawPoints ?? 0
     }
 
     /// Минимальный штраф — столько «экономит» каждый чистый проезд камеры с лимитом.
-    nonisolated static var minimumFine: Double { brv }
+    static var minimumFine: Double { brv }
+
+    /// Баллы по нарушениям с камер — с этого дня (ПКМ № 676 от 25.10.2025, п. 5):
+    /// 01.04.2026 00:00 по Ташкенту. Более ранние проезды камер баллов не дают.
+    static let lawPointsFromCamerasSince = Date(timeIntervalSince1970: 1_774_983_600)
+    /// Предел за год: больше него — материалы в суд и лишение прав от полугода
+    /// (ст. 34-1, п. 8 положения ПКМ № 296).
+    static let lawPointsLimit: Double = 12
+    /// На этой сумме приходит предупреждение по СМС (п. 7 положения).
+    static let lawPointsWarning: Double = 8
+    /// Полгода без нарушений снимают 2 балла (п. 9 положения).
+    static let lawPointsCleanMonths = 6
+    static let lawPointsCleanRelief: Double = 2
 }
 
 // MARK: - Рейтинг поездки
@@ -60,14 +106,16 @@ enum DrivingScore {
     nonisolated static let smoothMinPoints = 10
 
     /// Сколько баллов снимает один проезд камеры при таком превышении.
+    /// Лестница рейтинга, своя у приложения: со ступенями штрафа совпадает
+    /// только порог +5 (PassVerdict), остальные границы законом не связаны.
     nonisolated static func penaltyPoints(overKmh: Double) -> Double {
         switch overKmh {
         case ..<2:    return 0    // идеально
         case 2..<5:   return 2    // на грани
-        case 5..<12:  return 8    // штрафная ступень близко
+        case 5..<12:  return 8
         case 12..<20: return 14
-        case 20..<40: return 25   // 5 БРВ
-        default:      return 40   // 9 БРВ
+        case 20..<40: return 25
+        default:      return 40
         }
     }
 

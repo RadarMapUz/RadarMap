@@ -283,6 +283,7 @@ extension CarPlaySceneDelegate {
             detourAlert = nil
         }
         if alert === confirmBanner {
+            if let id = confirmBannerID, confirmComeback?.id != id { confirmComeback = (id, false) }
             confirmBanner = nil
             confirmBannerID = nil
         }

@@ -3408,22 +3408,6 @@
         }
       }
     },
-    "+6…20 км/ч" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+6…20 км/ч"
-          }
-        },
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+6…20 km/soat"
-          }
-        }
-      }
-    },
     "+10 км/ч" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3471,22 +3455,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "+20 km/soat"
-          }
-        }
-      }
-    },
-    "+21…40 км/ч" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+21…40 км/ч"
-          }
-        },
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+21…40 km/soat"
           }
         }
       }
@@ -46579,22 +46547,6 @@
         }
       }
     },
-    "свыше +40 км/ч" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "свыше +40 км/ч"
-          }
-        },
-        "uz" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+40 km/soatdan ortiq"
-          }
-        }
-      }
-    },
     "Связи нет — отправлю, как только появится." : {
       "localizations" : {
         "ru" : {
@@ -56498,6 +56450,398 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avtobus yoʻlagidan yurish"
+          }
+        }
+      }
+    },
+    "+%1$lld…%2$lld км/ч" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%1$lld…%2$lld км/ч"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%1$lld…%2$lld km/soat"
+          }
+        }
+      }
+    },
+    "свыше +%lld км/ч" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "свыше +%lld км/ч"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%lld km/soatdan yuqori"
+          }
+        }
+      }
+    },
+    "Из замеренной скорости закон вычитает %lld км/ч, и только потом выбирается ступень; в таблице вычет уже учтён. Отдельной ступени за повтор в статье нет, но при повторе в течение года не действует скидка за быструю оплату. Суммы — без скидки." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Из замеренной скорости закон вычитает %lld км/ч, и только потом выбирается ступень; в таблице вычет уже учтён. Отдельной ступени за повтор в статье нет, но при повторе в течение года не действует скидка за быструю оплату. Суммы — без скидки."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qonun oʻlchangan tezlikdan %lld km/soatni ayirib tashlaydi va shundan keyingina pogʻona tanlanadi; jadvalda bu ayirma hisobga olingan. Moddada takroriy buzilish uchun alohida pogʻona yoʻq, lekin bir yil ichida takrorlansa, tez toʻlov chegirmasi amal qilmaydi. Summalar chegirmasiz."
+          }
+        }
+      }
+    },
+    "Штрафные баллы ГАИ — ст. 34-1 КоАО" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Штрафные баллы ГАИ — ст. 34-1 КоАО"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YHXX jarima ballari — MJtK 34-1-modda"
+          }
+        }
+      }
+    },
+    "Штрафные баллы ГАИ" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Штрафные баллы ГАИ"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YHXX jarima ballari"
+          }
+        }
+      }
+    },
+    "Это не баллы рейтинга: их начисляет ГАИ в системе E-jarimaball, настоящий счёт — там. Мы оцениваем по проездам камер и внесённым постановлениям; нарушения, которых приложение не видело, в оценку не входят. Счёт идёт год с первого нарушения, полгода без нарушений снимают 2 балла. С 1 апреля 2026 баллы идут и за нарушения с камер — владельцу машины, если другой водитель не подтверждён в личном кабинете. Больше 12 за год — материалы уходят в суд, лишение прав от полугода." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это не баллы рейтинга: их начисляет ГАИ в системе E-jarimaball, настоящий счёт — там. Мы оцениваем по проездам камер и внесённым постановлениям; нарушения, которых приложение не видело, в оценку не входят. Счёт идёт год с первого нарушения, полгода без нарушений снимают 2 балла. С 1 апреля 2026 баллы идут и за нарушения с камер — владельцу машины, если другой водитель не подтверждён в личном кабинете. Больше 12 за год — материалы уходят в суд, лишение прав от полугода."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu reyting ballari emas: ularni YHXX E-jarimaball tizimida hisoblaydi, haqiqiy hisob — oʻsha yerda. Biz kameralardan oʻtishlar va kiritilgan qarorlar boʻyicha taxmin qilamiz; ilova koʻrmagan buzilishlar taxminga kirmaydi. Hisob birinchi buzilishdan boshlab bir yil davom etadi, olti oy buzilishsiz oʻtsa, 2 ball olib tashlanadi. 2026-yil 1-apreldan ballar kamera qayd etgan buzilishlar uchun ham yoziladi — boshqa haydovchi shaxsiy kabinetda tasdiqlanmagan boʻlsa, avtomobil egasiga. Bir yilda 12 dan oshsa, materiallar sudga yuboriladi, haydovchilik huquqidan kamida olti oyga mahrum qilinadi."
+          }
+        }
+      }
+    },
+    "Это оценка, а не постановления: камера меряет своим прибором, мы — по GPS." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это оценка, а не постановления: камера меряет своим прибором, мы — по GPS."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu taxmin, qaror emas: kamera oʻz asbobi bilan oʻlchaydi, biz esa GPS boʻyicha."
+          }
+        }
+      }
+    },
+    "Часть суммы за этот период посчитана по прежней шкале: проезды тех дней не сохранились." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Часть суммы за этот период посчитана по прежней шкале: проезды тех дней не сохранились."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu davr summasining bir qismi avvalgi shkala boʻyicha hisoblangan: oʻsha kunlardagi oʻtishlar saqlanmagan."
+          }
+        }
+      }
+    },
+    "≈ %1$@ из %2$lld" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ %1$@ из %2$lld"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ %1$@ / %2$lld"
+          }
+        }
+      }
+    },
+    "за год с %@ · оценка, настоящий счёт — в E-jarimaball" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "за год с %@ · оценка, настоящий счёт — в E-jarimaball"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dan boshlab bir yil · taxmin, haqiqiy hisob — E-jarimaball tizimida"
+          }
+        }
+      }
+    },
+    "оценка, настоящий счёт — в E-jarimaball" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "оценка, настоящий счёт — в E-jarimaball"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "taxmin, haqiqiy hisob — E-jarimaball tizimida"
+          }
+        }
+      }
+    },
+    "снято %@ за полгода без нарушений" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "снято %@ за полгода без нарушений"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "olti oy buzilishsiz oʻtgani uchun %@ olib tashlandi"
+          }
+        }
+      }
+    },
+    "Без данных о скорости, не считаем: %lld" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Без данных о скорости, не считаем: %lld"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tezlik maʼlumotisiz, hisoblamaymiz: %lld"
+          }
+        }
+      }
+    },
+    "Больше %lld за год — материалы уходят в суд, лишение прав от полугода." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше %lld за год — материалы уходят в суд, лишение прав от полугода."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yilda %lld dan oshsa — materiallar sudga yuboriladi, kamida olti oyga huquqdan mahrum qilinadi."
+          }
+        }
+      }
+    },
+    "С %lld баллов ГАИ предупреждает по СМС." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С %lld баллов ГАИ предупреждает по СМС."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld balldan YHXX SMS orqali ogohlantiradi."
+          }
+        }
+      }
+    },
+    "Часть суммы за прошлые дни посчитана по прежней шкале: их проезды не сохранились." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Часть суммы за прошлые дни посчитана по прежней шкале: их проезды не сохранились."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oʻtgan kunlar summasining bir qismi avvalgi shkala boʻyicha hisoblangan: ularning oʻtishlari saqlanmagan."
+          }
+        }
+      }
+    },
+    "Ваш голос добавлен к отметке другого водителя" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш голос добавлен к отметке другого водителя"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ovozingiz boshqa haydovchi belgisiga qoʻshildi"
+          }
+        }
+      }
+    },
+    "Ваша отметка здесь уже стоит — вторая не нужна" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваша отметка здесь уже стоит — вторая не нужна"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Belgingiz bu yerda allaqachon bor — ikkinchisi kerak emas"
+          }
+        }
+      }
+    },
+    "Ваша отметка рядом уже на карте — повтор не отправлен" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваша отметка рядом уже на карте — повтор не отправлен"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Belgingiz yaqinda xaritada bor — takrori yuborilmadi"
+          }
+        }
+      }
+    },
+    "Ваша отметка теперь — «%@»" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваша отметка теперь — «%@»"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Belgingiz endi — «%@»"
+          }
+        }
+      }
+    },
+    "Нет точного места — отметка не ушла. Нажмите ещё раз" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет точного места — отметка не ушла. Нажмите ещё раз"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aniq joy yoʻq — belgi yuborilmadi. Yana bosing"
+          }
+        }
+      }
+    },
+    "Отметка ждёт и уйдёт сама" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отметка ждёт и уйдёт сама"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Belgi kutmoqda va oʻzi yuboriladi"
+          }
+        }
+      }
+    },
+    "Стоя отметку ставят долгим нажатием на карте" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стоя отметку ставят долгим нажатием на карте"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toʻxtab turganda belgi xaritani uzoq bosib qoʻyiladi"
+          }
+        }
+      }
+    },
+    "Затем отметка водителей: %@, %lld метров после камеры" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Затем отметка водителей: %@, %lld метров после камеры"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keyin haydovchilar belgisi: %@, kameradan %lld metr keyin"
           }
         }
       }

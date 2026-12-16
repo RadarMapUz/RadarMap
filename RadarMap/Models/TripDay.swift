@@ -53,6 +53,11 @@ nonisolated struct TripDay: Codable, Identifiable, Equatable {
     /// Путь с известным лимитом и из него выше лимита вне камер (31E).
     var limitKnownMeters: Double? = nil
     var overLimitMeters: Double? = nil
+    /// Штрафные баллы закона за день (LawPoints), оценка. Заодно метка шкалы:
+    /// есть — `fineRisk` дня по ступеням действующей ст. 128-3. nil — строка
+    /// до правки 06.11, чьи поездки целиком не сохранились: сумма дня осталась
+    /// по прежней шкале, скорости проездов взять неоткуда (FineLawRescale).
+    var lawPoints: Double? = nil
 
     var id: Date { day }
 
@@ -79,6 +84,11 @@ nonisolated enum TripDayBook {
         // бы одна новая поездка, а старые того же дня — нет.
         let countsEdge = day.trips == 0 || day.edgePasses != nil
         if countsEdge, day.edgePasses == nil { day.edgePasses = 0 }
+        // То же правило: в строку по прежней шкале баллы не дописываем.
+        let countsLawPoints = day.trips == 0 || day.lawPoints != nil
+        if countsLawPoints {
+            day.lawPoints = record.passed.reduce(day.lawPoints ?? 0) { $0 + $1.lawPoints }
+        }
 
         day.trips += 1
         day.distanceMeters += record.distanceMeters
@@ -143,6 +153,9 @@ nonisolated enum TripDayBook {
         guard let key = rowKey(for: record, in: days, calendar: calendar),
               var day = days.first(where: { $0.day == key }) else { return days }
 
+        if let had = day.lawPoints {
+            day.lawPoints = max(0, record.passed.reduce(had) { $0 - $1.lawPoints })
+        }
         day.trips = max(0, day.trips - 1)
         day.distanceMeters = max(0, day.distanceMeters - record.distanceMeters)
         day.movingDuration = max(0, day.movingDuration - record.movingDuration)
@@ -256,6 +269,13 @@ nonisolated enum TripDayBook {
     /// агрегатов совпадение с границей не случайность, а норма.
     static func days(_ days: [TripDay], in interval: DateInterval) -> [TripDay] {
         days.filter { $0.day >= interval.start && $0.day < interval.end }
+    }
+
+    /// Есть ли в окне сумма штрафов по прежней шкале: день, чьи поездки не
+    /// сохранились и потому не переведены (FineLawRescale). Подпись на экране
+    /// говорит об этом, а не выдаёт смесь шкал за одну.
+    static func hasPreviousFineScale(_ days: [TripDay], in interval: DateInterval) -> Bool {
+        self.days(days, in: interval).contains { $0.lawPoints == nil && $0.fineRisk > 0 }
     }
 
     /// Взвешенная сумма баллов окна и её вес — знаменатель самого рейтинга.

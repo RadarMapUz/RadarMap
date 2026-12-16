@@ -5345,6 +5345,37 @@ class BigRingTests(unittest.TestCase):
                 self.assertFalse(any(build_roads._point_in_ring(middle, shape) for shape in areas))
 
 
+class MedianBarTests(unittest.TestCase):
+    """Узкая разделительная — полосой, длинный ровный островок — островком."""
+
+    @staticmethod
+    def box(length, width, x0=0.0):
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        e = lambda m: 69.24 + (x0 + m) / kx
+        n = lambda m: 41.32 + m / build_roads.LAT_METERS
+        return [(e(0), n(0)), (e(length), n(0)), (e(length), n(width)), (e(0), n(width))]
+
+    def test_short_narrow_island_is_a_bar(self):
+        self.assertTrue(build_roads._is_bar_island(self.box(25, 3.6)))
+
+    def test_long_narrow_island_stays(self):
+        self.assertFalse(build_roads._is_bar_island(self.box(120, 3.5)))
+
+    def test_wide_short_island_stays(self):
+        self.assertFalse(build_roads._is_bar_island(self.box(25, 6)))
+
+    def test_line_does_not_run_through_a_kept_island(self):
+        island = self.box(40, 3.5, x0=30)
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        line = [(69.24, 41.32 + 1.75 / build_roads.LAT_METERS),
+                (69.24 + 100 / kx, 41.32 + 1.75 / build_roads.LAT_METERS)]
+        pieces = build_roads._lines_outside([line], [island], 12.0)
+        self.assertEqual(len(pieces), 2)
+        for piece in pieces:
+            for point in piece:
+                self.assertFalse(build_roads._point_in_ring(point, island))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -5437,3 +5468,69 @@ class CarriagewayFitTests(unittest.TestCase):
         junction = (b.AREA_JUNCTION, b.AREA_FLAG_CLOSED, [self.p(10, 13), self.p(30, 13), self.p(30, 20)])
         kept = list(b._untraced([near, far, junction], index))
         self.assertEqual(kept, [far, junction])
+
+
+class UturnPocketTests(unittest.TestCase):
+    """Съезд разворота диагональю через разделительную → карман вдоль своей проезжей."""
+    KX = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+
+    def point(self, east, north):
+        return (69.24 + east / self.KX, 41.32 + north / build_roads.LAT_METERS)
+
+    def roads(self):
+        b = build_roads
+        lanes4 = b.FLAG_ONEWAY | b.FLAG_LANES_TAGGED | (4 << b.FLAG_LANES_SHIFT)
+        south = (3, lanes4, [self.point(0, 0), self.point(60, 0), self.point(300, 0)], "Navoiy")
+        north = (3, lanes4, [self.point(300, 20), self.point(200, 20), self.point(0, 20)], "Navoiy")
+        link_flags = b.FLAG_ONEWAY | b.FLAG_LINK | b.FLAG_LANES_TAGGED | (2 << b.FLAG_LANES_SHIFT)
+        diagonal = (3, link_flags, [self.point(60, 0), self.point(130, 10), self.point(200, 20)], "")
+        return [south, north, diagonal]
+
+    def test_diagonal_becomes_pocket_along_its_carriageway(self):
+        b = build_roads
+        b.RULE_WIDTHS.clear()
+        del b.HAND_ARROWS[:]
+        shaped, count, renamed = b.shape_median_pockets(self.roads())
+        self.assertEqual(count, 1)
+        pocket = shaped[2]
+        self.assertEqual(pocket[2][0], self.point(60, 0))
+        self.assertEqual(pocket[2][-1], self.point(200, 20))
+        self.assertEqual(b.lanes_of(pocket[1]), 1)
+        # Посередине карман идёт вдоль южной проезжей, а не посреди разделительной.
+        middle = b._point_along(pocket[2], b.polyline_meters(pocket[2]) / 2.0)
+        north_of_south = (middle[1] - 41.32) * b.LAT_METERS
+        half_south = b.road_width_meters(3, 4) / 2.0
+        self.assertGreater(north_of_south, half_south)
+        self.assertLess(north_of_south, half_south + b.POCKET_SHAPE_BAR_METERS + 3.0)
+        self.assertEqual(len(b.POCKET_KERBS), 1)
+        self.assertEqual(renamed[0][1], pocket)
+        spot, turns, _bearing = b.HAND_ARROWS[-1]
+        self.assertEqual(turns, [b.TURN_UTURN])
+        self.assertLess(min(b.meters_between(spot, p) for p in pocket[2]), 4.5)
+
+    def test_link_ending_at_a_junction_is_not_moved(self):
+        b = build_roads
+        roads = self.roads()
+        cross = (3, b.FLAG_LANES_TAGGED | (2 << b.FLAG_LANES_SHIFT),
+                 [self.point(200, -30), self.point(200, 40)], "Furqat")
+        link = roads[2]
+        roads[2] = (link[0], link[1], [self.point(60, 0), self.point(130, 10), self.point(200, 10)], "")
+        shaped, count, _renamed = b.shape_median_pockets(roads + [cross])
+        self.assertEqual(count, 0)
+        self.assertEqual(shaped[2], roads[2])
+
+
+class PocketBarBridgeTests(unittest.TestCase):
+    """Брусок вдоль кармана не рвётся у перехода и на въезде в карман."""
+
+    def test_short_gap_is_bridged_and_junction_gap_is_not(self):
+        b = build_roads
+        kx = b.LAT_METERS * math.cos(math.radians(41.32))
+        p = lambda e, n: (69.24 + e / kx, 41.32 + n / b.LAT_METERS)
+        one = (3, b.FLAG_ONEWAY, [p(0, 0), p(200, 0)], "X", 7.0)
+        other = (3, b.FLAG_ONEWAY, [p(200, 20), p(0, 20)], "X", 7.0)
+        hole = lambda spot, course: not (90 <= (spot[0] - 69.24) * kx <= 110)
+        lines = b.pocket_dividers(one, other, [], lambda spot, near, course: hole(spot, course))
+        self.assertEqual(len(lines), 1)
+        lines = b.pocket_dividers(one, other, [(p(100, 10), 12.0)], lambda spot, near, course: hole(spot, course))
+        self.assertEqual(len(lines), 2)

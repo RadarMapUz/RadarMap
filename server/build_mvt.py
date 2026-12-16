@@ -5325,6 +5325,9 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # Островок из OSM — бордюр: пунктир сквозь него не идёт.
         near_cores = crossing_areas(junction_areas, cores + boxes)
         mask = JunctionMask(cores + boxes + big + drawn_islands + near_cores)
+        # Брусок разделительной идёт через переход, как у Яндекса: зебра
+        # ложится на него сверху, а не рвёт его (Навои у театра, 16.12.2026).
+        divider_mask = JunctionMask(cores + boxes + big + drawn_islands + near_cores)
         # Пунктир полос режется только там, где сходятся РАЗНЫЕ улицы. Большая
         # площадь вдоль одной улицы — разворот между её направлениями, слияние
         # съезда — прерывает разделительную, но не полосы: проспект идёт через
@@ -5397,8 +5400,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         del kerb_cover
         for kind, flags, shape in strips:
             if kind == AREA_DIVIDER:
-                # Двойная линия — как пунктир: режется площадью перекрёстка.
-                for piece in mask.clip(shape):
+                # Брусок режется площадью перекрёстка, но не переходом.
+                for piece in divider_mask.clip(shape):
                     for kept in off_corridor(piece, overlap):
                         lay(kind, flags, kept)
             else:

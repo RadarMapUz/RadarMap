@@ -142,6 +142,19 @@ class TreeTests(unittest.TestCase):
             open(good, "w").write("{")
             self.assertIsNone(wm.load_model(good))
 
+    def test_shipped_weights_change_only_proven_classes(self):
+        loaded = wm.load_model()
+        self.assertIsNotNone(loaded)
+        row = [6, 0, 2, wm.rule_width(6, 2), 0, 120.0, 1.0, 1, 0, 0.0, 9.0, 9.0, 9.0, 18.0, 0.0, 0, 0.0]
+        self.assertNotIn(6, loaded["proven_codes"])
+        self.assertEqual(wm.width_for(row, loaded), wm.width_for(row))
+        for code in loaded["proven_codes"]:
+            proven = [code] + row[1:]
+            proven[3] = wm.rule_width(code, 2)
+            value, _confidence = wm.width_for(proven, loaded)
+            self.assertGreaterEqual(value, wm.MIN_WIDTH_METERS)
+            self.assertLessEqual(value, wm.MAX_WIDTH_METERS)
+
     def test_repo_has_no_weights_unless_model_beat_the_rule(self):
         loaded = wm.load_model()
         if loaded is not None:

@@ -3810,6 +3810,7 @@ POCKET_SHAPE_KERB_METERS = 0.3
 POCKET_SHAPE_BAR_METERS = 1.6
 POCKET_SHAPE_OVERLAP_METERS = 0.6
 POCKET_KERBS = []   # [[точка, …]] бордюры карманов разворота → build_closing
+POCKET_ARROW_BACK_METERS = 12.0   # стрелка разворота — за столько до начала дуги
 
 
 def _carriageways_at(roads, cells, point, skip):
@@ -3975,6 +3976,9 @@ def shape_median_pockets(roads, explicit_widths=None):
         kerb = [b[4] for b in kept if b[4] is not None]
         if len(kerb) >= 2:
             POCKET_KERBS.append(kerb)
+        # Стрелка разворота в кармане, как у Яндекса: по ней карман и читается.
+        ahead = [b for b in kept if b[0] <= last[0] - POCKET_ARROW_BACK_METERS] or kept
+        HAND_ARROWS.append((ahead[-1][1], [TURN_UTURN], ahead[-1][2]))
         out[index] = (code, flags, new_points) + tuple(road[3:])
         renamed.append((id(road), out[index]))
         dropped.update(chain[1:])
@@ -10045,6 +10049,10 @@ POCKET_STEP_METERS = 5.0
 POCKET_MIN_RUN_METERS = 20.0
 POCKET_OFFSET_METERS = 0.8       # полоса — на столько от кромки встречной ленты
 POCKET_SMOOTH = 7
+# Разрыв короче этого между кусками одного бруска кармана — заполняется: у
+# перехода и там, где съезд разворота клином отходит от проезжей, брусок
+# рвался на 20 м, а у Яндекса он идёт сплошь.
+POCKET_BRIDGE_METERS = 35.0
 
 
 def pocket_dividers(one, other, junctions, is_pocket):
@@ -10069,6 +10077,16 @@ def pocket_dividers(one, other, junctions, is_pocket):
         current = []
     if len(current) >= 2:
         runs.append(current)
+    bridged = []
+    for run in runs:
+        # Через перекрёсток брусок не тянется: там разрыв настоящий.
+        if (bridged and meters_between(bridged[-1][-1], run[0]) <= POCKET_BRIDGE_METERS
+                and not any(_at_junction(spot, junctions)
+                            for spot, _segment in _walk([bridged[-1][-1], run[0]], POCKET_STEP_METERS))):
+            bridged[-1] = bridged[-1] + run
+        else:
+            bridged.append(run)
+    runs = bridged
     out = []
     for run in runs:
         if sum(meters_between(a, b) for a, b in zip(run, run[1:])) < POCKET_MIN_RUN_METERS:

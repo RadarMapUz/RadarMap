@@ -5415,6 +5415,7 @@ class UturnPocketTests(unittest.TestCase):
     def test_diagonal_becomes_pocket_along_its_carriageway(self):
         b = build_roads
         b.RULE_WIDTHS.clear()
+        del b.HAND_ARROWS[:]
         shaped, count, renamed = b.shape_median_pockets(self.roads())
         self.assertEqual(count, 1)
         pocket = shaped[2]
@@ -5429,6 +5430,9 @@ class UturnPocketTests(unittest.TestCase):
         self.assertLess(north_of_south, half_south + b.POCKET_SHAPE_BAR_METERS + 3.0)
         self.assertEqual(len(b.POCKET_KERBS), 1)
         self.assertEqual(renamed[0][1], pocket)
+        spot, turns, _bearing = b.HAND_ARROWS[-1]
+        self.assertEqual(turns, [b.TURN_UTURN])
+        self.assertLess(min(b.meters_between(spot, p) for p in pocket[2]), 4.5)
 
     def test_link_ending_at_a_junction_is_not_moved(self):
         b = build_roads
@@ -5440,3 +5444,19 @@ class UturnPocketTests(unittest.TestCase):
         shaped, count, _renamed = b.shape_median_pockets(roads + [cross])
         self.assertEqual(count, 0)
         self.assertEqual(shaped[2], roads[2])
+
+
+class PocketBarBridgeTests(unittest.TestCase):
+    """Брусок вдоль кармана не рвётся у перехода и на въезде в карман."""
+
+    def test_short_gap_is_bridged_and_junction_gap_is_not(self):
+        b = build_roads
+        kx = b.LAT_METERS * math.cos(math.radians(41.32))
+        p = lambda e, n: (69.24 + e / kx, 41.32 + n / b.LAT_METERS)
+        one = (3, b.FLAG_ONEWAY, [p(0, 0), p(200, 0)], "X", 7.0)
+        other = (3, b.FLAG_ONEWAY, [p(200, 20), p(0, 20)], "X", 7.0)
+        hole = lambda spot, course: not (90 <= (spot[0] - 69.24) * kx <= 110)
+        lines = b.pocket_dividers(one, other, [], lambda spot, near, course: hole(spot, course))
+        self.assertEqual(len(lines), 1)
+        lines = b.pocket_dividers(one, other, [(p(100, 10), 12.0)], lambda spot, near, course: hole(spot, course))
+        self.assertEqual(len(lines), 2)

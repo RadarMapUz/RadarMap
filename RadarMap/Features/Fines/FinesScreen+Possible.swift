@@ -54,16 +54,16 @@ extension FinesScreen {
     func lawPointsCard(_ estimate: LawPoints.Estimate) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Штрафные баллы ГАИ")
-                .font(.rounded(13, .medium))
+                .font(.ui(13, .medium))
                 .foregroundStyle(Theme.textSecondary)
             Text(String(format: String(localized: "≈ %1$@ из %2$lld"),
                         Formatting.lawPoints(estimate.points), Int(FineSchedule.lawPointsLimit)))
-                .font(.rounded(17, .bold).monospacedDigit())
+                .font(.ui(17, .bold).monospacedDigit())
                 .foregroundStyle(estimate.overLimit ? Theme.danger
                                  : estimate.nearLimit ? Theme.warning : Theme.textPrimary)
             ForEach(lawPointsLines(estimate), id: \.self) { line in
                 Text(line)
-                    .font(.rounded(11))
+                    .font(.ui(11))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

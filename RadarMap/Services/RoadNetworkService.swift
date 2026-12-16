@@ -547,15 +547,21 @@ final class RoadNetworkService {
     }
 
     /// Словарь имён улиц (StreetNameBook) по клеткам точек — из файлов
-    /// поиска на диске. Собирается один раз на набор клеток и их sha:
-    /// перестроение маршрута на ходу файл заново не читает. nil — файлов нет.
+    /// поиска на диске. Собирается один раз на набор клеток, их sha и то, что
+    /// из них лежит на диске: перестроение маршрута на ходу файл заново не
+    /// читает, а скачанный поиском файл попадает в словарь. nil — файлов нет.
     func streetNameBook(around points: [CLLocationCoordinate2D]) async -> StreetNameBook? {
         var cells: [CLLocationCoordinate2D] = []
         for point in points where !cells.contains(where: { AddressBook.key(for: $0) == AddressBook.key(for: point) }) {
             cells.append(point)
         }
-        let version = cells.flatMap { [AddressBook.key(for: $0), AddressBook.streetsKey(for: $0)] }
-            .map { "\($0):\(index?.tiles[$0]?.sha256 ?? "-")" }.joined(separator: "|")
+        let keys = cells.flatMap { [AddressBook.key(for: $0), AddressBook.streetsKey(for: $0)] }
+        let directory = self.directory, format = indexVersion
+        let version = Self.nameBookVersion(keys: keys, sha: { index?.tiles[$0]?.sha256 }, savedAt: { key in
+            let url = directory.appendingPathComponent(RoadTiles.fileName(key: key, version: format))
+            // Нет файла — nil, и это ответ, а не ошибка.
+            return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        })
         if let cached = nameBook, cached.version == version { return cached.book }
         var books: [AddressBook] = []
         for cell in cells {
@@ -570,6 +576,16 @@ final class RoadNetworkService {
 
     /// Последний собранный словарь имён и версия его файлов.
     @ObservationIgnored private var nameBook: (version: String, book: StreetNameBook)?
+
+    /// Версия словаря имён: sha файла по индексу и когда он лёг на диск (nil —
+    /// файла нет). Только sha мало: файл, которого при сборке не было, после
+    /// скачивания в словарь не попадал до смены индекса (ревью 17.12).
+    nonisolated static func nameBookVersion(keys: [String], sha: (String) -> String?,
+                                            savedAt: (String) -> Date?) -> String {
+        keys.map { key in
+            "\(key):\(sha(key) ?? "-"):\(savedAt(key).map { String($0.timeIntervalSince1970) } ?? "-")"
+        }.joined(separator: "|")
+    }
 
     /// Версия файлов поиска клетки и соседних у границы 0,5° (sha по
     /// подписанному индексу): по ней SearchIndexStore понимает, что собранный

@@ -9,6 +9,8 @@
 //  и стоянка не повод.
 //
 
+import CoreLocation
+import MapKit
 import SwiftUI
 import UIKit
 import XCTest
@@ -174,5 +176,35 @@ final class LiveActivityGuidanceTests: XCTestCase {
         ui.getRed(&r, green: &g, blue: &b, alpha: &a)
         func byte(_ v: CGFloat) -> UInt32 { UInt32((v * 255).rounded()) }
         XCTAssertEqual(WidgetPalette.trafficUnknown, byte(r) << 16 | byte(g) << 8 | byte(b))
+    }
+
+    // MARK: - Имя улицы
+
+    /// Ревью 17.12: в плашку уходило сырое имя OSM («Abdulla Qodiriy
+    /// ko'chasi»), а карточка, голос и карта говорят «улица Абдулла Кадыри».
+    func testStreetIsTheSameNameAsTheCardAndTheMap() {
+        let qodiriy = CLLocationCoordinate2D(latitude: 41.3245, longitude: 69.2600)
+        let book = StreetNameBook([AddressBook(
+            addresses: [Address(street: "Abdulla Qodiriy ko'chasi", house: "1", point: qodiriy)],
+            names: ["Abdulla Qodiriy ko'chasi": (["Абдулла Кадыри улица"], [])])])
+        let line = [CLLocationCoordinate2D(latitude: 41.3200, longitude: 69.2600), qodiriy].map(MKMapPoint.init)
+        let cumulative = RouteService.cumulative(of: line)
+        var step = RouteStep(distanceAlong: cumulative[1], text: "Поверните направо на улицу Абдулла Кадыри",
+                             icon: "arrow.turn.up.right", kind: .right)
+        step.street = "Abdulla Qodiriy ko'chasi"
+
+        let name = RouteService.streetName(of: step, points: line, cumulative: cumulative, book: book, language: "ru")
+        XCTAssertEqual(name, "улица Абдулла Кадыри")
+        let state = ActivityGuidance.make(step: step, street: name, stepMeters: 300, layout: .empty, progress: 0,
+                                          routeMeters: 1_000, leftMeters: 1_000, eta: nil, now: t0)
+        XCTAssertEqual(state.street, "улица Абдулла Кадыри", "плашка — тем же именем, что карточка")
+
+        XCTAssertEqual(RouteService.streetName(of: step, points: line, cumulative: cumulative, book: nil,
+                                               language: "ru"),
+                       StreetName.display("Abdulla Qodiriy ko'chasi", language: "ru"),
+                       "словаря нет — транслитерация, как во фразе, а не сырое имя OSM")
+        step.street = nil
+        XCTAssertNil(RouteService.streetName(of: step, points: line, cumulative: cumulative, book: book,
+                                             language: "ru"))
     }
 }

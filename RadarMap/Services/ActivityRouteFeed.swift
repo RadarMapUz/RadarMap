@@ -47,7 +47,8 @@ final class ActivityRouteFeed {
             let snapshot = traffic.isShown ? traffic.snapshot : nil
             Task { [rail] in await rail.refresh(route: variant.points, snapshot: snapshot, cameras: cameras) }
         }
-        return ActivityGuidance.make(step: route.nextStep, stepMeters: route.nextStepDistance,
+        return ActivityGuidance.make(step: route.nextStep, street: route.nextStepStreetName(),
+                                     stepMeters: route.nextStepDistance,
                                      layout: rail.layout, progress: route.progressAlong,
                                      routeMeters: variant.distance, leftMeters: route.remainingDistance,
                                      eta: route.arrival, now: now)

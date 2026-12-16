@@ -79,7 +79,7 @@ actor TileReleaseStore {
             }
         } catch {
             Log.network.error("корень выпуска тайлов не пришёл: \(error.localizedDescription, privacy: .public)")
-            FailureTally.shared.note(.rootMissing)
+            FailureTally.shared.note(.rootMissing, after: error)
             ServerHealth.noteFailure(error)
         }
         return Self.current
@@ -139,7 +139,7 @@ actor TileReleaseStore {
                 // Корзина идёт ДО тайла: без её отказа сторож не узнавал, что
                 // сервер лёг (07.12 — ни плашки, ни чипа в машине).
                 ServerHealth.noteFailure(error)
-                FailureTally.shared.note(.tileFetch)
+                FailureTally.shared.note(.tileFetch, after: error)
                 Log.network.error("корзина \(key, privacy: .public) не пришла: \(error.localizedDescription, privacy: .public)")
                 return nil
             }

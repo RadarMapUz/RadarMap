@@ -40,7 +40,7 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
     // MARK: - Здоровье сервера карты (S22)
     //
     // Исходы тайлов — в общий признак ServerHealth: туда же пишут корень
-    // выпуска, корзины и APIClient (аудит 08.12.2026).
+    // выпуска и корзины (аудит 08.12.2026).
 
     /// Кому сообщать о смене «сервер доступен / нет» (AppEnvironment).
     static func observeHealth(_ notify: @escaping @Sendable (Bool) -> Void) {
@@ -65,7 +65,7 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
     /// сменили масштаб) — не о нём.
     private static func noteFailure(_ error: Error) {
         if (error as? URLError)?.code == .cancelled { return }
-        FailureTally.shared.note(.tileFetch)
+        FailureTally.shared.note(.tileFetch, after: error)
         ServerHealth.noteFailure(error)
     }
 

@@ -147,4 +147,22 @@ final class StreetNameBookTests: XCTestCase {
         XCTAssertEqual(Book.display("Abay ko'chasi", book: names, near: nil, language: "ru"), "улица Абай")
         XCTAssertNil(names.name(for: "Abay × Abdulla Qodiriy", near: nil, language: "ru"))
     }
+
+    // MARK: - Кэш словаря
+
+    /// Ревью 17.12: файл поиска клетки, которого при первой сборке словаря
+    /// не было на диске, после скачивания поиском обязан попасть в словарь, а
+    /// не ждать смены индекса.
+    func testNameBookVersionChangesWhenACellFileLandsOnDisk() {
+        let keys = ["road2_262_498_a", "road2_262_498_u"]
+        let sha: (String) -> String? = { "sha-\($0)" }
+        let saved = Date(timeIntervalSince1970: 1_800_000_000)
+        let streetsOnly = RoadNetworkService.nameBookVersion(keys: keys, sha: sha) { $0.hasSuffix("_u") ? saved : nil }
+        let both = RoadNetworkService.nameBookVersion(keys: keys, sha: sha) { _ in saved }
+        XCTAssertNotEqual(streetsOnly, both, "адреса легли на диск — словарь собирается заново")
+        XCTAssertEqual(both, RoadNetworkService.nameBookVersion(keys: keys, sha: sha) { _ in saved },
+                       "ничего не изменилось — тот же ключ, файлы заново не читаются")
+        let rewritten = RoadNetworkService.nameBookVersion(keys: keys, sha: sha) { _ in saved.addingTimeInterval(60) }
+        XCTAssertNotEqual(both, rewritten, "файл перезаписан (битый заменён скачанным) — тоже новая сборка")
+    }
 }

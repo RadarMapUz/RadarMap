@@ -59,6 +59,12 @@ final class LocationService: NSObject {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: activityGhost,
                                                "LocationService.activityGhost") }
     }
+    /// Ведение по маршруту для плашки (этап Д, 16.12): манёвр, полосы и полоса
+    /// маршрута. Подаёт AppEnvironment (ActivityRouteFeed); nil — маршрута нет.
+    @ObservationIgnored var activityGuidance: (() -> CameraActivityAttributes.Guidance?)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: activityGuidance,
+                                               "LocationService.activityGuidance") }
+    }
     @ObservationIgnored weak var watchBridge: WatchBridgeService?
     @ObservationIgnored weak var route: RouteService?
     @ObservationIgnored weak var speedLimits: SpeedLimitService?

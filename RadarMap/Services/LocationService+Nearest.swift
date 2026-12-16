@@ -59,7 +59,8 @@ extension LocationService {
             limitKmh: speedLimits?.currentLimit,
             alertLevel: alertLevel,
             muted: settings.isMuted,
-            liveActive: camera?.isActiveLiveMark(now: now) == true ? true : nil
+            liveActive: camera?.isActiveLiveMark(now: now) == true ? true : nil,
+            guidance: activityGuidance?()
         )
     }
 

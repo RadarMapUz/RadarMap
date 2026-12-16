@@ -4122,6 +4122,17 @@ nonisolated enum AppConfig {
     static let liveActivityStaleSeconds: TimeInterval = 300
     /// Сколько итог поездки держится на плашке экрана блокировки.
     static let liveActivityFinishSeconds: TimeInterval = 600
+    /// Ведение на плашке (этап Д, 16.12): остаток пути сменился на столько
+    /// метров — обновить «3 км · улица» и полосу маршрута. Между обновлениями
+    /// «я» на полосе едет сам (ProgressView по времени прибытия), так что чаще
+    /// незачем: на 60 км/ч это раз в 15 с, а не на каждом фиксе; стоя — ни разу.
+    static let liveActivityRouteStepMeters = 250.0
+    /// Метры до манёвра на плашке от километра — шагом в 100 м («2,8 км»);
+    /// ближе — шагом `liveActivityNearStepMeters`.
+    static let liveActivityTurnFarStepMeters = 100.0
+    /// Значки камер на полосе маршрута плашки ближе этой доли пути не
+    /// рисуются поверх (точка 6 pt на полосе ~300 pt).
+    static let liveActivityCameraGap = 0.02
     /// Пачка кусков пробок за одну отправку.
     static let trafficBatchPieces = 12
     /// Аудиосессия отпускается через столько после фразы — музыка возвращается.

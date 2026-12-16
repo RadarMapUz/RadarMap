@@ -18,7 +18,7 @@ import AppIntents
 
 /// Плашка всегда тёмная (и Dynamic Island чёрный), поэтому цвета — ночные
 /// значения палитры А; числа сверяет WidgetPaletteTests.
-private enum WTheme {
+enum WTheme {
     static let camera = SW.fixed(WidgetPalette.danger.dark)
     /// Диск под белым значком: камера / «камер рядом нет».
     static let cameraFill = SW.fixed(WidgetPalette.dangerFill.dark)
@@ -33,6 +33,15 @@ private enum WTheme {
     static let onFill = SW.fixed(0xFFFFFF)
     /// Подложка тихой кнопки.
     static let quiet = primary.opacity(0.16)
+    /// Полоса маршрута (этап Д): пробки цветом, «нет данных» — серым,
+    /// пройденное — тише серого, «я» — синий интерфейса, как на полосе хода
+    /// в приложении.
+    static let trafficFree = SW.fixed(WidgetPalette.trafficFree)
+    static let trafficSlow = SW.fixed(WidgetPalette.trafficSlow)
+    static let trafficJam = SW.fixed(WidgetPalette.trafficJam)
+    static let trafficUnknown = SW.fixed(WidgetPalette.trafficUnknown)
+    static let traveled = primary.opacity(0.18)
+    static let me = SW.fixed(WidgetPalette.accent.dark)
 
     /// Цвет дистанции, полосы и значка по уровню тревоги — одно правило
     /// со всеми поверхностями вне телефона (AlertLadder).
@@ -43,7 +52,7 @@ private enum WTheme {
 
 /// Знак ограничения дороги (9.1): белый круг с красной каймой, как на дороге
 /// и на карточке скорости в приложении.
-private struct LimitSign: View {
+struct LimitSign: View {
     let limit: Int
     var size: CGFloat = 30
 
@@ -61,7 +70,7 @@ private struct LimitSign: View {
 /// Единицы — через каталог: плашка живёт на экране блокировки в том же
 /// языке, что и приложение, и «м»/«км» строкой в коде на узбекском остались
 /// бы русскими.
-private func format(_ meters: Double) -> String {
+func activityDistance(_ meters: Double) -> String {
     guard meters >= 1000 else {
         return String(format: String(localized: "%lld м"), Int(meters.rounded()))
     }
@@ -99,17 +108,34 @@ struct CameraActivityWidget: Widget {
                 .activitySystemActionForegroundColor(WTheme.primary)
         } dynamicIsland: { context in
             let mode = ActivityMode(context.state, isStale: context.isStale)
+            // Ведение по маршруту (этап Д): без сигнала его нет — метры и
+            // прибытие уже неправда, остров говорит о GPS, как и раньше.
+            let route = context.isStale ? nil : context.state.guidance
+            let cameraCovers = RouteLockScreenView.cameraCovers(context.state)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    ActivityStatusIcon(state: context.state, isStale: context.isStale, side: 36, symbolSize: 15)
-                        .padding(.leading, Theme.Space.tight)
+                    if let route, !cameraCovers {
+                        TurnArrow(turn: route.turn, side: 30)
+                            .padding(.leading, Theme.Space.tight)
+                    } else {
+                        ActivityStatusIcon(state: context.state, isStale: context.isStale, side: 36, symbolSize: 15)
+                            .padding(.leading, Theme.Space.tight)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     // Без сигнала расстояние уже неправда — его нет вовсе,
                     // как и на локскрине (ревью 19.10: остров держал «300 м»).
                     HStack(spacing: Theme.Space.tight) {
-                        if case .camera(_, let distance) = mode {
-                            Text(format(distance))
+                        if let route, !cameraCovers {
+                            if let eta = route.eta {
+                                Text(eta, style: .time)
+                                    .font(.widgetNumeral(19))
+                                    .monospacedDigit()
+                                    .foregroundStyle(WTheme.primary)
+                                    .lineLimit(1)
+                            }
+                        } else if case .camera(_, let distance) = mode {
+                            Text(activityDistance(distance))
                                 .font(.widgetNumeral(24))
                                 .foregroundStyle(WTheme.level(context.state.alertLevel))
                                 .lineLimit(1)
@@ -121,33 +147,49 @@ struct CameraActivityWidget: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    // Одна строка и кнопки 44 pt (каркас D11): призрак — только
-                    // на экране блокировки. Развёрнутый остров открывается
-                    // долгим нажатием, на ходу «Радар!» — Пункт управления,
-                    // кнопка действия или Siri.
-                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
-                        ModeLine(mode: mode)
-                            .font(.widget(15, .semibold))
-                            .foregroundStyle(WTheme.secondary)
-                            .lineLimit(1)
-                        if !context.isStale {
-                            ActivityButtons(state: context.state)
+                    if let route {
+                        RouteIslandBottom(state: context.state, guidance: route, showsArrow: cameraCovers)
+                    } else {
+                        // Одна строка и кнопки 44 pt (каркас D11): призрак — только
+                        // на экране блокировки. Развёрнутый остров открывается
+                        // долгим нажатием, на ходу «Радар!» — Пункт управления,
+                        // кнопка действия или Siri.
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                            ModeLine(mode: mode)
+                                .font(.widget(15, .semibold))
+                                .foregroundStyle(WTheme.secondary)
+                                .lineLimit(1)
+                            if !context.isStale {
+                                ActivityButtons(state: context.state)
+                            }
                         }
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     }
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 }
             } compactLeading: {
-                IslandIcon(state: context.state, isStale: context.isStale)
+                if let route {
+                    RouteIslandLeading(guidance: route)
+                } else {
+                    IslandIcon(state: context.state, isStale: context.isStale)
+                }
             } compactTrailing: {
-                if case .camera(_, let distance) = mode {
-                    Text(format(distance))
+                if let route {
+                    RouteIslandTrailing(state: context.state, guidance: route)
+                } else if case .camera(_, let distance) = mode {
+                    Text(activityDistance(distance))
                         .font(.widgetNumeral(15, .bold))
                         .foregroundStyle(WTheme.level(context.state.alertLevel))
                 }
             } minimal: {
                 // Рядом с чужим навигатором (каркас D11b) — только значок:
-                // камера цветом уровня, щит — камер нет, стрелка — нет сигнала.
-                IslandIcon(state: context.state, isStale: context.isStale)
+                // при маршруте — стрелка манёвра, камера рядом её накрывает;
+                // без маршрута — камера цветом уровня, щит — камер нет,
+                // стрелка — нет сигнала.
+                if let route, !cameraCovers, route.turn != nil {
+                    TurnArrow(turn: route.turn, side: 17)
+                } else {
+                    IslandIcon(state: context.state, isStale: context.isStale)
+                }
             }
             .keylineTint(WTheme.level(context.state.alertLevel))
         }
@@ -174,7 +216,7 @@ private struct ModeLine: View {
 
 /// Значок острова без основы: глиф камеры цветом уровня; без камер — щит,
 /// без сигнала — перечёркнутая стрелка геопозиции.
-private struct IslandIcon: View {
+struct IslandIcon: View {
     let state: CameraActivityAttributes.ContentState
     let isStale: Bool
 
@@ -213,7 +255,7 @@ private struct IslandIcon: View {
 /// Значок состояния в круге: камера — значок «Монета» её типа (29.C, как на
 /// карте и в HUD телефона; у треноги и радара — ромб), иначе — символ
 /// состояния (нет GPS, камер нет).
-private struct ActivityStatusIcon: View {
+struct ActivityStatusIcon: View {
     let state: CameraActivityAttributes.ContentState
     let isStale: Bool
     let side: CGFloat
@@ -267,7 +309,14 @@ private struct ActivityContent: View {
         } else {
             switch family {
             case .small: SmallActivityView(state: state, isStale: isStale)
-            default: LockScreenView(state: state, isStale: isStale)
+            default:
+                // Маршрут — плашка навигатора (этап Д); без маршрута или без
+                // сигнала — прежняя: камера, «Радар!», звук.
+                if !isStale, let guidance = state.guidance {
+                    RouteLockScreenView(state: state, guidance: guidance)
+                } else {
+                    LockScreenView(state: state, isStale: isStale)
+                }
             }
         }
     }
@@ -284,7 +333,7 @@ private struct TripFinishView: View {
     /// В малом месте (Smart Stack часов, машина) — без «за рулём»: там и так
     /// тесно, а узбекская строка длиннее.
     private var numbers: String {
-        let head = "\(format(finish.distanceMeters)) · \(String(format: String(localized: "%lld мин"), finish.minutes))"
+        let head = "\(activityDistance(finish.distanceMeters)) · \(String(format: String(localized: "%lld мин"), finish.minutes))"
         return compact ? head : head + " " + String(localized: "за рулём")
     }
 
@@ -333,7 +382,7 @@ private struct SmallActivityView: View {
             ActivityStatusIcon(state: state, isStale: isStale, side: 28, symbolSize: 13)
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 if case .camera(let title, let distance) = mode {
-                    Text(format(distance))
+                    Text(activityDistance(distance))
                         .font(.widgetNumeral(24))
                         .foregroundStyle(WTheme.level(state.alertLevel))
                         .minimumScaleFactor(0.7)
@@ -410,7 +459,7 @@ private struct LockScreenView: View {
                         .font(.widget(12))
                         .foregroundStyle(WTheme.secondary)
                 case .camera(let title, let distance):
-                    Text(format(distance))
+                    Text(activityDistance(distance))
                         .font(.widgetNumeral(30))
                         .foregroundStyle(WTheme.level(state.alertLevel))
                         .lineLimit(1)
@@ -442,7 +491,7 @@ private struct LockScreenView: View {
 /// приложение (Shared/ActivityIntents), ответ приходит следующим состоянием:
 /// «Тренога отмечена» или «Не отправлено» (причину говорит голос).
 /// Высота 44 — касание за рулём (каркас D11).
-private struct ActivityButtons: View {
+struct ActivityButtons: View {
     let state: CameraActivityAttributes.ContentState
     private let height: CGFloat = 44
 

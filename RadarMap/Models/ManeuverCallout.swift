@@ -87,11 +87,13 @@ nonisolated enum ManeuverCallout {
     }
 
     /// Гистерезис показа: ряд полос, раз появившись для манёвра, держится до
-    /// него, даже если окно сузилось торможением.
+    /// него, даже если окно сузилось торможением. В машине расстояние не
+    /// пишется (`Surface`) — там пузырь только с полосами.
     struct Gate: Equatable, Sendable {
         private(set) var lanesShownFor: Double?
 
-        mutating func update(content: Content?, distance: Double, speedKmh: Double) -> Shown {
+        mutating func update(content: Content?, distance: Double, speedKmh: Double,
+                             surface: Surface = .phone) -> Shown {
             guard let content, distance.isFinite, distance >= AppConfig.maneuverCalloutGoneMeters else {
                 lanesShownFor = nil
                 return Shown(lanes: false, meters: nil)
@@ -100,7 +102,8 @@ nonisolated enum ManeuverCallout {
             if !content.lanes.isEmpty, distance <= LaneFocus.window(speedKmh: speedKmh) {
                 lanesShownFor = content.along
             }
-            return Shown(lanes: lanesShownFor == content.along, meters: markMeters(distance))
+            return Shown(lanes: lanesShownFor == content.along,
+                         meters: surface.showsMeters ? markMeters(distance) : nil)
         }
     }
 

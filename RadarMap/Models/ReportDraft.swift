@@ -348,10 +348,17 @@ nonisolated struct ReportDraft: Equatable {
 
     /// Отзыв на сервере не прошёл — точка висит у всех, и карточка обязана
     /// вернуть «Отменить», а не врать «убрана» (аудит 08.12.2026). Только
-    /// если с тех пор ничего нового не начато.
-    mutating func undoFailed(_ sent: Sent) {
-        guard case .idle = phase else { return }
-        phase = .sent(sent)
+    /// если с тех пор ничего нового не начато. Окно — не меньше `minimum` от
+    /// `now`: пока ждали сервер, прежнее могло истечь, а без срока карточка
+    /// залипла бы с мёртвой кнопкой. Возвращает новый срок окна; nil — не вернули.
+    @discardableResult
+    mutating func undoFailed(_ sent: Sent, now: Date,
+                             minimum: TimeInterval = AppConfig.reportUndoResumeSeconds) -> Date? {
+        guard case .idle = phase else { return nil }
+        var back = sent
+        back.undoUntil = max(sent.undoUntil, now.addingTimeInterval(minimum))
+        phase = .sent(back)
+        return back.undoUntil
     }
 
     /// Сколько окна «Отменить» осталось.

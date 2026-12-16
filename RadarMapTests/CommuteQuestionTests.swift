@@ -2,8 +2,8 @@
 //  CommuteQuestionTests.swift
 //  RadarMapTests
 //
-//  Вопросы о распорядке в конце поездки: только после поездки на работу,
-//  срок раньше напоминаний, отвеченное не повторяется.
+//  Вопросы о распорядке: только о дороге на работу (карточка конца поездки
+//  или лист дороги), срок раньше напоминаний, отвеченное не повторяется.
 //
 
 import XCTest
@@ -11,9 +11,10 @@ import XCTest
 
 final class CommuteQuestionTests: XCTestCase {
     private func state(toWork: Bool = true, suggestion: Int? = 540, set: Bool = false, asked: Bool = false,
-                       available: Bool = true, on: Bool = false, remAsked: Bool = false) -> CommuteQuestion.State {
-        .init(tripWasToWork: toWork, targetSuggestion: suggestion, targetIsSet: set, targetAsked: asked,
-              reminderAvailable: available, remindersOn: on, remindersAsked: remAsked)
+                       available: Bool = true, on: Bool = false, remAsked: Bool = false,
+                       place: CommuteQuestion.Place? = nil) -> CommuteQuestion.State {
+        .init(place: place ?? .tripEnd(wasToWork: toWork), targetSuggestion: suggestion, targetIsSet: set,
+              targetAsked: asked, reminderAvailable: available, remindersOn: on, remindersAsked: remAsked)
     }
 
     func testTargetFirstAfterWorkTrip() {
@@ -31,6 +32,16 @@ final class CommuteQuestionTests: XCTestCase {
 
     func testNoSuggestionGoesToReminder() {
         XCTAssertEqual(CommuteQuestion.next(state(suggestion: nil)), .departureReminder)
+    }
+
+    /// Автостоп с погашенным экраном: карточки конца поездки не было. Лист
+    /// «Дорога на работу» задаёт тот же вопрос, пока он не отвечен; лист
+    /// «Домой» — нет.
+    func testCommuteSheetAsksWhenTheEndCardNeverShowed() {
+        XCTAssertEqual(CommuteQuestion.next(state(place: .commute(.toWork))), .arrivalTarget(minute: 540))
+        XCTAssertEqual(CommuteQuestion.next(state(asked: true, place: .commute(.toWork))), .departureReminder)
+        XCTAssertNil(CommuteQuestion.next(state(asked: true, remAsked: true, place: .commute(.toWork))))
+        XCTAssertNil(CommuteQuestion.next(state(place: .commute(.toHome))))
     }
 
     func testNothingLeftToAsk() {

@@ -92,32 +92,47 @@ nonisolated enum LawPoints {
     /// Счёт по дневным сводкам и постановлениям, не сверенным с проездом
     /// (сверенное уже в баллах проезда). Строка без баллов — нарушения есть,
     /// скоростей нет: в счёт не идут, но число названо, а не спрятано.
+    ///
+    /// Постановление, сверенное с днём, — нарушение того же дня, баллы которого
+    /// строка уже может нести (проезд вычищенной записи). Сумма считала бы его
+    /// дважды, пропуск занизил бы счёт, если камера мерила больше нас или лимит
+    /// был предположен, — поэтому у строки с баллами день весит большее из
+    /// двух: баллы строки или сверенные с ней постановления.
     static func estimate(days: [TripDay], fines: [ReceivedFine], now: Date,
                          calendar: Calendar = .current) -> Estimate {
         let since = max(FineSchedule.lawPointsFromCamerasSince,
                         calendar.date(byAdding: .year, value: -1, to: now) ?? now)
+        let scored = Set(days.filter { $0.lawPoints != nil }.map(\.day))
         var events: [Event] = []
         var unknown = 0
-        for day in days {
-            if let points = day.lawPoints {
-                events.append(Event(day: day.day, points: points))
-            } else if day.day >= since {
-                unknown += day.overPasses
-            }
-        }
+        var linkedToDay: [Date: Double] = [:]
         for fine in fines {
             guard let at = fine.violationAt, at >= FineSchedule.lawPointsFromCamerasSince else { continue }
+            var linkedDay: Date?
             switch fine.link?.kind {
             case .pass?:
                 continue
-            case .day?, .unknown?, nil:
-                guard let speed = fine.speedKmh, let limit = fine.limitKmh else {
-                    if at >= since { unknown += 1 }
-                    continue
-                }
-                events.append(Event(day: calendar.startOfDay(for: at),
-                                    points: max(FineSchedule.lawPoints(overKmh: Double(speed - limit)),
-                                                FineSchedule.steps[0].lawPoints)))
+            case .day(let day)?:
+                linkedDay = day
+            case .unknown?, nil:
+                break
+            }
+            guard let speed = fine.speedKmh, let limit = fine.limitKmh else {
+                if at >= since { unknown += 1 }
+                continue
+            }
+            let points = max(FineSchedule.lawPoints(overKmh: Double(speed - limit)), FineSchedule.steps[0].lawPoints)
+            if let linkedDay, scored.contains(linkedDay) {
+                linkedToDay[linkedDay, default: 0] += points
+            } else {
+                events.append(Event(day: calendar.startOfDay(for: at), points: points))
+            }
+        }
+        for day in days {
+            if let points = day.lawPoints {
+                events.append(Event(day: day.day, points: max(points, linkedToDay[day.day] ?? 0)))
+            } else if day.day >= since {
+                unknown += day.overPasses
             }
         }
         return estimate(events: events, unknown: unknown, now: now, calendar: calendar)

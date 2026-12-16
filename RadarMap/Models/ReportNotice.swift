@@ -85,6 +85,19 @@ struct ReportNotice: Equatable {
         self.detail = detail
     }
 
+    /// Отзыв своей отметки не прошёл: вернуть ли «Отменить». Да — только когда
+    /// повтор может пройти (нет связи, сервер лёг). Окончательный отказ (точку
+    /// подтвердил другой водитель, окно сервера вышло, отказ устройству) —
+    /// итог словами: кнопка, которая не сработает, хуже честного «нельзя».
+    static func undoCanRetry(after failure: MobileCameraService.ReportResult.Failure) -> Bool {
+        failure.isWorthRetrying
+    }
+
+    /// Итог отзыва, отклонённого окончательно: точка осталась у всех.
+    init(undoRefused failure: MobileCameraService.ReportResult.Failure) {
+        self.init(tone: .refused, title: failure.spoken, detail: String(localized: "Отметка осталась на карте"))
+    }
+
     /// Итог черновика ReportFlow, который показывает своя карточка «Отменить»
     /// (её можно отменить), а не эта: новая своя точка и ждущая связи.
     static func showsUndoCard(_ outcome: MobileCameraService.QuickOutcome) -> Bool {

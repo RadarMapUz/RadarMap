@@ -90,14 +90,8 @@ struct TripEndCard: View {
 
     /// Вопрос о распорядке — только после поездки на работу и пока без ответа.
     private var commuteQuestion: CommuteQuestion? {
-        CommuteQuestion.next(.init(
-            tripWasToWork: env.commute.contains { $0.direction == .toWork && $0.last.id == record.id },
-            targetSuggestion: env.workTargetSuggestion,
-            targetIsSet: env.settings.workArrivalTarget != nil,
-            targetAsked: env.settings.workTargetAsked,
-            reminderAvailable: env.departureReminderAvailable,
-            remindersOn: env.settings.departureReminders,
-            remindersAsked: env.settings.departureRemindersAsked))
+        env.commuteQuestion(at: .tripEnd(
+            wasToWork: env.commute.contains { $0.direction == .toWork && $0.last.id == record.id }))
     }
 
     // MARK: - Путь

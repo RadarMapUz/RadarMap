@@ -60,8 +60,14 @@ final class FineLawRescaleTests: XCTestCase {
     }
 
     private func run(_ records: [TripRecord], _ rows: [TripDay],
-                     lifetime: LifetimeStats = LifetimeStats()) -> FineLawRescale.Result {
-        FineLawRescale.applied(history: records, days: rows, lifetime: lifetime, calendar: utc)
+                     currentScale: Set<Double> = []) -> FineLawRescale.Result {
+        FineLawRescale.applied(history: records, days: rows, currentScaleIDs: currentScale, calendar: utc)
+    }
+
+    /// Счётчик «за всё время» после правки — той же дверью, что в TripStats.
+    private func lifetime(_ stats: LifetimeStats, after result: FineLawRescale.Result) -> LifetimeStats {
+        TripStats.LifetimeOp.fineRisk(delta: result.riskFinesDelta)
+            .applied(to: TripStats.LifetimeFile(lifetime: stats, alertRecall: AlertRecall.Tally())).lifetime
     }
 
     /// Строка становится ровно такой, какой её дала бы свёртка по новой шкале.
@@ -94,15 +100,14 @@ final class FineLawRescaleTests: XCTestCase {
         let records = [record([pass(82), pass(130)])]
         var lifetime = LifetimeStats()
         lifetime.riskFinesSum = (5 + 9) * brv
-        let first = run(records, oldRows(records), lifetime: lifetime)
-        XCTAssertEqual(first.lifetime.riskFinesSum, (1 + 15) * brv)
+        let first = run(records, oldRows(records))
+        XCTAssertEqual(self.lifetime(lifetime, after: first).riskFinesSum, (1 + 15) * brv)
 
-        let second = FineLawRescale.applied(history: first.history, days: first.days,
-                                            lifetime: first.lifetime, calendar: utc)
+        let second = FineLawRescale.applied(history: first.history, days: first.days, calendar: utc)
         XCTAssertFalse(second.changed)
         XCTAssertEqual(second.days, first.days)
         XCTAssertEqual(second.history, first.history)
-        XCTAssertEqual(second.lifetime, first.lifetime)
+        XCTAssertEqual(second.riskFinesDelta, 0)
     }
 
     /// День без записей и день с частью записей остаются как были: месяцы, чьи
@@ -135,6 +140,23 @@ final class FineLawRescaleTests: XCTestCase {
         var quiet = ancient
         quiet.fineRisk = 0
         XCTAssertFalse(TripDayBook.hasPreviousFineScale([quiet], in: whole))
+    }
+
+    /// Оговорка «часть суммы по прежней шкале» на «Как считаем» — только у
+    /// того, у кого такие дни есть за всё время: свежая установка и полностью
+    /// переведённая история её не видят, а давний день без записей — видит.
+    func testPreviousScaleNoteOnlyWhenSuchDaysExist() {
+        let records = [record([pass(82)])]
+        let fresh = TripDayBook.rebuilt(from: records, calendar: utc)
+        XCTAssertFalse(TripDayBook.hasPreviousFineScale([]))
+        XCTAssertFalse(TripDayBook.hasPreviousFineScale(fresh))
+        XCTAssertFalse(TripDayBook.hasPreviousFineScale(run(records, oldRows(records)).days))
+
+        var ancient = TripDay(day: utc.startOfDay(for: now.addingTimeInterval(-900 * 86400)))
+        ancient.trips = 2
+        ancient.overPasses = 1
+        ancient.fineRisk = 5 * brv
+        XCTAssertTrue(TripDayBook.hasPreviousFineScale(fresh + [ancient]), "за всё время, а не за окно")
     }
 
     /// «Пришёл» кнопкой: отметка та же и сумма та же — что водитель видел.
@@ -189,13 +211,13 @@ final class FineLawRescaleTests: XCTestCase {
         var lifetime = LifetimeStats()
         lifetime.riskFinesSum = 18 * brv
 
-        let result = run(records, oldRows(records), lifetime: lifetime)
+        let result = run(records, oldRows(records))
         XCTAssertEqual(result.history, records)
         XCTAssertEqual(result.days[0].fineRisk, 0)
         XCTAssertEqual(result.days[0].overPasses, 2, "поведение осталось")
         XCTAssertEqual(result.days[0].lawPoints, 0)
         // Счётчик за всё время копил любое превышение — и правится за всё.
-        XCTAssertEqual(result.lifetime.riskFinesSum, 30 * brv)
+        XCTAssertEqual(self.lifetime(lifetime, after: result).riskFinesSum, 30 * brv)
     }
 
     /// Вне денег не меняется ничего: километры, поездки, счётчики чистых камер.
@@ -204,15 +226,85 @@ final class FineLawRescaleTests: XCTestCase {
         var lifetime = LifetimeStats.rebuilt(from: records)
         lifetime.riskFinesSum = 5 * brv
         let old = oldRows(records)
-        let result = run(records, old, lifetime: lifetime)
-        XCTAssertEqual(result.lifetime.trips, lifetime.trips)
-        XCTAssertEqual(result.lifetime.camerasInLimit, lifetime.camerasInLimit)
-        XCTAssertEqual(result.lifetime.savedFinesSum, lifetime.savedFinesSum)
-        XCTAssertEqual(result.lifetime.distanceMeters, lifetime.distanceMeters)
+        let result = run(records, old)
+        let after = self.lifetime(lifetime, after: result)
+        XCTAssertEqual(after.trips, lifetime.trips)
+        XCTAssertEqual(after.camerasInLimit, lifetime.camerasInLimit)
+        XCTAssertEqual(after.savedFinesSum, lifetime.savedFinesSum)
+        XCTAssertEqual(after.distanceMeters, lifetime.distanceMeters)
         XCTAssertEqual(result.days[0].overPasses, old[0].overPasses)
         XCTAssertEqual(result.days[0].cleanPasses, old[0].cleanPasses)
         XCTAssertEqual(result.days[0].scoreSum, old[0].scoreSum)
         XCTAssertEqual(result.days[0].overByHour, old[0].overByHour)
+    }
+
+    /// Поездка окна запуска (закончилась до чтения истории) легла в строку,
+    /// сложенную старой сборкой: строка остаётся по прежней шкале целиком,
+    /// правка переводит её один раз, а счётчик «за всё время», принявший
+    /// поездку окна по новой шкале, второй разницы не получает.
+    func testWindowTripFoldedBeforeRescaleGetsTheDeltaOnce() {
+        let before = record([pass(82)])                   // старая сборка: 5 БРВ (по новой — 1)
+        let window = record([pass(105)], shift: 3600)     // новая сборка: 5 БРВ (по старой — 9)
+        var lifetime = LifetimeStats()
+        lifetime.riskFinesSum = 5 * brv
+        lifetime = LifetimeStats.updated(lifetime, passes: [DrivingScore.Pass(speedKmh: 105, limitKmh: 60)],
+                                         distanceMeters: 5000)
+        XCTAssertEqual(lifetime.riskFinesSum, (5 + 5) * brv)
+        let rows = TripDayBook.folded(window, into: oldRows([before]), calendar: utc)
+        XCTAssertNil(rows[0].lawPoints, "строка осталась по прежней шкале")
+        XCTAssertEqual(rows[0].fineRisk, (5 + 9) * brv, "окно легло по шкале строки")
+
+        let result = run([window, before], rows, currentScale: [window.id])
+        XCTAssertEqual(result.days[0], TripDayBook.rebuilt(from: [window, before], calendar: utc)[0])
+        XCTAssertEqual(result.days[0].fineRisk, (1 + 5) * brv)
+        XCTAssertEqual(self.lifetime(lifetime, after: result).riskFinesSum, (1 + 5) * brv)
+    }
+
+    /// Процесс без доверия к счётчикам правит сразу: разница лежит в его
+    /// журнале и переносится вместе с ним один раз. Пересборка счётчиков по
+    /// истории (она уже по новой шкале) разницу не берёт.
+    func testRescaleDeltaTravelsInTheUntrustedJournal() throws {
+        let records = [record([pass(82)])]
+        let result = run(records, oldRows(records))
+        XCTAssertEqual(result.riskFinesDelta, (1 - 5) * brv)
+        let written = TripStats.LifetimeSession(id: "s", ops: [.fineRisk(delta: result.riskFinesDelta)])
+        let session = try JSONDecoder().decode(TripStats.LifetimeSession.self,
+                                               from: JSONEncoder().encode(written))
+        var old = LifetimeStats()
+        old.riskFinesSum = 5 * brv
+        let migrated = TripStats.LifetimeFile(lifetime: old, alertRecall: AlertRecall.Tally())
+        XCTAssertEqual(session.replayed(onto: migrated).lifetime.riskFinesSum, 1 * brv)
+        let rebuilt = TripStats.LifetimeFile(lifetime: LifetimeStats.rebuilt(from: records),
+                                             alertRecall: AlertRecall.Tally())
+        XCTAssertEqual(session.replayed(onto: rebuilt, tripsToo: false).lifetime.riskFinesSum, 1 * brv)
+    }
+
+    /// Строка с вычищенными поездками осталась по прежней шкале: «не пришёл»,
+    /// чистка и склейка снимают с неё по прежней шкале — без призрачного
+    /// остатка в «возможных» и «пришло».
+    func testPreviousScaleRowUnfoldsByItsOwnScale() throws {
+        var arrived = pass(105)
+        arrived.finePaid = true
+        let waiting = pass(82)
+        let kept = record([waiting, arrived])
+        var row = oldRows([kept])[0]
+        XCTAssertEqual(row.fineRisk, 5 * brv)
+        XCTAssertEqual(row.finePaid, 9 * brv)
+        row.trips += 1                                    // вычищенная поездка: 9 БРВ по прежней шкале
+        row.overPasses += 1
+        row.fineRisk += 9 * brv
+        XCTAssertFalse(run([kept], [row]).changed, "строку с вычищенной поездкой правка не трогает")
+
+        let dismissed = try XCTUnwrap(TripHistory.settingFineOutcome(kept, passID: waiting.id, outcome: .dismissed))
+        let marked = TripDayBook.replaced([kept], with: [dismissed], in: [row], calendar: utc)
+        XCTAssertEqual(marked[0].fineRisk, 9 * brv, "«не пришёл» снял ровно прежнюю ступень")
+        XCTAssertEqual(marked[0].finePaid, 9 * brv)
+        XCTAssertNil(marked[0].lawPoints)
+
+        let removed = TripDayBook.unfolded(kept, from: [row], calendar: utc)
+        XCTAssertEqual(removed[0].fineRisk, 9 * brv, "осталась только вычищенная поездка")
+        XCTAssertEqual(removed[0].finePaid ?? 0, 0)
+        XCTAssertEqual(removed[0].overPasses, 1)
     }
 
     /// Файл дней старой сборки читается: поля нет — значит nil, а не падение.

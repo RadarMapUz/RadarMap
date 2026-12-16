@@ -2,8 +2,10 @@
 //  CommuteQuestion.swift
 //  RadarMap
 //
-//  Какой вопрос о распорядке задать в карточке конца поездки: только после
-//  поездки на работу, по одному, и только пока на него не отвечали.
+//  Какой вопрос о распорядке задать: только о дороге на работу, по одному, и
+//  только пока на него не отвечали. Главное место — карточка конца поездки на
+//  работу; запасное — лист «Дорога на работу»: после автостопа с погашенным
+//  экраном карточки нет, и без него вопрос не прозвучал бы никогда.
 //  Чистое решение: состояние — параметрами, покрыто CommuteQuestionTests.
 //
 
@@ -15,9 +17,24 @@ nonisolated enum CommuteQuestion: Equatable, Sendable {
     /// «Напоминать, когда выезжать?»
     case departureReminder
 
+    /// Где спрашивают.
+    enum Place: Equatable, Sendable {
+        /// Карточка конца поездки; `wasToWork` — свежая запись это поездка на
+        /// работу (Commute.Summary.last).
+        case tripEnd(wasToWork: Bool)
+        /// Лист дороги этого направления.
+        case commute(Commute.Direction)
+
+        var isAboutWork: Bool {
+            switch self {
+            case .tripEnd(let wasToWork): return wasToWork
+            case .commute(let direction): return direction == .toWork
+            }
+        }
+    }
+
     struct State: Sendable {
-        /// Свежая запись — поездка на работу (Commute.Summary.last).
-        var tripWasToWork: Bool
+        var place: Place
         var targetSuggestion: Int?
         var targetIsSet: Bool
         var targetAsked: Bool
@@ -27,7 +44,7 @@ nonisolated enum CommuteQuestion: Equatable, Sendable {
     }
 
     static func next(_ state: State) -> CommuteQuestion? {
-        guard state.tripWasToWork else { return nil }
+        guard state.place.isAboutWork else { return nil }
         if let minute = state.targetSuggestion, !state.targetIsSet, !state.targetAsked {
             return .arrivalTarget(minute: minute)
         }

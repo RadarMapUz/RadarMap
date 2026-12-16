@@ -2149,6 +2149,18 @@ final class AppEnvironment {
     /// Напоминать есть о чём (выгодный выезд или срок) — для предложения в «Итогах».
     private(set) var departureReminderAvailable = false
 
+    /// Вопрос о распорядке, ещё не отвеченный, — одно решение для карточки
+    /// конца поездки и листа «Дорога на работу» (CommuteQuestion).
+    func commuteQuestion(at place: CommuteQuestion.Place) -> CommuteQuestion? {
+        CommuteQuestion.next(.init(place: place,
+                                   targetSuggestion: workTargetSuggestion,
+                                   targetIsSet: settings.workArrivalTarget != nil,
+                                   targetAsked: settings.workTargetAsked,
+                                   reminderAvailable: departureReminderAvailable,
+                                   remindersOn: settings.departureReminders,
+                                   remindersAsked: settings.departureRemindersAsked))
+    }
+
     /// Последний поставленный план «Выезжайте раньше»: переставляем только
     /// при изменении — не трогаем центр уведомлений на каждом пересчёте.
     @ObservationIgnored private var scheduledReminders: [DepartureReminder.Reminder]?

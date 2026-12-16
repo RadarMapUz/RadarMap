@@ -1328,6 +1328,7 @@ final class AppEnvironment {
         let down = ServerHealth.isDown
         guard down != network.isTileServerDown else { return }
         network.setTileServerDown(down)
+        FailureTally.shared.noteBanner(down: down)
         tileProbeTask?.cancel()
         guard down else {
             serverCameBack()
@@ -1345,6 +1346,7 @@ final class AppEnvironment {
                 guard !Task.isCancelled, TileServerHealth.probeAnswered(status: answer?.status) else { continue }
                 EngineTileGuard.resetHealthForProbe()
                 self?.network.setTileServerDown(false)
+                FailureTally.shared.noteBanner(down: false)
                 self?.serverCameBack()
                 return
             }

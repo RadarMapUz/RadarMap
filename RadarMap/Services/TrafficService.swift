@@ -178,6 +178,8 @@ final class TrafficService {
         if await api.postAccepted("api/traffic", body: body) {
             queue.removeFirst(min(batch.count, queue.count))
             Log.network.info("пробки: отправлено кусков \(batch.count, privacy: .public)")
+        } else {
+            FailureTally.shared.note(.trafficSend)
         }
     }
 

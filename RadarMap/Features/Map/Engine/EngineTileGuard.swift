@@ -53,13 +53,19 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
     }
 
     private static func noteOutcome(success: Bool) {
-        success ? ServerHealth.noteSuccess() : ServerHealth.noteServerFailure()
+        if success {
+            ServerHealth.noteSuccess()
+        } else {
+            FailureTally.shared.note(.tileFetch)
+            ServerHealth.noteServerFailure()
+        }
     }
 
     /// Отказ, который говорит о сервере: отмена движком (ушли с экрана,
     /// сменили масштаб) — не о нём.
     private static func noteFailure(_ error: Error) {
         if (error as? URLError)?.code == .cancelled { return }
+        FailureTally.shared.note(.tileFetch)
         ServerHealth.noteFailure(error)
     }
 
@@ -347,6 +353,7 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
             }
             guard signed else {
                 Self.log.error("sha256 тайла не сошёлся: \(url.path, privacy: .public)")
+                FailureTally.shared.note(.tileSha)
                 return self.finish(with: URLError(.userAuthenticationRequired))
             }
             Self.noteOutcome(success: true)
@@ -399,6 +406,7 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
                 }
                 guard signed else {
                     Self.log.error("sha256 тайла выпуска не сошёлся: \(url.path, privacy: .public)")
+                    FailureTally.shared.note(.tileSha)
                     return self.finish(with: URLError(.userAuthenticationRequired))
                 }
                 Self.noteOutcome(success: true)

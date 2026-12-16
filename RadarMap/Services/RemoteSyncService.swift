@@ -223,6 +223,7 @@ final class RemoteSyncService {
             // края сети — ровно этот случай (аудит 08.12.2026).
             if let expected = expectedSHA?.lowercased(), await Self.sha256(payload) != expected {
                 Log.network.error("синк базы: sha256 скачанного не совпал с манифестом — не та выкладка")
+                FailureTally.shared.note(.dbFetch)
                 Storage.set(Date().addingTimeInterval(AppConfig.syncDeliveryRetry - AppConfig.syncCheckInterval),
                             for: .lastSyncCheck)
                 failure = .server
@@ -233,6 +234,7 @@ final class RemoteSyncService {
             // (защита от MITM на HTTP и от компрометации сервера).
             guard OTASignature.isValid(data: payload, signatureB64: manifest.sig) else {
                 Log.network.error("синк базы: подпись не сошлась — обновление отклонено")
+                FailureTally.shared.note(.dbSignature)
                 reject(key)
                 failure = .signature
                 state = .failed
@@ -268,6 +270,7 @@ final class RemoteSyncService {
             state = .updated(count: count)
         } catch {
             Log.network.error("синк базы: \(error.localizedDescription, privacy: .public)")
+            if !RouteService.isCancellation(error) { FailureTally.shared.note(.dbFetch) }
             failure = Self.failure(for: error)
             state = .failed
         }

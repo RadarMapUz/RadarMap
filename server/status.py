@@ -106,6 +106,9 @@ LIMITS = {
     # дороги — раз в неделю, так что сразу после публикации доля честно низкая;
     # тревожно, когда она и через неделю ниже половины.
     "delivery_warn_share": 50,
+    # Откаты глазами телефона: доля телефонов за вчера, у которых хоть раз не
+    # вышло одно и то же; меньше телефонов с новой сборкой — выборка не судит.
+    "phone_failures_warn_share": 5, "phone_failures_min_phones": 10,
     "delivery_settle_days": 7,
     # Реестр МВД опрашивается раз в неделю.
     "registry_warn_days": 10,
@@ -1112,6 +1115,60 @@ def check_delivery(ctx):
     return result("delivery", "Доставка до телефонов", state, summary, meaning)
 
 
+PHONE_FAILURE_GROUPS = (
+    ("тайлы", ("tileSha", "tileFetch", "rootMissing"), "не грузились тайлы"),
+    ("база камер", ("dbFetch", "dbSignature"), "не скачивалась база камер"),
+    ("маршрут", ("routeError", "routeTimeout"), "не строился маршрут"),
+    ("отправка", ("reportSend", "trafficSend"), "не уходили отметки или пробки"),
+    ("плашка", ("bannerMinutes",), "видели «сервер недоступен»"),
+)
+TASHKENT_OFFSET = 5 * 3600
+
+
+def check_phone_failures(ctx):
+    """Что не вышло у самих телефонов вчера: доля телефонов по видам отката.
+
+    Серверные проверки видят то, что дошло до сервера; тайл, не прошедший sha,
+    и маршрут с таймаутом до него не доходят вовсе.
+    """
+    meaning = ("Телефоны сообщают об откатах, которых сервер не видит: тайлы не "
+               "проходят проверку, маршруты не строятся, база не скачивается.")
+    title = "Сбои глазами телефона"
+    conn = ctx.db()
+    if conn is None:
+        return result("phone_failures", title, IDLE, "нет reports.db", meaning)
+    day = time.strftime("%Y-%m-%d", time.gmtime(ctx.now + TASHKENT_OFFSET - DAY))
+    try:
+        with conn:
+            rows = conn.execute("SELECT quality FROM usage_stats WHERE day = ?", (day,)).fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        conn.close()
+    reported = []
+    for (quality,) in rows:
+        try:
+            failures = (json.loads(quality or "{}") or {}).get("failures")
+        except ValueError:
+            failures = None
+        if isinstance(failures, dict):
+            reported.append(failures)
+    total = len(reported)
+    if total < LIMITS["phone_failures_min_phones"]:
+        return result("phone_failures", title, IDLE,
+                      "за %s сводок с откатами: %d — мало для вывода" % (day, total), meaning)
+    state, parts, details = OK, [], []
+    for name, keys, phrase in PHONE_FAILURE_GROUPS:
+        hit = sum(1 for f in reported if any(isinstance(f.get(k), int) and f[k] > 0 for k in keys))
+        share = 100.0 * hit / total
+        parts.append("%s %.0f%%" % (name, share))
+        if share > LIMITS["phone_failures_warn_share"]:
+            state = worst(state, WARN)
+            details.append("вчера у %.0f%% телефонов (%d из %d) %s" % (share, hit, total, phrase))
+    summary = "телефонов %d за %s: %s" % (total, day, ", ".join(parts))
+    return result("phone_failures", title, state, summary, meaning, details)
+
+
 # --- Запас мощности: когда менять тариф -------------------------------------
 
 def read_machine(proc):
@@ -1389,7 +1446,7 @@ def check_load(ctx):
 
 CHECKS = (check_api, check_cameras, check_registry, check_limits, check_roads, check_mvt, check_omt, check_overrides,
           check_search_patch, check_hotspots, check_weather_alerts, check_weather_today, check_config, check_osrm, check_traffic,
-          check_crowd, check_backup, check_disk, check_cert, check_delivery, check_capacity, check_load)
+          check_crowd, check_backup, check_disk, check_cert, check_delivery, check_phone_failures, check_capacity, check_load)
 
 
 def run_all(ctx):

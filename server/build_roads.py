@@ -9319,7 +9319,11 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
         for figure in iter_fillets(arms, outlined):
             put(figure)
         spots = junction_spots(arms)
-        for figure in build_medians(chains, junction_index(median_stops(arms, chains, outlined)), colours):
+        stops_index = junction_index(median_stops(arms, chains, outlined))
+        medians = build_medians(chains, stops_index, colours)
+        for figure in medians:
+            put(figure)
+        for figure in build_closing(chains, stops_index, medians):
             put(figure)
         del chains
         # Середина перекрёстка — не островок и не разделительная: у Навои ×
@@ -9513,6 +9517,183 @@ def _point_segment_meters(p, a, b):
     length = dx * dx + dy * dy
     t = 0.0 if length == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / length))
     return math.hypot(ax + t * dx, ay + t * dy)
+
+
+# Одно полотно улицы (как у Яндекса): щели и клинья между параллельными
+# лентами уже двух радиусов замыкания заливаются асфальтом (surface_close).
+# Окна — только там, где ленты правда сходятся ближе CLOSE_REACH_METERS, и не
+# в перекрёстке: площадь узла строит свой контур с бордюром.
+CLOSE_MAX_CLASS = 5
+CLOSE_REACH_METERS = 3.5
+CLOSE_PROBE_METERS = 4.0
+CLOSE_PARALLEL_DEGREES = 35.0
+CLOSE_CELL_METERS = 40.0
+CLOSE_MARGIN_METERS = 8.0
+CLOSE_CLUSTER_CELLS = 5
+CLOSE_ISLAND_MIN_WIDTH_METERS = 2.0
+CLOSE_LINE_FROM_METERS = 1.0
+CLOSE_LINE_MIN_METERS = 12.0
+
+
+def _closest_on_segment(p, a, b):
+    scale = math.cos(math.radians(p[1])) or 1.0
+    ax, ay = (b[0] - a[0]) * scale, b[1] - a[1]
+    length = ax * ax + ay * ay
+    if length == 0:
+        return a
+    share = max(0.0, min(1.0, (((p[0] - a[0]) * scale) * ax + (p[1] - a[1]) * ay) / length))
+    return (a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share)
+
+
+def build_closing(chains, junctions=(), medians=()):
+    """Заливки щелей между лентами — фигуры AREA_FILLET (рисуются цветом асфальта
+    над лентами и под разделительной), и островки в щелях пошире — AREA_MEDIAN.
+    `medians` — уже построенные разделительные: их место не трогаем."""
+    import surface_close
+    streets = [street for street, _chain in chains
+               if street[0] <= CLOSE_MAX_CLASS and len(street[2]) >= 2
+               and not street[1] & (FLAG_TUNNEL | FLAG_BRIDGE)]
+    probe_cell = 20.0 / LAT_METERS
+    probe = defaultdict(set)
+    segments = defaultdict(list)
+    for index, street in enumerate(streets):
+        for spot, _segment in _walk(street[2], 10.0) + [(street[2][-1], None)]:
+            probe[(int(spot[0] / probe_cell), int(spot[1] / probe_cell))].add(index)
+        for a, b in zip(street[2], street[2][1:]):
+            keys = {(int(p[0] / probe_cell), int(p[1] / probe_cell)) for p, _s in _walk([a, b], 10.0)}
+            keys.add((int(b[0] / probe_cell), int(b[1] / probe_cell)))
+            heading = _heading(a, b)
+            for key in keys:
+                segments[key].append((index, a, b, heading))
+    median_cell = 50.0 / LAT_METERS
+    median_grid = defaultdict(list)
+    for kind, _flags, ring in medians:
+        if kind != AREA_MEDIAN or len(ring) < 3:
+            continue
+        keys = {(int(p[0] / median_cell), int(p[1] / median_cell)) for p in ring}
+        for key in keys:
+            median_grid[key].append(ring)
+    cell = CLOSE_CELL_METERS / LAT_METERS
+    wanted = set()
+    out = []
+    for index, one in enumerate(streets):
+        half_one = one[4] / 2.0
+        line, line_other = [], None
+        for spot, segment in _walk(one[2], CLOSE_PROBE_METERS):
+            key = (int(spot[0] / cell), int(spot[1] / cell))
+            px, py = int(spot[0] / probe_cell), int(spot[1] / probe_cell)
+            heading = _heading(segment[0], segment[1])
+            best = None
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for other_index, a, b, other_heading in segments.get((px + dx, py + dy), ()):
+                        if other_index == index:
+                            continue
+                        distance = _point_segment_meters(spot, a, b)
+                        edge = distance - half_one - streets[other_index][4] / 2.0
+                        if not 0.15 < edge <= CLOSE_REACH_METERS:
+                            continue
+                        turn = _angle_between(heading, other_heading)
+                        if min(turn, 180 - turn) > CLOSE_PARALLEL_DEGREES:
+                            continue
+                        if best is None or edge < best[0]:
+                            best = (edge, other_index, a, b, distance)
+            at_junction = junctions and _at_junction(spot, junctions)
+            if best is not None and not at_junction:
+                wanted.add(key)
+            # Линия разделительной — по середине залитой щели, если щель была шире
+            # CLOSE_LINE_FROM_METERS: иначе два направления сливаются в одно.
+            middle = None
+            if best is not None and not at_junction and best[0] >= CLOSE_LINE_FROM_METERS and index < best[1]:
+                edge, other_index, a, b, distance = best
+                near = _closest_on_segment(spot, a, b)
+                share = (half_one + edge / 2.0) / max(distance, 0.1)
+                middle = (spot[0] + (near[0] - spot[0]) * share, spot[1] + (near[1] - spot[1]) * share)
+            if middle is not None and (line_other in (None, best[1])):
+                line.append(middle)
+                line_other = best[1]
+                continue
+            if len(line) >= 2 and sum(meters_between(a, b) for a, b in zip(line, line[1:])) >= CLOSE_LINE_MIN_METERS:
+                out.append((AREA_DIVIDER, 0, line))
+            line, line_other = ([middle], best[1]) if middle is not None else ([], None)
+        if len(line) >= 2 and sum(meters_between(a, b) for a, b in zip(line, line[1:])) >= CLOSE_LINE_MIN_METERS:
+            out.append((AREA_DIVIDER, 0, line))
+    left = set(wanted)
+    while left:
+        seed = left.pop()
+        cluster, stack = {seed}, [seed]
+        while stack:
+            cx, cy = stack.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    k = (cx + dx, cy + dy)
+                    if k in left and abs(k[0] - seed[0]) < CLOSE_CLUSTER_CELLS and abs(k[1] - seed[1]) < CLOSE_CLUSTER_CELLS:
+                        left.remove(k)
+                        cluster.add(k)
+                        stack.append(k)
+        out.extend(_close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface_close,
+                                  median_grid, median_cell))
+    return out
+
+
+def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface_close,
+                   median_grid=None, median_cell=1.0):
+    xs = [k[0] for k in cluster]
+    ys = [k[1] for k in cluster]
+    lat = (min(ys) + 0.5) * cell
+    margin_lat = CLOSE_MARGIN_METERS / LAT_METERS
+    margin_lon = margin_lat / (math.cos(math.radians(lat)) or 1.0)
+    west, east = min(xs) * cell - margin_lon, (max(xs) + 1) * cell + margin_lon
+    south, north = min(ys) * cell - margin_lat, (max(ys) + 1) * cell + margin_lat
+    grid = surface_close.Grid(west, south, east, north)
+    inside = set()
+    for px in range(int(west / probe_cell) - 1, int(east / probe_cell) + 2):
+        for py in range(int(south / probe_cell) - 1, int(north / probe_cell) + 2):
+            inside |= probe.get((px, py), set())
+    cells = set()
+    for index in inside:
+        street = streets[index]
+        surface_close.rasterize_ribbon(cells, grid, street[2], street[4] / 2.0)
+    if not cells:
+        return []
+
+    def keep(ix, iy):
+        point = grid.to_lonlat((ix + 0.5) * grid.cell, (iy + 0.5) * grid.cell)
+        if (int(point[0] / cell), int(point[1] / cell)) not in cluster:
+            return False
+        return not (junctions and _at_junction(point, junctions))
+
+    out = []
+    small = surface_close.close(cells, grid)
+    for ring in surface_close.added_rings(cells, small, grid, keep):
+        if surface_check.defect(ring, shape_checks=False) is None:
+            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR, ring))
+    taken = set()
+    seen = set()
+    for mx in range(int(west / median_cell) - 1, int(east / median_cell) + 2):
+        for my in range(int(south / median_cell) - 1, int(north / median_cell) + 2):
+            for ring in (median_grid or {}).get((mx, my), ()):
+                if id(ring) not in seen:
+                    seen.add(id(ring))
+                    surface_close.rasterize_polygon(taken, grid, ring)
+    big = surface_close.close(cells | taken, grid, surface_close.ISLAND_RADIUS_METERS)
+    for ring in surface_close.added_rings(small | taken, big - taken, grid, keep):
+        # Тонкий край (средняя ширина меньше CLOSE_ISLAND_MIN_WIDTH_METERS) —
+        # не островок, а та же щель: асфальтом, иначе на карте клин-игла.
+        if _mean_width_meters(ring) < CLOSE_ISLAND_MIN_WIDTH_METERS:
+            if surface_check.defect(ring, shape_checks=False) is None:
+                out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR, ring))
+        elif _strip_defect(ring) is None:
+            out.append((AREA_MEDIAN, AREA_FLAG_CLOSED | AREA_FLAG_STRIP, ring))
+    return out
+
+
+def _mean_width_meters(ring):
+    scale = _lon_scale(ring) or 1.0
+    xy = [(p[0] * scale * LAT_METERS, p[1] * LAT_METERS) for p in ring]
+    area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(xy, xy[1:] + xy[:1]))) / 2.0
+    perimeter = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(xy, xy[1:] + xy[:1]))
+    return 2.0 * area / perimeter if perimeter else 0.0
 
 
 def build_medians(chains, junctions=(), colours=None):
@@ -10179,9 +10360,11 @@ def build_road_surface(roads):
     colours = JunctionColours()
     junctions = list(iter_junctions(arms, outlined, colours))
     flares = list(iter_flares(arms)) if FLARES_ENABLED else []
+    medians = build_medians(chains, median_stops(arms, chains, outlined), colours)
     return (list(iter_surface(street for street, _chain in chains))
             + junctions + flares + list(iter_fillets(arms, outlined))
-            + build_medians(chains, median_stops(arms, chains, outlined), colours)
+            + medians
+            + build_closing(chains, junction_index(median_stops(arms, chains, outlined)), medians)
             + build_islands(roads))
 
 

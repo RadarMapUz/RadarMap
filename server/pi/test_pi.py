@@ -970,6 +970,18 @@ class PollDecisionTest(unittest.TestCase):
         self.assertFalse(pb.want_needs_build(None, {}))
 
 
+    def test_same_failed_build_is_not_repeated(self):
+        import pi_build as pb
+        key = {"pbf": "a", "edits": "b", "code": "c"}
+        want = {"want": True, "at": "2026-12-15T13:51:27+05:00"}
+        st = {"failed": "2026-12-16T18:15:03+05:00 код 1", "failed_key": key,
+              "built": "2026-12-15T13:21:56+05:00"}
+        self.assertTrue(pb.repeat_of_failure(want, st, key))
+        self.assertFalse(pb.repeat_of_failure(want, st, dict(key, code="d")))
+        self.assertFalse(pb.repeat_of_failure(dict(want, at="2026-12-16T19:00:00+05:00"), st, key))
+        self.assertFalse(pb.repeat_of_failure(want, {"failed": st["failed"]}, key))
+
+
 class PiPureTest(unittest.TestCase):
     def test_edits_hash_ignores_the_daily_date(self):
         import pi_build

@@ -105,14 +105,16 @@ extension TripStatsSheet {
     /// По режиму старта (Н13 плана 34): при «Авто» поездка начинается сама,
     /// и «нажмите» было неправдой о приложении.
     var firstRunText: String {
+        let start: String
         switch env.settings.tripStartMode {
         case .auto, .smart:
-            return String(localized: "Поездка запишется сама, когда поедете")
+            start = String(localized: "Поездка запишется сама, когда поедете")
         case .carOnly:
-            return String(localized: "Поездка запишется сама, когда телефон подключится к вашей машине.")
+            start = String(localized: "Поездка запишется сама, когда телефон подключится к вашей машине.")
         case .manual:
-            return String(localized: "Нажмите «Поездка» внизу карты — поездка запишется")
+            start = String(localized: "Нажмите «Поездка» внизу карты — поездка запишется")
         }
+        return start + "\n" + String(localized: "После первой поездки здесь будут пробег, балл за вождение, проезды камер и штрафы.")
     }
 
     /// Поездки есть, но не в этом окне: ссылка на ближайшее окно с поездками.

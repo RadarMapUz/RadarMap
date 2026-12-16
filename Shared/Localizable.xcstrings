@@ -56861,6 +56861,22 @@
           }
         }
       }
+    },
+    "После первой поездки здесь будут пробег, балл за вождение, проезды камер и штрафы." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После первой поездки здесь будут пробег, балл за вождение, проезды камер и штрафы."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birinchi safardan keyin bu yerda yurgan masofa, haydash balli, kameralardan oʻtishlar va jarimalar paydo boʻladi."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

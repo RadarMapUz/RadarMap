@@ -2289,6 +2289,9 @@ final class TripStats {
     }
 
     private func persistDays() {
+        #if DEBUG
+        if demoReplacesDisk { return }
+        #endif
         guard isLoaded else {
             Log.trips.notice("дневные сводки не записаны: история ещё не прочитана")
             return
@@ -2297,6 +2300,9 @@ final class TripStats {
     }
 
     private func persistLifetime() {
+        #if DEBUG
+        if demoReplacesDisk { return }
+        #endif
         // До загрузки «за всё время» в памяти — нули поверх нечитаемого: запись
         // затёрла бы годы километров (ревью S9).
         guard isLoaded else {
@@ -2325,6 +2331,10 @@ final class TripStats {
     /// очереди записи (месяцы, потом индекс). true — шаг поставлен.
     @discardableResult
     private func persist() -> Bool {
+        #if DEBUG
+        // Демо живёт только в памяти: запуск без ключа снова чист.
+        if demoReplacesDisk { return false }
+        #endif
         // См. isLoaded: пока история не приехала с диска, в файле лежит
         // правда, а в памяти — пусто; запись в этом окне была бы потерей.
         guard isLoaded else {

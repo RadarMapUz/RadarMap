@@ -177,6 +177,9 @@ nonisolated enum MapDetailPolicy {
         /// Плоские кроны и узор крон на газоне — и на ходу (машина, Р5).
         var flatTrees = false
         var landmarks: Landmarks = .none
+        /// Ориентиры телефона в поездке (MapDetailLayers.tripLandmarks): на ходу,
+        /// пока значков заведений нет, — как у машины (план 16.12, Ж).
+        var tripLandmarks = false
         /// Подписи улиц плотнее (carStreetLabelSpacing/Padding) — машина.
         var denseLabels = false
 
@@ -247,6 +250,9 @@ nonisolated enum MapDetailPolicy {
         // поверх — таблица Р5. Заправки там уже всегда: рядом, по пути или
         // из «По пути».
         if c.surface == .car, carDetail(c) { d = carTable(d, c) }
+        // Телефон: мечеть, больница, торговый центр — когда «в поездке» спрятал
+        // заведения; стоя вернулся первый ряд, и ориентиры в нём уже есть.
+        if phone, d.places == .none { d.tripLandmarks = true }
         return thinned(d, c)
     }
 
@@ -334,6 +340,7 @@ nonisolated enum MapDetailPolicy {
         }
         if c.hot {
             d.places = .none
+            d.tripLandmarks = false
             if case .destination(let n) = d.parking {
                 d.parking = .destination(min(n, AppConfig.mapDetailHotLimit))
             }
@@ -343,6 +350,7 @@ nonisolated enum MapDetailPolicy {
         if c.covered {
             d.places = .none
             d.landmarks = .none
+            d.tripLandmarks = false
         }
         return d
     }

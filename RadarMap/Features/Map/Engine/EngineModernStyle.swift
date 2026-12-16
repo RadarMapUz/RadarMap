@@ -140,6 +140,16 @@ nonisolated enum EngineModernStyle {
                 guard let id = layer["id"] as? String, id.hasPrefix("poi-level") else { return layer }
                 return landmarks && id == MapDetailLayers.landmarkRow ? MapDetailLayers.landmarkLayer(layer) : nil
             }
+        } else if landmarks,
+                  let row = layers.firstIndex(where: { $0["id"] as? String == MapDetailLayers.landmarkRow }) {
+            // Телефон с «Местами» (план 16.12, Ж): на ходу ряды заведений гаснут,
+            // а ориентиры — копией первого ряда с фильтром машины; видимость —
+            // по решению (MapDetailPolicy.Decision.tripLandmarks). Значки набора —
+            // как у машины, без лестницы: ориентир нужен и вдали.
+            var own = PoiClassIcons.withOwnIcons(MapDetailLayers.landmarkLayer(layers[row]), daylight: daylight,
+                                                 ladder: false)
+            own["id"] = MapDetailLayers.tripLandmarks
+            layers.insert(own, at: row + 1)
         }
 
         // В поездке — как у навигаторов: на ходу читают дорогу, а не вывески.

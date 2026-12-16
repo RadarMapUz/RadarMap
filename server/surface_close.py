@@ -209,20 +209,31 @@ def _outer_ring(part, nx):
 
 
 def _simplify(points, tolerance):
+    """Дуглас — Пекер без рекурсии: на кольце большой клетки глубина рекурсии
+    переходила за предел Python, и сборка страны падала."""
     if len(points) < 3:
         return points
-    a, b = points[0], points[-1]
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    norm = math.hypot(dx, dy)
-    worst, at = -1.0, 0
-    for i in range(1, len(points) - 1):
-        p = points[i]
-        d = (abs(dy * (p[0] - a[0]) - dx * (p[1] - a[1])) / norm) if norm else math.hypot(p[0] - a[0], p[1] - a[1])
-        if d > worst:
-            worst, at = d, i
-    if worst <= tolerance:
-        return [a, b]
-    return _simplify(points[:at + 1], tolerance)[:-1] + _simplify(points[at:], tolerance)
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        first, last = stack.pop()
+        if last - first < 2:
+            continue
+        a, b = points[first], points[last]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        norm = math.hypot(dx, dy)
+        worst, at = -1.0, first
+        for i in range(first + 1, last):
+            p = points[i]
+            d = (abs(dy * (p[0] - a[0]) - dx * (p[1] - a[1])) / norm) if norm else math.hypot(p[0] - a[0], p[1] - a[1])
+            if d > worst:
+                worst, at = d, i
+        if worst > tolerance:
+            keep[at] = True
+            stack.append((first, at))
+            stack.append((at, last))
+    return [p for p, k in zip(points, keep) if k]
 
 
 def added_rings(original, closed, grid, keep=None, tolerance_meters=SIMPLIFY_METERS):

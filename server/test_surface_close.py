@@ -83,5 +83,44 @@ class CloseTests(unittest.TestCase):
             self.assertIsNone(surface_check.defect(ring, shape_checks=False))
 
 
+class SimplifyTests(unittest.TestCase):
+    """Упрощение контура: без рекурсии и тем же результатом, что классический алгоритм."""
+
+    @staticmethod
+    def reference(points, tolerance):
+        if len(points) < 3:
+            return points
+        a, b = points[0], points[-1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        norm = math.hypot(dx, dy)
+        worst, at = -1.0, 0
+        for i in range(1, len(points) - 1):
+            p = points[i]
+            d = (abs(dy * (p[0] - a[0]) - dx * (p[1] - a[1])) / norm) if norm else math.hypot(p[0] - a[0], p[1] - a[1])
+            if d > worst:
+                worst, at = d, i
+        if worst <= tolerance:
+            return [a, b]
+        return SimplifyTests.reference(points[:at + 1], tolerance)[:-1] + SimplifyTests.reference(points[at:], tolerance)
+
+    def test_matches_reference(self):
+        import random
+        rnd = random.Random(7)
+        for n in (3, 5, 40, 300):
+            pts = [(i, rnd.randint(-5, 5)) for i in range(n)]
+            for tol in (0.5, 2.0, 4.5):
+                self.assertEqual(sc._simplify(pts, tol), self.reference(pts, tol))
+
+    def test_long_staircase_does_not_overflow(self):
+        # Ступенька клеток вдоль длинной улицы: каждый угол — новая точка разреза.
+        pts = []
+        for i in range(6000):
+            pts.append((i, i))
+            pts.append((i + 1, i))
+        simple = sc._simplify(pts, 0.1)
+        self.assertEqual(simple[0], pts[0])
+        self.assertEqual(simple[-1], pts[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

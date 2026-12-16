@@ -4835,6 +4835,12 @@ nonisolated enum AppConfig {
     /// Выноска снизу-сбоку: от точки до ближнего края тела по горизонтали, pt
     /// (больше поля подъезда — тело не ложится на линию).
     static let maneuverCalloutDiagonalGapPoints: CGFloat = 14
+    /// Пузырь полос в машине (LaneBubble): высота окна, на которой он
+    /// телефонного размера, pt (самый низкий экран машины — 382), и предел
+    /// роста — экран машины читают с метра, но пузырь не должен спорить с
+    /// карточкой манёвра.
+    static let laneBubbleCarReferenceHeight = 400.0
+    static let laneBubbleCarMaxScale = 1.4
 
     /// Стрелка на линии: древко от стольких метров до манёвра…
     static let maneuverArrowBackMeters = 22.0

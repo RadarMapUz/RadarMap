@@ -112,7 +112,8 @@ struct EngineMapView: UIViewRepresentable {
     /// ставится первой (Р5); телефон не читает.
     var maneuverStreet: String? = nil
     /// Выноска манёвра на карте (29.G, ManeuverCallout) и экран для неё;
-    /// nil — выноски нет (машина: ряд полос — в карточке манёвра системы).
+    /// nil — выноски нет. В машине (`inCar`) — пузырь только с полосами
+    /// (LaneBubble): метры там в карточке манёвра системы.
     var maneuverCallout: ManeuverCallout.Content? = nil
     var calloutFrame: ManeuverCallout.Frame? = nil
     var recenterToken: Int = 0
@@ -1799,7 +1800,12 @@ struct EngineMapView: UIViewRepresentable {
             maneuverCallout.update(EngineManeuverCallout.Input(
                 content: content, anchor: anchor, distance: content.along - model.routeProgress,
                 speedKmh: (model.markerMotion?.speedMps ?? 0) * 3.6, daylight: model.daylight,
-                frame: model.calloutFrame, avoid: avoid, approach: approach))
+                frame: model.calloutFrame, avoid: avoid, approach: approach,
+                surface: model.inCar ? .car : .phone,
+                metrics: model.inCar
+                    ? .car(viewHeight: Double(view.bounds.height),
+                           cursorHalfHeight: model.cursorStyle.screenHalfHeight)
+                    : .phone))
             maneuverCallout.layout(cursor: shownPosition?.point, visible: model.showsPosition, in: view)
         }
 

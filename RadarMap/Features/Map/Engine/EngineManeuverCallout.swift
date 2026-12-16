@@ -11,9 +11,12 @@
 //  смене содержимого, подписи (шаг 5–10 м) или стороны; на кадре — только
 //  экранная точка якоря и `layer.position`.
 //
-//  Полосы — как в карточке манёвра: нужные — белые плашки с синей стрелкой,
-//  остальные — бледные стрелки. Белая кайма отделяет пузырь от синей линии
-//  маршрута под ним и от тёмного асфальта поездки.
+//  Полосы — общим рисунком (LaneGlyph), как в карточке манёвра: нужные —
+//  белые плашки с синими стрелками, остальные — бледные. Белая кайма отделяет
+//  пузырь от синей линии маршрута под ним и от тёмного асфальта поездки.
+//
+//  Та же выноска стоит и на экране машины (этап Б плана 16.12, LaneBubble):
+//  только ряд полос, без метров, размером по окну машины.
 //
 
 #if canImport(MapLibre)
@@ -39,10 +42,14 @@ final class EngineManeuverCallout {
         var avoid: [CLLocationCoordinate2D]
         /// Подъезд к повороту (стоп-линия, стрелки полос) — поле уже.
         var approach: [CLLocationCoordinate2D] = []
+        /// Телефон или машина (LaneBubble) и размеры тела для неё.
+        var surface: ManeuverCallout.Surface = .phone
+        var metrics: ManeuverCallout.Metrics = .phone
 
         static func == (l: Input, r: Input) -> Bool {
             l.content == r.content && l.distance == r.distance && l.speedKmh == r.speedKmh
                 && l.daylight == r.daylight && l.frame == r.frame
+                && l.surface == r.surface && l.metrics == r.metrics
                 && l.anchor?.latitude == r.anchor?.latitude && l.anchor?.longitude == r.anchor?.longitude
                 && Self.same(l.avoid, r.avoid) && Self.same(l.approach, r.approach)
         }
@@ -69,7 +76,8 @@ final class EngineManeuverCallout {
             shown = gate.update(content: nil, distance: .infinity, speedKmh: 0)
             return
         }
-        shown = gate.update(content: input.content, distance: input.distance, speedKmh: input.speedKmh)
+        shown = gate.update(content: input.content, distance: input.distance, speedKmh: input.speedKmh,
+                            surface: input.surface)
     }
 
     /// Кадр: поставить выноску у точки манёвра. `cursor` — экранная точка
@@ -81,9 +89,10 @@ final class EngineManeuverCallout {
             return
         }
         let point = view.convert(anchor, toPointTo: view)
-        let size = measure(content: content)
+        let metrics = input.metrics
+        let size = measure(content: content, metrics: metrics)
         var avoid = frame.blocked
-        if let cursor { avoid.append(ManeuverCallout.box(cursor, radius: AppConfig.maneuverCalloutCursorRadius)) }
+        if let cursor { avoid.append(ManeuverCallout.box(cursor, radius: metrics.cursorRadius)) }
         for coordinate in input.avoid {
             avoid.append(ManeuverCallout.box(view.convert(coordinate, toPointTo: view),
                                              radius: AppConfig.maneuverCalloutCameraRadius))
@@ -105,11 +114,11 @@ final class EngineManeuverCallout {
         }
         placement = place
         let bubble = self.bubble ?? make(in: view)
-        let key = "\(content.along)|\(shown.lanes)|\(shown.meters ?? -1)|\(place.side)|\(place.shift)|\(input.daylight)"
+        let key = "\(content.along)|\(shown.lanes)|\(shown.meters ?? -1)|\(place.side)|\(place.shift)|\(input.daylight)|\(metrics.laneHeight)"
         if key != drawnKey {
             drawnKey = key
             bubble.image = Self.render(content: content, shown: shown, size: size, placement: place,
-                                       daylight: input.daylight)
+                                       daylight: input.daylight, metrics: metrics)
             bubble.bounds = CGRect(origin: .zero, size: bubble.image?.size ?? .zero)
             bubble.accessibilityLabel = Self.spoken(content: content, shown: shown)
         }
@@ -155,15 +164,6 @@ final class EngineManeuverCallout {
 
     // MARK: - Картинка
 
-    private static let padH: CGFloat = 10
-    private static let height: CGFloat = 40
-    private static let laneWidth: CGFloat = 26
-    private static let laneHeight: CGFloat = 30
-    private static let laneGap: CGFloat = 2
-    private static let gap: CGFloat = 8
-    /// Строка расстояния над рядом полос, pt.
-    private static let textRow: CGFloat = 22
-
     private static var font: UIFont {
         let base = UIFont.systemFont(ofSize: 17, weight: .heavy)
         return UIFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: 17)
@@ -174,11 +174,11 @@ final class EngineManeuverCallout {
     }
 
     /// Размер тела (без хвостика). Меняется с подписью — кэш по ключу.
-    private func measure(content: ManeuverCallout.Content) -> CGSize {
-        let key = "\(content.along)|\(shown.lanes)|\(shown.meters ?? -1)"
+    private func measure(content: ManeuverCallout.Content, metrics: ManeuverCallout.Metrics) -> CGSize {
+        let key = "\(content.along)|\(shown.lanes)|\(shown.meters ?? -1)|\(metrics.laneHeight)"
         if key == sizeKey { return bodySize }
         sizeKey = key
-        bodySize = Self.layoutWidths(content: content, shown: shown).size
+        bodySize = Self.layoutWidths(content: content, shown: shown, metrics: metrics).size
         return bodySize
     }
 
@@ -189,30 +189,24 @@ final class EngineManeuverCallout {
         var size: CGSize
     }
 
-    /// Раскладка тела. Расстояние и ряд полос вместе — двумя строками
-    /// (цифра над рядом): в одну строку пять полос с «140 м» занимали ~215 pt
-    /// и не вставали сбоку от подъезда даже на большом телефоне.
-    private static func layoutWidths(content: ManeuverCallout.Content, shown: ManeuverCallout.Shown) -> Widths {
+    /// Раскладка тела (ManeuverCallout.Metrics.bodySize): ширины частей и
+    /// размер.
+    private static func layoutWidths(content: ManeuverCallout.Content, shown: ManeuverCallout.Shown,
+                                     metrics: ManeuverCallout.Metrics) -> Widths {
         var w = Widths(size: .zero)
-        let lanes = shown.lanes ? content.lanes : []
+        let lanes = shown.lanes ? content.lanes.count : 0
         if let text = text(shown) {
             w.text = ceil((text as NSString).size(withAttributes: [.font: font]).width)
         }
-        if lanes.isEmpty {
-            w.icon = 22
-            let inner = w.icon + (w.text > 0 ? gap + w.text : 0)
-            w.size = CGSize(width: inner + padH * 2, height: height)
-            return w
-        }
-        w.lanes = CGFloat(lanes.count) * laneWidth + CGFloat(lanes.count - 1) * laneGap
-        let rows = w.text > 0
-        w.size = CGSize(width: max(w.lanes, w.text) + padH * 2,
-                        height: rows ? height + textRow : height)
+        w.icon = lanes == 0 ? metrics.icon : 0
+        w.lanes = metrics.lanesWidth(lanes)
+        w.size = metrics.bodySize(lanes: lanes, textWidth: w.text)
         return w
     }
 
     private static func render(content: ManeuverCallout.Content, shown: ManeuverCallout.Shown, size: CGSize,
-                               placement: ManeuverCallout.Placement, daylight: Bool) -> UIImage {
+                               placement: ManeuverCallout.Placement, daylight: Bool,
+                               metrics: ManeuverCallout.Metrics) -> UIImage {
         let tail = AppConfig.maneuverCalloutTailPoints
         let corner = AppConfig.maneuverCalloutCornerPoints
         let fill = Theme.accentFillUIColor.resolvedColor(
@@ -239,11 +233,12 @@ final class EngineManeuverCallout {
         let tipX = placement.tip.x - placement.frame.minX
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
-        return UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+        return UIGraphicsImageRenderer(size: canvas, format: format).image { context in
             let path = UIBezierPath(roundedRect: body, cornerRadius: corner)
             let tailPath = UIBezierPath()
             let half: CGFloat = 7
-            let baseX = min(max(tipX, body.minX + corner + half), body.maxX - corner - half)
+            let baseX = ManeuverCallout.tailBaseX(tipX: tipX, bodyMinX: body.minX, bodyMaxX: body.maxX,
+                                                  corner: corner, halfWidth: half)
             switch placement.side {
             case .above:
                 tailPath.move(to: CGPoint(x: baseX - half, y: body.maxY - 1))
@@ -280,11 +275,11 @@ final class EngineManeuverCallout {
             fill.setFill()
             path.fill()
 
-            let widths = layoutWidths(content: content, shown: shown)
+            let widths = layoutWidths(content: content, shown: shown, metrics: metrics)
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.white]
             if widths.lanes == 0 {
                 // Одна строка: стрелка манёвра и расстояние.
-                var x = origin.x + padH
+                var x = origin.x + metrics.padH
                 let midY = body.midY
                 let config = UIImage.SymbolConfiguration(pointSize: 18, weight: .heavy)
                 if let side = content.forkSide, let cg = UIGraphicsGetCurrentContext() {
@@ -295,7 +290,7 @@ final class EngineManeuverCallout {
                     icon.draw(in: CGRect(x: x + (widths.icon - icon.size.width) / 2, y: midY - icon.size.height / 2,
                                          width: icon.size.width, height: icon.size.height))
                 }
-                x += widths.icon + gap
+                x += widths.icon + metrics.gap
                 if let text = text(shown) {
                     let size = (text as NSString).size(withAttributes: attributes)
                     (text as NSString).draw(at: CGPoint(x: x, y: midY - size.height / 2), withAttributes: attributes)
@@ -309,24 +304,24 @@ final class EngineManeuverCallout {
                 let top = origin.y + 6
                 (text as NSString).draw(at: CGPoint(x: origin.x + (widths.size.width - size.width) / 2, y: top),
                                         withAttributes: attributes)
-                lanesMidY = origin.y + textRow + height / 2 - 2
+                lanesMidY = origin.y + metrics.textRow + metrics.rowHeight / 2 - 2
             }
             var x = origin.x + (widths.size.width - widths.lanes) / 2
-            for lane in content.lanes {
-                let cell = CGRect(x: x, y: lanesMidY - laneHeight / 2, width: laneWidth, height: laneHeight)
-                let arrow = lane.primaryArrow(for: content.kind)
-                let config = UIImage.SymbolConfiguration(pointSize: 15, weight: lane.isValid ? .heavy : .semibold)
+            for (lane, code) in zip(content.lanes, ManeuverCallout.laneCodes(content)) {
+                let cell = CGRect(x: x, y: lanesMidY - metrics.laneHeight / 2,
+                                  width: metrics.laneWidth, height: metrics.laneHeight)
                 if lane.isValid {
                     UIColor.white.setFill()
-                    UIBezierPath(roundedRect: cell, cornerRadius: 7).fill()
+                    UIBezierPath(roundedRect: cell, cornerRadius: metrics.plateCorner).fill()
                 }
-                let tint = lane.isValid ? fill : UIColor.white.withAlphaComponent(AppConfig.laneFocusOtherOpacity)
-                if let image = UIImage(systemName: arrow.symbolName, withConfiguration: config)?
-                    .withTintColor(tint, renderingMode: .alwaysOriginal) {
-                    image.draw(in: CGRect(x: cell.midX - image.size.width / 2, y: cell.midY - image.size.height / 2,
-                                          width: image.size.width, height: image.size.height))
-                }
-                x += laneWidth + laneGap
+                // Все стрелки полосы: нужная — синим на белой плашке, прочие
+                // ветки и полосы не по маршруту — бледные.
+                let tone = lane.isValid ? fill : UIColor.white
+                LaneGlyph.draw(code, in: context.cgContext,
+                               rect: cell.insetBy(dx: metrics.glyphInset, dy: metrics.glyphInset),
+                               lit: tone.cgColor,
+                               dim: tone.withAlphaComponent(AppConfig.laneFocusOtherOpacity).cgColor)
+                x += metrics.laneWidth + metrics.laneGap
             }
         }
     }

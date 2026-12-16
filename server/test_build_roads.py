@@ -5310,3 +5310,56 @@ class BigRingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HairpinTests(unittest.TestCase):
+    LOOP = [(69.244589, 41.321813), (69.244966, 41.32185), (69.246009, 41.321794), (69.246036, 41.321794),
+            (69.246061, 41.321803), (69.246076, 41.321816), (69.246085, 41.321834), (69.246082, 41.321858),
+            (69.246069, 41.321874), (69.246047, 41.321886)]
+
+    def test_tight_uturn_loop_becomes_a_chord(self):
+        out = build_roads.straighten_hairpins(self.LOOP)
+        self.assertEqual(out[:3], self.LOOP[:3])
+        self.assertLessEqual(len(out), 5)
+
+    def test_ends_and_long_approach_stay(self):
+        out = build_roads.straighten_hairpins(self.LOOP)
+        self.assertEqual(out[0], self.LOOP[0])
+        self.assertEqual(out[-1], self.LOOP[-1])
+        self.assertIn(self.LOOP[2], out)
+
+    def test_gentle_turns_are_left_alone(self):
+        # Поворот на 90° по дуге ~30 м — обычный съезд, не петля.
+        import math
+        arc = [(69.25 + 20 / 84_000 * math.sin(math.radians(a)), 41.3 + 20 / 111_320 * (1 - math.cos(math.radians(a))))
+               for a in range(0, 91, 10)]
+        self.assertEqual(build_roads.straighten_hairpins(arc), arc)
+
+    def test_generalise_straightens_only_links(self):
+        flags_link = build_roads.FLAG_ONEWAY | build_roads.FLAG_LINK
+        apart = [(lon, lat + 0.01) for lon, lat in self.LOOP]
+        roads = [(3, flags_link, list(self.LOOP), ""), (3, build_roads.FLAG_ONEWAY, apart, "Navoiy")]
+        out = build_roads.generalise(roads, 0.0)
+        by_link = {bool(f & build_roads.FLAG_LINK): p for _c, f, p, _n in out}
+        self.assertLess(len(by_link[True]), len(self.LOOP))
+        self.assertEqual(len(by_link[False]), len(self.LOOP))
+
+
+class HairpinChordTests(unittest.TestCase):
+    def test_simplified_loop_with_long_approach_is_not_cut_diagonally(self):
+        # Петля, уже упрощённая до трёх точек, с подходом 87 м: хорда стала бы
+        # стометровой диагональю — так нельзя.
+        pts = [(69.244589, 41.321813), (69.244967, 41.321849), (69.246035, 41.321795),
+               (69.246075, 41.321815), (69.246081, 41.321858), (69.246016, 41.32189)]
+        out = build_roads.straighten_hairpins(pts)
+        for a, b in zip(out, out[1:]):
+            if (a, b) not in zip(pts, pts[1:]):
+                self.assertLessEqual(build_roads.meters_between(a, b), build_roads.HAIRPIN_PATH_METERS)
+
+
+class HairpinArcTests(unittest.TestCase):
+    def test_uturn_arch_of_ten_metres_stays(self):
+        import math
+        arc = [(69.27 + 10 / 83_700 * math.sin(math.radians(a)), 41.3 + 10 / 111_320 * math.cos(math.radians(a)))
+               for a in range(-90, 91, 15)]
+        self.assertEqual(build_roads.straighten_hairpins(arc), arc)

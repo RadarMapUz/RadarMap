@@ -5394,3 +5394,49 @@ class HairpinArcTests(unittest.TestCase):
         arc = [(69.27 + 10 / 83_700 * math.sin(math.radians(a)), 41.3 + 10 / 111_320 * math.cos(math.radians(a)))
                for a in range(-90, 91, 15)]
         self.assertEqual(build_roads.straighten_hairpins(arc), arc)
+
+
+class UturnPocketTests(unittest.TestCase):
+    """Съезд разворота диагональю через разделительную → карман вдоль своей проезжей."""
+    KX = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+
+    def point(self, east, north):
+        return (69.24 + east / self.KX, 41.32 + north / build_roads.LAT_METERS)
+
+    def roads(self):
+        b = build_roads
+        lanes4 = b.FLAG_ONEWAY | b.FLAG_LANES_TAGGED | (4 << b.FLAG_LANES_SHIFT)
+        south = (3, lanes4, [self.point(0, 0), self.point(60, 0), self.point(300, 0)], "Navoiy")
+        north = (3, lanes4, [self.point(300, 20), self.point(200, 20), self.point(0, 20)], "Navoiy")
+        link_flags = b.FLAG_ONEWAY | b.FLAG_LINK | b.FLAG_LANES_TAGGED | (2 << b.FLAG_LANES_SHIFT)
+        diagonal = (3, link_flags, [self.point(60, 0), self.point(130, 10), self.point(200, 20)], "")
+        return [south, north, diagonal]
+
+    def test_diagonal_becomes_pocket_along_its_carriageway(self):
+        b = build_roads
+        b.RULE_WIDTHS.clear()
+        shaped, count, renamed = b.shape_median_pockets(self.roads())
+        self.assertEqual(count, 1)
+        pocket = shaped[2]
+        self.assertEqual(pocket[2][0], self.point(60, 0))
+        self.assertEqual(pocket[2][-1], self.point(200, 20))
+        self.assertEqual(b.lanes_of(pocket[1]), 1)
+        # Посередине карман идёт вдоль южной проезжей, а не посреди разделительной.
+        middle = b._point_along(pocket[2], b.polyline_meters(pocket[2]) / 2.0)
+        north_of_south = (middle[1] - 41.32) * b.LAT_METERS
+        half_south = b.road_width_meters(3, 4) / 2.0
+        self.assertGreater(north_of_south, half_south)
+        self.assertLess(north_of_south, half_south + b.POCKET_SHAPE_BAR_METERS + 3.0)
+        self.assertEqual(len(b.POCKET_KERBS), 1)
+        self.assertEqual(renamed[0][1], pocket)
+
+    def test_link_ending_at_a_junction_is_not_moved(self):
+        b = build_roads
+        roads = self.roads()
+        cross = (3, b.FLAG_LANES_TAGGED | (2 << b.FLAG_LANES_SHIFT),
+                 [self.point(200, -30), self.point(200, 40)], "Furqat")
+        link = roads[2]
+        roads[2] = (link[0], link[1], [self.point(60, 0), self.point(130, 10), self.point(200, 10)], "")
+        shaped, count, _renamed = b.shape_median_pockets(roads + [cross])
+        self.assertEqual(count, 0)
+        self.assertEqual(shaped[2], roads[2])

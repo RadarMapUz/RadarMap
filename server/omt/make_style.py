@@ -1588,8 +1588,11 @@ def _layers_in_draw_order(p):
                                   ["<=", ["get", "cls"], 4], p["kerb"],
                                   ["<=", ["get", "cls"], 5], p["casing"], p["minor_edge"]],
                    "line-width": measured(ROAD_KERB_EXTRA_PX)}},
+        # Лента внутри контура проезжей части из OSM (traced) асфальт не
+        # рисует: его рисует контур, а лента шире или сдвинута — вылезала бы.
         {"id": "radar-roads", "type": "line", "source": "radar", "source-layer": "roads",
-         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7], ["!", ["has", "stub"]]],
+         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7], ["!", ["has", "stub"]],
+                                              ["!", ["has", "traced"]]],
          "layout": {"line-cap": "round", "line-join": "round", "line-sort-key": ["-", 0, ["get", "cls"]]},
          "paint": {"line-color": road_color(p),
                    "line-width": measured()}},
@@ -1691,10 +1694,8 @@ def _layers_in_draw_order(p):
                    "fill-antialias": True}},
         {"id": "radar-median-kerb", "type": "line", "source": "radar", "source-layer": "surface",
          "minzoom": 16,
-         # И бордюр контура проезжей части из OSM (вид 19).
-         "filter": ["all", ["==", ["geometry-type"], "Polygon"],
-                    ["any", ["all", ["==", ["get", "kind"], 9], ["any", ["has", "strip"], ["has", "island"]]],
-                     ["==", ["get", "kind"], 19]]],
+         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "kind"], 9],
+                    ["any", ["has", "strip"], ["has", "island"]]],
          "layout": {"line-join": "round"},
          "paint": {"line-color": p["kerb"],
                    "line-width": ["interpolate", ["linear"], ["zoom"], 16, 0.6, 19, 1.6]}},

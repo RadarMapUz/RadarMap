@@ -10653,6 +10653,13 @@
       "has",
       "stub"
      ]
+    ],
+    [
+     "!",
+     [
+      "has",
+      "traced"
+     ]
     ]
    ],
    "id": "radar-roads",
@@ -11502,36 +11509,22 @@
      "Polygon"
     ],
     [
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     9
+    ],
+    [
      "any",
      [
-      "all",
-      [
-       "==",
-       [
-        "get",
-        "kind"
-       ],
-       9
-      ],
-      [
-       "any",
-       [
-        "has",
-        "strip"
-       ],
-       [
-        "has",
-        "island"
-       ]
-      ]
+      "has",
+      "strip"
      ],
      [
-      "==",
-      [
-       "get",
-       "kind"
-      ],
-      19
+      "has",
+      "island"
      ]
     ]
    ],

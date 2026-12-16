@@ -31,6 +31,10 @@ WIDTH_PERCENTILE = 0.25    # ширина ленты — нижняя четве
 WIDTH_MIN_METERS, WIDTH_MAX_METERS = 3.0, 40.0
 SMOOTH = 5                 # скользящее среднее сдвига, точек
 PLAIN_SECTION = 1.2        # поперечник шире обычного на столько — там карман или устье
+# Сдвиг оси к середине контура нарастает от концов: в концах узлы сети, и
+# резкий излом у конца перекашивал зебры перехода (пилот Навои, 16.12.2026).
+SHIFT_TAPER_METERS = 25.0
+MOUTH_HALF_METERS = 5.0    # полразрыва бордюра у устья примыкающей улицы
 ZONE_METERS = 8.0          # угаданное ближе к контуру не строится
 CELL_DEGREES = 0.002
 
@@ -218,6 +222,9 @@ def fit(points, index):
     half = SMOOTH // 2
     smooth = [sum(shifts[max(0, i - half):i + half + 1]) / len(shifts[max(0, i - half):i + half + 1])
               for i in range(len(shifts))]
+    length = samples[-1][2]
+    smooth = [shift * max(0.0, min(1.0, along / SHIFT_TAPER_METERS, (length - along) / SHIFT_TAPER_METERS))
+              for shift, (_spot, _direction, along) in zip(smooth, samples)]
     middle = []
     for (spot, direction, _along), shift in list(zip(samples, smooth))[1:]:
         left = (-direction[1], direction[0])
@@ -236,6 +243,86 @@ def inside_share(points, index):
     if not samples:
         return 0.0
     return sum(index.containing(spot) is not None for spot, _d, _a in samples) / len(samples)
+
+
+def _crosses(a, b, c, d):
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def _crossing(a, b, c, d):
+    """Доля пути по отрезку ab до пересечения с cd или None."""
+    rx, ry = b[0] - a[0], b[1] - a[1]
+    sx, sy = d[0] - c[0], d[1] - c[1]
+    det = rx * sy - ry * sx
+    if abs(det) < 1e-18:
+        return None
+    t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / det
+    u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / det
+    return t if 0.0 < t < 1.0 and 0.0 < u < 1.0 else None
+
+
+def kerb_lines(ring, through, side=(), gap_meters=MOUTH_HALF_METERS):
+    """Бордюр контура — его кромки без торцов и устьев. `through` — оси,
+    идущие вдоль контура (его же проезжая): кромку, которую они пересекают,
+    это торец, — убираем целиком. `side` — примыкающие улицы: в бордюре
+    разрыв по `gap_meters` в обе стороны от оси. Кольцо против часовой:
+    асфальт слева, как у вида 16."""
+    lat0 = ring[0][1]
+    xy = [_xy(p, lat0) for p in ring]
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(xy, xy[1:] + xy[:1]))
+    points = list(ring) if area > 0 else list(reversed(ring))
+    edges = list(zip(points, points[1:] + points[:1]))
+    pieces = []          # по кромкам: [(доля начала, доля конца)] оставленного
+    for a, b in edges:
+        if any(_crossing(a, b, c, d) is not None for axis in through for c, d in zip(axis, axis[1:])):
+            pieces.append([])
+            continue
+        length = math.dist(_xy(a, lat0), _xy(b, lat0)) or 1.0
+        keep = [(0.0, 1.0)]
+        for axis in side:
+            for c, d in zip(axis, axis[1:]):
+                t = _crossing(a, b, c, d)
+                if t is None:
+                    continue
+                g = gap_meters / length
+                keep = [part for lo, hi in keep
+                        for part in ((lo, min(hi, t - g)), (max(lo, t + g), hi)) if part[1] - part[0] > 1e-6]
+        pieces.append(keep)
+
+    def at(a, b, t):
+        return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+    lines, current = [], []
+    order = list(range(len(edges)))
+    # Начинаем с кромки после разрыва, чтобы линия не делилась на стыке кольца.
+    for start, keep in enumerate(pieces):
+        if keep != [(0.0, 1.0)]:
+            order = list(range(start + 1, len(edges))) + list(range(start + 1))
+            break
+    for i in order:
+        a, b = edges[i]
+        for lo, hi in pieces[i]:
+            begin, end = at(a, b, lo), at(a, b, hi)
+            if current and lo == 0.0:
+                current.append(end)
+            else:
+                if len(current) >= 2:
+                    lines.append(current)
+                current = [begin, end]
+            if hi < 1.0:
+                lines.append(current)
+                current = []
+        if not pieces[i] and current:
+            if len(current) >= 2:
+                lines.append(current)
+            current = []
+    if len(current) >= 2:
+        lines.append(current)
+    if lines and all(keep == [(0.0, 1.0)] for keep in pieces):
+        lines = [lines[0] + lines[0][:1]] if len(lines) == 1 else lines
+    return [line for line in lines if len(line) >= 2]
 
 
 def near_any(index, shape):

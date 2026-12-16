@@ -5194,6 +5194,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             if road[0] <= 7 and (id(road) in build_roads.TRACED_ROADS
                                  or inner_share(road, overlap) >= INNER_ROAD_SHARE):
                 props["inner"] = True
+            if id(road) in build_roads.TRACED_FILL:
+                props["traced"] = True
             # Мост не сужается ступенями: каждая ступень — шов на настиле.
             taper = None if road[1] & FLAG_BRIDGE else tapers.get(id(road))
             for piece, width in tapered_pieces(road, props["width"], taper):

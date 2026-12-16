@@ -64,6 +64,34 @@ class FitTests(unittest.TestCase):
         self.assertIsNone(cw.fit([p(0, 40), p(200, 40)], index))
 
 
+class KerbTests(unittest.TestCase):
+    def test_ends_crossed_by_the_road_have_no_kerb(self):
+        ring = box(0, 0, 100, 12)
+        axis = [p(-20, 6), p(120, 6)]
+        lines = cw.kerb_lines(ring, [axis])
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            ys = {round(north_of(q), 1) for q in line}
+            self.assertEqual(len(ys), 1)          # каждая — вдоль, не поперёк
+
+    def test_side_street_mouth_breaks_the_kerb(self):
+        ring = box(0, 0, 100, 12)
+        lines = cw.kerb_lines(ring, [[p(-20, 6), p(120, 6)]], [[p(50, 6), p(50, 40)]])
+        self.assertEqual(len(lines), 3)
+        north = [line for line in lines if north_of(line[0]) > 11]
+        self.assertEqual(len(north), 2)
+
+    def test_closed_ring_without_roads_is_one_line(self):
+        lines = cw.kerb_lines(box(0, 0, 100, 12), [], [])
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0][0], lines[0][-1])
+
+    def test_axis_shift_eases_in_from_the_ends(self):
+        index = cw.Index([(3, box(-20, 0, 220, 12))])
+        line, _width = cw.fit([p(0, 3), p(200, 3)], index)
+        self.assertLess(abs(north_of(line[1]) - 3.0), 1.0)
+
+
 class ZoneTests(unittest.TestCase):
     def test_guessed_median_beside_the_contour_is_in_the_zone(self):
         index = cw.Index([(3, box(0, 0, 100, 12))])

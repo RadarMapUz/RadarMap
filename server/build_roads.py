@@ -9261,12 +9261,14 @@ def surface_gate(figure):
 # (id дороги): у таких лент нет своей кромки — бордюр рисует контур.
 CARRIAGEWAYS = []
 TRACED_ROADS = set()
+TRACED_FILL = set()    # куски внутри контура: асфальт у них рисует контур
 
 
 def fit_roads_to_carriageways(roads, explicit_widths):
     """Ленты внутри контура проезжей части → ось по его середине, ширина по
     нему. Возвращает (дороги, сколько посажено, [(id старой, новая)])."""
     TRACED_ROADS.clear()
+    TRACED_FILL.clear()
     if not CARRIAGEWAYS:
         return roads, 0, []
     index = carriageway.Index(CARRIAGEWAYS)
@@ -9288,14 +9290,63 @@ def fit_roads_to_carriageways(roads, explicit_widths):
             out.append(road)
             continue
         line, width = fitted
-        new_road = (code, flags, simplify(line, 0.3 / LAT_METERS)) + tuple(road[3:])
-        if id(road) in explicit_widths:
-            explicit_widths.pop(id(road))
-        explicit_widths[id(new_road)] = width
-        TRACED_ROADS.add(id(new_road))
-        renamed.append((id(road), new_road))
-        out.append(new_road)
+        explicit_widths.pop(id(road), None)
+        # Внутри контура асфальт рисует контур, а не лента: лента там только
+        # несёт разметку. Снаружи (у торцов) — обычная лента.
+        for run, inside in _runs_by_contour(line, index):
+            piece = (code, flags, simplify(run, 0.3 / LAT_METERS)) + tuple(road[3:])
+            explicit_widths[id(piece)] = width
+            if inside:
+                TRACED_ROADS.add(id(piece))
+                TRACED_FILL.add(id(piece))
+            renamed.append((id(road), piece))
+            out.append(piece)
     return out, len(TRACED_ROADS), renamed
+
+
+CONTOUR_RUN_MIN_METERS = 6.0
+
+
+def _runs_by_contour(line, index):
+    """[(кусок, внутри ли контура)] — ломаная, разрезанная по краю контура.
+    Куски короче CONTOUR_RUN_MIN_METERS прилипают к соседу."""
+    flags = [index.containing(point) is not None for point in line]
+    runs = []
+    for point, inside in zip(line, flags):
+        if runs and runs[-1][1] == inside:
+            runs[-1][0].append(point)
+        elif runs:
+            runs.append(([runs[-1][0][-1], point], inside))
+        else:
+            runs.append(([point], inside))
+    merged = []
+    for run, inside in runs:
+        if merged and (polyline_meters(run) < CONTOUR_RUN_MIN_METERS or merged[-1][1] == inside):
+            merged[-1] = (merged[-1][0] + run[1:], merged[-1][1])
+        else:
+            merged.append((run, inside))
+    if len(merged) > 1 and polyline_meters(merged[0][0]) < CONTOUR_RUN_MIN_METERS:
+        merged[1] = (merged[0][0] + merged[1][0][1:], merged[1][1])
+        merged.pop(0)
+    return [(run, inside) for run, inside in merged if len(run) >= 2]
+
+
+def carriageway_kerbs(roads):
+    """Бордюры контуров проезжей части: (AREA_KERB, флаги, линия)."""
+    for code, ring in CARRIAGEWAYS:
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        index = carriageway.Index([(code, ring)])
+        through, side = [], []
+        for road in roads:
+            if road[0] > 7 or road[1] & (FLAG_BRIDGE | FLAG_TUNNEL):
+                continue
+            if not any(box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3] for p in road[2]):
+                continue
+            inside = carriageway.inside_share(road[2], index)
+            (through if inside >= 0.5 else side).append(road[2])
+        for line in carriageway.kerb_lines(ring, through, side):
+            yield (AREA_KERB, FILLET_MAJOR if code <= 4 else 0, line)
 
 
 def _untraced(figures, index):
@@ -10534,8 +10585,8 @@ def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
                AREA_SIDEWALK: SET_SIDEWALK, AREA_HOUSE: SET_HOUSES}
     by_code[AREA_MEDIAN] = SET_SURFACE
     for kind, flags, shape in areas:
-        if kind == carriageway.AREA_CARRIAGEWAY:
-            continue        # только в MVT: JSON-тайлы его не знают
+        if kind in (carriageway.AREA_CARRIAGEWAY, AREA_KERB):
+            continue        # только в MVT: JSON-тайлы их не знают
         area_sets[by_code[kind]].append((kind, flags, shape))
     # Кварталы считаются из САМОЙ сети, а не приходят из OSM.
     area_sets[SET_BLOCKS].extend(build_blocks(roads))
@@ -11208,10 +11259,12 @@ def main():
     # Обведённое руками — тем же слоем, что и пришедшее из OSM: телефон не
     # знает и не должен знать, откуда взялся газон.
     areas = areas + drawn_areas(edits)
-    # Контур проезжей части из OSM — асфальтом с бордюром поверх лент.
+    # Контур проезжей части из OSM — асфальтом поверх лент, бордюр — по его
+    # кромкам без торцов и устьев (вид 16, как бордюр угла перекрёстка).
     areas = areas + [(carriageway.AREA_CARRIAGEWAY,
                       AREA_FLAG_CLOSED | (min(code, SURFACE_CLASS_MASK) << SURFACE_CLASS_SHIFT), ring)
                      for code, ring in CARRIAGEWAYS]
+    areas = areas + list(carriageway_kerbs(roads))
     # Дома — последними и своим порогом. Их больше, чем всего остального
     # вместе взятого, и упрощаются они грубее: за рулём дом отвечает на
     # вопрос «мне вот сюда сворачивать», а не «где именно у него угол».

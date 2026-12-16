@@ -52,18 +52,18 @@ extension FinesScreen {
     /// Штрафные баллы закона, оценка. Отдельной карточкой и своим именем: слово
     /// «баллы» в приложении занято рейтингом, а эти начисляет ГАИ.
     func lawPointsCard(_ estimate: LawPoints.Estimate) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text("Штрафные баллы ГАИ")
-                .font(.ui(13, .medium))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(String(format: String(localized: "≈ %1$@ из %2$lld"),
                         Formatting.lawPoints(estimate.points), Int(FineSchedule.lawPointsLimit)))
-                .font(.ui(17, .bold).monospacedDigit())
+                .font(.ui(19, .bold).monospacedDigit())
                 .foregroundStyle(estimate.overLimit ? Theme.danger
                                  : estimate.nearLimit ? Theme.warning : Theme.textPrimary)
             ForEach(lawPointsLines(estimate), id: \.self) { line in
                 Text(line)
-                    .font(.ui(11))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

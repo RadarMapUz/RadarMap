@@ -1077,6 +1077,9 @@ final class CarPlayGuidance {
         return Formatting.distance(distance)
     }
 
+    /// Цвет значка в машине: белый на тёмном фоне, чёрный на светлом.
+    static func ink(onDark: Bool) -> UIColor { onDark ? .white : .black }
+
     /// Значок для карточки CarPlay: белый на тёмном фоне, чёрный на светлом.
     ///
     /// Готовая растровая картинка, а не символ: до 2.2.15 здесь собирался
@@ -1091,13 +1094,13 @@ final class CarPlayGuidance {
         // Тип камеры — глифом камеры (29.C, тот же, что на карте и телефоне).
         if let camera = CameraGlyph(symbol: name) {
             let side = (pointSize * 1.15).rounded()
-            return CameraIconArt.glyph(camera, side: side, ink: onDark ? .white : .black,
+            return CameraIconArt.glyph(camera, side: side, ink: ink(onDark: onDark),
                                        scale: AppConfig.carPlaySymbolScale).withRenderingMode(.alwaysOriginal)
         }
         let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .bold)
         guard let base = UIImage(systemName: name, withConfiguration: configuration)
                 ?? UIImage(systemName: "arrow.up", withConfiguration: configuration) else { return nil }
-        let tinted = base.withTintColor(onDark ? .white : .black, renderingMode: .alwaysOriginal)
+        let tinted = base.withTintColor(ink(onDark: onDark), renderingMode: .alwaysOriginal)
         let format = UIGraphicsImageRendererFormat()
         // Экран машины бывает @3x — рисуем с запасом, а не в масштабе телефона.
         format.scale = AppConfig.carPlaySymbolScale

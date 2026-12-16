@@ -899,10 +899,13 @@ final class CarPlayGuidance {
         let size = AppConfig.carPlayLaneRowSize
         let cell = min(size.height * AppConfig.carPlayLaneCellAspect, size.width / CGFloat(hints.count))
         let left = (size.width - cell * CGFloat(hints.count)) / 2
-        let configuration = UIImage.SymbolConfiguration(pointSize: size.height * 0.72, weight: .bold)
         let format = UIGraphicsImageRendererFormat()
         format.scale = AppConfig.carPlaySymbolScale
         format.opaque = false
+        // Общий рисунок полос (LaneGlyph): все стрелки полосы, нужная — белая,
+        // прочие ветки и полосы не по маршруту — приглушённые.
+        let lit = UIColor.white.cgColor
+        let dim = UIColor(white: 1, alpha: 0.35).cgColor
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             for (index, hint) in hints.enumerated() {
                 let x = left + cell * CGFloat(index)
@@ -910,14 +913,8 @@ final class CarPlayGuidance {
                     context.cgContext.setFillColor(UIColor(white: 1, alpha: 0.3).cgColor)
                     context.cgContext.fill(CGRect(x: x - 0.5, y: size.height * 0.15, width: 1, height: size.height * 0.7))
                 }
-                guard let symbol = UIImage(systemName: hint.primaryArrow(for: kind).symbolName,
-                                           withConfiguration: configuration) else { continue }
-                let color = hint.isValid ? UIColor.white : UIColor(white: 1, alpha: 0.35)
-                let fit = min(1, (cell - 2) / max(1, symbol.size.width), size.height / max(1, symbol.size.height))
-                let drawn = CGSize(width: symbol.size.width * fit, height: symbol.size.height * fit)
-                symbol.withTintColor(color, renderingMode: .alwaysOriginal)
-                    .draw(in: CGRect(x: x + (cell - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-                                     width: drawn.width, height: drawn.height))
+                LaneGlyph.draw(hint.glyph(for: kind), in: context.cgContext,
+                               rect: CGRect(x: x + 1, y: 0, width: cell - 2, height: size.height), lit: lit, dim: dim)
             }
         }
         return image.withRenderingMode(.alwaysOriginal)

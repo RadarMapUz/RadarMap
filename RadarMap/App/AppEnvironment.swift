@@ -53,6 +53,8 @@ final class AppEnvironment {
     let route = RouteService()
     let speedLimits: SpeedLimitService
     let liveActivity = LiveActivityService()
+    /// Ведение по маршруту для плашки (этап Д, 16.12).
+    let activityRouteFeed = ActivityRouteFeed()
     /// Отметка водителя от касания до «Отменить» — один черновик на телефон,
     /// машину, часы, плашку и Siri (вариант B, 02.11).
     let reports = ReportFlow()
@@ -622,6 +624,10 @@ final class AppEnvironment {
             // оставляет только хвост.
             let caption = self.settings.lockScreenPrivate ? GhostText.tail(ghost) : GhostText.caption(ghost)
             return (ghost.arrival, caption, GhostText.isAlert(ghost))
+        }
+        self.location.activityGuidance = { [weak self] in
+            guard let self else { return nil }
+            return self.activityRouteFeed.guidance(route: self.route, traffic: self.traffic, now: Date())
         }
         // Кнопки плашки (9.1б): система выполняет их намерения в процессе
         // приложения, исполнитель — здесь (Shared/ActivityIntents).

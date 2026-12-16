@@ -24,7 +24,8 @@ final class CarPlayForkSymbolTests: XCTestCase {
         let image = try XCTUnwrap(card.maneuver.symbolImage)
         let expected = CarPlayGuidance.forkSymbol(side: .right, pointSize: 34, onDark: CarPlayGuidance.whiteArrow(
             on: CarPlayGuidance.cardColor, dark: true))
-        XCTAssertEqual(image.size, expected.size, "квадрат развилки, а не стрелка «↗»")
+        // CPManeuver отдаёт картинку в масштабе экрана (Catalyst @2x), а не @3x отрисовки — сравниваем пиксели.
+        XCTAssertEqual(Self.pixelSize(image), Self.pixelSize(expected), "квадрат развилки, а не стрелка «↗»")
         XCTAssertEqual(try XCTUnwrap(Self.alpha(image)), try XCTUnwrap(Self.alpha(expected)))
         XCTAssertNotNil(card.maneuver.dashboardSymbolImage)
         XCTAssertNotNil(card.maneuver.notificationSymbolImage)
@@ -75,6 +76,10 @@ final class CarPlayForkSymbolTests: XCTestCase {
         let width: Int
         let height: Int
         let pixels: [UInt8]
+    }
+
+    private static func pixelSize(_ image: UIImage) -> CGSize {
+        CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
     }
 
     private static func rgba(_ image: UIImage?) -> (width: Int, height: Int, pixels: [UInt8])? {

@@ -65,6 +65,9 @@ struct TripEndCard: View {
             }
             missedAlertRow
             reportsRow
+            if let question = commuteQuestion {
+                CommuteQuestionRow(question: question)
+            }
         }
         .padding(Theme.Space.edge)
         .mapSurface(shape)
@@ -83,6 +86,18 @@ struct TripEndCard: View {
         .task { await env.mobile.refreshImpactIfDue() }
         // Отсчёт «новых подтверждений» — всё, что этот итог уже показал.
         .onChange(of: env.mobile.impactRevision, initial: true) { _, _ in rememberConfirmations() }
+    }
+
+    /// Вопрос о распорядке — только после поездки на работу и пока без ответа.
+    private var commuteQuestion: CommuteQuestion? {
+        CommuteQuestion.next(.init(
+            tripWasToWork: env.commute.contains { $0.direction == .toWork && $0.last.id == record.id },
+            targetSuggestion: env.workTargetSuggestion,
+            targetIsSet: env.settings.workArrivalTarget != nil,
+            targetAsked: env.settings.workTargetAsked,
+            reminderAvailable: env.departureReminderAvailable,
+            remindersOn: env.settings.departureReminders,
+            remindersAsked: env.settings.departureRemindersAsked))
     }
 
     // MARK: - Путь

@@ -138,12 +138,15 @@ final class HotspotService {
             let envelope = try await api.get("hotspots.json",
                                              as: SignedPayload<TripodHotspots>.self)
             guard let payload = envelope.verified(), payload.isUsable else {
-                // Подпись не сошлась или контракт чужой: подсказки гасим целиком.
-                // Половина списка хуже пустого — она выглядит как знание.
-                Log.network.error("горячие точки: подпись или контракт не сошлись — подсказок не будет")
-                spots = []
-                JSONFile.remove(at: Self.cacheURL, log: Log.network)
-                Storage.set(Date().timeIntervalSince1970, for: .hotspotsLastCheck)
+                // Подпись не сошлась или контракт чужой: НОВЫЙ файл не берём
+                // целиком — половина списка хуже пустого. Прежний, проверенный
+                // нашим ключом, остаётся, а повтор — через несколько часов, не
+                // через неделю (аудит 08.12.2026: сбой на сервере стирал
+                // подсказки на семь дней).
+                Log.network.error("горячие точки: подпись или контракт не сошлись — остаётся прежний список")
+                Storage.set(Date().addingTimeInterval(AppConfig.hotspotBadFileRetry
+                                                      - AppConfig.hotspotRefreshInterval).timeIntervalSince1970,
+                            for: .hotspotsLastCheck)
                 return
             }
             spots = payload.spots

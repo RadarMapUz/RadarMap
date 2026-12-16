@@ -1516,6 +1516,9 @@ nonisolated enum AppConfig {
 
     /// Как часто автоматически проверять обновления базы.
     static let syncCheckInterval: TimeInterval = 24 * 60 * 60
+    /// Скачанная база не сошлась по sha с манифестом (не та выкладка у края
+    /// сети) — повтор через столько, а не через `syncCheckInterval`.
+    static let syncDeliveryRetry: TimeInterval = 3600
 
     /// Публичный ключ Ed25519 для проверки подписи OTA-базы (сырые 32 байта, base64).
     /// Пара к нему живёт ТОЛЬКО на машине владельца (~/.radarmap/ota_signing.pem)
@@ -1679,6 +1682,9 @@ nonisolated enum AppConfig {
     static let hotspotRefreshInterval: TimeInterval = 24 * 60 * 60
     /// Заплатка поиска (search_patch.json): адреса и места из панели — раз в сутки.
     static let searchPatchRefreshInterval: TimeInterval = 24 * 60 * 60
+    /// Файл горячих точек не сошёлся по подписи — повтор через столько (прежний
+    /// проверенный список остаётся), а не через сутки.
+    static let hotspotBadFileRetry: TimeInterval = 6 * 3600
 
     // MARK: - Место треноги: серый ромб и своя память (план 03.12, этап 4)
 
@@ -3423,6 +3429,12 @@ nonisolated enum AppConfig {
     /// Десять минут — чтобы подменённый на сервере тайл не превратился в
     /// запрос индекса на каждом тике приборки.
     static let roadsStaleIndexRecheck: TimeInterval = 600
+    /// Тайл дорог не пришёл — следующая попытка через столько, с удвоением до
+    /// потолка. Без паузы при висящем сервере все неудачные тайлы вставали в
+    /// очередь на каждом фиксе и шесть соединений держали радио всю поездку
+    /// (аудит 08.12.2026).
+    static let roadTileRetryMinSeconds: TimeInterval = 60
+    static let roadTileRetryMaxSeconds: TimeInterval = 1800
 
 
     /// Потолок наклона карты на движке в поездке, градусы.

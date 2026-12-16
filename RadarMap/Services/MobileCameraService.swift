@@ -629,7 +629,9 @@ final class MobileCameraService {
         guard let failure = error as? APIClient.Failure else { return .offline }
         switch failure {
         case .transport:
-            return .offline
+            // Сеть есть, а сервер не соединяется или молчит — это его сбой, не
+            // «нет связи» (07.12.2026): водителю — «сервер не отвечает».
+            return ServerHealth.isServerSide(failure) ? .serverBroken : .offline
         case .badStatus(let code):
             switch code {
             case 429:        return .rateLimited(.other)

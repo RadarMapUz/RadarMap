@@ -1314,8 +1314,12 @@ final class RouteService {
             resetAdoption(pool: merged.variants, mine: merged.index, plan: activePlan)
             return .built
         } catch RouteError.serverUnreachable {
-            let shown = failBuild(attempt, .network,
-                                  message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
+            // Сеть у телефона есть — не отвечает наш сервер, «проверьте
+            // интернет» было бы неправдой (07.12.2026).
+            let shown = ServerHealth.pathOnline
+                ? failBuild(attempt, .unavailable, message: String(localized: "Маршруты временно недоступны — мы уже чиним"))
+                : failBuild(attempt, .network,
+                            message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
             return shown ? .failed : abandonedOutcome
         } catch RouteError.serverFailed {
             let shown = failBuild(attempt, .unavailable,
@@ -1360,7 +1364,9 @@ final class RouteService {
             await apply(built, name: destinationName, destination: destination,
                         cameras: cameras, gen: gen, history: nil)
         } catch RouteError.serverUnreachable {
-            failBuild(attempt, .stopUnchanged, message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
+            failBuild(attempt, .stopUnchanged, message: ServerHealth.pathOnline
+                      ? String(localized: "Маршруты временно недоступны — мы уже чиним")
+                      : String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
         } catch {
             failBuild(attempt, .stopUnchanged, message: String(localized: "Не удалось заехать по пути — маршрут прежний"))
         }
@@ -1395,7 +1401,9 @@ final class RouteService {
             await apply(built, name: destinationName, destination: destination,
                         cameras: cameras, gen: gen, history: nil)
         } catch RouteError.serverUnreachable {
-            failBuild(attempt, .stopUnchanged, message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
+            failBuild(attempt, .stopUnchanged, message: ServerHealth.pathOnline
+                      ? String(localized: "Маршруты временно недоступны — мы уже чиним")
+                      : String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
         } catch {
             failBuild(attempt, .stopUnchanged, message: String(localized: "Не удалось убрать заезд — маршрут прежний"))
         }

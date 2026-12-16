@@ -80,8 +80,11 @@ nonisolated enum EtaShare {
     /// Показывает ли сервер страницы ссылок. Страница прибытия — всегда HTML,
     /// и на устаревший токен тоже; 404 не-HTML — адреса нет: сервер старше
     /// функции. Так было 20.10: ссылка ушла знакомому и открылась
-    /// `{"error": "not found"}`. Остальное (5xx, сбой) — не знаем.
+    /// `{"error": "not found"}`. Остальное (5xx, сбой) — не знаем: страница
+    /// ошибки Cloudflare (52x) тоже HTML, и 07.12 она сошла бы за «сервер
+    /// показывает ссылки» — знакомому ушла бы мёртвая ссылка.
     static func linkSupport(status: Int, contentType: String?) -> Bool? {
+        if status >= 500 { return nil }
         if contentType?.lowercased().hasPrefix("text/html") == true { return true }
         if status == 404 { return false }
         return nil

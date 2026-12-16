@@ -177,6 +177,13 @@ final class ReportFlow {
             why = await mobile.cancelQueued(touchedAt: sent.touchedAt)
         }
         let text = why?.spoken ?? String(localized: "Отметка убрана")
+        if why != nil, sent.serverID != nil {
+            // Сервер не ответил — точка на месте: кнопка возвращается.
+            draft.undoFailed(sent)
+            Log.network.notice("отмена отметки не дошла до сервера")
+            if speak { alerts?.speak(text) }
+            return text
+        }
         Log.network.notice("отметка отменена водителем")
         if speak { alerts?.speak(text) }
         return text

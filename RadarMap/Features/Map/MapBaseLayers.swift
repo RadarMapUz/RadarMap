@@ -170,6 +170,7 @@ struct EngineBaseLayer: View {
                         zoomCommand: map.zoomCommand,
                         zoomDelta: map.lastZoomDelta,
                         offline: offlineFiles,
+                        serverEpoch: env.network.serverRecoveries,
                         places: env.settings.mapPlaces,
                         driving: env.location.isTripActive,
                         // Хранимый флаг: меняется на въезде и выезде из зоны

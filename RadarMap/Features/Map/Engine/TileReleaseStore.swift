@@ -59,6 +59,12 @@ actor TileReleaseStore {
         let url = URL(string: "\(TileRelease.root(base))/\(AppConfig.tileReleaseRootName)")!
         do {
             let (data, response) = try await session.data(from: url)
+            if let status = (response as? HTTPURLResponse)?.statusCode {
+                ServerHealth.noteStatus(status)
+                // Выпуска нет вовсе, а сервер ответил ошибкой: тайлов карта не
+                // запросит, и четырёх отказов, чтобы сказать правду, не будет.
+                if status >= 500, Self.current == nil { ServerHealth.forceDown() }
+            }
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let release = Self.verify(data) else {
                 Log.network.error("корень выпуска тайлов не прошёл проверку — остаёмся на прежнем")
@@ -72,6 +78,7 @@ actor TileReleaseStore {
             }
         } catch {
             Log.network.error("корень выпуска тайлов не пришёл: \(error.localizedDescription, privacy: .public)")
+            ServerHealth.noteFailure(error)
         }
         return Self.current
     }
@@ -123,8 +130,19 @@ actor TileReleaseStore {
             }
             let url = release.bucketURL(base: base, set: tile.set, name: name)
             // Сбой сети и сбой проверки — одна строка журнала ниже, по ключу корзины.
-            guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
+            let answer: (Data, URLResponse)
+            do {
+                answer = try await session.data(from: url)
+            } catch {
+                // Корзина идёт ДО тайла: без её отказа сторож не узнавал, что
+                // сервер лёг (07.12 — ни плашки, ни чипа в машине).
+                ServerHealth.noteFailure(error)
+                Log.network.error("корзина \(key, privacy: .public) не пришла: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+            let (data, response) = answer
+            if let status = (response as? HTTPURLResponse)?.statusCode { ServerHealth.noteStatus(status) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let index = Self.parse(data, digest: digest) else {
                 Log.network.error("корзина \(key, privacy: .public) не прошла проверку")
                 return nil

@@ -38,36 +38,29 @@ nonisolated final class EngineTileGuard: URLProtocol, @unchecked Sendable {
     private static let log = Log.network
 
     // MARK: - Здоровье сервера карты (S22)
+    //
+    // Исходы тайлов — в общий признак ServerHealth: туда же пишут корень
+    // выпуска, корзины и APIClient (аудит 08.12.2026).
 
-    private struct HealthState: Sendable {
-        var health = TileServerHealth()
-        var notify: (@Sendable (Bool) -> Void)?
-    }
-    private static let healthLock = OSAllocatedUnfairLock(initialState: HealthState())
-
-    /// Кому сообщать о смене «сервер карты доступен / нет» (AppEnvironment).
+    /// Кому сообщать о смене «сервер доступен / нет» (AppEnvironment).
     static func observeHealth(_ notify: @escaping @Sendable (Bool) -> Void) {
-        healthLock.withLock { $0.notify = notify }
+        ServerHealth.observe(notify)
     }
 
     /// Пробный возврат к онлайну.
     static func resetHealthForProbe() {
-        healthLock.withLock { $0.health.resetForProbe() }
+        ServerHealth.resetForProbe()
     }
 
     private static func noteOutcome(success: Bool) {
-        let change: (down: Bool, notify: (@Sendable (Bool) -> Void)?)? = healthLock.withLock { state in
-            let changed = success ? state.health.noteSuccess() : state.health.noteFailure(at: Date())
-            return changed ? (state.health.isDown, state.notify) : nil
-        }
-        if let change { change.notify?(change.down) }
+        success ? ServerHealth.noteSuccess() : ServerHealth.noteServerFailure()
     }
 
     /// Отказ, который говорит о сервере: отмена движком (ушли с экрана,
     /// сменили масштаб) — не о нём.
     private static func noteFailure(_ error: Error) {
         if (error as? URLError)?.code == .cancelled { return }
-        noteOutcome(success: false)
+        ServerHealth.noteFailure(error)
     }
 
     /// Своя сессия сторожа — БЕЗ URLCache, и это не микрооптимизация.

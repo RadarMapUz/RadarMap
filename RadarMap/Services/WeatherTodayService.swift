@@ -165,14 +165,14 @@ final class WeatherTodayService {
                 recompute(now: now)
                 return
             }
-            fetchedAt = now
-            etag = fresh.etag
             guard let decoded = fresh.snapshot else {
-                snapshot = nil
-                setReading(nil)
-                Log.network.notice("погода главного экрана: файл не того вида")
+                // Не тот вид: прежний снимок живёт по своему сроку, повтор — как у сбоя.
+                failedAt = now
+                Log.network.notice("погода главного экрана: файл не того вида — остаётся прежний")
                 return
             }
+            fetchedAt = now
+            etag = fresh.etag
             snapshot = decoded
             recompute(now: Date())
             let risky = decoded.points.filter { !$0.windows.isEmpty }.count

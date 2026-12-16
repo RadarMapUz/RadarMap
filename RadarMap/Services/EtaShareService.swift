@@ -45,6 +45,8 @@ final class EtaShareService {
     /// Спросить сервер, если пора, — перед тем как отдать ссылку. Ссылку,
     /// которая откроется ошибкой, водитель не должен отправлять никому.
     func ensureServerSupport(now: Date = Date()) async -> Bool {
+        // Сервер известно лежит — ссылка открылась бы ошибкой, хоть вчера он и умел.
+        guard !ServerHealth.isDown else { return false }
         guard EtaShare.probeDue(support: serverSupport, lastProbe: lastProbe, now: now) else {
             return serverSupport == true
         }

@@ -1313,10 +1313,18 @@ final class AppEnvironment {
     }
 
     #if canImport(MapLibre)
-    private func tileServerHealthChanged(down: Bool) {
+    private func tileServerHealthChanged(down _: Bool) {
+        // Состояние — из ServerHealth, а не из аргумента: смены приходят
+        // отдельными задачами с разных потоков, и «вверх» может обогнать
+        // «вниз» (ревью 08.12).
+        let down = ServerHealth.isDown
+        guard down != network.isTileServerDown else { return }
         network.setTileServerDown(down)
         tileProbeTask?.cancel()
-        guard down else { return }
+        guard down else {
+            serverCameBack()
+            return
+        }
         // Назад — только когда сервер ответил на маленький запрос: слепой
         // возврат на слабой связи давал две перезагрузки стиля и мигание
         // карты каждые три минуты, пока связь для системы «есть».
@@ -1329,9 +1337,17 @@ final class AppEnvironment {
                 guard !Task.isCancelled, TileServerHealth.probeAnswered(status: answer?.status) else { continue }
                 EngineTileGuard.resetHealthForProbe()
                 self?.network.setTileServerDown(false)
+                self?.serverCameBack()
                 return
             }
         }
+    }
+
+    /// Сервер ответил снова: паузы тайлов дорог сняты, отметки, ждущие
+    /// сервера, и опрос — сразу, а не по паузе сбоев.
+    private func serverCameBack() {
+        roads.serverRecovered()
+        netScheduler.kick(.online)
     }
     #endif
 

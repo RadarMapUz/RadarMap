@@ -116,6 +116,13 @@ nonisolated struct UsageStats: Codable, Equatable, Sendable {
     /// текст уходит отдельно и лишь по нажатию «Сообщить, что адреса нет».
     var searchEmpty = 0
 
+    /// Откаты за сутки по видам (`FailureTally.Kind`): тайл не прошёл sha или не
+    /// скачался, корень выпуска не пришёл, база не скачалась или подпись не
+    /// сошлась, маршрут — ошибка или таймаут, отметка или пробки не ушли, минуты
+    /// плашки «сервер недоступен». Только целые числа. Опционал — по той же
+    /// причине, что у `carPlay`: файл прежней сборки без ключа должен читаться.
+    var failures: [String: Int]?
+
     /// Пустой отчёт слать незачем: приложение просто не открывали.
     var isEmpty: Bool {
         // День с одной лишь сессией машины (зависло — поездка не началась) —
@@ -169,5 +176,6 @@ extension UsageStats {
         memoryWarnings = try c.decodeIfPresent(Int.self, forKey: .memoryWarnings) ?? memoryWarnings
         carPlay = try c.decodeIfPresent([String: Int].self, forKey: .carPlay)
         searchEmpty = try c.decodeIfPresent(Int.self, forKey: .searchEmpty) ?? searchEmpty
+        failures = try c.decodeIfPresent([String: Int].self, forKey: .failures)
     }
 }

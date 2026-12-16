@@ -64,9 +64,11 @@ nonisolated enum ForkBranch {
                      latitude: farthest.point.latitude, longitude: farthest.point.longitude)
     }
 
-    /// «улица Навои — левее»: улица в именительном падеже языка приложения.
-    static func caption(_ other: Other, language: String) -> String {
-        let street = StreetName.display(other.name, language: language, grammaticalCase: .nominative)
+    /// «улица Навои — левее»: улица в именительном падеже языка приложения,
+    /// имя — из словаря имён (как на карте), без него — StreetName.
+    static func caption(_ other: Other, language: String, names: StreetNameBook? = nil) -> String {
+        let street = StreetNameBook.display(other.name, book: names, near: other.point, language: language,
+                                            grammaticalCase: .nominative)
         return other.side == .left
             ? String(format: String(localized: "%@ — левее"), street)
             : String(format: String(localized: "%@ — правее"), street)

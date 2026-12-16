@@ -31,7 +31,9 @@ final class CarPlayWeatherTodayBanner {
         let next = CPNavigationAlert(
             titleVariants: [banner.title],
             subtitleVariants: banner.detail.isEmpty ? [] : [banner.detail],
-            image: CarPlayGuidance.symbol(banner.symbol, pointSize: 30, onDark: onDark),
+            image: WeatherIconArt.image(banner.symbol, side: 30, ink: CarPlayGuidance.ink(onDark: onDark),
+                                        scale: AppConfig.carPlaySymbolScale)
+                ?? CarPlayGuidance.symbol(banner.symbol, pointSize: 30, onDark: onDark),
             primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in
                 AppEnvironment.shared.weatherToday.dismissCard()
             },

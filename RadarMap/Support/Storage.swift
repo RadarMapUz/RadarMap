@@ -28,6 +28,9 @@ enum Storage {
         // записи старше пола судились по тегу OSM ниже 60 и носили штрафы,
         // которых камера не выписывает.
         case passLimitFloor1
+        // Одноразовый перевод сумм дней на ступени действующей ст. 128-3 и
+        // дописывание штрафных баллов там, где поездки дня целы (FineLawRescale).
+        case fineLawRescale1
         case alertRecallTotal       // охват предупреждений за всё время (JSON)
         case metricsDeviceID        // анонимный ID для MetricKit-отчётов
         case mobileDeviceID         // анонимный ID для голосований по камерам

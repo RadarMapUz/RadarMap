@@ -109,11 +109,18 @@ final class RoadWeatherService {
                 fetchedAt = now   // 304: тот же файл
                 return
             }
+            guard let decoded = fresh.snapshot else {
+                // Не тот вид (страница обслуживания, обрезанный файл): прежний
+                // набор живёт по своему сроку свежести, повтор — как у сбоя.
+                failedAt = now
+                Log.network.notice("погода на трассах: файл не того вида — остаётся прежний")
+                return
+            }
             fetchedAt = now
             etag = fresh.etag
-            guard let decoded = fresh.snapshot, decoded.isFresh(now: Date()) else {
+            guard decoded.isFresh(now: Date()) else {
                 snapshot = nil
-                Log.network.notice("погода на трассах: файл устарел или не того вида")
+                Log.network.notice("погода на трассах: файл устарел")
                 return
             }
             snapshot = decoded

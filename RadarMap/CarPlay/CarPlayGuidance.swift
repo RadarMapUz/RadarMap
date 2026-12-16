@@ -524,8 +524,9 @@ final class CarPlayGuidance {
         // любому маршруту — после «Стоп» и под «Поехали» на телефоне. Ведение
         // уступлено (Р8) — сессии по этому маршруту нет, маршрут на карте остаётся.
         let phase = NavigationFlow.phase(hasRoute: route.isActive, isTripActive: env.location.isTripActive)
-        if NavigationFlow.carGuides(phase: phase, choosing: model.isPreviewing, yielded: yielded),
-           let destination = route.destinationCoordinate {
+        let guides = NavigationFlow.carGuides(phase: phase, choosing: model.isPreviewing, yielded: yielded)
+            && route.destinationCoordinate != nil
+        if guides, let destination = route.destinationCoordinate {
             let metadataChanged = Self.metadataNeedsNewSession(
                 hasSession: session != nil, sessionMetadata: sessionMetadata,
                 wanted: env.settings.carPlayNavigationMetadata)
@@ -541,12 +542,19 @@ final class CarPlayGuidance {
             optionsPanel?.refresh()
             updateEstimates(on: template)
         } else if let session {
-            // Маршрут снят или поездка кончилась: доехали — «завершить»,
-            // иначе — «отменить».
-            // Разница видна водителю: CarPlay по-разному прощается с поездкой.
-            let arrived = route.lastArrival
-                .map { Date().timeIntervalSince($0.at) < AppConfig.carPlayArrivalFreshSeconds } ?? false
-            dropSession(arrived ? .finish : .cancel, session, reason: .tripEnded)
+            // Маршрут снят или поездка кончилась: доехали (фаза arrived
+            // телефона) — «завершить», иначе — «отменить». Разница видна
+            // водителю: CarPlay по-разному прощается с поездкой.
+            switch CarPlayArrival.sessionEnd(guides: guides, arrivedAt: route.lastArrival?.at, now: Date()) {
+            case .keep:
+                break
+            case .finish:
+                Log.carplay.notice("CarPlay: навигационная сессия завершена — прибыли (\(route.lastArrival?.reason.rawValue ?? "—", privacy: .public))")
+                dropSession(.finish, session, reason: .tripEnded)
+            case .cancel:
+                Log.carplay.notice("CarPlay: навигационная сессия отменена — без прибытия")
+                dropSession(.cancel, session, reason: .tripEnded)
+            }
         }
         updateCameraBanner()
     }
@@ -803,18 +811,19 @@ final class CarPlayGuidance {
         // Цвет стрелки — под фактический фон карточки в теме машины: до
         // машины доезжает одна картинка, та, что создана. Баннеры поверх
         // чужого приложения и плитка панели рисуются в теме МАШИНЫ без нашей
-        // карточки — им свой цвет.
-        let symbolName = step.kind?.isDrawable == false ? "flag.checkered" : step.icon
-        next.symbolImage = symbol(symbolName, pointSize: 34, onDark: whiteArrow(on: cardColor, dark: carDark))
+        // карточки — им свой цвет. На развилке — развилка, как на телефоне
+        // (CarPlayForkSymbol).
+        next.symbolImage = maneuverSymbol(step, pointSize: 34, onDark: whiteArrow(on: cardColor, dark: carDark))
         // Уведомление и плитка — в одной теме машины: одна картинка на обе.
-        let carThemed = symbol(symbolName, pointSize: 34, onDark: carDark)
+        let carThemed = maneuverSymbol(step, pointSize: 34, onDark: carDark)
         next.notificationSymbolImage = carThemed
         next.dashboardSymbolImage = carThemed
         // Схемы развязки (junctionImage) больше нет (21.10, владелец: «мини-
         // карту убери, там лучше — с какого края нужно повернуть»): грубая
         // схема узла занимала место, где система показывает второй манёвр, —
         // а там теперь ряд полос; без полос край стоит в тексте выше.
-        next.maneuverType = CarPlayGuidanceMapping.maneuverType(step.kind)
+        // Последние метры — «цель справа/слева» и типом (CarPlayArrival).
+        next.maneuverType = CarPlayArrival.maneuverType(step)
         next.trafficSide = .right
         next.junctionType = CarPlayGuidanceMapping.junctionType(step.kind)
         if let angle = CarPlayGuidanceMapping.exitAngle(step.kind) {
@@ -841,12 +850,11 @@ final class CarPlayGuidance {
         then.instructionVariants = [String(format: String(localized: "Затем: %@"), command),
                                     String(localized: "Затем")]
         then.cardBackgroundColor = cardColor
-        let symbolName = step.kind?.isDrawable == false ? "flag.checkered" : step.icon
-        then.symbolImage = symbol(symbolName, pointSize: 22, onDark: whiteArrow(on: cardColor, dark: carDark))
+        then.symbolImage = maneuverSymbol(step, pointSize: 22, onDark: whiteArrow(on: cardColor, dark: carDark))
         // Плитка рисует в теме машины без нашей синей карточки: белая стрелка
         // на светлом фоне не видна (та же причина, что у первого манёвра).
         then.dashboardInstructionVariants = then.instructionVariants
-        then.dashboardSymbolImage = symbol(symbolName, pointSize: 22, onDark: carDark)
+        then.dashboardSymbolImage = maneuverSymbol(step, pointSize: 22, onDark: carDark)
         then.maneuverType = CarPlayGuidanceMapping.maneuverType(step.kind)
         then.trafficSide = .right
         return then
@@ -900,10 +908,13 @@ final class CarPlayGuidance {
         let size = AppConfig.carPlayLaneRowSize
         let cell = min(size.height * AppConfig.carPlayLaneCellAspect, size.width / CGFloat(hints.count))
         let left = (size.width - cell * CGFloat(hints.count)) / 2
-        let configuration = UIImage.SymbolConfiguration(pointSize: size.height * 0.72, weight: .bold)
         let format = UIGraphicsImageRendererFormat()
         format.scale = AppConfig.carPlaySymbolScale
         format.opaque = false
+        // Общий рисунок полос (LaneGlyph): все стрелки полосы, нужная — белая,
+        // прочие ветки и полосы не по маршруту — приглушённые.
+        let lit = UIColor.white.cgColor
+        let dim = UIColor(white: 1, alpha: 0.35).cgColor
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             for (index, hint) in hints.enumerated() {
                 let x = left + cell * CGFloat(index)
@@ -911,14 +922,8 @@ final class CarPlayGuidance {
                     context.cgContext.setFillColor(UIColor(white: 1, alpha: 0.3).cgColor)
                     context.cgContext.fill(CGRect(x: x - 0.5, y: size.height * 0.15, width: 1, height: size.height * 0.7))
                 }
-                guard let symbol = UIImage(systemName: hint.primaryArrow(for: kind).symbolName,
-                                           withConfiguration: configuration) else { continue }
-                let color = hint.isValid ? UIColor.white : UIColor(white: 1, alpha: 0.35)
-                let fit = min(1, (cell - 2) / max(1, symbol.size.width), size.height / max(1, symbol.size.height))
-                let drawn = CGSize(width: symbol.size.width * fit, height: symbol.size.height * fit)
-                symbol.withTintColor(color, renderingMode: .alwaysOriginal)
-                    .draw(in: CGRect(x: x + (cell - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-                                     width: drawn.width, height: drawn.height))
+                LaneGlyph.draw(hint.glyph(for: kind), in: context.cgContext,
+                               rect: CGRect(x: x + 1, y: 0, width: cell - 2, height: size.height), lit: lit, dim: dim)
             }
         }
         return image.withRenderingMode(.alwaysOriginal)
@@ -966,7 +971,8 @@ final class CarPlayGuidance {
             }
         }
         if let trip {
-            let distance = route.remainingDistance
+            let distance = CarPlayArrival.tripMeters(remainingAlong: route.remainingDistance, step: maneuverStep,
+                                                     stepDistance: route.nextStepDistance)
             // Камера впереди — строкой в оценках поездки (CPRouteDetail, iOS
             // 27): своя камера и «нет тревоги» — без строки (CarPlayCameraCue).
             let camera = Self.cameraDetail()
@@ -1071,6 +1077,9 @@ final class CarPlayGuidance {
         return Formatting.distance(distance)
     }
 
+    /// Цвет значка в машине: белый на тёмном фоне, чёрный на светлом.
+    static func ink(onDark: Bool) -> UIColor { onDark ? .white : .black }
+
     /// Значок для карточки CarPlay: белый на тёмном фоне, чёрный на светлом.
     ///
     /// Готовая растровая картинка, а не символ: до 2.2.15 здесь собирался
@@ -1085,13 +1094,13 @@ final class CarPlayGuidance {
         // Тип камеры — глифом камеры (29.C, тот же, что на карте и телефоне).
         if let camera = CameraGlyph(symbol: name) {
             let side = (pointSize * 1.15).rounded()
-            return CameraIconArt.glyph(camera, side: side, ink: onDark ? .white : .black,
+            return CameraIconArt.glyph(camera, side: side, ink: ink(onDark: onDark),
                                        scale: AppConfig.carPlaySymbolScale).withRenderingMode(.alwaysOriginal)
         }
         let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .bold)
         guard let base = UIImage(systemName: name, withConfiguration: configuration)
                 ?? UIImage(systemName: "arrow.up", withConfiguration: configuration) else { return nil }
-        let tinted = base.withTintColor(onDark ? .white : .black, renderingMode: .alwaysOriginal)
+        let tinted = base.withTintColor(ink(onDark: onDark), renderingMode: .alwaysOriginal)
         let format = UIGraphicsImageRendererFormat()
         // Экран машины бывает @3x — рисуем с запасом, а не в масштабе телефона.
         format.scale = AppConfig.carPlaySymbolScale

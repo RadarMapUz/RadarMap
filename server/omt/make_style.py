@@ -1588,8 +1588,11 @@ def _layers_in_draw_order(p):
                                   ["<=", ["get", "cls"], 4], p["kerb"],
                                   ["<=", ["get", "cls"], 5], p["casing"], p["minor_edge"]],
                    "line-width": measured(ROAD_KERB_EXTRA_PX)}},
+        # Лента внутри контура проезжей части из OSM (traced) асфальт не
+        # рисует: его рисует контур, а лента шире или сдвинута — вылезала бы.
         {"id": "radar-roads", "type": "line", "source": "radar", "source-layer": "roads",
-         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7], ["!", ["has", "stub"]]],
+         "minzoom": OUR_ROADS_FROM, "filter": ["all", ["!", ["has", "tunnel"]], ["<=", ["get", "cls"], 7], ["!", ["has", "stub"]],
+                                              ["!", ["has", "traced"]]],
          "layout": {"line-cap": "round", "line-join": "round", "line-sort-key": ["-", 0, ["get", "cls"]]},
          "paint": {"line-color": road_color(p),
                    "line-width": measured()}},
@@ -1610,7 +1613,11 @@ def _layers_in_draw_order(p):
          "paint": {"line-color": p["gutter"], "line-width": scaled_width(GUTTER_SHARE),
                    "line-gap-width": scaled_width(1 - 2 * GUTTER_SHARE),
                    "line-blur": scaled_width(GUTTER_SHARE),
-                   "line-opacity": ["interpolate", ["linear"], ["zoom"], 16, 0, 17, 0.35]}},
+                   # Выключено (16.12.2026): где ленты внахлёст (карманы, разворот,
+                   # одно полотно), край одной лежит посреди асфальта другой — на
+                   # Навои у театра это были тёмные полосы поперёк полос. Слой
+                   # остаётся: его видимостью управляет приложение.
+                   "line-opacity": 0}},
         {"id": "radar-fillet", "type": "fill", "source": "radar", "source-layer": "surface",
          "minzoom": OUR_ROADS_FROM,
          # Только у магистралей: мелкие скругления дворовых углов (1–5 м²)
@@ -1660,7 +1667,9 @@ def _layers_in_draw_order(p):
         # досягаемости — цвет магистрального асфальта им честен.
         {"id": "radar-junction", "type": "fill", "source": "radar", "source-layer": "surface",
          "minzoom": OUR_ROADS_FROM,
-         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["in", ["get", "kind"], ["literal", [8, 10]]]],
+         # Вид 19 — контур проезжей части, обведённый в OSM (build_roads.carriageway):
+         # там асфальт по нему, а не по угаданной ширине ленты (16.12.2026).
+         "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["in", ["get", "kind"], ["literal", [8, 10, 19]]]],
          # Цвет — по классу старшего подхода (свойство cls узла, 28.G): узел
          # магистрали — цвета магистрали, без заплаток цвета проспекта у
          # торцов эстакад. Тайлы без cls — прежний цвет проспекта.
@@ -1729,7 +1738,10 @@ def _layers_in_draw_order(p):
          "paint": {"fill-pattern": p["asphalt"],
                    # Вблизи (z19–20) тише: на площади перекрёстка зерно читалось
                    # грязью поверх асфальта (18.10.2026).
-                   "fill-opacity": ["interpolate", ["linear"], ["zoom"], 16.5, 0, 17.5, 0.18, 19, 0.16, 20, 0.14]}},
+                   # Выключено (16.12.2026): зерно полупрозрачное и складывается
+                   # там, где фигуры асфальта перекрываются — заливки щелей и
+                   # узлы читались пятнами. Слой остаётся ради приложения.
+                   "fill-opacity": 0}},
         # Сплошная перед перекрёстком (последние 25 м подхода) — без штриха.
         {"id": "radar-markings-solid", "type": "line", "source": "radar", "source-layer": "markings",
          "minzoom": CAR_LANE_MARKINGS_FROM, "filter": ["all", ["!", ["has", "centre"]], ["has", "solid"]],

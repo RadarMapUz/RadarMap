@@ -35,15 +35,3 @@ extension MobileCameraService {
         return true
     }
 }
-
-extension MobileCameraService.QuickOutcome {
-    /// Экранный ответ, когда нажатие влилось в уже стоящую метку (82):
-    /// голос остаётся записанным «Подтвердили, спасибо».
-    var mergedText: String? {
-        switch self {
-        case .sent(.confirmed): return String(localized: "Уже отмечено — подтвердили, спасибо")
-        case .sent(.mine):      return String(localized: "Уже отметили здесь")
-        default:                return nil
-        }
-    }
-}

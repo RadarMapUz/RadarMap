@@ -27,6 +27,11 @@ enum Formatting {
         }
     }
 
+    /// Штрафные баллы закона: «3», «2,5» — шаг 0,5, лишний ноль не нужен.
+    nonisolated static func lawPoints(_ value: Double) -> String {
+        decimal(value, digits: value == value.rounded() ? 0 : 1)
+    }
+
     /// Заголовок дня в истории: «Сегодня» / «Вчера» / дата.
     static func dayTitle(_ day: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(day) { return String(localized: "Сегодня") }

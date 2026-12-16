@@ -1,6 +1,6 @@
 // Воркер Cloudflare: раз в минуту проверяет RadarMap снаружи и пишет в Telegram.
 // Логика — logic.mjs; здесь только сеть, KV и отправка.
-import { PROBES, decide, evaluate, reminders, weekly } from "./logic.mjs";
+import { PROBES, STARTED, decide, evaluate, reminders, weekly } from "./logic.mjs";
 
 const STATE_KEY = "state";
 
@@ -27,7 +27,7 @@ async function send(env, text) {
   const response = await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: env.TG_CHAT, text, disable_web_page_preview: true }),
+    body: JSON.stringify({ chat_id: env.TG_CHAT, text, parse_mode: "HTML", disable_web_page_preview: true }),
   });
   if (!response.ok) throw new Error(`Telegram ответил ${response.status}`);
 }
@@ -53,7 +53,7 @@ export async function run(env, now = Date.now()) {
   // Первый прогон после выкладки — проверка, что сообщения доходят.
   if (!state.started) {
     state.started = new Date(now).toISOString();
-    messages.unshift("🟢 Сторож RadarMap запущен: проверяю сервер снаружи раз в минуту.");
+    messages.unshift(STARTED);
   }
 
   // Состояние пишется только после отправки: не ушло сообщение — следующий

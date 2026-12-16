@@ -217,10 +217,19 @@ struct CarPlayEngineLayer: View {
             routeProgress: env.route.progressAlong,
             maneuverAlong: env.route.nextStep?.kind?.isDrawable == true ? env.route.nextStep?.distanceAlong : nil,
             laneFocus: env.route.laneFocusStep,
-            // Стрелка манёвра на линии (29.G) — и в машине; выноски полос нет:
-            // ряд полос там в карточке манёвра системы (laneRow).
+            // Стрелка манёвра на линии (29.G) — и в машине.
             maneuverKind: env.route.nextStep?.kind,
             maneuverStreet: env.route.nextStep?.street,
+            // Пузырь полос у перекрёстка (LaneBubble) — экран машины в
+            // поездке: только ряд полос, метры — в карточке манёвра системы.
+            // Плитка и приборка малы — пузырь закрыл бы дорогу.
+            maneuverCallout: surface == .car && env.location.isTripActive
+                ? ManeuverCallout.content(step: env.route.nextStep) : nil,
+            calloutFrame: surface == .car
+                ? ManeuverCallout.carFrame(clear, height: height, leading: Double(safe.leading),
+                                           trailing: Double(max(safe.trailing, model.mapButtonInsets.trailing))
+                                               + AppConfig.engineKeepSidePoints)
+                : nil,
             recenterToken: model.recenterRequests,
             modernStyle: true,
             performance: performance,
@@ -231,6 +240,7 @@ struct CarPlayEngineLayer: View {
             zoomCommand: model.zoomCommand,
             zoomDelta: model.zoomDelta,
             offline: offlineFiles,
+            serverEpoch: env.network.serverRecoveries,
             places: false,
             // Ориентиры (мечеть, больница, торговый центр) — экран машины и
             // плитка, по решению (Р5); приборке — нет.

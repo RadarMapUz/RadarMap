@@ -57,6 +57,8 @@ struct ItogiMethodLink: View {
 
 /// Тексты страницы — отдельно: разбор рейтинга ставит их под свои числа.
 struct ItogiMethodSections: View {
+    @Environment(AppEnvironment.self) private var env
+
     var body: some View {
         section(String(localized: "Шкала")) {
             ForEach(ItogiRating.Level.allCases.reversed(), id: \.self) { level in
@@ -81,10 +83,31 @@ struct ItogiMethodSections: View {
                       secondary: true)
         }
         section(String(localized: "Штрафы за превышение — ст. 128-3 КоАО")) {
-            fineRow(String(localized: "+6…20 км/ч"), brv: 1)
-            fineRow(String(localized: "+21…40 км/ч"), brv: 5)
-            fineRow(String(localized: "свыше +40 км/ч"), brv: 9)
+            ForEach(FineSchedule.steps.indices, id: \.self) { index in
+                fineRow(stepRange(index), brv: FineSchedule.steps[index].brvCount)
+            }
+            paragraph(String(format: String(localized: "Из замеренной скорости закон вычитает %lld км/ч, и только потом выбирается ступень; в таблице вычет уже учтён. Отдельной ступени за повтор в статье нет, но при повторе в течение года не действует скидка за быструю оплату. Суммы — без скидки."), Int(FineSchedule.toleranceKmh)),
+                      secondary: true)
             paragraph(String(localized: "Берём каждый проезд камеры, у которой известен лимит дороги, и сравниваем с ним скорость в точке фиксации. Попал в штрафную ступень — прибавляем её сумму к риску. Проезды камер без известного лимита не считаем нарушением: выдумывать превышение мы не вправе."))
+            if env.trip.hasPreviousFineScale {
+                paragraph(String(localized: "Часть суммы за прошлые дни посчитана по прежней шкале: их проезды не сохранились."),
+                          secondary: true)
+            }
+        }
+        section(String(localized: "Штрафные баллы ГАИ — ст. 34-1 КоАО")) {
+            ForEach(FineSchedule.steps.indices, id: \.self) { index in
+                HStack(spacing: Theme.Space.gap) {
+                    Text(stepRange(index))
+                        .font(.ui(15, .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer(minLength: Theme.Space.gap)
+                    Text(Formatting.lawPoints(FineSchedule.steps[index].lawPoints))
+                        .font(.ui(15, .bold).monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            paragraph(String(localized: "Это не баллы рейтинга: их начисляет ГАИ в системе E-jarimaball, настоящий счёт — там. Мы оцениваем по проездам камер и внесённым постановлениям; нарушения, которых приложение не видело, в оценку не входят. Счёт идёт год с первого нарушения, полгода без нарушений снимают 2 балла. С 1 апреля 2026 баллы идут и за нарушения с камер — владельцу машины, если другой водитель не подтверждён в личном кабинете. Больше 12 за год — материалы уходят в суд, лишение прав от полугода."),
+                      secondary: true)
         }
         section(String(localized: "Предупреждения")) {
             paragraph(String(localized: "«Проехали» — камера, мимо которой вы прошли вплотную: ближе 40 метров от неё. Это география, а не наше решение. Из доли уходят только камеры чужой дороги — встречной стороны или поперечной улицы, — и только когда фильтр доказал это по направлению, оси или ширине их дороги. Их число показано отдельно, чтобы цифру нельзя было подкрутить, ослабив собственные фильтры."))
@@ -97,6 +120,17 @@ struct ItogiMethodSections: View {
         section(String(localized: "Скорость вне камер")) {
             paragraph(String(localized: "Это не про штрафы: путь у камер сюда не входит, у них своя карточка. Считаем по лимиту дороги из OpenStreetMap, когда он известен, и только заметные превышения — на 10 км/ч и больше. С телефона ничего не уходит."))
         }
+    }
+
+    /// Диапазон ступени в СЫРОМ превышении — как его показывает приложение:
+    /// «+6…25 км/ч» при границе закона «до 20» и вычете 5.
+    private func stepRange(_ index: Int) -> String {
+        let tolerance = Int(FineSchedule.toleranceKmh)
+        let lower = index > 0 ? Int(FineSchedule.steps[index - 1].upToKmh ?? 0) : 0
+        guard let upper = FineSchedule.steps[index].upToKmh else {
+            return String(format: String(localized: "свыше +%lld км/ч"), lower + tolerance)
+        }
+        return String(format: String(localized: "+%1$lld…%2$lld км/ч"), lower + tolerance + 1, Int(upper) + tolerance)
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {

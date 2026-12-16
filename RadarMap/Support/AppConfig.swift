@@ -607,6 +607,11 @@ nonisolated enum AppConfig {
     /// Сколько фиксов подряд нужно, чтобы считать камеру проеханной и чтобы
     /// считать подъезд к ней новым: один фикс с кривым курсом — не решение.
     nonisolated static let alertPassedConfirmFixes = 2
+    /// Вторая цель (UpcomingAlert, 94): «затем…» о точке за камерой забыто,
+    /// когда её нет впереди столько тиков подряд — проехали или свернули.
+    /// Один-два тика с кривым курсом серию не сбрасывают, иначе фраза
+    /// повторялась бы на том же подъезде.
+    nonisolated static let upcomingForgetFixes = 3
     /// «Явно впереди» для нового подъезда (ревью 20.10): разворот уже в 60 м
     /// за камерой даёт два фикса «впереди». Дубль «0 метров» у камеры маршрута
     /// этим порогом не держится — его закрывает isReapproach (гейт дороги).
@@ -1516,6 +1521,9 @@ nonisolated enum AppConfig {
 
     /// Как часто автоматически проверять обновления базы.
     static let syncCheckInterval: TimeInterval = 24 * 60 * 60
+    /// Скачанная база не сошлась по sha с манифестом (не та выкладка у края
+    /// сети) — повтор через столько, а не через `syncCheckInterval`.
+    static let syncDeliveryRetry: TimeInterval = 3600
 
     /// Публичный ключ Ed25519 для проверки подписи OTA-базы (сырые 32 байта, base64).
     /// Пара к нему живёт ТОЛЬКО на машине владельца (~/.radarmap/ota_signing.pem)
@@ -1572,6 +1580,12 @@ nonisolated enum AppConfig {
     /// столько секунд на экране (под камерой срок стоит). Дольше незачем —
     /// выключенный звук и дальше виден янтарным кругом.
     nonisolated static let muteNoticeSeconds: TimeInterval = 6
+    /// Вопрос о проезде, вытесненный камерой с хвостом меньше порога,
+    /// возвращается один раз с полным порогом — если с проезда прошло не
+    /// больше этого (94). 90 с — одно оповещение о камере (30–40 с на
+    /// подходе) с запасом; дальше водитель в полутора километрах на 60 км/ч,
+    /// и вопрос о точке позади уже не о «только что».
+    nonisolated static let roadPromptTopUpWindowSeconds: TimeInterval = 90
     /// Третий ряд меню «…» (Итоги, Добавить камеру, Настройки) встаёт ниже
     /// этой скорости, а уходит от `speakSpeedThresholdKmh` (20): гистерезис,
     /// чтобы ряд не мигал на светофоре (TripMenuSlots.parked).
@@ -1679,6 +1693,9 @@ nonisolated enum AppConfig {
     static let hotspotRefreshInterval: TimeInterval = 24 * 60 * 60
     /// Заплатка поиска (search_patch.json): адреса и места из панели — раз в сутки.
     static let searchPatchRefreshInterval: TimeInterval = 24 * 60 * 60
+    /// Файл горячих точек не сошёлся по подписи — повтор через столько (прежний
+    /// проверенный список остаётся), а не через сутки.
+    static let hotspotBadFileRetry: TimeInterval = 6 * 3600
 
     // MARK: - Место треноги: серый ромб и своя память (план 03.12, этап 4)
 
@@ -1789,6 +1806,9 @@ nonisolated enum AppConfig {
     nonisolated static let reportUndoResumeSeconds: TimeInterval = 5
     /// Карточка «не ушло» с причиной отказа сервера — столько на экране.
     nonisolated static let reportFailureNoticeSeconds: TimeInterval = 5
+    /// Итог отметки словами на экране («Уже отметили здесь», «Ждём спутники»,
+    /// итог прицела) — столько, сколько нужно прочесть две строки (94).
+    nonisolated static let reportNoticeSeconds: TimeInterval = 5
     /// Сетка «Пост ДПС / ДТП» в машине до iOS 27: без выбора столько —
     /// закрыть, ничего не отправив (водитель уже сказал «не тренога»).
     static let reportGridIdleSeconds: TimeInterval = 10
@@ -1982,6 +2002,16 @@ nonisolated enum AppConfig {
     /// Сервер отверг параметры (4xx) — повтор прежним запросом
     /// (`OSRMQuery.retriesLegacy`): маршрут обязан построиться.
     nonisolated static let osrmArriveCurbSide = true
+    /// Сколько домов улицы держит словарь имён (StreetNameBook), чтобы
+    /// развести одноимённые улицы разных районов по месту манёвра: районы
+    /// лежат в километрах друг от друга, двух десятков домов на улицу хватает,
+    /// а 100 тысяч домов Ташкента в памяти маршрута не нужны.
+    nonisolated static let streetNameBookPointsPerStreet = 24
+    /// Сколько разбор ответа OSRM ждёт словарь имён улиц (сборка — sha256 и
+    /// JSON двух-четырёх файлов поиска), когда готового в кэше нет. Дольше
+    /// маршрут не ждёт: имена дадут транслитерацией, а словарь, собранный
+    /// позже, ляжет в кэш к следующему построению (ревью 17.12).
+    nonisolated static let routeStreetNamesWaitSeconds = 0.3
 
     /// Отклонение от линии маршрута (метры), после которого считаем «свернул не туда».
     static let rerouteDeviationMeters: CLLocationDistance = 150
@@ -2586,6 +2616,13 @@ nonisolated enum AppConfig {
     static let routeRailCameraSize: CGFloat = 10
     /// Шаг отметки «я»: полоса не перерисовывается чаще, pt.
     static let routeRailStepPoints: Double = 2
+    /// Полоса пути на экране машины (этап Б плана 16.12): дорожка, отметка «я»
+    /// и флажок, значок камеры — крупнее телефона: экран читают с 60–80 см.
+    static let carPlayRailTrackWidth: CGFloat = 10
+    static let carPlayRailMarkSize: Double = 22
+    static let carPlayRailCameraSize: CGFloat = 12
+    /// Короче — полосы в машине нет: на ней не различить ни пробку, ни камеру.
+    static let carPlayRailMinHeight: Double = 120
 
     // MARK: - Светофор впереди (SignalAhead, 12.12)
 
@@ -3423,6 +3460,12 @@ nonisolated enum AppConfig {
     /// Десять минут — чтобы подменённый на сервере тайл не превратился в
     /// запрос индекса на каждом тике приборки.
     static let roadsStaleIndexRecheck: TimeInterval = 600
+    /// Тайл дорог не пришёл — следующая попытка через столько, с удвоением до
+    /// потолка. Без паузы при висящем сервере все неудачные тайлы вставали в
+    /// очередь на каждом фиксе и шесть соединений держали радио всю поездку
+    /// (аудит 08.12.2026).
+    static let roadTileRetryMinSeconds: TimeInterval = 60
+    static let roadTileRetryMaxSeconds: TimeInterval = 1800
 
 
     /// Потолок наклона карты на движке в поездке, градусы.
@@ -4110,6 +4153,17 @@ nonisolated enum AppConfig {
     static let liveActivityStaleSeconds: TimeInterval = 300
     /// Сколько итог поездки держится на плашке экрана блокировки.
     static let liveActivityFinishSeconds: TimeInterval = 600
+    /// Ведение на плашке (этап Д, 16.12): остаток пути сменился на столько
+    /// метров — обновить «3 км · улица» и полосу маршрута. Между обновлениями
+    /// «я» на полосе едет сам (ProgressView по времени прибытия), так что чаще
+    /// незачем: на 60 км/ч это раз в 15 с, а не на каждом фиксе; стоя — ни разу.
+    static let liveActivityRouteStepMeters = 250.0
+    /// Метры до манёвра на плашке от километра — шагом в 100 м («2,8 км»);
+    /// ближе — шагом `liveActivityNearStepMeters`.
+    static let liveActivityTurnFarStepMeters = 100.0
+    /// Значки камер на полосе маршрута плашки ближе этой доли пути не
+    /// рисуются поверх (точка 6 pt на полосе ~300 pt).
+    static let liveActivityCameraGap = 0.02
     /// Пачка кусков пробок за одну отправку.
     static let trafficBatchPieces = 12
     /// Аудиосессия отпускается через столько после фразы — музыка возвращается.
@@ -4786,6 +4840,12 @@ nonisolated enum AppConfig {
     /// Выноска снизу-сбоку: от точки до ближнего края тела по горизонтали, pt
     /// (больше поля подъезда — тело не ложится на линию).
     static let maneuverCalloutDiagonalGapPoints: CGFloat = 14
+    /// Пузырь полос в машине (LaneBubble): высота окна, на которой он
+    /// телефонного размера, pt (самый низкий экран машины — 382), и предел
+    /// роста — экран машины читают с метра, но пузырь не должен спорить с
+    /// карточкой манёвра.
+    static let laneBubbleCarReferenceHeight = 400.0
+    static let laneBubbleCarMaxScale = 1.4
 
     /// Стрелка на линии: древко от стольких метров до манёвра…
     static let maneuverArrowBackMeters = 22.0

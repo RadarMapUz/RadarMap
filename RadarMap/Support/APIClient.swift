@@ -231,6 +231,12 @@ nonisolated struct APIClient {
 
     /// POST сырого тела (готовый JSON Data) без разбора ответа.
     func postAccepted(_ path: String, body: Data) async -> Bool {
+        await postFailure(path, body: body) == nil
+    }
+
+    /// То же, что `postAccepted`, но с ошибкой отказа: вызывающему нужно
+    /// отличить сбой сервера от потери связи (FailureTally).
+    func postFailure(_ path: String, body: Data) async -> Error? {
         var req = request(path)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -238,10 +244,10 @@ nonisolated struct APIClient {
         do {
             let (_, response) = try await transport(req)
             try Self.checkStatus(response, path: path)
-            return true
+            return nil
         } catch {
             Log.network.error("POST \(path, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            return false
+            return error
         }
     }
 

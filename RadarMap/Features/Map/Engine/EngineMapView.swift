@@ -112,7 +112,8 @@ struct EngineMapView: UIViewRepresentable {
     /// ставится первой (Р5); телефон не читает.
     var maneuverStreet: String? = nil
     /// Выноска манёвра на карте (29.G, ManeuverCallout) и экран для неё;
-    /// nil — выноски нет (машина: ряд полос — в карточке манёвра системы).
+    /// nil — выноски нет. В машине (`inCar`) — пузырь только с полосами
+    /// (LaneBubble): метры там в карточке манёвра системы.
     var maneuverCallout: ManeuverCallout.Content? = nil
     var calloutFrame: ManeuverCallout.Frame? = nil
     var recenterToken: Int = 0
@@ -131,11 +132,15 @@ struct EngineMapView: UIViewRepresentable {
     var zoomDelta: Double = 0
     /// Без связи внутри скачанного региона — его локальные файлы.
     var offline: OfflineFiles?
+    /// NetworkMonitor.serverRecoveries: смена — сервер вернулся, выпуск тайлов заново.
+    var serverEpoch: Int = 0
     /// Общие POI на новой карте (тумблер «Места»).
     var places: Bool = true
     /// Ориентиры при выключенных «Местах» (машина, Р5): первый ряд основы
     /// только мечетью, больницей и торговым центром (MapDetailLayers.landmarkLayer).
-    /// Постоянен для карты — смена стиль не перезагружает.
+    /// При включённых (телефон, план 16.12) — их копия для поездки
+    /// (MapDetailLayers.tripLandmarks). Постоянен для карты — смена стиль не
+    /// перезагружает.
     var landmarks: Bool = false
     /// Режим «в поездке»: без общих POI, номеров домов и подписей дорожек,
     /// дома тише цветом поездки (EngineModernStyle.drivingLayers, map_drive_*).
@@ -497,6 +502,7 @@ struct EngineMapView: UIViewRepresentable {
         private var modernLoaded = false
         private var preparing = false
         private var attemptedModern = false
+        private var lastServerEpoch: Int?
         private var attemptedLegacy = false
         /// Стиль новой карты не собрался (битый ресурс): до конца жизни экрана
         /// работаем как прежняя карта — со своим индексом, а не пустой.
@@ -1412,6 +1418,21 @@ struct EngineMapView: UIViewRepresentable {
             os_signpost(.begin, log: performanceLog, name: "Map apply")
             defer { os_signpost(.end, log: performanceLog, name: "Map apply") }
             current = model
+            // Сервер вернулся, а выпуска у карты нет: спросить заново. Попытка
+            // была одна на экран, и карта, открытая во время сбоя, оставалась
+            // без дорог до пересоздания экрана (аудит 08.12.2026). С выпуском
+            // ничего не трогаем: тайлы движок перезапросит сам, а новый выпуск
+            // посреди маршрута перезагрузил бы стиль (ревью 08.12).
+            if lastServerEpoch != model.serverEpoch {
+                let first = lastServerEpoch == nil
+                lastServerEpoch = model.serverEpoch
+                if !first, release == nil {
+                    attemptedModern = false
+                    attemptedLegacy = false
+                    Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): сервер вернулся — выпуск тайлов заново")
+                    prepareTiles(model, in: view)
+                }
+            }
             // Смена стиля тумблером — перезагрузка целиком: у основы свои слои.
             if let lastModern, lastModern != model.modernStyle {
                 loadStyle(model, in: view)
@@ -1779,7 +1800,12 @@ struct EngineMapView: UIViewRepresentable {
             maneuverCallout.update(EngineManeuverCallout.Input(
                 content: content, anchor: anchor, distance: content.along - model.routeProgress,
                 speedKmh: (model.markerMotion?.speedMps ?? 0) * 3.6, daylight: model.daylight,
-                frame: model.calloutFrame, avoid: avoid, approach: approach))
+                frame: model.calloutFrame, avoid: avoid, approach: approach,
+                surface: model.inCar ? .car : .phone,
+                metrics: model.inCar
+                    ? .car(viewHeight: Double(view.bounds.height),
+                           cursorHalfHeight: model.cursorStyle.screenHalfHeight)
+                    : .phone))
             maneuverCallout.layout(cursor: shownPosition?.point, visible: model.showsPosition, in: view)
         }
 

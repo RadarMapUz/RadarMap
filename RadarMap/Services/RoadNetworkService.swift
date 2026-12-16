@@ -76,6 +76,8 @@ final class RoadNetworkService {
     /// Битые или отсутствующие на сервере — не долбим по кругу до нового индекса.
     @ObservationIgnored private var broken: Set<String> = []
     @ObservationIgnored private var downloading: Set<String> = []
+    /// Тайлы, которые не пришли по сети: до какого времени не просить и пауза.
+    @ObservationIgnored private var retryAfter: [String: (until: Date, delay: TimeInterval)] = [:]
     /// Очередь закачки: что ещё не отдано соединениям. Порядок значимый —
     /// ближние кольца и важные наборы впереди (см. coverageKeys).
     @ObservationIgnored private var queue: [String] = []
@@ -297,6 +299,7 @@ final class RoadNetworkService {
             // Хэши могли смениться — всё загруженное перечитается и переверится.
             loaded.removeAll()
             broken.removeAll()
+            retryAfter.removeAll()
             snapshotKeys.removeAll()
             country = nil
             countryAsked = false
@@ -375,8 +378,9 @@ final class RoadNetworkService {
         // своей Task немедленно: в центре Ташкента это до девяноста девяти
         // одновременных запросов и 13,86 МБ — сотовый канал делится на всех,
         // и первый нужный тайл приезжал последним.
+        let now = Date()
         queue = ordered.filter { !isLoaded($0) && !broken.contains($0)
-                                 && !downloading.contains($0) }
+                                 && !downloading.contains($0) && !isCoolingDown($0, at: now) }
         pending = queue.count + downloading.count
         pump(index: index)
 
@@ -402,7 +406,8 @@ final class RoadNetworkService {
         while downloading.count < Self.maxInFlight, !queue.isEmpty {
             let key = queue.removeFirst()
             guard !isLoaded(key), !broken.contains(key),
-                  !downloading.contains(key), let expected = index.tiles[key]
+                  !downloading.contains(key), !isCoolingDown(key, at: Date()),
+                  let expected = index.tiles[key]
             else { continue }
             downloading.insert(key)
             Task { await load(key: key, expected: expected) }
@@ -473,10 +478,17 @@ final class RoadNetworkService {
         // ровно та дорога между городами, ради которой заведён NetworkMonitor.
         // Диск при этом читается как читался — кэш работает и без сети.
         guard connectivity?.isOnline ?? true else { return }
+        // Сервер известно лежит — не стучимся, пауза как у отказа.
+        guard !ServerHealth.isDown else {
+            coolDown(key)
+            return
+        }
         // Сбой сети APIClient уже записал сам.
         guard let data = try? await api.getData(
             "roads/" + RoadTiles.fileName(key: key, version: indexVersion)) else {
-            // Одиночная ошибка — не приговор: попробуем при следующем ensureCoverage.
+            // Одиночная ошибка — не приговор, но и не повод просить снова на
+            // следующем фиксе: пауза с удвоением.
+            coolDown(key)
             return
         }
         let directory = self.directory
@@ -521,12 +533,58 @@ final class RoadNetworkService {
     /// Вместе с файлом улиц клетки (7.1): улицы без домов с адресом и
     /// перекрёстки — записями без номера дома. Нет адресов, но есть улицы —
     /// книга из одних улиц; нет файла улиц (старый индекс) — как раньше.
-    func addressBook(for coordinate: CLLocationCoordinate2D) async -> AddressBook? {
-        let book = await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode)
+    ///
+    /// `allowDownload: false` — только то, что уже на диске (словарь имён
+    /// улиц для манёвров: ради имени радио не будим).
+    func addressBook(for coordinate: CLLocationCoordinate2D, allowDownload: Bool = true) async -> AddressBook? {
+        let book = await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode,
+                                  allowDownload: allowDownload)
         guard let extras = await cellFile(key: AddressBook.streetsKey(for: coordinate), what: "улицы",
-                                          decode: AddressBook.decodeExtras), !extras.isEmpty else { return book }
+                                          decode: AddressBook.decodeExtras, allowDownload: allowDownload),
+              !extras.isEmpty else { return book }
         let base = book ?? AddressBook(addresses: [])
         return await Task.detached(priority: .utility) { base.adding(extras) }.value
+    }
+
+    /// Словарь имён улиц (StreetNameBook) по клеткам точек — из файлов
+    /// поиска на диске. Собирается один раз на набор клеток, их sha и то, что
+    /// из них лежит на диске: перестроение маршрута на ходу файл заново не
+    /// читает, а скачанный поиском файл попадает в словарь. nil — файлов нет.
+    func streetNameBook(around points: [CLLocationCoordinate2D]) async -> StreetNameBook? {
+        var cells: [CLLocationCoordinate2D] = []
+        for point in points where !cells.contains(where: { AddressBook.key(for: $0) == AddressBook.key(for: point) }) {
+            cells.append(point)
+        }
+        let keys = cells.flatMap { [AddressBook.key(for: $0), AddressBook.streetsKey(for: $0)] }
+        let directory = self.directory, format = indexVersion
+        let version = Self.nameBookVersion(keys: keys, sha: { index?.tiles[$0]?.sha256 }, savedAt: { key in
+            let url = directory.appendingPathComponent(RoadTiles.fileName(key: key, version: format))
+            // Нет файла — nil, и это ответ, а не ошибка.
+            return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        })
+        if let cached = nameBook, cached.version == version { return cached.book }
+        var books: [AddressBook] = []
+        for cell in cells {
+            if let book = await addressBook(for: cell, allowDownload: false) { books.append(book) }
+        }
+        guard !books.isEmpty else { return nil }
+        // Ждёт построение маршрута — приоритет вызывающего, не utility.
+        let book = await offMain { StreetNameBook(books) }
+        nameBook = (version, book)
+        return book
+    }
+
+    /// Последний собранный словарь имён и версия его файлов.
+    @ObservationIgnored private var nameBook: (version: String, book: StreetNameBook)?
+
+    /// Версия словаря имён: sha файла по индексу и когда он лёг на диск (nil —
+    /// файла нет). Только sha мало: файл, которого при сборке не было, после
+    /// скачивания в словарь не попадал до смены индекса (ревью 17.12).
+    nonisolated static func nameBookVersion(keys: [String], sha: (String) -> String?,
+                                            savedAt: (String) -> Date?) -> String {
+        keys.map { key in
+            "\(key):\(sha(key) ?? "-"):\(savedAt(key).map { String($0.timeIntervalSince1970) } ?? "-")"
+        }.joined(separator: "|")
     }
 
     /// Версия файлов поиска клетки и соседних у границы 0,5° (sha по
@@ -669,7 +727,25 @@ final class RoadNetworkService {
     /// Тайл уже разобран и лежит в памяти.
     private func isLoaded(_ key: String) -> Bool { loaded[key] != nil }
 
+    /// Сервер вернулся — паузы отказов больше не нужны.
+    func serverRecovered() {
+        retryAfter.removeAll()
+        lastEnsureAt = nil
+    }
+
+    private func isCoolingDown(_ key: String, at now: Date) -> Bool {
+        guard let entry = retryAfter[key] else { return false }
+        return entry.until > now
+    }
+
+    private func coolDown(_ key: String) {
+        let previous = retryAfter[key]?.delay ?? 0
+        let delay = min(max(previous * 2, AppConfig.roadTileRetryMinSeconds), AppConfig.roadTileRetryMaxSeconds)
+        retryAfter[key] = (Date().addingTimeInterval(delay), delay)
+    }
+
     private func finish(key: String, lines: [RoadLine]) {
+        retryAfter[key] = nil
         loaded[key] = lines
         // Состав окрестности изменился — следующий тик обязан пройти гейт,
         // иначе новый тайл ждал бы километра пути.

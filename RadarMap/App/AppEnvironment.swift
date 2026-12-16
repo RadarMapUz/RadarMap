@@ -53,6 +53,8 @@ final class AppEnvironment {
     let route = RouteService()
     let speedLimits: SpeedLimitService
     let liveActivity = LiveActivityService()
+    /// Ведение по маршруту для плашки (этап Д, 16.12).
+    let activityRouteFeed = ActivityRouteFeed()
     /// Отметка водителя от касания до «Отменить» — один черновик на телефон,
     /// машину, часы, плашку и Siri (вариант B, 02.11).
     let reports = ReportFlow()
@@ -622,6 +624,10 @@ final class AppEnvironment {
             // оставляет только хвост.
             let caption = self.settings.lockScreenPrivate ? GhostText.tail(ghost) : GhostText.caption(ghost)
             return (ghost.arrival, caption, GhostText.isAlert(ghost))
+        }
+        self.location.activityGuidance = { [weak self] in
+            guard let self else { return nil }
+            return self.activityRouteFeed.guidance(route: self.route, traffic: self.traffic, now: Date())
         }
         // Кнопки плашки (9.1б): система выполняет их намерения в процессе
         // приложения, исполнитель — здесь (Shared/ActivityIntents).
@@ -1220,6 +1226,8 @@ final class AppEnvironment {
         }
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }
+        // Само имя — из файлов поиска (name:ru, как на карте), иначе транслитерация.
+        route.streetNameBook = { [weak roads] points in await roads?.streetNameBook(around: points) }
         route.onManeuver = { [weak alerts, weak self] text, event in
             guard let self, self.speaks(.maneuver) else { return }
             alerts?.speak(text, event: event)
@@ -1313,10 +1321,19 @@ final class AppEnvironment {
     }
 
     #if canImport(MapLibre)
-    private func tileServerHealthChanged(down: Bool) {
+    private func tileServerHealthChanged(down _: Bool) {
+        // Состояние — из ServerHealth, а не из аргумента: смены приходят
+        // отдельными задачами с разных потоков, и «вверх» может обогнать
+        // «вниз» (ревью 08.12).
+        let down = ServerHealth.isDown
+        guard down != network.isTileServerDown else { return }
         network.setTileServerDown(down)
+        FailureTally.shared.noteBanner(down: down)
         tileProbeTask?.cancel()
-        guard down else { return }
+        guard down else {
+            serverCameBack()
+            return
+        }
         // Назад — только когда сервер ответил на маленький запрос: слепой
         // возврат на слабой связи давал две перезагрузки стиля и мигание
         // карты каждые три минуты, пока связь для системы «есть».
@@ -1329,9 +1346,18 @@ final class AppEnvironment {
                 guard !Task.isCancelled, TileServerHealth.probeAnswered(status: answer?.status) else { continue }
                 EngineTileGuard.resetHealthForProbe()
                 self?.network.setTileServerDown(false)
+                FailureTally.shared.noteBanner(down: false)
+                self?.serverCameBack()
                 return
             }
         }
+    }
+
+    /// Сервер ответил снова: паузы тайлов дорог сняты, отметки, ждущие
+    /// сервера, и опрос — сразу, а не по паузе сбоев.
+    private func serverCameBack() {
+        roads.serverRecovered()
+        netScheduler.kick(.online)
     }
     #endif
 
@@ -2123,6 +2149,18 @@ final class AppEnvironment {
     /// Напоминать есть о чём (выгодный выезд или срок) — для предложения в «Итогах».
     private(set) var departureReminderAvailable = false
 
+    /// Вопрос о распорядке, ещё не отвеченный, — одно решение для карточки
+    /// конца поездки и листа «Дорога на работу» (CommuteQuestion).
+    func commuteQuestion(at place: CommuteQuestion.Place) -> CommuteQuestion? {
+        CommuteQuestion.next(.init(place: place,
+                                   targetSuggestion: workTargetSuggestion,
+                                   targetIsSet: settings.workArrivalTarget != nil,
+                                   targetAsked: settings.workTargetAsked,
+                                   reminderAvailable: departureReminderAvailable,
+                                   remindersOn: settings.departureReminders,
+                                   remindersAsked: settings.departureRemindersAsked))
+    }
+
     /// Последний поставленный план «Выезжайте раньше»: переставляем только
     /// при изменении — не трогаем центр уведомлений на каждом пересчёте.
     @ObservationIgnored private var scheduledReminders: [DepartureReminder.Reminder]?
@@ -2225,7 +2263,7 @@ final class AppEnvironment {
                 usualWeekDistance: 115_000, weekMovingDuration: 4.5 * 3600,
                 lastTripAt: Date().addingTimeInterval(-3600), updatedAt: Date(),
                 weather: args[index + 1] == "weather"
-                    ? .init(symbol: WeatherToday.symbol(.ice),
+                    ? .init(symbol: WeatherToday.widgetSymbol(.ice),
                             line: String(localized: "Гололёд") + " "
                                 + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
                             cold: true, until: Date().addingTimeInterval(3 * 3600))
@@ -2336,7 +2374,7 @@ final class AppEnvironment {
     private func widgetWeather(now: Date) -> SharedDefaults.Snapshot.Weather? {
         guard let window = weatherToday.liveHazard else { return nil }
         return SharedDefaults.Snapshot.Weather(
-            symbol: WeatherToday.symbol(window.hazard),
+            symbol: WeatherToday.widgetSymbol(window.hazard),
             line: window.widgetLine(now: now, generated: weatherToday.generated ?? now),
             cold: WeatherToday.tone(window.hazard) == .cold, until: window.to)
     }

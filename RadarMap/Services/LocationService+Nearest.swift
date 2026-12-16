@@ -59,7 +59,8 @@ extension LocationService {
             limitKmh: speedLimits?.currentLimit,
             alertLevel: alertLevel,
             muted: settings.isMuted,
-            liveActive: camera?.isActiveLiveMark(now: now) == true ? true : nil
+            liveActive: camera?.isActiveLiveMark(now: now) == true ? true : nil,
+            guidance: activityGuidance?()
         )
     }
 
@@ -141,6 +142,7 @@ extension LocationService {
         if distanceToNearest != nil { distanceToNearest = nil }
         nearestViaRoute = false
         if !clusteredCameras.isEmpty { clusteredCameras = [] }
+        if !upcomingBehind.isEmpty { upcomingBehind = [] }
         // Показа без камеры предупреждения не бывает: окно пусто или гейты
         // на ходу не нашли нашей — держать нечего (25.I).
         nearestDisplayHold = NearestDisplayHold()
@@ -262,6 +264,11 @@ extension LocationService {
             .prefix { $0.distance <= found.distance + AppConfig.voiceGroupMeters }
             .filter { LocationGates.isOnOurRoad($0.camera, in: situation, isOnRoute: $0.onRoute) }
             .map(\.camera)
+        // Вторая цель (94): внезапные точки за ведущей в радиусе — о них
+        // скажет своя фраза, ведущую это не трогает.
+        upcomingBehind = UpcomingAlert.behindLeader(candidates, leaderIndex: index,
+                                                    radius: effectiveAlertRadius, situation: situation,
+                                                    announced: { alertEngine.isAnnounced($0) })
     }
 
     /// Остаток до камеры ПО МАРШРУТУ; nil — камера не на активном маршруте.

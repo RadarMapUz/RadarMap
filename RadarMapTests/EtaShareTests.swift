@@ -107,6 +107,46 @@ final class EtaShareTests: XCTestCase {
                       "ссылка не должна погаснуть")
     }
 
+    // MARK: - «Подъезжает» (план 11.12, кейс 10)
+
+    /// Флаг при «в пути», а не новый статус: сервер до 16.12 лишнее поле не
+    /// читает, а незнакомый статус отверг бы целиком.
+    func testApproachingIsAFlagOnDrivingOnly() {
+        let write = EtaShare.WriteKey.secret(EtaShare.makeToken())
+        let arrival = Date(timeIntervalSince1970: 1_760_000_000)
+        let near = EtaShare.payload(write: write, arrival: arrival, remainingMeters: 0, status: .driving,
+                                    approaching: true)
+        XCTAssertEqual(near["status"] as? String, "driving")
+        XCTAssertEqual(near["approaching"] as? Bool, true)
+        let far = EtaShare.payload(write: write, arrival: arrival, remainingMeters: 900, status: .driving)
+        XCTAssertNil(far["approaching"], "вдали поля нет вовсе — тело то же, что до 16.12")
+        let arrived = EtaShare.payload(write: write, arrival: arrival, remainingMeters: 0, status: .arrived,
+                                       approaching: true)
+        XCTAssertNil(arrived["approaching"], "«на месте» решает статус")
+    }
+
+    /// «Подъезжает» — только последние метры телефона; «на месте» — не здесь.
+    func testApproachingFollowsThePhonePhase() {
+        XCTAssertTrue(EtaShare.isApproaching(.lastMeters))
+        XCTAssertFalse(EtaShare.isApproaching(.approaching))
+        XCTAssertFalse(EtaShare.isApproaching(.arrived))
+    }
+
+    /// Вошли в последние метры или вышли из них — шлём сразу, не ждём минуты.
+    func testApproachingChangeIsSentAtOnce() {
+        let t0 = Date(timeIntervalSince1970: 1_760_900_000)
+        let eta = t0.addingTimeInterval(120)
+        XCTAssertTrue(EtaShare.shouldSend(lastArrival: eta, lastRemaining: 300, lastSentAt: t0,
+                                          arrival: eta, remaining: 250, now: t0.addingTimeInterval(5),
+                                          approaching: true, lastApproaching: false))
+        XCTAssertTrue(EtaShare.shouldSend(lastArrival: eta, lastRemaining: 300, lastSentAt: t0,
+                                          arrival: eta, remaining: 300, now: t0.addingTimeInterval(5),
+                                          approaching: false, lastApproaching: true), "проехали цель — снова в пути")
+        XCTAssertFalse(EtaShare.shouldSend(lastArrival: eta, lastRemaining: 300, lastSentAt: t0,
+                                           arrival: eta, remaining: 250, now: t0.addingTimeInterval(5),
+                                           approaching: true, lastApproaching: true))
+    }
+
     // MARK: - Сервер показывает ссылки?
 
     /// 20.10: на сервере был старый api.py — ссылка ушла знакомому и
@@ -125,6 +165,8 @@ final class EtaShareTests: XCTestCase {
     /// Сбой сервера — не повод ни отдать мёртвую ссылку, ни запомнить «не умеет».
     func testServerErrorIsUnknown() {
         XCTAssertNil(EtaShare.linkSupport(status: 502, contentType: "text/plain"))
+        XCTAssertNil(EtaShare.linkSupport(status: 522, contentType: "text/html; charset=UTF-8"),
+                     "страница ошибки Cloudflare — не страница ссылки")
     }
 
     func testProbeTokenHasValidShape() {

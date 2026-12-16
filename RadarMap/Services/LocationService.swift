@@ -59,6 +59,12 @@ final class LocationService: NSObject {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: activityGhost,
                                                "LocationService.activityGhost") }
     }
+    /// Ведение по маршруту для плашки (этап Д, 16.12): манёвр, полосы и полоса
+    /// маршрута. Подаёт AppEnvironment (ActivityRouteFeed); nil — маршрута нет.
+    @ObservationIgnored var activityGuidance: (() -> CameraActivityAttributes.Guidance?)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: activityGuidance,
+                                               "LocationService.activityGuidance") }
+    }
     @ObservationIgnored weak var watchBridge: WatchBridgeService?
     @ObservationIgnored weak var route: RouteService?
     @ObservationIgnored weak var speedLimits: SpeedLimitService?
@@ -140,6 +146,10 @@ final class LocationService: NSObject {
     @ObservationIgnored var clusteredCameras: [Camera] = []
     /// Про эти камеры голос уже сказал групповой фразой — второй раз не надо.
     @ObservationIgnored var voicedInGroup: Set<Int> = []
+    /// Внезапные точки за ведущей камерой в пределах радиуса (UpcomingAlert,
+    /// 94): о них — своя фраза «затем…», не дожидаясь, пока камера уйдёт за спину.
+    @ObservationIgnored var upcomingBehind: [UpcomingAlert.Candidate] = []
+    @ObservationIgnored var upcomingAlert = UpcomingAlert()
     /// Солнце для ночного голоса (12.6), с моментом расчёта: пересчёт не
     /// чаще `nightVoiceRecheckSeconds` — план голоса читается на тиках у камеры.
     @ObservationIgnored var sunForVoice: (at: Date, day: Bool)?

@@ -175,7 +175,9 @@ final class TrafficService {
             Log.network.error("пробки: куски не закодированы — \(error.localizedDescription, privacy: .public)")
             return
         }
-        if await api.postAccepted("api/traffic", body: body) {
+        if let error = await api.postFailure("api/traffic", body: body) {
+            FailureTally.shared.note(.trafficSend, after: error)
+        } else {
             queue.removeFirst(min(batch.count, queue.count))
             Log.network.info("пробки: отправлено кусков \(batch.count, privacy: .public)")
         }

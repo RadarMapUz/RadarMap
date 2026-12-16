@@ -35,7 +35,7 @@ Endpoints:
   POST /api/camera_report  {camera_id, reason, lat, lon, db_version, device} -> {"ok": true}
   POST /api/feedback       {message, contact, app_version, device}     -> {"ok": true}
   POST /api/stat           {device, day, app, ios, model, location_auth, onboarded,
-                            trips, km, alerts, passes, reports, screens [, searchEmpty]} -> {"ok": true}
+                            trips, km, alerts, passes, reports, screens [, searchEmpty, failures]} -> {"ok": true}
                            (обезличенный суточный агрегат: ни координат, ни времени событий)
   POST /api/search_miss    {q, cell} -> {"ok": true}   («адреса нет»: q 3–60 знаков с буквой,
                            cell — клетка 0,5°, «строка_столбец»; хранится нормализованный
@@ -44,15 +44,18 @@ Endpoints:
                            (куски следа для пробок: без устройства, без поездки, время —
                             только относительное внутри куска; см. «Пробки» ниже)
   POST /api/eta            {key [, token], [eta], left_m, status: "driving"|"arrived"|"ended"
-                            [, name] [, home] [, revoke]}
+                            [, name] [, home] [, revoke] [, approaching]}
                            -> {"ok": true}; key — ключ записи, адрес страницы — его хэш
                            (старые сборки шлют один token — он же адрес; см. «Поделиться
                            прибытием» ниже). Без eta «в пути» — время неизвестно («едет
                            домой»); name — как водитель назвал себя близким (≤ 32 знаков,
                            только в памяти, пока живёт запись); home — поездка домой;
                            revoke (только с key и «ended») — близкого убрали или сменили
-                           ему ссылку: подписки адреса в Telegram снимаются сразу
-  GET  /api/eta/<token>    -> HTML «будет примерно в 18:40»; заголовок X-Eta-Version: 3
+                           ему ссылку: подписки адреса в Telegram снимаются сразу;
+                           approaching (только с «driving») — телефон в последних
+                           метрах цели: страница пишет «подъезжает»
+  GET  /api/eta/<token>    -> HTML «будет примерно в 18:40» / «подъезжает»; заголовок
+                           X-Eta-Version: 4
                            (и X-Eta-Bot: имя бота, если он настроен)
   GET  /api/eta/f/<token>  -> страница близкого (22.2): «в пути — будет в 18:40»,
                            «задерживается», «почти дома», «дома в 18:47», «сейчас не в пути»
@@ -1021,6 +1024,10 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # Версии данных в суточной сводке (dataVersions): что именно телефон держит.
 # roads и mvt — первые 7 hex sha256 подписанного индекса, как число; так же
 # их считает status.py по опубликованному файлу.
+# Откаты глазами телефона (FailureTally.Kind): закрытый список, чужие ключи
+# отбрасываются, значения — суточные суммы.
+FAILURE_KEYS = ("tileSha", "tileFetch", "rootMissing", "dbFetch", "dbSignature",
+                "routeError", "routeTimeout", "reportSend", "trafficSend", "bannerMinutes")
 DATA_VERSION_KEYS = ("cameras", "limits", "roads", "mvt", "overrides", "hotspots")
 
 
@@ -1481,8 +1488,13 @@ ETA_MAX_LINKS = 5000
 ETA_UPDATES_PER_IP_DAY = 2000
 ETA_HORIZON = 48 * 3600
 # 3 — eta в «в пути» необязателен, имя водителя и «домой» (22.1), страница
-# близкого со статусами (22.2), X-Eta-Bot.
-ETA_PROTOCOL = 3
+# близкого со статусами (22.2), X-Eta-Bot. 4 — «подъезжает» (16.12): флаг
+# approaching при «driving», а не новый статус — сервер до 16.12 лишнее поле
+# не читает и показывает «в пути», а новый статус отверг бы с 400.
+ETA_PROTOCOL = 4
+# До прибытия меньше — разовая страница пишет «подъезжает» и без флага
+# телефона: время страница считает сама, на каждом своём обновлении.
+ETA_APPROACH_SECONDS = 2 * 60
 # Имя водителя для близких — столько знаков, не больше.
 ETA_NAME_MAX = 32
 _ETA_TOKEN = re.compile(r"^[A-Za-z0-9_-]{22,64}$")         # адрес страницы (GET)
@@ -1564,6 +1576,10 @@ def clean_eta(data, now):
     # Только с ключом записи: читатель ссылки чужую подписку не снимет.
     if data.get("revoke") is True and keyed and status == "ended":
         item["revoke"] = True
+    # «Подъезжает» (16.12): телефон в последних метрах цели — линия кончилась
+    # или цель рядом. Только в пути: «на месте» решает телефон своим статусом.
+    if data.get("approaching") is True and status == "driving":
+        item["approaching"] = True
     return address, item
 
 
@@ -1622,6 +1638,18 @@ def eta_get(token, now):
             del _eta_links[token]
             return None
         return dict(item) if item else None
+
+
+def eta_approaching(item, now):
+    """«Подъезжает» на разовой странице: в пути, обновление свежее, и либо
+    телефон сказал, что он в последних метрах цели, либо до прибытия меньше
+    ETA_APPROACH_SECONDS. Без свежего обновления — нет: «подъезжает» по
+    давно замолчавшему телефону было бы выдумкой."""
+    if item is None or item["status"] != "driving" or now - item["updated"] > ETA_STALE_SECONDS:
+        return False
+    if item.get("approaching") is True:
+        return True
+    return item["eta"] is not None and item["eta"] - now <= ETA_APPROACH_SECONDS
 
 
 def _eta_expired(item, now):
@@ -1701,7 +1729,13 @@ def eta_page(item, now, uz=False, family=False, bot=None, address=None):
     else:
         ago = max(0, round((now - item["updated"]) / 60))
         sub = (f"Yangilandi: {ago} daqiqa oldin" if uz else f"Обновлено {ago} мин назад")
-        if item["eta"] is None:
+        if eta_approaching(item, now):
+            # Между «в пути» и «на месте» (16.12): последние метры или пара минут.
+            title = "Yetib kelmoqda" if uz else "Подъезжает"
+            line = ("" if item["eta"] is None
+                    else f"Taxminan {clock(max(item['eta'], now))} da" if uz
+                    else f"Будет примерно в {clock(max(item['eta'], now))}")
+        elif item["eta"] is None:
             # Время неизвестно (22.1) — без выдуманной цифры.
             title = "Yoʻlda" if uz else "В пути"
             line = "Yetib kelish vaqti hozircha nomaʼlum." if uz else "Время прибытия пока неизвестно."
@@ -2413,6 +2447,11 @@ class Handler(BaseHTTPRequestHandler):
             cleaned = {as_str(k)[:24]: clamp_int(v) for k, v in list(value.items())[:20]}
             if cleaned:
                 quality[field] = cleaned
+
+        failures = data.get("failures")
+        if isinstance(failures, dict):
+            # Пустой словарь сохраняется: «сборка с откатами, и их не было» — знаменатель доли.
+            quality["failures"] = {key: clamp_int(failures.get(key)) for key in FAILURE_KEYS if key in failures}
 
         # Какие версии данных у телефона сейчас в памяти. Без этого сервер знает,
         # что он ОТДАЁТ, но не знает, что ДОШЛО: июльские лимиты, отданные

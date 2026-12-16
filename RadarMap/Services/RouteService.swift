@@ -480,6 +480,15 @@ final class RouteService {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: streetNameLanguage,
                                                "RouteService.streetNameLanguage") }
     }
+    /// Словарь имён улиц у точек маршрута (StreetNameBook) — из файлов поиска,
+    /// уже лежащих на телефоне. nil — файлов нет: имя переписывает StreetName.
+    @ObservationIgnored var streetNameBook: (([CLLocationCoordinate2D]) async -> StreetNameBook?)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: streetNameBook,
+                                               "RouteService.streetNameBook") }
+    }
+    /// Словарь последнего построения — подписи развилки и врезки узла берут
+    /// имя оттуда же, откуда фраза манёвра.
+    @ObservationIgnored private var streetNames: StreetNameBook?
     /// Фраза манёвра и она же событием для записанного голоса (этап 16);
     /// событие nil — фраза с улицей, её говорит только синтезатор.
     @ObservationIgnored var onManeuver: ((String, VoiceEvent?) -> Void)? {
@@ -1314,8 +1323,12 @@ final class RouteService {
             resetAdoption(pool: merged.variants, mine: merged.index, plan: activePlan)
             return .built
         } catch RouteError.serverUnreachable {
-            let shown = failBuild(attempt, .network,
-                                  message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
+            // Сеть у телефона есть — не отвечает наш сервер, «проверьте
+            // интернет» было бы неправдой (07.12.2026).
+            let shown = ServerHealth.pathOnline
+                ? failBuild(attempt, .unavailable, message: String(localized: "Маршруты временно недоступны — мы уже чиним"))
+                : failBuild(attempt, .network,
+                            message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
             return shown ? .failed : abandonedOutcome
         } catch RouteError.serverFailed {
             let shown = failBuild(attempt, .unavailable,
@@ -1360,7 +1373,9 @@ final class RouteService {
             await apply(built, name: destinationName, destination: destination,
                         cameras: cameras, gen: gen, history: nil)
         } catch RouteError.serverUnreachable {
-            failBuild(attempt, .stopUnchanged, message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
+            failBuild(attempt, .stopUnchanged, message: ServerHealth.pathOnline
+                      ? String(localized: "Маршруты временно недоступны — мы уже чиним")
+                      : String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
         } catch {
             failBuild(attempt, .stopUnchanged, message: String(localized: "Не удалось заехать по пути — маршрут прежний"))
         }
@@ -1395,7 +1410,9 @@ final class RouteService {
             await apply(built, name: destinationName, destination: destination,
                         cameras: cameras, gen: gen, history: nil)
         } catch RouteError.serverUnreachable {
-            failBuild(attempt, .stopUnchanged, message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
+            failBuild(attempt, .stopUnchanged, message: ServerHealth.pathOnline
+                      ? String(localized: "Маршруты временно недоступны — мы уже чиним")
+                      : String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
         } catch {
             failBuild(attempt, .stopUnchanged, message: String(localized: "Не удалось убрать заезд — маршрут прежний"))
         }
@@ -1983,7 +2000,8 @@ final class RouteService {
         if arrivalPhase == .lastMeters, let meters = lastMetersDistance,
            index.map({ $0 == variant.steps.count - 1 && variant.steps[$0].kind == .arrive }) ?? true {
             let step = RouteStep(distanceAlong: variant.distance, text: ArrivalDoor.approachText(lastMetersSide),
-                                 icon: "flag.checkered", kind: .arrive)
+                                 icon: "flag.checkered", kind: .arrive,
+                                 lastMeters: ArrivalDoor.Approach(side: lastMetersSide))
             if nextStep != step { nextStep = step }
             nextStepDistance = meters
             return
@@ -1997,7 +2015,7 @@ final class RouteService {
         if step.junction != nil { step.junction?.multiLevel = junctionLevels(step: index, of: variant) }
         if step.junction?.type == "fork", let other = forkOther(step: index, of: variant) {
             step.forkOther = other
-            step.forkCaption = ForkBranch.caption(other, language: streetNameLanguage?() ?? "ru")
+            step.forkCaption = ForkBranch.caption(other, language: streetNameLanguage?() ?? "ru", names: streetNames)
         }
         let distance = step.distanceAlong - along
         // Присваиваем только смену: свойство наблюдаемое, а тик — раз в секунду.
@@ -2126,6 +2144,27 @@ final class RouteService {
         return other
     }
 
+    /// Улица после ближайшего манёвра на языке приложения — тем же именем, что
+    /// во фразе манёвра и на карте. Плашке экрана блокировки (ActivityGuidance):
+    /// туда уходило сырое имя OSM («Abdulla Qodiriy ko'chasi»). nil — улицы нет.
+    func nextStepStreetName() -> String? {
+        guard let step = nextStep, let variant = selected else { return nil }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        return Self.streetName(of: step, points: variant.points, cumulative: selectedCumulative,
+                               book: streetNames, language: streetNameLanguage?() ?? "ru")
+    }
+
+    /// Имя улицы шага через словарь (StreetNameBook) у точки манёвра на линии;
+    /// без словаря или записи — транслитерация StreetName, как во фразе.
+    nonisolated static func streetName(of step: RouteStep, points: [MKMapPoint], cumulative: [CLLocationDistance],
+                                       book: StreetNameBook?, language: String) -> String? {
+        guard let street = step.street else { return nil }
+        let point = JunctionInset.point(at: step.distanceAlong, points, cumulative)?.coordinate
+        return StreetNameBook.display(street, book: book, near: point, language: language)
+    }
+
     /// Линия маршрута у манёвра в `along` — для врезки развязки (JunctionInset).
     /// nil — маршрута нет или узла на линии нет.
     func junctionGeometry(along: CLLocationDistance, reason: JunctionInset.Reason?) -> JunctionInset.Geometry? {
@@ -2148,12 +2187,16 @@ final class RouteService {
         if let step, step.isFork {
             let language = streetNameLanguage?() ?? "ru"
             if let street = step.street, let tip = geometry.arrow.last {
-                geometry.labels.append(.init(coordinate: tip, text: StreetName.display(street, language: language),
+                geometry.labels.append(.init(coordinate: tip,
+                                             text: StreetNameBook.display(street, book: streetNames, near: tip,
+                                                                          language: language),
                                              ours: true))
             }
             if let other = step.forkOther {
                 geometry.labels.append(.init(coordinate: other.point,
-                                             text: StreetName.display(other.name, language: language), ours: false))
+                                             text: StreetNameBook.display(other.name, book: streetNames,
+                                                                          near: other.point, language: language),
+                                             ours: false))
             }
         }
         return geometry
@@ -2730,6 +2773,8 @@ final class RouteService {
         let path = waypoints
             .map { String(format: "%.6f,%.6f", $0.longitude, $0.latitude) }
             .joined(separator: ";")
+        // Словарь имён читается с диска, пока сервер считает маршрут.
+        let namesTask = streetNameBook.map { lookup in Task { await lookup([source, destination]) } }
 
         // Отказ сервера на новые параметры (29.E) — один повтор прежним
         // запросом (OSRMQuery.send): маршрут обязан построиться.
@@ -2743,6 +2788,7 @@ final class RouteService {
                                                 cachePolicy: .reloadIgnoringLocalCacheData)
                 return OSRMQuery.Answer(status: raw.status, data: raw.data)
             } catch {
+                Self.noteTransportFailure(error)
                 throw Self.transportFailure(error)
             }
         }
@@ -2753,13 +2799,22 @@ final class RouteService {
         // сбой сервера, а не «дороги не существует».
         if let refusal = OSRMQuery.refusal(status: answer.status, data: answer.data) {
             Log.route.error("OSRM HTTP \(answer.status, privacy: .public): \(refusal == .noRoute ? "пути нет" : "сбой сервера", privacy: .public)")
+            if refusal != .noRoute { FailureTally.shared.note(.routeError) }
             throw refusal == .noRoute ? RouteError.noRoute : RouteError.serverFailed
         }
         let data = answer.data
 
         // Один язык на весь ответ: фраза баннера и голос получают одно имя.
         let language = streetNameLanguage?() ?? "ru"
-        guard let parsed = await Self.parseOSRM(data, language: language, stopName: stop?.name) else {
+        // Готовый словарь (кэш RoadNetworkService) приходит сразу; сборку
+        // заново маршрут ждёт не дольше предела — она доедет в кэш сама.
+        var names: StreetNameBook?
+        if let namesTask {
+            names = await valueWithin(AppConfig.routeStreetNamesWaitSeconds, of: namesTask)
+        }
+        if let names { streetNames = names }
+        guard let parsed = await Self.parseOSRM(data, language: language, stopName: stop?.name,
+                                                names: names) else {
             throw RouteError.noRoute
         }
         return parsed
@@ -2775,7 +2830,8 @@ final class RouteService {
     /// второго считаются от начала маршрута, а прибытие первого — это заезд.
     @concurrent
     nonisolated static func parseOSRM(_ data: Data, language: String,
-                                              stopName: String?) async -> [BuiltVariant]? {
+                                              stopName: String?,
+                                              names: StreetNameBook? = nil) async -> [BuiltVariant]? {
         let response: OSRMResponse
         do {
             response = try JSONDecoder().decode(OSRMResponse.self, from: data)
@@ -2824,7 +2880,7 @@ final class RouteService {
                     }
                     var built = maneuverStep(step, at: along, language: language,
                                              stopName: isLast ? nil : stopName,
-                                             currentName: currentName, bend: bend)
+                                             currentName: currentName, bend: bend, names: names)
                     if built != nil,
                        let lastBlocking = leftJunctionAlongs.last(where: {
                            along - $0 > AppConfig.laneAdviceSameJunctionMeters
@@ -2967,7 +3023,8 @@ final class RouteService {
                                          language: String,
                                          stopName: String? = nil,
                                          currentName: String? = nil,
-                                         bend: TurnBend.Measure? = nil) -> RouteStep? {
+                                         bend: TurnBend.Measure? = nil,
+                                         names: StreetNameBook? = nil) -> RouteStep? {
         let m = step.maneuver
         let osrmType = spokenType(m.type)
         let sameName = sameStreet(step.name, currentName)
@@ -3069,9 +3126,11 @@ final class RouteService {
         let bendInPlace = (bendTurn || ruled != nil) && sameName
         if !step.name.isEmpty, osrmType != "arrive", !uturnInPlace, !bendInPlace {
             // «на улицу Беруни», а не «на Beruniy shoh ko'chasi»: фраза просит
-            // винительный падеж.
-            let street = StreetName.display(step.name, language: language,
-                                            grammaticalCase: .accusative)
+            // винительный падеж. Имя — то же, что на карте (StreetNameBook).
+            let place = m.location.flatMap { $0.count == 2
+                ? CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) : nil }
+            let street = StreetNameBook.display(step.name, book: names, near: place, language: language,
+                                                grammaticalCase: .accusative)
             result += String(format: String(localized: " на %@"), street)
         }
         // Тип манёвра — отдельно от фразы. Фраза зависит ещё и от типа
@@ -3926,6 +3985,13 @@ final class RouteService {
     nonisolated static func isCancellation(_ error: Error) -> Bool {
         if case APIClient.Failure.transport(let inner) = error { return isCancellation(inner) }
         return error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
+    /// Откат маршрута в дневную сводку: таймаут отдельно от прочего; отмена и
+    /// отказ без сети — не откат (`FailureTally.counts`).
+    nonisolated static func noteTransportFailure(_ error: Error) {
+        let blame = ServerHealth.blame(error)
+        FailureTally.shared.note(blame == .timeout ? .routeTimeout : .routeError, after: error)
     }
 
     /// Чем считать сбой запроса к OSRM: отмена остаётся отменой, остальное —

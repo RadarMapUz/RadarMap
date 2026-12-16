@@ -66,6 +66,13 @@ nonisolated enum RoadPromptPolicy {
             }
         }
 
+        /// Вытесненный с хвостом меньше порога может вернуться один раз с
+        /// полным порогом — только вопрос о проезде (94): его вытесняет как
+        /// раз камера, а хвост в две секунды остаётся у вопроса, который
+        /// водитель видел, но не успел ответить. Объезд и погоду ведут их
+        /// владельцы со своими сроками.
+        var topsUpOnce: Bool { self == .passQuestion }
+
         /// Как возвращается вытесненный.
         var comeback: Comeback {
             switch self {
@@ -84,7 +91,9 @@ nonisolated enum RoadPromptPolicy {
         /// закрывает ReportFlow.
         case ownWindow
         /// Возвращается, если по его часам осталось не меньше
-        /// `AppConfig.roadPromptMinReturnSeconds`; иначе снимается молча.
+        /// `AppConfig.roadPromptMinReturnSeconds`; иначе снимается молча —
+        /// кроме вопроса о проезде, которому хвост добирают до порога один
+        /// раз в окне после проезда (`Kind.topsUpOnce`, `canTopUp`).
         case ifTimeLeft
         /// Возвращается на следующей остановке и тоже только с остатком срока.
         case nextStop
@@ -101,6 +110,9 @@ nonisolated enum RoadPromptPolicy {
         var remaining: TimeInterval? = nil
         /// Уже стоял на экране и был вытеснен (камерой или старшим вопросом).
         var preempted = false
+        /// Хвост меньше порога ещё можно добрать до порога (`topsUpOnce`):
+        /// не добирали и окно после проезда не вышло (`canTopUp(...)`).
+        var canTopUp = false
     }
 
     struct Outcome: Equatable, Sendable {
@@ -109,6 +121,21 @@ nonisolated enum RoadPromptPolicy {
         /// Вытесненные, которым не вернуться: снять так же, как по сроку
         /// без ответа (молчание — ничего не уходит).
         var expired: [String] = []
+        /// Показанный возвращается с добранным сроком: его часы надо поднять
+        /// до порога (RoadPromptClock.topUp) — один раз.
+        var toppedUp: String?
+    }
+
+    /// Можно ли добрать хвост вытесненного вопроса о проезде до порога.
+    /// Один раз, и пока вопрос ещё о «только что»: не дальше `window`
+    /// секунд после проезда — дальше водитель уже в километре, и «ещё
+    /// стоит?» о точке, которую он не помнит, — шум. Нет времени проезда —
+    /// не добираем: возраст вопроса неизвестен.
+    static func canTopUp(alreadyToppedUp: Bool, passedAt: Date?, now: Date,
+                         window: TimeInterval = AppConfig.roadPromptTopUpWindowSeconds) -> Bool {
+        guard !alreadyToppedUp, let passedAt else { return false }
+        let age = now.timeIntervalSince(passedAt)
+        return age >= 0 && age <= window
     }
 
     /// Оповещение о камере на экране — ровно по условию ApproachOverlayGate:
@@ -131,25 +158,32 @@ nonisolated enum RoadPromptPolicy {
                        minReturn: TimeInterval = AppConfig.roadPromptMinReturnSeconds) -> Outcome {
         var outcome = Outcome()
         var eligible: [Candidate] = []
+        var topUps: Set<String> = []
         for candidate in candidates {
             switch verdict(candidate, standing: standing, minReturn: minReturn) {
             case .show:
                 if let floor, candidate.kind < floor { continue }
                 eligible.append(candidate)
+            case .topUp:
+                if let floor, candidate.kind < floor { continue }
+                eligible.append(candidate)
+                topUps.insert(candidate.id)
             case .wait:   break
             case .expire: outcome.expired.append(candidate.id)
             }
         }
+        // Под камерой добираемый ждёт, а не снимается: добирают, когда покажут.
         guard !covered else { return outcome }
         // Старший. Равных не бывает: каждый вид спрашивает об одном за раз.
         outcome.shown = eligible.reduce(nil) { best, next in
             guard let best else { return next }
             return next.kind > best.kind ? next : best
         }
+        if let shown = outcome.shown, topUps.contains(shown.id) { outcome.toppedUp = shown.id }
         return outcome
     }
 
-    private enum Verdict { case show, wait, expire }
+    private enum Verdict { case show, topUp, wait, expire }
 
     private static func verdict(_ candidate: Candidate, standing: Bool,
                                 minReturn: TimeInterval) -> Verdict {
@@ -170,7 +204,8 @@ nonisolated enum RoadPromptPolicy {
         case .always:
             return .show
         case .ifTimeLeft:
-            return (candidate.remaining ?? .infinity) >= minReturn ? .show : .expire
+            if (candidate.remaining ?? .infinity) >= minReturn { return .show }
+            return candidate.kind.topsUpOnce && candidate.canTopUp ? .topUp : .expire
         case .nextStop:
             if let remaining = candidate.remaining, remaining < minReturn { return .expire }
             return standing ? .show : .wait
@@ -188,8 +223,17 @@ nonisolated struct RoadPromptClock: Equatable, Sendable {
     private(set) var visibleSince: Date?
     /// Стоял на экране и был убран, хотя ещё ждёт ответа.
     private(set) var preempted = false
+    /// Секунды, добавленные к полному сроку при возврате (`topUp`).
+    private(set) var extra: TimeInterval = 0
+    /// Срок уже добирали — второй раз не добираем.
+    private(set) var toppedUp = false
 
     var wasShown: Bool { visibleSince != nil || shownBefore > 0 || preempted }
+
+    /// Вытеснен и ждёт возврата — не на экране. Вернувшийся и показанный
+    /// вопрос — уже не «вытесненный»: правило возврата (порог остатка) для
+    /// него сработало при возврате, и дальше он живёт до своего срока.
+    var waitsToReturn: Bool { preempted && visibleSince == nil }
 
     mutating func show(at now: Date) {
         guard visibleSince == nil else { return }
@@ -209,11 +253,19 @@ nonisolated struct RoadPromptClock: Equatable, Sendable {
     }
 
     func remaining(total: TimeInterval, at now: Date) -> TimeInterval {
-        max(0, total - shown(at: now))
+        max(0, total + extra - shown(at: now))
     }
 
     /// Когда истечёт, если на экране сейчас; nil — не на экране.
     func deadline(total: TimeInterval) -> Date? {
-        visibleSince.map { $0.addingTimeInterval(max(0, total - shownBefore)) }
+        visibleSince.map { $0.addingTimeInterval(max(0, total + extra - shownBefore)) }
+    }
+
+    /// Вытесненный возвращается с хвостом меньше `minimum`: поднять остаток
+    /// до `minimum` — один раз (RoadPromptPolicy.Kind.topsUpOnce).
+    mutating func topUp(total: TimeInterval, minimum: TimeInterval, at now: Date) {
+        guard !toppedUp else { return }
+        toppedUp = true
+        extra += max(0, minimum - remaining(total: total, at: now))
     }
 }

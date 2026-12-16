@@ -31,7 +31,7 @@ ROWS = [
                             "hospital"]),
     ("Погода и маршрут", 282, 44, "phone", ["weather-ice", "weather-snow", "weather-fog", "weather-wind",
                                             "weather-rain", "weather-dust", "weather-thunder", "weather-heat",
-                                            "weather-frost", None, "route-flag", "route-waypoint", "route-parked"]),
+                                            "weather-frost", "weather-sun", "weather-moon", "weather-partly", "weather-partly-night", "weather-thermo", None, "route-flag", "route-waypoint", "route-parked"]),
     ("Машина, 28 pt", 352, 50, "car", ["camera-calm", "camera-path", "camera-alert", "tripod-live", "report-ghost",
                                        "traffic-light", "stop", "closure", "fuel", "parking", "food", "route-flag"]),
 ]

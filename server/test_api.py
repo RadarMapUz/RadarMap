@@ -2294,6 +2294,48 @@ class EtaShareTest(ServerTestBase):
             api._eta_links[self.TOKEN]["updated"] -= api.ETA_ARRIVED_TTL + 1
         self.assertEqual(self.page()[0], 404)
 
+    def test_last_meters_flag_says_approaching(self):
+        """16.12: телефон в последних метрах цели — «подъезжает» между «в пути»
+        и «на месте», на ru и uz. Флаг — при «в пути», а не новый статус."""
+        self.assertEqual(self.post(approaching=True, left_m=0)[0], 200)
+        with api._eta_lock:
+            self.assertIs(api._eta_links[self.TOKEN].get("approaching"), True)
+        html = self.page()[2]
+        self.assertIn("Подъезжает", html)
+        self.assertIn("Будет примерно в", html)
+        self.assertNotIn("На месте", html, "подъезжает — ещё не приехал")
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/eta/{self.TOKEN}",
+                                     headers={"Accept-Language": "uz-UZ"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            self.assertIn("Yetib kelmoqda", resp.read().decode())
+        # Ушли из последних метров — снова «в пути».
+        self.post(approaching=False)
+        self.assertNotIn("Подъезжает", self.page()[2])
+        # «На месте» — только статусом телефона; флаг при нём не хранится.
+        self.post(status="arrived", left_m=0, approaching=True)
+        with api._eta_lock:
+            self.assertNotIn("approaching", api._eta_links[self.TOKEN])
+        self.assertIn("На месте с", self.page()[2])
+
+    def test_two_minutes_left_says_approaching_without_the_flag(self):
+        """Старая сборка флага не шлёт — «подъезжает» за две минуты страница
+        решает сама по времени прибытия."""
+        self.post(eta=time.time() + api.ETA_APPROACH_SECONDS - 10)
+        self.assertIn("Подъезжает", self.page()[2])
+        self.post(eta=time.time() + 25 * 60)
+        self.assertNotIn("Подъезжает", self.page()[2])
+
+    def test_silent_phone_is_not_approaching(self):
+        """Телефон давно молчит — «подъезжает» не выдумываем ни по флагу, ни по времени."""
+        now = time.time()
+        item = {"eta": now + 60, "left_m": 0, "status": "driving", "approaching": True,
+                "updated": now - api.ETA_STALE_SECONDS - 1}
+        self.assertFalse(api.eta_approaching(item, now))
+        item["updated"] = now
+        self.assertTrue(api.eta_approaching(item, now))
+        self.assertFalse(api.eta_approaching(None, now))
+        self.assertFalse(api.eta_approaching(dict(item, status="arrived"), now))
+
     def test_uzbek_viewer(self):
         self.post()
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/eta/{self.TOKEN}",
@@ -2403,7 +2445,7 @@ class EtaWriteKeyTest(ServerTestBase):
         status, headers, html = self.page()
         self.assertEqual(status, 200)
         self.assertIn("Будет примерно в", html)
-        self.assertEqual(headers.get("X-Eta-Version"), "3")
+        self.assertEqual(headers.get("X-Eta-Version"), "4")
         self.assertEqual(self.post(key=self.KEY, status="arrived", left_m=0)[0], 200)
         self.assertIn("На месте с", self.page()[2])
         with api._eta_lock:
@@ -2494,7 +2536,7 @@ class EtaWriteKeyTest(ServerTestBase):
         телефона («A» × 22) отвечают версией."""
         for path in ("/api/eta/" + "A" * 22, "/api/eta/f/" + "A" * 22, "/api/eta/f/short"):
             _, headers, _ = _get_raw(self.port, path)
-            self.assertEqual(headers.get("X-Eta-Version"), "3", path)
+            self.assertEqual(headers.get("X-Eta-Version"), "4", path)
 
 
 
@@ -3678,6 +3720,25 @@ class SearchMissTest(ServerTestBase):
         finally:
             conn.close()
         self.assertEqual(got, {"d1": 7, "d2": 0, "d3": 0, "d4": 0, "d5": 0})
+
+    def test_stat_stores_failures_by_closed_key_list(self):
+        base = {"day": "2026-12-14"}
+        payloads = {
+            "d1": {"failures": {"tileSha": 3, "routeTimeout": 1, "lat": 41.3, "bannerMinutes": "много"}},
+            "d2": {"failures": {}},
+            "d3": {"failures": "tileSha"},
+            "d4": {},
+            "d5": {"failures": {"tileFetch": 4}, "unknownField": {"x": 1}},
+        }
+        for device, extra in payloads.items():
+            self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "device": device, **extra})[0], 200)
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            got = {d: json.loads(q).get("failures") for d, q in conn.execute("SELECT device, quality FROM usage_stats")}
+        finally:
+            conn.close()
+        self.assertEqual(got, {"d1": {"tileSha": 3, "routeTimeout": 1, "bannerMinutes": 0},
+                               "d2": {}, "d3": None, "d4": None, "d5": {"tileFetch": 4}})
 
     def test_search_empty_field_is_a_number_not_a_place_for_text(self):
         _call(self.port, "POST", "/api/stat", {"device": "d1", "day": "2026-12-14", "searchEmpty": "Навои 12"})

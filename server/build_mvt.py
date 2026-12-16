@@ -17,6 +17,7 @@ import re
 import shutil
 from collections import Counter, OrderedDict, defaultdict
 
+import carriageway
 import mvt
 import build_roads
 from build_roads import (AREA_DIVIDER, AREA_KERB, FLAG_LANES_INFERRED, AREA_FILLET, AREA_HOUSE, AREA_JUNCTION, AREA_JUNCTION_BOX, AREA_MEDIAN, AREA_ROAD,
@@ -4856,7 +4857,7 @@ def _area_props(kind, flags):
     props = {"kind": kind}
     if kind in (AREA_FILLET, AREA_KERB):
         props["major"] = bool(flags & 2)
-    if kind == AREA_ROAD:
+    if kind in (AREA_ROAD, carriageway.AREA_CARRIAGEWAY):
         props["cls"] = (flags >> SURFACE_CLASS_SHIFT) & SURFACE_CLASS_MASK
     if kind == AREA_MEDIAN and flags & 2:
         props["strip"] = True
@@ -4871,7 +4872,7 @@ def _area_props(kind, flags):
 
 def _layer_of(kind):
     if kind in (AREA_ROAD, AREA_JUNCTION, AREA_MEDIAN, AREA_JUNCTION_BOX, AREA_FILLET, AREA_DIVIDER,
-                AREA_KERB):
+                AREA_KERB, carriageway.AREA_CARRIAGEWAY):
         return LAYER_SURFACE
     if kind == AREA_HOUSE:
         return LAYER_HOUSES
@@ -5189,8 +5190,12 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
             if id(road) in merged:
                 continue
             props = _road_props(road, widths.get(id(road)))
-            if road[0] <= 7 and inner_share(road, overlap) >= INNER_ROAD_SHARE:
+            # Лента по контуру проезжей части из OSM: бордюр рисует контур.
+            if road[0] <= 7 and (id(road) in build_roads.TRACED_ROADS
+                                 or inner_share(road, overlap) >= INNER_ROAD_SHARE):
                 props["inner"] = True
+            if id(road) in build_roads.TRACED_FILL:
+                props["traced"] = True
             # Мост не сужается ступенями: каждая ступень — шов на настиле.
             taper = None if road[1] & FLAG_BRIDGE else tapers.get(id(road))
             for piece, width in tapered_pieces(road, props["width"], taper):
@@ -5320,6 +5325,9 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         # Островок из OSM — бордюр: пунктир сквозь него не идёт.
         near_cores = crossing_areas(junction_areas, cores + boxes)
         mask = JunctionMask(cores + boxes + big + drawn_islands + near_cores)
+        # Брусок разделительной идёт через переход, как у Яндекса: зебра
+        # ложится на него сверху, а не рвёт его (Навои у театра, 16.12.2026).
+        divider_mask = JunctionMask(cores + boxes + big + drawn_islands + near_cores)
         # Пунктир полос режется только там, где сходятся РАЗНЫЕ улицы. Большая
         # площадь вдоль одной улицы — разворот между её направлениями, слияние
         # съезда — прерывает разделительную, но не полосы: проспект идёт через
@@ -5392,8 +5400,8 @@ def build_mvt(roads, target_dir, areas=(), points=(), far=(),
         del kerb_cover
         for kind, flags, shape in strips:
             if kind == AREA_DIVIDER:
-                # Двойная линия — как пунктир: режется площадью перекрёстка.
-                for piece in mask.clip(shape):
+                # Брусок режется площадью перекрёстка, но не переходом.
+                for piece in divider_mask.clip(shape):
                     for kept in off_corridor(piece, overlap):
                         lay(kind, flags, kept)
             else:

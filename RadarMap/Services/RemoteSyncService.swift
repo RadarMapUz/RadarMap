@@ -218,10 +218,14 @@ final class RemoteSyncService {
             let payload = try await api.getData("cameras.json")
             // Байты не те, что опубликованы (устаревший кэш, файл ещё
             // выкладывается, прокси) — это сбой доставки, а не плохая база:
-            // отказ не запоминаем, попробуем в следующий срок (ревью S23).
+            // отказ не запоминаем (ревью S23). Следующая попытка — через час,
+            // а не через сутки: сразу после возврата сервера старая копия у
+            // края сети — ровно этот случай (аудит 08.12.2026).
             if let expected = expectedSHA?.lowercased(), await Self.sha256(payload) != expected {
                 Log.network.error("синк базы: sha256 скачанного не совпал с манифестом — не та выкладка")
-                Storage.set(Date(), for: .lastSyncCheck)
+                FailureTally.shared.note(.dbFetch)
+                Storage.set(Date().addingTimeInterval(AppConfig.syncDeliveryRetry - AppConfig.syncCheckInterval),
+                            for: .lastSyncCheck)
                 failure = .server
                 state = .failed
                 return
@@ -230,6 +234,7 @@ final class RemoteSyncService {
             // (защита от MITM на HTTP и от компрометации сервера).
             guard OTASignature.isValid(data: payload, signatureB64: manifest.sig) else {
                 Log.network.error("синк базы: подпись не сошлась — обновление отклонено")
+                FailureTally.shared.note(.dbSignature)
                 reject(key)
                 failure = .signature
                 state = .failed
@@ -265,6 +270,7 @@ final class RemoteSyncService {
             state = .updated(count: count)
         } catch {
             Log.network.error("синк базы: \(error.localizedDescription, privacy: .public)")
+            FailureTally.shared.note(.dbFetch, after: error)
             failure = Self.failure(for: error)
             state = .failed
         }
@@ -288,6 +294,9 @@ final class RemoteSyncService {
     nonisolated static func failure(for error: Error) -> Failure {
         switch error {
         case APIClient.Failure.badStatus, is DecodingError: .server
+        // Сеть у телефона есть, а сервер не соединяется или молчит — «Сервер
+        // базы не ответил», а не «Ошибка сети» (07.12.2026).
+        case _ where ServerHealth.blame(error) != .notServer: .server
         default: .network
         }
     }

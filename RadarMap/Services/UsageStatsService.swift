@@ -71,7 +71,17 @@ final class UsageStatsService {
         guard isEnabled else { return }
         rollOverIfNeeded()
         change(&file.current)
+        absorbFailures()
         save()
+    }
+
+    /// Откаты из памяти — в сегодняшний день; отдельной записи на диск нет.
+    private func absorbFailures() {
+        let drained = FailureTally.shared.drain()
+        guard !drained.isEmpty else { return }
+        var failures = file.current.failures ?? [:]
+        for (key, value) in drained { failures[key, default: 0] += value }
+        file.current.failures = failures
     }
 
     func noteTrip(distanceMeters: Double) {
@@ -172,6 +182,7 @@ final class UsageStatsService {
     func flush() async {
         guard isEnabled, !isSending else { return }
         rollOverIfNeeded()
+        absorbFailures()
         save()
         guard !file.pending.isEmpty else { return }
         isSending = true
@@ -258,6 +269,8 @@ final class UsageStatsService {
             "carPlay": stats.carPlay ?? [:],
             // Пустые выдачи поиска за сутки — число, без текста запроса.
             "searchEmpty": stats.searchEmpty,
+            // Откаты по видам: целые числа за сутки.
+            "failures": stats.failures ?? [:],
         ]
         return await api.postAccepted("api/stat", json: payload)
     }

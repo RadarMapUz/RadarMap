@@ -103,6 +103,7 @@ extension LocationService {
         // и прибитый экран сводил бы «телефон отдыхает и не греется» к нулю.
         UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn && !isCarPlayConnected
         alertEngine.reset()
+        upcomingAlert.reset()
         passTracking.reset()
         alertRecall.reset()
         locationFilter.reset()
@@ -243,6 +244,7 @@ extension LocationService {
         // их вокруг места парковки, а не города въезда.
         if let coordinate = currentCoordinate { retile(around: coordinate) }
         alertEngine.reset()
+        upcomingAlert.reset()
         // Итог работы предупреждений за поездку — до сброса счётчиков.
         // Пассажирская поездка тоже считается: камеры мимо ехали настоящие,
         // и промах конвейера от того, кто за рулём, не зависит.

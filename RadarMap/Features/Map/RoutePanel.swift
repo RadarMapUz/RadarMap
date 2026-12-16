@@ -758,13 +758,16 @@ struct LaneRowView: View {
                             .fill(ink.opacity(0.3))
                             .frame(width: 1.5, height: 24)
                     }
-                    Image(systemName: lane.primaryArrow(for: kind).symbolName)
-                        .font(.dense(19, lane.isValid ? .bold : .regular))
-                        .foregroundStyle(lane.isValid ? fill : ink.opacity(0.45))
+                    // Все стрелки полосы (общий рисунок, LaneGlyph): нужная —
+                    // полным цветом, прочие ветки — приглушённо.
+                    let tone = lane.isValid ? fill : ink
+                    LaneGlyphView(code: lane.glyph(for: kind), lit: tone, dim: tone.opacity(0.45))
+                        .frame(width: 24, height: 24)
                         .frame(maxWidth: .infinity, minHeight: 32)
                         .background(lane.isValid ? ink : .clear,
                                     in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                         .padding(.horizontal, Theme.Space.tight)
+                        .accessibilityElement()
                         .accessibilityLabel(Text("Полоса \(index + 1)"))
                         .accessibilityValue(lane.isValid ? Text("Подходит для манёвра") : Text("Не подходит для манёвра"))
                 }

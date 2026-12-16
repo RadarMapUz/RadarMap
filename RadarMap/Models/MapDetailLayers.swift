@@ -40,6 +40,10 @@ nonisolated enum MapDetailLayers {
     static let carTrees3D = ["radar-tree-3d", "radar-tree-shadow"]
     /// Ориентиры машины — первый ряд основы с фильтром `landmarkLayer`.
     static let landmarkRow = "poi-level-1"
+    /// Ориентиры телефона в поездке (план 16.12, Ж): «Места» на ходу прячет
+    /// режим «в поездке», а мечеть, больница и торговый центр остаются — копией
+    /// первого ряда с тем же фильтром, что у машины (`landmarkLayer`).
+    static let tripLandmarks = "radar-landmarks"
     /// Подписи улиц основы — их шаг, отступ и ключ раскладки машина меняет (Р5).
     static let carStreetLabels = ["highway-name-major", "highway-name-minor"]
     /// Плоские кроны, которые машина продлевает ближе TREE_3D_FROM.
@@ -66,7 +70,7 @@ nonisolated enum MapDetailLayers {
     /// Все слои, которыми распоряжается решение: видимость остальных оно не
     /// трогает.
     static let managed: Set<String> = Set(decor + placeRows + orientation + houseNumbers + fuel + parkingAreas
-                                          + parkingIcons)
+                                          + parkingIcons + [tripLandmarks])
 
     /// Экран машины и плитка (40J, исследование 40F, D11–D12). Подземные
     /// переходы и дорожки — и стоя: на каждом светофоре сиреневые полосы
@@ -110,6 +114,7 @@ nonisolated enum MapDetailLayers {
         out.formUnion(placeRows.prefix(rows(d.places)))
         if d.places != .none { out.formUnion(orientation) }
         if d.landmarks != .none { out.insert(landmarkRow) }
+        if d.tripLandmarks { out.insert(tripLandmarks) }
         if d.houseNumbers { out.formUnion(houseNumbers) }
         if d.fuel == .nearby { out.formUnion(fuel) }
         switch d.parking {
@@ -127,11 +132,12 @@ nonisolated enum MapDetailLayers {
     }
 
     /// Слой, который карта при загрузке стиля кладёт под линию маршрута
-    /// (EngineStopDetail): ряды заведений. Ориентиры — нет: их место над
+    /// (EngineStopDetail): ряды заведений и их копия — ориентиры поездки
+    /// телефона (как первый ряд машины). Ориентиры города — нет: их место над
     /// подписями улиц и махаллей задаёт стиль (make_style ORIENTATION_ABOVE),
     /// а с линии маршрута их и так снимают заслонки route-label-guard.
     static func liesUnderRoute(_ id: String) -> Bool {
-        id.hasPrefix("poi-level")
+        id.hasPrefix("poi-level") || id == tripLandmarks
     }
 
     /// Ряды значков, вернувшиеся на карту поездки (стоим, у цели): их карта

@@ -63,6 +63,17 @@ extension CarPlaySceneDelegate {
             return
         }
         let id = question.id
+        // Вытесненный возвращается один раз и только пока проезд свежий (94):
+        // вопрос о точке в полутора километрах позади — уже шум.
+        let comeback = confirmComeback?.id == id
+        if let back = confirmComeback, comeback,
+           !RoadPromptPolicy.canTopUp(alreadyToppedUp: back.returned,
+                                      passedAt: env.mobile.passQuestionPassedAt, now: Date()) {
+            Log.carplay.notice("вопрос «ещё на месте?» не вернулся: \(back.returned ? "уже возвращался" : "проезд давний", privacy: .public)")
+            skippedConfirmID = id
+            if let stale { banners.dismiss(stale) }
+            return
+        }
         let titles: [String]
         let symbolName: String
         var subtitles = [String(localized: "Вы только что проехали эту отметку")]
@@ -109,6 +120,7 @@ extension CarPlaySceneDelegate {
         }
         confirmBanner = alert
         confirmBannerID = id
+        if comeback { confirmComeback = (id, true) }
         // Голосом — раз на отметку и только когда ответ — одно касание баннера (82).
         if case .camera(let camera) = question, env.settings.voiceEnabled,
            env.mobile.claimQuestionVoice(for: id) {

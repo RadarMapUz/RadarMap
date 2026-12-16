@@ -596,6 +596,7 @@ final class MobileCameraService {
                 savePending()
             }
             lastRefusal = refusal
+            if refusal == nil { FailureTally.shared.note(.reportSend, after: error) }
             return .failed(failure)
         }
     }
@@ -629,7 +630,9 @@ final class MobileCameraService {
         guard let failure = error as? APIClient.Failure else { return .offline }
         switch failure {
         case .transport:
-            return .offline
+            // Сеть есть, а сервер не соединяется или молчит — это его сбой, не
+            // «нет связи» (07.12.2026): водителю — «сервер не отвечает».
+            return ServerHealth.blame(failure) != .notServer ? .serverBroken : .offline
         case .badStatus(let code):
             switch code {
             case 429:        return .rateLimited(.other)
@@ -1287,6 +1290,15 @@ final class MobileCameraService {
     var passQuestion: PassQuestion? {
         if let pendingConfirm { return .camera(pendingConfirm) }
         if let pendingRoadConfirm { return .road(pendingRoadConfirm) }
+        return nil
+    }
+
+    /// Когда водитель проехал точку вопроса `passQuestion` (радар — момент
+    /// отъезда, событие дороги — момент вопроса): по нему вытесненный камерой
+    /// вопрос решает, о «только что» ли он ещё (RoadPromptPolicy.canTopUp).
+    var passQuestionPassedAt: Date? {
+        if let pendingConfirm { return passTracks[pendingConfirm.id]?.departedAt ?? pendingConfirmAt }
+        if pendingRoadConfirm != nil { return pendingRoadConfirmAt }
         return nil
     }
 

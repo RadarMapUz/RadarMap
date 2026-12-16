@@ -283,6 +283,9 @@ struct CarPlayMapScreen: View {
                                street: model,
                                buttonInsets: model.mapButtonInsets,
                                systemLocating: model.isLocatingPaused)
+                // Полоса пути у правого края (этап Б плана 16.12) — свой
+                // изолятор тика: на фиксе двигается только отметка «я».
+                CarPlayRouteRailGate(model: model)
             }
 
             // «Радар ещё стоял?» после реального проезда: наблюдение — в

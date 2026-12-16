@@ -196,4 +196,124 @@ final class RoadPromptPolicyTests: XCTestCase {
         clock.hide(at: start.addingTimeInterval(30))
         XCTAssertEqual(clock.shown(at: start.addingTimeInterval(30)), 10)
     }
+
+    // MARK: - Вопрос о проезде, перебитый камерой (94)
+
+    /// Хвост меньше порога, но проезд свежий: вопрос возвращается и его срок
+    /// добирают до порога — а не снимают навсегда, как до 94.
+    func testShortTailComesBackOnceWhilePassIsFresh() {
+        let tail = Candidate(kind: .passQuestion, id: "q", remaining: 2, preempted: true, canTopUp: true)
+        let outcome = decide([tail])
+        XCTAssertEqual(outcome.shown?.id, "q")
+        XCTAssertEqual(outcome.toppedUp, "q")
+        XCTAssertEqual(outcome.expired, [])
+    }
+
+    /// Под камерой добираемый ждёт — не снимается и не добирается раньше показа.
+    func testToppableWaitsUnderCamera() {
+        let tail = Candidate(kind: .passQuestion, id: "q", remaining: 2, preempted: true, canTopUp: true)
+        let outcome = decide([tail], covered: true)
+        XCTAssertNil(outcome.shown)
+        XCTAssertNil(outcome.toppedUp)
+        XCTAssertEqual(outcome.expired, [])
+    }
+
+    /// Хвост ≥ порога — обычный возврат, добирать нечего.
+    func testEnoughTailIsNotToppedUp() {
+        let back = Candidate(kind: .passQuestion, id: "q", remaining: 8, preempted: true, canTopUp: true)
+        XCTAssertEqual(decide([back]).shown?.id, "q")
+        XCTAssertNil(decide([back]).toppedUp)
+    }
+
+    /// Добирают только вопрос о проезде: объезд и погода живут по срокам владельцев.
+    func testOnlyPassQuestionIsToppedUp() {
+        for kind in [Policy.Kind.detour, .roadWeather] {
+            let tail = Candidate(kind: kind, id: "x", remaining: 2, preempted: true, canTopUp: true)
+            XCTAssertEqual(decide([tail]).expired, ["x"], kind.description)
+        }
+        XCTAssertEqual(Policy.Kind.allCases.filter(\.topsUpOnce), [.passQuestion])
+    }
+
+    /// Старший вопрос на экране — добираемый ждёт, а не снимается.
+    func testToppableWaitsBehindSeniorPrompt() {
+        let tail = Candidate(kind: .passQuestion, id: "q", remaining: 2, preempted: true, canTopUp: true)
+        let detour = Candidate(kind: .detour, id: "d", remaining: 20)
+        let outcome = decide([tail, detour])
+        XCTAssertEqual(outcome.shown?.id, "d")
+        XCTAssertNil(outcome.toppedUp)
+        XCTAssertEqual(outcome.expired, [])
+    }
+
+    /// Окно: один раз и не дальше 90 с после проезда; без времени проезда — нет.
+    func testTopUpWindow() {
+        let passed = Date(timeIntervalSince1970: 10_000)
+        XCTAssertTrue(Policy.canTopUp(alreadyToppedUp: false, passedAt: passed,
+                                      now: passed.addingTimeInterval(60), window: 90))
+        XCTAssertTrue(Policy.canTopUp(alreadyToppedUp: false, passedAt: passed,
+                                      now: passed.addingTimeInterval(90), window: 90))
+        XCTAssertFalse(Policy.canTopUp(alreadyToppedUp: false, passedAt: passed,
+                                       now: passed.addingTimeInterval(91), window: 90), "проезд давний")
+        XCTAssertFalse(Policy.canTopUp(alreadyToppedUp: true, passedAt: passed,
+                                       now: passed.addingTimeInterval(10), window: 90), "второй раз не добираем")
+        XCTAssertFalse(Policy.canTopUp(alreadyToppedUp: false, passedAt: nil,
+                                       now: passed, window: 90), "возраст неизвестен")
+        XCTAssertFalse(Policy.canTopUp(alreadyToppedUp: false, passedAt: passed.addingTimeInterval(5),
+                                       now: passed, window: 90), "проезд из будущего — часы сбиты")
+        XCTAssertEqual(AppConfig.roadPromptTopUpWindowSeconds, 90)
+    }
+
+    /// Часы: остаток поднимается до порога ровно один раз, затем идёт как обычно;
+    /// вытеснили второй раз с коротким хвостом — снимается.
+    func testClockTopUpOnce() {
+        let start = Date(timeIntervalSince1970: 0)
+        var clock = RoadPromptClock()
+        clock.show(at: start)
+        clock.hide(at: start.addingTimeInterval(18))            // камера: осталось 2 из 20
+        XCTAssertEqual(clock.remaining(total: 20, at: start.addingTimeInterval(50)), 2)
+        clock.topUp(total: 20, minimum: 5, at: start.addingTimeInterval(50))
+        XCTAssertTrue(clock.toppedUp)
+        XCTAssertEqual(clock.remaining(total: 20, at: start.addingTimeInterval(50)), 5)
+        clock.show(at: start.addingTimeInterval(50))
+        XCTAssertEqual(clock.deadline(total: 20), start.addingTimeInterval(55), "полный порог на экране")
+        clock.hide(at: start.addingTimeInterval(53))            // снова камера: хвост 2
+        clock.topUp(total: 20, minimum: 5, at: start.addingTimeInterval(80))
+        XCTAssertEqual(clock.remaining(total: 20, at: start.addingTimeInterval(80)), 2, "второй раз не добирается")
+        let again = Candidate(kind: .passQuestion, id: "q", remaining: 2, preempted: true,
+                              canTopUp: Policy.canTopUp(alreadyToppedUp: clock.toppedUp, passedAt: start,
+                                                        now: start.addingTimeInterval(80), window: 90))
+        XCTAssertEqual(decide([again]).expired, ["q"])
+    }
+
+    /// Добирать нечего (хвост уже ≥ порога) — часы не трогаются, но попытка
+    /// засчитана: второй возврат с коротким хвостом не добирается.
+    func testClockTopUpWithEnoughTailAddsNothing() {
+        let start = Date(timeIntervalSince1970: 0)
+        var clock = RoadPromptClock()
+        clock.show(at: start)
+        clock.hide(at: start.addingTimeInterval(4))
+        clock.topUp(total: 20, minimum: 5, at: start.addingTimeInterval(10))
+        XCTAssertEqual(clock.remaining(total: 20, at: start.addingTimeInterval(10)), 16)
+        XCTAssertTrue(clock.toppedUp)
+    }
+
+    /// Вернувшийся на экран вопрос — не «вытесненный»: его хвост тает ниже
+    /// порога, а снять его вправе только его срок (94: добранные 5 с иначе
+    /// снимались на следующем тике, через 22 мс).
+    func testShownAfterReturnIsNotPreemptedAnyMore() {
+        let start = Date(timeIntervalSince1970: 0)
+        var clock = RoadPromptClock()
+        clock.show(at: start)
+        clock.hide(at: start.addingTimeInterval(18))
+        XCTAssertTrue(clock.waitsToReturn)
+        clock.topUp(total: 20, minimum: 5, at: start.addingTimeInterval(50))
+        clock.show(at: start.addingTimeInterval(50))
+        XCTAssertFalse(clock.waitsToReturn, "на экране — не ждёт возврата")
+        let later = start.addingTimeInterval(50.5)
+        let shown = Candidate(kind: .passQuestion, id: "q", remaining: clock.remaining(total: 20, at: later),
+                              preempted: clock.waitsToReturn, canTopUp: false)
+        XCTAssertEqual(decide([shown]).shown?.id, "q", "4,5 с хвоста на экране — показываем до срока")
+        XCTAssertEqual(decide([shown]).expired, [])
+        clock.hide(at: start.addingTimeInterval(52))
+        XCTAssertTrue(clock.waitsToReturn, "снова вытеснен — снова ждёт")
+    }
 }

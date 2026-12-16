@@ -130,7 +130,7 @@ private struct MapInfoCardPreview: View {
     var body: some View {
         VStack(spacing: Theme.Space.gap) {
             MapInfoCard(closeLabel: "Понятно", onClose: {}) {
-                MapInfoGlyph(symbol: "cloud.heavyrain.fill", tint: Theme.warning)
+                MapInfoGlyph(symbol: WeatherToday.symbol(.rainHeavy), tint: Theme.warning)
             } texts: {
                 MapInfoText(title: "Ливень · 2°",
                             details: ["Узгидромет · до 14:00 · на дорогах вода", "до 14:00 · на дорогах вода"])

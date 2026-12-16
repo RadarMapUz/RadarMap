@@ -493,6 +493,47 @@ final class PerformanceBudgetTests: XCTestCase {
         XCTAssertLessThan(elapsed, .milliseconds(500), "60 тиков × 150 камер гейтов: \(elapsed)")
     }
 
+    /// Вторая цель в recomputeNearest (94): внезапные точки за ведущей. Обычно
+    /// их в окне нет, и перебор — 150 сравнений типа; худший случай — все
+    /// полторы сотни в радиусе и внезапные, тогда на каждую зовутся гейты.
+    func testUpcomingBehindLeaderBudget() {
+        let me = CLLocationCoordinate2D(latitude: 41.3110, longitude: 69.2790)
+        func window(type: String) -> [LocationGates.Candidate] {
+            (0..<150).map { i in
+                let distance = 100 + Double(i) * 2
+                let at = GeoMath.destination(from: me, bearing: 0, distanceMeters: distance)
+                return (Camera(id: i, region: "Т", city: "", location: "к", lat: at.latitude,
+                               lon: at.longitude, type: type, violations: [], needsReview: nil),
+                        distance, false)
+            }
+        }
+        let situation = LocationGates.Situation(coordinate: me, course: 0, speedKmh: 60,
+                                                horizontalAccuracy: 5, context: .city)
+        let clock = ContinuousClock()
+        let usual = window(type: "Стационар камера")
+        var found = 0
+        let usualStart = clock.now
+        for _ in 0..<60 {
+            found += UpcomingAlert.behindLeader(usual, leaderIndex: 0, radius: 600, situation: situation,
+                                                announced: { _ in false }).count
+        }
+        let usualElapsed = clock.now - usualStart
+        XCTAssertEqual(found, 0)
+        XCTAssertLessThan(usualElapsed, .milliseconds(20), "60 тиков без внезапных: \(usualElapsed)")
+
+        let worst = window(type: "Тренога")
+        found = 0
+        let worstStart = clock.now
+        for _ in 0..<60 {
+            found += UpcomingAlert.behindLeader(worst, leaderIndex: 0, radius: 600, situation: situation,
+                                                announced: { _ in false }).count
+        }
+        let worstElapsed = clock.now - worstStart
+        XCTAssertEqual(found, 60 * 149, "все внезапные на нашей дороге — замер настоящий")
+        XCTAssertLessThan(worstElapsed, .milliseconds(500), "60 тиков × 149 внезапных: \(worstElapsed)")
+        print("budget upcoming: обычно \(usualElapsed), худший \(worstElapsed)")
+    }
+
     /// Чекпоинт поездки: упрощение + упаковка часового трека. Пишется раз в
     /// 20 с — но на main-акторе, и до аудита паковался ВЕСЬ сырой буфер.
     func testCheckpointPackBudget() {

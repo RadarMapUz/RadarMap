@@ -54,6 +54,7 @@ from collections import Counter, OrderedDict, defaultdict
 
 import search_names
 import search_streets
+import carriageway
 import surface_check
 import tree_planting
 
@@ -515,8 +516,9 @@ def merge_ways(roads):
             # улица с поворотом, а две, встретившиеся в тупике. Склеенная
             # шпилька рисуется штрихом, идущим туда и обратно, — на экране это
             # шип, торчащий из дороги, и именно он приехал в симулятор.
+            # Кусок, оканчивающийся в узле, наружу от узла идёт развёрнутым.
             tail = roads[found[0]][2]
-            outgoing = list(reversed(tail)) if found[1] else tail
+            outgoing = list(reversed(tail)) if found[1] == forward else tail
             here = chain[-1] if forward else chain[0]
             incoming = chain[-2] if forward else chain[1]
             if _turn_degrees(incoming, here, outgoing[1]) > MAX_MERGE_TURN:
@@ -549,7 +551,7 @@ def merge_ways(roads):
             j, reverse = found
             used[j] = True
             absorb(roads[j][1])
-            head = roads[j][2] if reverse else list(reversed(roads[j][2]))
+            head = list(reversed(roads[j][2])) if reverse else roads[j][2]
             chain = head[:-1] + chain
         final_lanes = tagged_lanes_val if tagged_lanes_val else untagged_max
         out.append((code, with_lanes(chain_flags, final_lanes), chain, name))
@@ -3789,6 +3791,201 @@ def prepare_uturns(roads, edits):
                 pockets.append((SURFACE_MAX_CLASS, link_flags, shaped, ""))
     return pockets
 
+
+
+# Карман в разделительной (владелец, 16.12.2026: «смотри, там кармашек для
+# разворота», как у OSM и Яндекса). В OSM съезд разворота часто нарисован
+# диагональю через всю разделительную — с одной проезжей на встречную.
+# Лентой реальной ширины такая диагональ ложилась внахлёст на обе проезжие,
+# и карман не читался. Здесь съезд
+# прижимается к своей проезжей сразу за её кромкой (въезд клином), а в конце
+# заходит на встречную дугой разворота; концы остаются в своих узлах.
+POCKET_SHAPE_MIN_METERS = 25.0
+POCKET_SHAPE_MAX_METERS = 400.0
+POCKET_SHAPE_STEP_METERS = 4.0
+POCKET_SHAPE_TAPER_METERS = 15.0
+POCKET_SHAPE_SNAP_METERS = 1.5
+POCKET_SHAPE_TURN_MIN_METERS = 3.0
+POCKET_SHAPE_KERB_METERS = 0.3
+# Карман разворота отделён от своей проезжей бордюром этой ширины (у Яндекса
+# это нижний брусок у театра на Навои): без него карман сливался с проезжей.
+POCKET_SHAPE_BAR_METERS = 1.6
+POCKET_SHAPE_OVERLAP_METERS = 0.6
+POCKET_KERBS = []   # [[точка, …]] бордюры карманов разворота → build_closing
+POCKET_ARROW_BACK_METERS = 12.0   # стрелка разворота — за столько до начала дуги
+
+
+def _carriageways_at(roads, cells, point, skip):
+    """[(дорога, ближайшая точка, азимут)] односторонних не-съездов через точку."""
+    out = []
+    for index in _near_indexes(cells, point):
+        road = roads[index]
+        if index == skip or not road[1] & FLAG_ONEWAY or road[1] & (FLAG_LINK | FLAG_BRIDGE | FLAG_TUNNEL):
+            continue
+        if len(road) < 4 or not road[3] or road[0] > SURFACE_MAX_CLASS:
+            continue
+        near, bearing = _nearest_segment_on(point, road[2])
+        if meters_between(point, near) <= POCKET_SHAPE_SNAP_METERS:
+            out.append((road, near, bearing))
+    return out
+
+
+def _street_line_near(roads, cells, name, bearing, point, widths=None):
+    """Ближайшая к точке проезжая с этим именем и почти этим азимутом:
+    (точка, азимут, ширина) или None. `widths` — id(кусок) → итоговая ширина."""
+    best = None
+    for index in _near_indexes(cells, point):
+        road = roads[index]
+        if len(road) < 4 or road[3] != name or road[1] & FLAG_LINK or not road[1] & FLAG_ONEWAY:
+            continue
+        near, here = _nearest_segment_on(point, road[2])
+        if _angle_between(here, bearing) > 30.0:
+            continue
+        distance = meters_between(point, near)
+        if best is None or distance < best[0]:
+            width = ((widths or {}).get(id(road)) or RULE_WIDTHS.get(id(road))
+                     or road_width_meters(road[0], lanes_of(road[1])))
+            best = (distance, near, here, width)
+    return None if best is None else best[1:]
+
+
+def _step_toward(point, bearing, meters):
+    """Точка, сдвинутая на `meters` по азимуту (градусы от севера по часовой)."""
+    rad = math.radians(bearing)
+    return (point[0] + math.sin(rad) * meters / (LAT_METERS * (math.cos(math.radians(point[1])) or 1.0)),
+            point[1] + math.cos(rad) * meters / LAT_METERS)
+
+
+def _cubic(p0, p1, p2, p3, steps=8):
+    out = []
+    for k in range(1, steps + 1):
+        t = k / steps
+        a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
+        out.append((a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
+                    a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]))
+    return out
+
+
+def shape_median_pockets(roads, explicit_widths=None):
+    """Съезды разворота в разделительной → карманы вдоль своей проезжей. Возвращает
+    (дороги, число карманов, [(id старой дороги, новая дорога)])."""
+    del POCKET_KERBS[:]
+    cells = _road_cells(roads)
+    # Ширины — итоговые, после подгонки встречных лент (fit_carriageways):
+    # по ширине «по полосам» карман уезжал от своей проезжей на метр.
+    widths = {id(piece): street[4]
+              for street, chain in street_chains(roads, explicit_widths=explicit_widths)
+              for piece in chain}
+    out = list(roads)
+    renamed = []
+    dropped = set()
+    shaped = 0
+
+    def is_link(road):
+        return (road[1] & FLAG_LINK and road[1] & FLAG_ONEWAY and len(road[2]) >= 2
+                and not road[1] & (FLAG_BRIDGE | FLAG_TUNNEL | FLAG_HAND_DRAWN))
+
+    starts = defaultdict(list)
+    for index, road in enumerate(roads):
+        if is_link(road):
+            starts[(round(road[2][0][0], 7), round(road[2][0][1], 7))].append(index)
+    for index, road in enumerate(roads):
+        if not is_link(road) or index in dropped:
+            continue
+        code, flags = road[0], road[1]
+        start = road[2][0]
+        sources = _carriageways_at(roads, cells, start, index)
+        names = {(t[0][3]) for t in sources}
+        if len(names) != 1:
+            continue
+        source, _foot, source_bearing = sources[0]
+        name = source[3]
+        # Съезд в OSM бывает разрезан на куски посреди разделительной: идём по
+        # кускам, пока конец не ляжет на проезжую или ветка не раздвоится.
+        chain, points = [index], list(road[2])
+        while len(chain) < 6 and not _carriageways_at(roads, cells, points[-1], -1):
+            following = [k for k in starts.get((round(points[-1][0], 7), round(points[-1][1], 7)), ())
+                         if k not in chain]
+            if len(following) != 1:
+                break
+            chain.append(following[0])
+            points += roads[following[0]][2][1:]
+        length = polyline_meters(points)
+        if not POCKET_SHAPE_MIN_METERS <= length <= POCKET_SHAPE_MAX_METERS:
+            continue
+        end = points[-1]
+        # Только карман разворота — конец на встречной: у кармана поворота к
+        # перекрёстку на исходной линии стоят стрелки полос, его не двигаем.
+        if not any(t[0][3] == name and _angle_between(t[2], source_bearing) >= 150.0
+                   for t in _carriageways_at(roads, cells, end, index)):
+            continue
+        middle = _point_along(points, length / 2.0)
+        mid_source = _street_line_near(roads, cells, name, source_bearing, middle, widths)
+        mid_other = _street_line_near(roads, cells, name, (source_bearing + 180.0) % 360.0, middle, widths)
+        if mid_source is None or mid_other is None:
+            continue
+        across = meters_between(mid_source[0], mid_other[0])
+        if not MEDIAN_MIN_METERS <= across <= MEDIAN_MAX_METERS:
+            continue
+        # Съезд обязан лежать между проезжими: дальше от каждой, чем ширина
+        # между ними, он уже не в разделительной.
+        if (meters_between(middle, mid_source[0]) > across or meters_between(middle, mid_other[0]) > across):
+            continue
+        # Сторона кармана — к встречной.
+        side_bearing = _heading(mid_source[0], mid_other[0])
+        # Карман разворота — одна полоса, как в жизни и у Яндекса: «2» из OSM
+        # лентой в 7,5 м съедали всю разделительную.
+        flags = (flags & ~FLAG_LANES_MASK) | FLAG_LANES_TAGGED | (1 << FLAG_LANES_SHIFT)
+        half_link = road_width_meters(code, lanes_of(flags)) / 2.0
+        foot_end = _street_line_near(roads, cells, name, source_bearing, end, widths)
+        if foot_end is None:
+            continue
+        gap = meters_between(end, foot_end[0])
+        steps = max(2, int(length / POCKET_SHAPE_STEP_METERS))
+        samples = [_point_along(points, length * k / steps) for k in range(steps + 1)]
+        body = []
+        for k, spot in enumerate(samples):
+            along = length * k / steps
+            foot = _street_line_near(roads, cells, name, source_bearing, spot, widths)
+            if foot is None:
+                body = None
+                break
+            bar = POCKET_SHAPE_BAR_METERS
+            offset = foot[2] / 2.0 + bar + half_link + POCKET_SHAPE_KERB_METERS
+            # Не помещается — карман наезжает на встречную ленту наверняка, а
+            # не встаёт впритык: в щели в сантиметры видны кромки обеих лент.
+            other = _street_line_near(roads, cells, name, (source_bearing + 180.0) % 360.0, spot, widths)
+            if other is not None:
+                room = meters_between(foot[0], other[0]) - other[2] / 2.0 - half_link
+                if offset > room - POCKET_SHAPE_OVERLAP_METERS:
+                    offset = min(offset, room + POCKET_SHAPE_OVERLAP_METERS)
+            share = min(1.0, along / POCKET_SHAPE_TAPER_METERS)
+            here_side = (foot[1] + 90.0) % 360.0
+            if _angle_between(here_side, side_bearing) > 90.0:
+                here_side = (foot[1] - 90.0) % 360.0
+            body.append((along, _step_toward(foot[0], here_side, offset * share), foot[1], offset,
+                         _step_toward(foot[0], here_side, foot[2] / 2.0 + bar / 2.0) if share >= 1.0 else None))
+        if not body:
+            continue
+        radius = max(POCKET_SHAPE_TURN_MIN_METERS, (gap - body[-1][3]) / 2.0)
+        kept = [b for b in body if b[0] <= length - radius * 1.2]
+        if len(kept) < 2:
+            continue
+        last = kept[-1]
+        reach = radius * 1.33
+        tail = _cubic(last[1], _step_toward(last[1], last[2], reach), _step_toward(end, last[2], reach), end)
+        new_points = [start] + [b[1] for b in kept[1:]] + tail
+        kerb = [b[4] for b in kept if b[4] is not None]
+        if len(kerb) >= 2:
+            POCKET_KERBS.append(kerb)
+        # Стрелка разворота в кармане, как у Яндекса: по ней карман и читается.
+        ahead = [b for b in kept if b[0] <= last[0] - POCKET_ARROW_BACK_METERS] or kept
+        HAND_ARROWS.append((ahead[-1][1], [TURN_UTURN], ahead[-1][2]))
+        out[index] = (code, flags, new_points) + tuple(road[3:])
+        renamed.append((id(road), out[index]))
+        dropped.update(chain[1:])
+        shaped += 1
+    return [road for k, road in enumerate(out) if k not in dropped], shaped, renamed
 
 # --- Адреса и места из правок панели ----------------------------------------
 #
@@ -9256,6 +9453,123 @@ def surface_gate(figure):
     return True
 
 
+# Контуры проезжей части из OSM текущей сборки и ленты, посаженные по ним
+# (id дороги): у таких лент нет своей кромки — бордюр рисует контур.
+CARRIAGEWAYS = []
+TRACED_ROADS = set()
+TRACED_FILL = set()    # куски внутри контура: асфальт у них рисует контур
+
+
+def _carry_renamed(renamed, explicit_widths, road_meta):
+    """Ширина, метаданные и метка контура переходят к пересобранной дороге."""
+    for old_id, new_road in renamed:
+        new_id = id(new_road)
+        if old_id in RULE_WIDTHS:
+            RULE_WIDTHS[new_id] = RULE_WIDTHS.pop(old_id)
+        if road_meta and old_id in road_meta:
+            road_meta[new_id] = road_meta.pop(old_id)
+        if old_id in explicit_widths and new_id not in explicit_widths:
+            explicit_widths[new_id] = explicit_widths.pop(old_id)
+        if old_id in TRACED_ROADS:
+            TRACED_ROADS.discard(old_id)
+            TRACED_ROADS.add(new_id)
+
+
+def fit_roads_to_carriageways(roads, explicit_widths):
+    """Ленты внутри контура проезжей части → ось по его середине, ширина по
+    нему. Возвращает (дороги, сколько посажено, [(id старой, новая)])."""
+    TRACED_ROADS.clear()
+    TRACED_FILL.clear()
+    if not CARRIAGEWAYS:
+        return roads, 0, []
+    index = carriageway.Index(CARRIAGEWAYS)
+    out, renamed = [], []
+    for road in roads:
+        code, flags, points = road[0], road[1], road[2]
+        if code > SURFACE_MAX_CLASS or flags & (FLAG_BRIDGE | FLAG_TUNNEL) or len(points) < 2:
+            out.append(road)
+            continue
+        if flags & FLAG_LINK:
+            # Съезд и карман внутри контура стоят где нарисованы; только без
+            # своей кромки — бордюр у контура.
+            if carriageway.inside_share(points, index) >= carriageway.INSIDE_SHARE:
+                TRACED_ROADS.add(id(road))
+            out.append(road)
+            continue
+        fitted = carriageway.fit(points, index)
+        if fitted is None:
+            out.append(road)
+            continue
+        line, width = fitted
+        explicit_widths.pop(id(road), None)
+        # Внутри контура асфальт рисует контур, а не лента: лента там только
+        # несёт разметку. Снаружи (у торцов) — обычная лента.
+        for run, inside in _runs_by_contour(line, index):
+            piece = (code, flags, simplify(run, 0.3 / LAT_METERS)) + tuple(road[3:])
+            explicit_widths[id(piece)] = width
+            if inside:
+                TRACED_ROADS.add(id(piece))
+                TRACED_FILL.add(id(piece))
+            renamed.append((id(road), piece))
+            out.append(piece)
+    return out, len(TRACED_ROADS), renamed
+
+
+CONTOUR_RUN_MIN_METERS = 6.0
+
+
+def _runs_by_contour(line, index):
+    """[(кусок, внутри ли контура)] — ломаная, разрезанная по краю контура.
+    Куски короче CONTOUR_RUN_MIN_METERS прилипают к соседу."""
+    flags = [index.containing(point) is not None for point in line]
+    runs = []
+    for point, inside in zip(line, flags):
+        if runs and runs[-1][1] == inside:
+            runs[-1][0].append(point)
+        elif runs:
+            runs.append(([runs[-1][0][-1], point], inside))
+        else:
+            runs.append(([point], inside))
+    merged = []
+    for run, inside in runs:
+        if merged and (polyline_meters(run) < CONTOUR_RUN_MIN_METERS or merged[-1][1] == inside):
+            merged[-1] = (merged[-1][0] + run[1:], merged[-1][1])
+        else:
+            merged.append((run, inside))
+    if len(merged) > 1 and polyline_meters(merged[0][0]) < CONTOUR_RUN_MIN_METERS:
+        merged[1] = (merged[0][0] + merged[1][0][1:], merged[1][1])
+        merged.pop(0)
+    return [(run, inside) for run, inside in merged if len(run) >= 2]
+
+
+def carriageway_kerbs(roads):
+    """Бордюры контуров проезжей части: (AREA_KERB, флаги, линия)."""
+    for code, ring in CARRIAGEWAYS:
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        index = carriageway.Index([(code, ring)])
+        through, side = [], []
+        for road in roads:
+            if road[0] > 7 or road[1] & (FLAG_BRIDGE | FLAG_TUNNEL):
+                continue
+            if not any(box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3] for p in road[2]):
+                continue
+            inside = carriageway.inside_share(road[2], index)
+            (through if inside >= 0.5 else side).append(road[2])
+        for line in carriageway.kerb_lines(ring, through, side):
+            yield (AREA_KERB, FILLET_MAJOR if code <= 4 else 0, line)
+
+
+def _untraced(figures, index):
+    """Угаданное у контура проезжей части не строится: там правда из OSM.
+    Асфальт узлов и галтели остаются — они под контуром не видны."""
+    for figure in figures:
+        if index is not None and figure[0] in (AREA_MEDIAN, AREA_DIVIDER, AREA_KERB) \
+                and carriageway.near_any(index, figure[2]):
+            continue
+        yield figure
+
+
 def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
                    hires_path=None, explicit_widths=None):
     """Поверхность — на диск потоком, по тому же закону, что дома.
@@ -9309,7 +9623,8 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
         outlined = set()
         colours = JunctionColours()
         placed = JunctionRings()
-        for figure in iter_junctions(arms, outlined, colours):
+        traced = carriageway.Index(CARRIAGEWAYS) if CARRIAGEWAYS else None
+        for figure in _untraced(iter_junctions(arms, outlined, colours), traced):
             if figure[0] == AREA_JUNCTION and figure[1] & AREA_FLAG_CLOSED and len(figure[2]) >= 3:
                 placed.add(figure[2])
             put(figure)
@@ -9323,10 +9638,10 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
             put(figure)
         spots = junction_spots(arms)
         stops_index = junction_index(median_stops(arms, chains, outlined))
-        medians = build_medians(chains, stops_index, colours)
+        medians = list(_untraced(build_medians(chains, stops_index, colours), traced))
         for figure in medians:
             put(figure)
-        for figure in build_closing(chains, stops_index, medians):
+        for figure in _untraced(build_closing(chains, stops_index, medians), traced):
             put(figure)
         del chains
         # Середина перекрёстка — не островок и не разделительная: у Навои ×
@@ -9336,7 +9651,7 @@ def stream_surface(roads, target_dir, degrees, handles=64, islands=(),
         inner = junction_index([(node, radius * JUNCTION_CORE_REACH) for node, radius in spots])
         for figure in islands:
             put(figure)
-        for figure in build_islands(roads):
+        for figure in _untraced(build_islands(roads), traced):
             if islands and _covered_by_drawn(figure[2], islands):
                 continue
             if area_hidden("island", figure[2]):
@@ -9527,7 +9842,7 @@ def _point_segment_meters(p, a, b):
 # Окна — только там, где ленты правда сходятся ближе CLOSE_REACH_METERS, и не
 # в перекрёстке: площадь узла строит свой контур с бордюром.
 CLOSE_MAX_CLASS = 5
-CLOSE_REACH_METERS = 3.5
+CLOSE_REACH_METERS = 4.0
 CLOSE_PROBE_METERS = 4.0
 CLOSE_PARALLEL_DEGREES = 35.0
 CLOSE_CELL_METERS = 40.0
@@ -9539,6 +9854,20 @@ CLOSE_CLUSTER_CELLS = 5
 # 16.12.2026: «в середине бордюр есть»). Шире — островок по форме щели.
 CLOSE_ASPHALT_RADIUS_METERS = 1.25
 CLOSE_ISLAND_MIN_WIDTH_METERS = 1.5
+# Разделительная уже CLOSE_BAR_MAX_METERS — ровная полоса с бордюром по
+# середине щели, как у Яндекса: короткий островок в 3–4 м, переходящий в линию,
+# давал на Навои у театра клин с выемкой и обрыв полосы, а у Амира Темура —
+# цепочку «сосисок». Длинный ровный островок (бетонная разделительная
+# Афрасиаба) остаётся островком, и линия через него не идёт. Перешеек уже
+# CLOSE_BAR_NECK_METERS отрезается от островка и тоже становится полосой.
+CLOSE_BAR_MAX_METERS = 4.0
+# Ленты, почти касающиеся кромками, оставляли щель в сантиметры: её не
+# заливает ничто, и в ней видны кромки обеих лент — жёлтые волоски по асфальту
+# у карманов. Для заливки ленты сужаются на столько: касание становится щелью,
+# и заливка ложится на обе кромки.
+CLOSE_SHRINK_METERS = 0.3
+CLOSE_BAR_NECK_METERS = 2.5
+CLOSE_BAR_ISLAND_MIN_LENGTH_METERS = 40.0
 CLOSE_LINE_FROM_METERS = 1.0
 CLOSE_LINE_MIN_METERS = 12.0
 CLOSE_LINES = True
@@ -9600,7 +9929,7 @@ def build_closing(chains, junctions=(), medians=()):
                             continue
                         distance = _point_segment_meters(spot, a, b)
                         edge = distance - half_one - streets[other_index][4] / 2.0
-                        if not 0.15 < edge <= CLOSE_REACH_METERS:
+                        if not -CLOSE_SHRINK_METERS < edge <= CLOSE_REACH_METERS:
                             continue
                         turn = _angle_between(heading, other_heading)
                         if min(turn, 180 - turn) > CLOSE_PARALLEL_DEGREES:
@@ -9614,7 +9943,7 @@ def build_closing(chains, junctions=(), medians=()):
             # CLOSE_LINE_FROM_METERS: иначе два направления сливаются в одно.
             middle = None
             if (CLOSE_LINES and best is not None and not at_junction and index < best[1]
-                    and CLOSE_LINE_FROM_METERS <= best[0] < 2 * CLOSE_ASPHALT_RADIUS_METERS):
+                    and CLOSE_LINE_FROM_METERS <= best[0] < CLOSE_BAR_MAX_METERS):
                 edge, other_index, a, b, distance = best
                 near = _closest_on_segment(spot, a, b)
                 share = (half_one + edge / 2.0) / max(distance, 0.1)
@@ -9643,7 +9972,10 @@ def build_closing(chains, junctions=(), medians=()):
                         stack.append(k)
         out.extend(_close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface_close,
                                   median_grid, median_cell))
-    return out
+    islands = [ring for kind, flags, ring in out if kind == AREA_MEDIAN]
+    lines = [ring for kind, flags, ring in out if kind == AREA_DIVIDER] + list(POCKET_KERBS)
+    rest = [shape for shape in out if shape[0] != AREA_DIVIDER]
+    return rest + [(AREA_DIVIDER, 0, line) for line in _lines_outside(lines, islands, CLOSE_LINE_MIN_METERS)]
 
 
 def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface_close,
@@ -9663,7 +9995,7 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
     cells = set()
     for index in inside:
         street = streets[index]
-        surface_close.rasterize_ribbon(cells, grid, street[2], street[4] / 2.0)
+        surface_close.rasterize_ribbon(cells, grid, street[2], street[4] / 2.0 - CLOSE_SHRINK_METERS)
     if not cells:
         return []
 
@@ -9674,10 +10006,6 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
         return not (junctions and _at_junction(point, junctions))
 
     out = []
-    small = surface_close.close(cells, grid, CLOSE_ASPHALT_RADIUS_METERS)
-    for ring in surface_close.added_rings(cells, small, grid, keep):
-        if surface_check.defect(ring, shape_checks=False) is None:
-            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
     taken = set()
     seen = set()
     for mx in range(int(west / median_cell) - 1, int(east / median_cell) + 2):
@@ -9686,16 +10014,71 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
                 if id(ring) not in seen:
                     seen.add(id(ring))
                     surface_close.rasterize_polygon(taken, grid, ring)
+    # Бордюр кармана разворота — тоже занятое место: островок под ним не нужен.
+    for kerb in POCKET_KERBS:
+        if any(west <= p[0] <= east and south <= p[1] <= north for p in kerb):
+            surface_close.rasterize_ribbon(taken, grid, kerb, POCKET_SHAPE_BAR_METERS / 2.0)
+    # Под готовой разделительной асфальт щели не нужен: она и так поверх.
+    small = surface_close.close(cells, grid, CLOSE_ASPHALT_RADIUS_METERS)
+    for ring in surface_close.added_rings(cells | taken, small | taken, grid, keep):
+        if surface_check.defect(ring, shape_checks=False) is None:
+            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
     big = surface_close.close(cells | taken, grid, surface_close.ISLAND_RADIUS_METERS)
-    for ring in surface_close.added_rings(small | taken, big - taken, grid, keep,
+    base = small | taken
+    island = (big - taken) - base
+    thin = island - surface_close.open_(island, grid, CLOSE_BAR_NECK_METERS / 2.0)
+    for ring in surface_close.added_rings(base, base | thin, grid, keep):
+        if surface_check.defect(ring, shape_checks=False) is None:
+            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
+    base |= thin
+    for ring in surface_close.added_rings(base, base | island, grid, keep,
                                           surface_close.ISLAND_SIMPLIFY_METERS):
         # Тонкий край (средняя ширина меньше CLOSE_ISLAND_MIN_WIDTH_METERS) —
         # не островок, а та же щель: асфальтом, иначе на карте клин-игла.
-        if _mean_width_meters(ring) < CLOSE_ISLAND_MIN_WIDTH_METERS:
+        # Короткий узкий — тоже асфальт: по нему пройдёт полоса.
+        if _mean_width_meters(ring) < CLOSE_ISLAND_MIN_WIDTH_METERS or _is_bar_island(ring):
             if surface_check.defect(ring, shape_checks=False) is None:
                 out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
         elif _strip_defect(ring) is None:
             out.append((AREA_MEDIAN, AREA_FLAG_CLOSED | AREA_FLAG_STRIP, ring))
+    return out
+
+
+def _is_bar_island(ring):
+    """Островок, который рисуется полосой: уже CLOSE_BAR_MAX_METERS и короче
+    CLOSE_BAR_ISLAND_MIN_LENGTH_METERS."""
+    width = _mean_width_meters(ring)
+    if width >= CLOSE_BAR_MAX_METERS:
+        return False
+    scale = _lon_scale(ring) or 1.0
+    perimeter = sum(math.hypot((b[0] - a[0]) * scale * LAT_METERS, (b[1] - a[1]) * LAT_METERS)
+                    for a, b in zip(ring, ring[1:] + ring[:1]))
+    return perimeter / 2.0 - width < CLOSE_BAR_ISLAND_MIN_LENGTH_METERS
+
+
+def _lines_outside(lines, islands, min_meters):
+    """Линии разделительной без кусков внутри островков: через островок полоса не идёт."""
+    if not islands:
+        return lines
+    boxes = [(min(p[0] for p in r), min(p[1] for p in r), max(p[0] for p in r), max(p[1] for p in r), r)
+             for r in islands]
+
+    def covered(point):
+        return any(x0 <= point[0] <= x1 and y0 <= point[1] <= y1 and _point_in_ring(point, ring)
+                   for x0, y0, x1, y1, ring in boxes)
+
+    out = []
+    for line in lines:
+        run = []
+        for spot, _segment in _walk(line, 1.0) + [(line[-1], None)]:
+            if covered(spot):
+                if len(run) >= 2 and sum(meters_between(a, b) for a, b in zip(run, run[1:])) >= min_meters:
+                    out.append(simplify(run, 0.2 / LAT_METERS))
+                run = []
+            else:
+                run.append(spot)
+        if len(run) >= 2 and sum(meters_between(a, b) for a, b in zip(run, run[1:])) >= min_meters:
+            out.append(simplify(run, 0.2 / LAT_METERS))
     return out
 
 
@@ -9786,6 +10169,10 @@ POCKET_STEP_METERS = 5.0
 POCKET_MIN_RUN_METERS = 20.0
 POCKET_OFFSET_METERS = 0.8       # полоса — на столько от кромки встречной ленты
 POCKET_SMOOTH = 7
+# Разрыв короче этого между кусками одного бруска кармана — заполняется: у
+# перехода и там, где съезд разворота клином отходит от проезжей, брусок
+# рвался на 20 м, а у Яндекса он идёт сплошь.
+POCKET_BRIDGE_METERS = 35.0
 
 
 def pocket_dividers(one, other, junctions, is_pocket):
@@ -9810,6 +10197,16 @@ def pocket_dividers(one, other, junctions, is_pocket):
         current = []
     if len(current) >= 2:
         runs.append(current)
+    bridged = []
+    for run in runs:
+        # Через перекрёсток брусок не тянется: там разрыв настоящий.
+        if (bridged and meters_between(bridged[-1][-1], run[0]) <= POCKET_BRIDGE_METERS
+                and not any(_at_junction(spot, junctions)
+                            for spot, _segment in _walk([bridged[-1][-1], run[0]], POCKET_STEP_METERS))):
+            bridged[-1] = bridged[-1] + run
+        else:
+            bridged.append(run)
+    runs = bridged
     out = []
     for run in runs:
         if sum(meters_between(a, b) for a, b in zip(run, run[1:])) < POCKET_MIN_RUN_METERS:
@@ -10371,12 +10768,15 @@ def build_road_surface(roads):
     colours = JunctionColours()
     junctions = list(iter_junctions(arms, outlined, colours))
     flares = list(iter_flares(arms)) if FLARES_ENABLED else []
-    medians = build_medians(chains, median_stops(arms, chains, outlined), colours)
+    traced = carriageway.Index(CARRIAGEWAYS) if CARRIAGEWAYS else None
+    junctions = list(_untraced(junctions, traced))
+    medians = list(_untraced(build_medians(chains, median_stops(arms, chains, outlined), colours), traced))
     return (list(iter_surface(street for street, _chain in chains))
             + junctions + flares + list(iter_fillets(arms, outlined))
             + medians
-            + build_closing(chains, junction_index(median_stops(arms, chains, outlined)), medians)
-            + build_islands(roads))
+            + list(_untraced(build_closing(chains, junction_index(median_stops(arms, chains, outlined)),
+                                           medians), traced))
+            + list(_untraced(build_islands(roads), traced)))
 
 
 def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
@@ -10478,6 +10878,8 @@ def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
                AREA_SIDEWALK: SET_SIDEWALK, AREA_HOUSE: SET_HOUSES}
     by_code[AREA_MEDIAN] = SET_SURFACE
     for kind, flags, shape in areas:
+        if kind in (carriageway.AREA_CARRIAGEWAY, AREA_KERB):
+            continue        # только в MVT: JSON-тайлы их не знают
         area_sets[by_code[kind]].append((kind, flags, shape))
     # Кварталы считаются из САМОЙ сети, а не приходят из OSM.
     area_sets[SET_BLOCKS].extend(build_blocks(roads))
@@ -11118,6 +11520,18 @@ def main():
               f"блоков {width_stats['blocks']}, {time.monotonic() - began:.1f} с")
     else:
         RULE_WIDTHS.clear()
+    # Контуры проезжей части из OSM — после ширины: где контур есть, ось и
+    # ширина ленты берутся по нему, а не по правилу.
+    CARRIAGEWAYS[:] = carriageway.collect(args.areas)
+    roads, fitted, renamed = fit_roads_to_carriageways(roads, explicit_widths)
+    _carry_renamed(renamed, explicit_widths, road_meta)
+    if CARRIAGEWAYS:
+        print(f"контуров проезжей части из OSM: {len(CARRIAGEWAYS)}, лент по ним: {fitted}")
+    # Карманы — после ширины и контуров: встают за кромку проезжей той ширины,
+    # что поедет на телефон, иначе между карманом и проезжей оставалась щель.
+    roads, pockets_shaped, renamed = shape_median_pockets(roads, explicit_widths)
+    _carry_renamed(renamed, explicit_widths, road_meta)
+    print(f"карманы в разделительной: {pockets_shaped}")
     print(f"имена улиц восстановлены у кусков: {healed_names}")
     print(f"полосы угаданы по соседям: {inferred_count} кусков")
     # Сырьё дальше не нужно, и держать его — не мелочь.
@@ -11139,6 +11553,12 @@ def main():
     # Обведённое руками — тем же слоем, что и пришедшее из OSM: телефон не
     # знает и не должен знать, откуда взялся газон.
     areas = areas + drawn_areas(edits)
+    # Контур проезжей части из OSM — асфальтом поверх лент, бордюр — по его
+    # кромкам без торцов и устьев (вид 16, как бордюр угла перекрёстка).
+    areas = areas + [(carriageway.AREA_CARRIAGEWAY,
+                      AREA_FLAG_CLOSED | (min(code, SURFACE_CLASS_MASK) << SURFACE_CLASS_SHIFT), ring)
+                     for code, ring in CARRIAGEWAYS]
+    areas = areas + list(carriageway_kerbs(roads))
     # Дома — последними и своим порогом. Их больше, чем всего остального
     # вместе взятого, и упрощаются они грубее: за рулём дом отвечает на
     # вопрос «мне вот сюда сворачивать», а не «где именно у него угол».

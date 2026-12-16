@@ -18,14 +18,14 @@ final class DrivingScoreTests: XCTestCase {
         XCTAssertEqual(FineSchedule.fine(overKmh: -10), 0)
         XCTAssertEqual(FineSchedule.fine(overKmh: 0), 0)
         XCTAssertEqual(FineSchedule.fine(overKmh: 5), 0)
-        // до +20 → 1 БРВ
+        // Пятая часть ст. 128-3: сначала минус 5 км/ч, потом ступень.
         XCTAssertEqual(FineSchedule.fine(overKmh: 6), FineSchedule.brv)
-        XCTAssertEqual(FineSchedule.fine(overKmh: 20), FineSchedule.brv)
-        // +20…40 → 5 БРВ
-        XCTAssertEqual(FineSchedule.fine(overKmh: 21), 5 * FineSchedule.brv)
-        XCTAssertEqual(FineSchedule.fine(overKmh: 40), 5 * FineSchedule.brv)
-        // свыше 40 → 9 БРВ
-        XCTAssertEqual(FineSchedule.fine(overKmh: 41), 9 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 25), FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 26), 5 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 45), 5 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 46), 9 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 65), 9 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 66), 15 * FineSchedule.brv)
     }
 
     // MARK: - Балл поездки

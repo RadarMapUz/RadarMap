@@ -70,17 +70,23 @@ final class PassVerdictTests: XCTestCase {
                                           locale: ru), "70")
     }
 
-    /// «+20 км/ч» не может значить два разных БРВ: у ступеней штрафа — десятые.
+    /// «+25 км/ч» не может значить два разных БРВ: у ступеней штрафа — десятые.
+    /// Ступени — по ст. 128-3 после вычета 5 км/ч (FineSchedule): в сыром
+    /// превышении это +25, +45 и +65.
     func testSpeedDigitsAtFineSteps() {
-        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 80.4, limitKmh: 60), 1, "+20,4 — уже 5 БРВ")
-        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 79.6, limitKmh: 60), 1, "+19,6 — ещё 1 БРВ")
-        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 100.3, limitKmh: 60), 1, "+40,3 — уже 9 БРВ")
-        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 90, limitKmh: 60), 0, "+30 — вдали от ступеней")
-        XCTAssertEqual(FineSchedule.fine(overKmh: 20.4), 5 * FineSchedule.brv)
-        XCTAssertEqual(FineSchedule.fine(overKmh: 19.6), FineSchedule.brv)
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 85.4, limitKmh: 60), 1, "+25,4 — уже 5 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 84.6, limitKmh: 60), 1, "+24,6 — ещё 1 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 105.3, limitKmh: 60), 1, "+45,3 — уже 9 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 125.2, limitKmh: 60), 1, "+65,2 — уже 15 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 80.4, limitKmh: 60), 0, "+20,4 — ступени закона здесь нет")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 95, limitKmh: 60), 0, "+35 — вдали от ступеней")
+        XCTAssertEqual(FineSchedule.fine(overKmh: 25.4), 5 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 24.6), FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 45.3), 9 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 65.2), 15 * FineSchedule.brv)
         let ru = Locale(identifier: "ru")
-        XCTAssertEqual(Formatting.decimal(80.4 - 60, digits: PassVerdict.speedDigits(speedKmh: 80.4, limitKmh: 60),
-                                          locale: ru), "20,4")
+        XCTAssertEqual(Formatting.decimal(85.4 - 60, digits: PassVerdict.speedDigits(speedKmh: 85.4, limitKmh: 60),
+                                          locale: ru), "25,4")
     }
 
     func testTallyAndWorst() {

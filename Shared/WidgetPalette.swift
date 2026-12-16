@@ -57,6 +57,14 @@ nonisolated enum WidgetPalette {
     /// Кант знака ограничения скорости (Theme.signRed).
     static let signRed: UInt32 = 0xD90D1A
 
+    /// Пробки на полосе маршрута плашки (этап Д, 16.12) — ночные тона
+    /// TrafficPalette.active (плашка всегда тёмная); «нет данных» — ночной
+    /// Theme.trafficUnknown, серый, а не зелёный. Сверяет LiveActivityGuidanceTests.
+    static let trafficFree: UInt32 = 0x8ED3A0
+    static let trafficSlow: UInt32 = 0xFCBE62
+    static let trafficJam: UInt32 = 0xD86691
+    static let trafficUnknown: UInt32 = 0x4A4A4A
+
     /// Theme.textPrimary / textSecondary / textTertiary.
     static let primary = Pair(light: 0x1D1D1B, dark: 0xF2F1EE)
     static let secondary = Pair(light: 0x5C5B57, dark: 0xAAA9A4)

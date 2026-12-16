@@ -8,10 +8,10 @@ import XCTest
 
 final class WeatherMotionTests: XCTestCase {
     func testSnowAndRainFallUnderAPlainCloud() {
-        XCTAssertEqual(WeatherMotion(symbol: "cloud.snow.fill").falling, .snow)
-        XCTAssertEqual(WeatherMotion(symbol: "cloud.snow.fill").liveSymbol, "cloud.fill")
-        XCTAssertEqual(WeatherMotion(symbol: "cloud.heavyrain.fill").falling, .rain)
-        XCTAssertEqual(WeatherMotion(symbol: "cloud.bolt.rain.fill").falling, .storm)
+        XCTAssertEqual(WeatherMotion(symbol: "snow").falling, .snow)
+        XCTAssertEqual(WeatherMotion(symbol: "snow").liveSymbol, "cloud")
+        XCTAssertEqual(WeatherMotion(symbol: "rain").falling, .rain)
+        XCTAssertEqual(WeatherMotion(symbol: "thunder").falling, .storm)
     }
 
     func testEveryHazardSymbolMoves() {
@@ -21,8 +21,8 @@ final class WeatherMotionTests: XCTestCase {
     }
 
     func testCalmWeatherStaysStill() {
-        XCTAssertFalse(WeatherMotion(symbol: "cloud.fill").isLive)
-        XCTAssertFalse(WeatherMotion(symbol: "moon.stars.fill").isLive)
+        XCTAssertFalse(WeatherMotion(symbol: "cloud").isLive)
+        XCTAssertFalse(WeatherMotion(symbol: "moon").isLive)
     }
 
     func testDropsStayInsideTheTile() {

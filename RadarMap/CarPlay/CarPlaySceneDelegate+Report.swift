@@ -32,7 +32,8 @@ extension CarPlaySceneDelegate {
     // MARK: - Касание
 
     /// Кнопка бара или карты. Двойное касание вслепую — тренога сразу (сам
-    /// черновик); отказ (нет точки, дубль) — голосом ReportFlow и баннером.
+    /// черновик); отказ (нет точки, дубль) — голосом ReportFlow и баннером
+    /// итога (`observeReportTold`).
     func beginReport(source: ReportDraft.Source) {
         // Камера на экране — или её место занято прошлой отметкой поверх неё:
         // новая встаёт туда же, иначе обычный запрос ниже камеры не встал бы.
@@ -41,15 +42,33 @@ extension CarPlaySceneDelegate {
         if env.reports.draft.choosing == nil { reportOverCamera = cameraOnScreen }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let answer = await env.reports.begin(from: source, overCamera: cameraOnScreen)
-            // Отказ сервера показывает баннер «не ушло» (ReportFlow.notice) —
-            // здесь только отказ по точке касания и «влилась в чужую».
-            if case .done(let outcome) = answer, case .refused = outcome {
-                showToast(outcome.spoken)
-            } else if case .done(let outcome) = answer, let merged = outcome.mergedText {
-                showToast(merged)
+            await env.reports.begin(from: source, overCamera: cameraOnScreen)
+        }
+    }
+
+    // MARK: - Итог словами
+
+    /// Итог отметки словами (ReportFlow.told) — тот же, что на телефоне:
+    /// отказ, «уже отметили здесь», итог по сроку выбора. До 94 баннер
+    /// ставился только по ответу на касание в машине, и тренога, ушедшая
+    /// молчанием в «своя уже стоит», в машине не объяснялась ничем.
+    func observeReportTold() {
+        let session = session
+        withObservationTracking {
+            _ = env.reports.told?.serial
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == session else { return }
+                self.showReportTold()
+                self.observeReportTold()
             }
         }
+    }
+
+    private func showReportTold() {
+        guard let told = env.reports.told, told.serial != reportToldSerial else { return }
+        reportToldSerial = told.serial
+        showToast(told.notice.title)
     }
 
     // MARK: - Баннер — вид черновика

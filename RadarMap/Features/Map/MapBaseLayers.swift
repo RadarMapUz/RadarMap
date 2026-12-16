@@ -170,7 +170,12 @@ struct EngineBaseLayer: View {
                         zoomCommand: map.zoomCommand,
                         zoomDelta: map.lastZoomDelta,
                         offline: offlineFiles,
+                        serverEpoch: env.network.serverRecoveries,
                         places: env.settings.mapPlaces,
+                        // Ориентиры в поездке (мечеть, больница, ТЦ — как в машине,
+                        // план 16.12, Ж): своим слоем поверх «Мест», видимость — по
+                        // решению; «Места» выключены — нет и ориентиров.
+                        landmarks: env.settings.mapPlaces,
                         driving: env.location.isTripActive,
                         // Хранимый флаг: меняется на въезде и выезде из зоны
                         // камеры, а не на каждом фиксе. Накрыта карта только

@@ -5,7 +5,9 @@
 //  Live Activity «поездка»: ближайшая камера на локскрине и в Dynamic Island.
 //  Стартует в foreground при начале движения (ограничение iOS: запуск возможен
 //  только на переднем плане), живёт при сворачивании/блокировке, обновляется на
-//  фоновых пробуждениях, завершается при возвращении в приложение.
+//  фоновых пробуждениях, завершается при возвращении в приложение. С маршрутом
+//  плашка ещё и ведёт (этап Д, 16.12): манёвр, полосы, полоса маршрута —
+//  обновляется на смене шага, каждые ~250 м и на новой минуте прибытия.
 //
 
 import CoreLocation
@@ -106,10 +108,11 @@ final class LiveActivityService {
         // до staleDate: иначе плашка сказала бы «Нет сигнала GPS» при живом GPS.
         let keepAlive = now.timeIntervalSince(lastSentAt) >= AppConfig.liveActivityKeepAliveSeconds
         guard keepAlive || Self.differs(quantized, from: lastSentState, now: now) else { return }
-        // Смена камеры (заголовка) — сразу; бегущая дистанция и полоса — не
-        // чаще интервала ступени.
+        // Смена камеры (заголовка) и шага ведения — сразу; бегущая дистанция,
+        // остаток пути и полоса — не чаще интервала ступени.
         if !keepAlive, !Self.answersTap(quantized, from: lastSentState),
            quantized.nearestTitle == lastSentState?.nearestTitle,
+           !ActivityGuidance.stepChanged(quantized.guidance, from: lastSentState?.guidance),
            now.timeIntervalSince(lastSentAt) < Self.interval(for: quantized,
                                                              nearMeters: nearMeters) { return }
         lastSentState = quantized
@@ -175,6 +178,12 @@ final class LiveActivityService {
             let step = d > nearMeters ? AppConfig.liveActivityFarStepMeters : AppConfig.liveActivityNearStepMeters
             s.distanceMeters = (d / step).rounded() * step
         }
+        // Метры до манёвра — с точностью подписи («450 м», «2,8 км»): точнее
+        // плашка всё равно не покажет.
+        if let d = s.guidance?.turnMeters {
+            let step = d < 1000 ? AppConfig.liveActivityNearStepMeters : AppConfig.liveActivityTurnFarStepMeters
+            s.guidance?.turnMeters = (d / step).rounded() * step
+        }
         return s
     }
 
@@ -225,6 +234,8 @@ final class LiveActivityService {
         default: break
         }
         if new.etaAlert != old.etaAlert { return true }
+        // Ведение (этап Д): смена шага, ~250 м пути, прибытие на минуту.
+        if ActivityGuidance.differs(new.guidance, from: old.guidance) { return true }
         if answersTap(new, from: old) { return true }
         // Знак лимита и уровень тревоги (9.1) меняются редко и значат много.
         if new.limitKmh != old.limitKmh || (new.alertLevel ?? 0) != (old.alertLevel ?? 0) { return true }

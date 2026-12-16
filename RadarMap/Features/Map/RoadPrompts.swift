@@ -58,7 +58,16 @@ enum RoadPromptSources {
                            freesActionBar: Bool, newsAllowed: Bool = true) -> [Candidate] {
         var result: [Candidate] = []
         func clock(_ id: String) -> RoadPromptClock { map.promptClocks[id] ?? RoadPromptClock() }
-        func preempted(_ id: String) -> Bool { clock(id).preempted }
+        // «Вытеснен» — только пока он НЕ на экране: вернувшийся вопрос с
+        // остатком меньше порога иначе снимался тут же, на следующем тике
+        // (94: добранные 5 с жили 22 мс).
+        func preempted(_ id: String) -> Bool { clock(id).waitsToReturn }
+
+        func toldCandidate(_ told: ReportFlow.Told) -> Candidate {
+            let id = "own-told-\(told.serial)"
+            return Candidate(kind: .ownTouch, id: id, remaining: told.until.timeIntervalSince(now),
+                             preempted: preempted(id))
+        }
 
         // Своё касание: выбор типа и «отправляю…» — один вопрос (панель не
         // мигает строкой поездки, пока отметка летит), «Отменить» — свой: он
@@ -70,12 +79,21 @@ enum RoadPromptSources {
             // (ReportFlow.pauseClocks), и после него выбор возвращается.
             result.append(Candidate(kind: .ownTouch, id: "own-\(serial)"))
         case .sent(let sent):
-            let id = "own-\(serial)-sent"
-            result.append(Candidate(kind: .ownTouch, id: id, remaining: sent.undoUntil.timeIntervalSince(now),
-                                    preempted: preempted(id)))
+            // Итог нового касания (отказ) свежее прошлой «Отменить»: он на
+            // экране, а «Отменить» вернётся после, пока окно открыто.
+            if let told = env.reports.told {
+                result.append(toldCandidate(told))
+            } else {
+                let id = "own-\(serial)-sent"
+                result.append(Candidate(kind: .ownTouch, id: id, remaining: sent.undoUntil.timeIntervalSince(now),
+                                        preempted: preempted(id)))
+            }
         case .idle:
-            // «Не ушло» с причиной отказа сервера — сообщение на секунды.
-            if let notice = env.reports.notice {
+            // Итог словами (ReportNotice): отказ, прицел, «Радар здесь».
+            if let told = env.reports.told {
+                result.append(toldCandidate(told))
+            } else if let notice = env.reports.notice {
+                // «Не ушло» с причиной отказа сервера — сообщение на секунды.
                 let id = "own-\(notice.serial)-failed"
                 result.append(Candidate(kind: .ownTouch, id: id, remaining: notice.until.timeIntervalSince(now),
                                         preempted: preempted(id)))
@@ -108,7 +126,12 @@ enum RoadPromptSources {
         // «Ещё стоит?» / «Ещё перекрыто?» — один за раз, радар первым.
         if let id = passQuestionID(env) {
             let remaining = clock(id).remaining(total: passTotal(voiceOver: voiceOver), at: now)
-            result.append(Candidate(kind: .passQuestion, id: id, remaining: remaining, preempted: preempted(id)))
+            // Вытесненный камерой с коротким хвостом вернётся один раз с
+            // полным порогом, пока проезд свежий (94).
+            let topUp = RoadPromptPolicy.canTopUp(alreadyToppedUp: clock(id).toppedUp,
+                                                  passedAt: env.mobile.passQuestionPassedAt, now: now)
+            result.append(Candidate(kind: .passQuestion, id: id, remaining: remaining, preempted: preempted(id),
+                                    canTopUp: topUp))
         }
 
         // Погода на перевале — срок у RoadWeatherService.
@@ -213,6 +236,8 @@ struct RoadPromptDriver: View {
         let hostedOverAlert: Bool
         let expired: [Ref]
         let pending: Set<String>
+        /// Показанный возвращается с добранным сроком (RoadPromptPolicy.toppedUp).
+        let toppedUp: String?
     }
 
     private struct TimeoutKey: Equatable {
@@ -246,7 +271,8 @@ struct RoadPromptDriver: View {
             covered: covered,
             hostedOverAlert: hostedOverAlert,
             expired: outcome.expired.compactMap { id in kinds[id].map { Ref(kind: $0, id: id) } },
-            pending: Set(candidates.map(\.id)))
+            pending: Set(candidates.map(\.id)),
+            toppedUp: outcome.toppedUp)
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -283,7 +309,10 @@ struct RoadPromptDriver: View {
                     forget(current.id)
                 }
             }
-            if let shown = decision.shown { show(shown, at: now) }
+            if let shown = decision.shown {
+                if decision.toppedUp == shown.id { topUp(shown, at: now) }
+                show(shown, at: now)
+            }
             withMotion(Motion.standard) { map.roadPrompt = decision.shown }
         }
         // Звук вернули где угодно (окно камеры, меню, Siri) или выключили
@@ -311,6 +340,15 @@ struct RoadPromptDriver: View {
         default:
             break
         }
+    }
+
+    /// Вытесненный вопрос возвращается с хвостом меньше порога: часы
+    /// добирают остаток до порога, один раз.
+    private func topUp(_ shown: RoadPromptShown, at now: Date) {
+        guard let total = RoadPromptSources.ownTotal(shown.kind, voiceOver: voiceOver) else { return }
+        map.promptClocks[shown.id, default: RoadPromptClock()]
+            .topUp(total: total, minimum: AppConfig.roadPromptMinReturnSeconds, at: now)
+        Log.app.debug("вопрос на ходу вернулся с добранным сроком: \(shown.kind.description, privacy: .public)")
     }
 
     /// Снят с экрана, а ответа нет: часы встают, объезд запоминает остаток.
@@ -494,6 +532,12 @@ enum RoadPromptContent {
     // камеры на весь экран (ApproachAlertView): под ним панели поездки не видно.
     static func ownTouch(_ env: AppEnvironment) -> RoadPromptModel? {
         let flow = env.reports
+        if let told = flow.told {
+            switch flow.draft.phase {
+            case .idle, .sent: return notice(told)
+            case .choosing, .sending: break
+            }
+        }
         switch flow.draft.phase {
         case .choosing(_, let deadline, let silence):
             let countsDown = silence == .tripod
@@ -546,6 +590,24 @@ enum RoadPromptContent {
                 silence: String(localized: "закроется само"),
                 timer: .init(deadline: notice.until, total: AppConfig.reportFailureNoticeSeconds, ownTouch: true))
         }
+    }
+
+    // Итог отметки словами — без кнопок, уходит сам (ReportFlow.told).
+    private static func notice(_ told: ReportFlow.Told) -> RoadPromptModel {
+        let glyph: RoadPromptModel.Glyph
+        switch told.notice.tone {
+        case .done:    glyph = .symbol("checkmark.circle.fill", tint: Theme.success)
+        case .already: glyph = .symbol("mappin.circle.fill", tint: Theme.accent)
+        case .pending: glyph = .symbol("clock.fill", tint: Theme.warning)
+        case .refused: glyph = .symbol("xmark.circle.fill", tint: Theme.textSecondary)
+        }
+        return RoadPromptModel(
+            glyph: glyph,
+            question: told.notice.title,
+            detail: told.notice.detail,
+            silence: String(localized: "уйдёт само"),
+            bounces: told.notice.tone != .refused,
+            timer: .init(deadline: told.until, total: AppConfig.reportNoticeSeconds, ownTouch: true))
     }
 
     // Объезд пробки: решение водителя, маршрут сам не меняется.

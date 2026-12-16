@@ -119,7 +119,7 @@ extension MapScreen {
                     HStack(alignment: .center, spacing: Theme.Space.gap) {
                         // Чип камеры и погода — одна строка справки (4.1);
                         // пока сверху карточка погоды, градусы несёт она.
-                        IdleCameraChip()
+                        IdleCameraChip(onOpen: { map.select($0) })
                         WeatherTodayChip(cardShown: weatherCardShown)
                     }
                 }

@@ -485,6 +485,48 @@ class DeliveryTests(Base):
                          int(hashlib.sha256(b"abc").hexdigest()[:7], 16))
 
 
+class PhoneFailuresTests(Base):
+    DAY_KEY = time.strftime("%Y-%m-%d", time.gmtime(NOW + 5 * 3600 - DAY))
+
+    def phones(self, count, failing, **failures):
+        for number in range(count):
+            quality = {"failures": dict(failures) if number < failing else {}}
+            self.sql("INSERT INTO usage_stats VALUES (?, ?, ?, ?)",
+                     ("p%d" % number, self.DAY_KEY, json.dumps(quality), NOW - 3600))
+
+    def test_few_phones_is_grey(self):
+        self.phones(3, 3, tileSha=1)
+        self.assertEqual(st.check_phone_failures(self.ctx())["state"], st.IDLE)
+
+    def test_no_phone_with_failures_field_is_grey(self):
+        for number in range(12):
+            self.sql("INSERT INTO usage_stats VALUES (?, ?, '{}', ?)", ("p%d" % number, self.DAY_KEY, NOW))
+        self.assertEqual(st.check_phone_failures(self.ctx())["state"], st.IDLE)
+
+    def test_quiet_day_is_green(self):
+        self.phones(40, 1, tileFetch=2)
+        result = st.check_phone_failures(self.ctx())
+        self.assertEqual(result["state"], st.OK)
+        self.assertIn("тайлы 2%", result["summary"])
+
+    def test_share_above_threshold_warns_with_a_sentence(self):
+        self.phones(20, 4, tileSha=1)
+        result = st.check_phone_failures(self.ctx())
+        self.assertEqual(result["state"], st.WARN)
+        self.assertIn("вчера у 20% телефонов (4 из 20) не грузились тайлы", result["details"])
+
+    def test_route_failures_are_grouped(self):
+        self.phones(10, 2, routeTimeout=3)
+        result = st.check_phone_failures(self.ctx())
+        self.assertEqual(result["state"], st.WARN)
+        self.assertTrue(any("не строился маршрут" in line for line in result["details"]))
+
+    def test_other_days_are_ignored(self):
+        self.phones(12, 12, tileSha=1)
+        self.sql("UPDATE usage_stats SET day = '2000-01-01'")
+        self.assertEqual(st.check_phone_failures(self.ctx())["state"], st.IDLE)
+
+
 class FakeResponse:
     def __init__(self, body, etag):
         self.body, self.status = body, 200

@@ -3679,6 +3679,25 @@ class SearchMissTest(ServerTestBase):
             conn.close()
         self.assertEqual(got, {"d1": 7, "d2": 0, "d3": 0, "d4": 0, "d5": 0})
 
+    def test_stat_stores_failures_by_closed_key_list(self):
+        base = {"day": "2026-12-14"}
+        payloads = {
+            "d1": {"failures": {"tileSha": 3, "routeTimeout": 1, "lat": 41.3, "bannerMinutes": "много"}},
+            "d2": {"failures": {}},
+            "d3": {"failures": "tileSha"},
+            "d4": {},
+            "d5": {"failures": {"tileFetch": 4}, "unknownField": {"x": 1}},
+        }
+        for device, extra in payloads.items():
+            self.assertEqual(_call(self.port, "POST", "/api/stat", {**base, "device": device, **extra})[0], 200)
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            got = {d: json.loads(q).get("failures") for d, q in conn.execute("SELECT device, quality FROM usage_stats")}
+        finally:
+            conn.close()
+        self.assertEqual(got, {"d1": {"tileSha": 3, "routeTimeout": 1, "bannerMinutes": 0},
+                               "d2": {}, "d3": None, "d4": None, "d5": {"tileFetch": 4}})
+
     def test_search_empty_field_is_a_number_not_a_place_for_text(self):
         _call(self.port, "POST", "/api/stat", {"device": "d1", "day": "2026-12-14", "searchEmpty": "Навои 12"})
         conn = sqlite3.connect(api.DB_PATH)

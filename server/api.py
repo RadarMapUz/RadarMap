@@ -35,7 +35,7 @@ Endpoints:
   POST /api/camera_report  {camera_id, reason, lat, lon, db_version, device} -> {"ok": true}
   POST /api/feedback       {message, contact, app_version, device}     -> {"ok": true}
   POST /api/stat           {device, day, app, ios, model, location_auth, onboarded,
-                            trips, km, alerts, passes, reports, screens [, searchEmpty]} -> {"ok": true}
+                            trips, km, alerts, passes, reports, screens [, searchEmpty, failures]} -> {"ok": true}
                            (обезличенный суточный агрегат: ни координат, ни времени событий)
   POST /api/search_miss    {q, cell} -> {"ok": true}   («адреса нет»: q 3–60 знаков с буквой,
                            cell — клетка 0,5°, «строка_столбец»; хранится нормализованный
@@ -1021,6 +1021,10 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # Версии данных в суточной сводке (dataVersions): что именно телефон держит.
 # roads и mvt — первые 7 hex sha256 подписанного индекса, как число; так же
 # их считает status.py по опубликованному файлу.
+# Откаты глазами телефона (FailureTally.Kind): закрытый список, чужие ключи
+# отбрасываются, значения — суточные суммы.
+FAILURE_KEYS = ("tileSha", "tileFetch", "rootMissing", "dbFetch", "dbSignature",
+                "routeError", "routeTimeout", "reportSend", "trafficSend", "bannerMinutes")
 DATA_VERSION_KEYS = ("cameras", "limits", "roads", "mvt", "overrides", "hotspots")
 
 
@@ -2413,6 +2417,11 @@ class Handler(BaseHTTPRequestHandler):
             cleaned = {as_str(k)[:24]: clamp_int(v) for k, v in list(value.items())[:20]}
             if cleaned:
                 quality[field] = cleaned
+
+        failures = data.get("failures")
+        if isinstance(failures, dict):
+            # Пустой словарь сохраняется: «сборка с откатами, и их не было» — знаменатель доли.
+            quality["failures"] = {key: clamp_int(failures.get(key)) for key in FAILURE_KEYS if key in failures}
 
         # Какие версии данных у телефона сейчас в памяти. Без этого сервер знает,
         # что он ОТДАЁТ, но не знает, что ДОШЛО: июльские лимиты, отданные

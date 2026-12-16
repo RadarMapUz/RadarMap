@@ -5,7 +5,7 @@
 //  Погода главного экрана: карточка «Ливень · 6° / до 14:00 · на дорогах вода»
 //  до «Понятно», потом чип «6°» в строке камеры — одна погода за раз
 //  (docs/design_language.md, 4.1). Значок — квадратная плитка: круг со
-//  значком на этой карте — камера.
+//  значком на этой карте — камера. Рисунок значка — из набора (WeatherIconArt).
 //
 
 import SwiftUI
@@ -35,13 +35,21 @@ struct WeatherGlyph: View {
                 }
                 .transition(.opacity)
             }
-            Image(systemName: playing ? motion.liveSymbol : symbol)
-                .symbolRenderingMode(.monochrome)
-                .font(.uiFree(size * 0.5, .semibold))
-                .foregroundStyle(tint)
-                .contentTransition(.symbolEffect(.replace))
-                .offset(y: playing && motion.falling != nil ? -size * 0.14 : 0)
-                .modifier(WeatherSymbolMotion(effect: motion.effect, active: playing))
+            let shown = playing ? motion.liveSymbol : symbol
+            Group {
+                if WeatherIconArt.isWeather(shown) {
+                    WeatherIconView(name: shown, tint: tint, side: size * 0.56)
+                } else {
+                    Image(systemName: shown)
+                        .symbolRenderingMode(.monochrome)
+                        .font(.uiFree(size * 0.5, .semibold))
+                        .foregroundStyle(tint)
+                }
+            }
+            .id(shown)
+            .transition(.opacity)
+            .offset(y: playing && motion.falling != nil ? -size * 0.14 : 0)
+            .modifier(WeatherSymbolMotion(effect: motion.effect, active: playing))
         }
         .frame(width: size, height: size)
         .background(Theme.weatherPlate(tint), in: shape)
@@ -140,12 +148,20 @@ private struct WeatherSymbolMotion: ViewModifier {
     let effect: WeatherMotion.Effect
     let active: Bool
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        switch effect {
-        case .none:    content
-        case .rotate:  content.symbolEffect(.rotate, options: .repeat(.continuous).speed(0.4), isActive: active)
-        case .breathe: content.symbolEffect(.breathe, options: .repeat(.continuous), isActive: active)
-        case .wiggle:  content.symbolEffect(.wiggle, options: .repeat(.continuous).speed(0.6), isActive: active)
+        if active, effect != .none {
+            TimelineView(.animation) { context in
+                let time = context.date.timeIntervalSinceReferenceDate
+                switch effect {
+                case .none:    content
+                case .rotate:  content.rotationEffect(.degrees(time * 36))
+                case .breathe: content.scaleEffect(1 + 0.07 * sin(time * 3))
+                case .wiggle:  content.offset(x: 1.2 * sin(time * 5))
+                }
+            }
+        } else {
+            content
         }
     }
 }

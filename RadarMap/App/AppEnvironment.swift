@@ -2241,7 +2241,7 @@ final class AppEnvironment {
                 usualWeekDistance: 115_000, weekMovingDuration: 4.5 * 3600,
                 lastTripAt: Date().addingTimeInterval(-3600), updatedAt: Date(),
                 weather: args[index + 1] == "weather"
-                    ? .init(symbol: WeatherToday.symbol(.ice),
+                    ? .init(symbol: WeatherToday.widgetSymbol(.ice),
                             line: String(localized: "Гололёд") + " "
                                 + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
                             cold: true, until: Date().addingTimeInterval(3 * 3600))
@@ -2352,7 +2352,7 @@ final class AppEnvironment {
     private func widgetWeather(now: Date) -> SharedDefaults.Snapshot.Weather? {
         guard let window = weatherToday.liveHazard else { return nil }
         return SharedDefaults.Snapshot.Weather(
-            symbol: WeatherToday.symbol(window.hazard),
+            symbol: WeatherToday.widgetSymbol(window.hazard),
             line: window.widgetLine(now: now, generated: weatherToday.generated ?? now),
             cold: WeatherToday.tone(window.hazard) == .cold, until: window.to)
     }

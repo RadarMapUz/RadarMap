@@ -2439,7 +2439,7 @@ color:#8ea0bb;line-height:1.7}}
 
 <div class="legend">
   <span class="dot" style="background:#ff6b6b"></span>жалоба «стоит не там»<br>
-  <span class="dot" style="background:#e3c07b"></span>снап под вопросом<br>
+  <span class="dot" style="background:#e3c07b"></span>место камеры под вопросом<br>
   <span class="dot" style="background:#3ddc84"></span>перенесена, ждёт публикации<br>
   <span class="dot" style="background:#8ea0bb"></span>обычная
 </div>
@@ -2731,7 +2731,7 @@ def render_editor_ml(drafts, who=""):
            "Щелчок по пустому месту — новое заведение; по значку места — переименовать, сдвинуть, сменить вид, убрать."),
         rh("Для маршрута"),
         ri("", ROUTE_ICONS["turn_ban"], "Запреты", "", "Запрет поворота, «кирпич», одностороннее, убрать барьер.", menu="route"),
-        ri("lock", LOCK_ICON, "Не трогать сборке", "Z", "Обвести место, которое автоматическая сборка не должна менять."),
+        ri("lock", LOCK_ICON, "Не менять автоматически", "Z", "Обвести место, которое автоматическая сборка не должна менять."),
     ])
     menus = {
         "road": [("road:3", ROAD_ICONS[3], "Проспект", "Q"), ("road:4", ROAD_ICONS[4], "Улица", "W"),
@@ -3042,7 +3042,7 @@ body{{overflow:hidden;padding:0}}
       <div class="lg"><span class="dot" style="background:#9aa0a6;opacity:.7"></span>правка отменена</div>
       <div class="lg"><span class="sw dash" style="border-color:#e5484d"></span>дорога убрана с карты</div>
       <div class="lg"><span class="dot" style="background:linear-gradient(135deg,#fff 40%,#c62828 40% 60%,#fff 60%);border:2px solid #c62828"></span>перечёркнутый кружок — точка скрыта с карты</div>
-      <div class="lg"><span class="sw area" style="border-color:#64748b;background:rgba(100,116,139,.1)"></span>«Не трогать сборке»: здесь сборка ничего не меняет</div>
+      <div class="lg"><span class="sw area" style="border-color:#64748b;background:rgba(100,116,139,.1)"></span>«Не менять автоматически»: здесь сборка ничего не меняет</div>
       <div class="lg"><span class="dot" style="background:linear-gradient(#d93025 38%,#fff 38% 62%,#d93025 62%)"></span>знаки запрета, одностороннего, скорости — влияют на маршруты и лимиты, водитель их не видит</div>
       <div class="lg-h">Камеры</div>
       <div class="lg"><span class="dot" style="background:#d93025"></span>камера или радар из базы</div>
@@ -3313,7 +3313,7 @@ def editor_palette(drafts):
       {tool_button(ROUTE_ICONS["oneway"], "Одностороннее", "", 'data-kind="oneway"')}
       {tool_button(ROUTE_ICONS["unbarrier"], "Убрать барьер", "", 'data-kind="unbarrier"')}
     </div>
-    <div class="legend">Идёт в граф маршрутов — его собирают раз в месяц (первый понедельник), не в тайлы.
+    <div class="legend">Идёт в маршруты — их пересобирают раз в месяц (первый понедельник), не в тайлы.
       Опору в OSM ищет сборка; не нашла однозначно — правка ждёт проверки.</div>
   </details>
   <details class="work" id="areabox">
@@ -7580,7 +7580,7 @@ def junctions_page():
     return page("/junctions", "Перекрёстки", f"""
 <h1>Перекрёстки: что дорисовать</h1>
 <div class="card"><a href="{esc(u("/junctions/turns"))}">Перекрёстки без запретов поворотов</a>
-— можно ли там налево и на разворот: ответ уходит в граф маршрутов.</div>
+— можно ли там налево и на разворот: ответ уходит в маршруты.</div>
 <div class="card"><div class="row">
   <span class="tag">в очереди: {len(rows)}</span>
   <span class="tag {'ok' if done else ''}">из первой очереди готово: {done} из {total}</span>

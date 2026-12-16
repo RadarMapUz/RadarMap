@@ -152,7 +152,19 @@ final class WeatherTodayTests: XCTestCase {
             w.temperature = hazard == .heat ? 42 : -15
             XCTAssertFalse(w.title(now: now).isEmpty, "\(hazard)")
             XCTAssertFalse(w.detail(now: now, generated: now).isEmpty, "\(hazard)")
-            XCTAssertFalse(W.symbol(hazard).isEmpty)
+            XCTAssertTrue(WeatherIconArt.isWeather(W.symbol(hazard)), "\(hazard)")
+            XCTAssertFalse(W.widgetSymbol(hazard).isEmpty)
+        }
+    }
+
+    /// Каждый значок погоды чипа есть в наборе и рисуется.
+    func testEveryWeatherCodeHasAGlyphInTheSet() {
+        for code in [0, 1, 2, 3, 45, 51, 61, 71, 80, 95, nil] {
+            for daylight in [true, false] {
+                let name = W.symbol(code: code, daylight: daylight)
+                XCTAssertTrue(WeatherIconArt.isWeather(name), "\(String(describing: code)) \(name)")
+                XCTAssertNotNil(WeatherIconArt.image(name, side: 30, ink: .black, scale: 2), name)
+            }
         }
     }
 

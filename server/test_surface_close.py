@@ -62,6 +62,16 @@ class CloseTests(unittest.TestCase):
         rings = sc.added_rings(cells, sc.close(cells, g), g)
         self.assertLess(sum(area_m2(r) for r in rings), 3.0)
 
+    def test_open_drops_the_narrow_neck_keeps_the_wide_body(self):
+        g = self.grid()
+        wide, neck = set(), set()
+        sc.rasterize_ribbon(wide, g, ribbon(0, 0, 20), 3.0)      # 6 м шириной
+        sc.rasterize_ribbon(neck, g, ribbon(0, 20, 60), 1.25)    # 2,5 м шириной
+        opened = sc.open_(wide | neck, g, 2.0)
+        cell = g.cell ** 2
+        self.assertGreater(len(opened & wide) * cell, 0.8 * 6 * 20)
+        self.assertLess(len(opened & (neck - wide)) * cell, 5.0)
+
     def test_rings_are_simple(self):
         import surface_check
         g = self.grid()

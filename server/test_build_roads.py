@@ -5308,6 +5308,37 @@ class BigRingTests(unittest.TestCase):
                 self.assertFalse(any(build_roads._point_in_ring(middle, shape) for shape in areas))
 
 
+class MedianBarTests(unittest.TestCase):
+    """Узкая разделительная — полосой, длинный ровный островок — островком."""
+
+    @staticmethod
+    def box(length, width, x0=0.0):
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        e = lambda m: 69.24 + (x0 + m) / kx
+        n = lambda m: 41.32 + m / build_roads.LAT_METERS
+        return [(e(0), n(0)), (e(length), n(0)), (e(length), n(width)), (e(0), n(width))]
+
+    def test_short_narrow_island_is_a_bar(self):
+        self.assertTrue(build_roads._is_bar_island(self.box(25, 3.6)))
+
+    def test_long_narrow_island_stays(self):
+        self.assertFalse(build_roads._is_bar_island(self.box(120, 3.5)))
+
+    def test_wide_short_island_stays(self):
+        self.assertFalse(build_roads._is_bar_island(self.box(25, 6)))
+
+    def test_line_does_not_run_through_a_kept_island(self):
+        island = self.box(40, 3.5, x0=30)
+        kx = build_roads.LAT_METERS * math.cos(math.radians(41.32))
+        line = [(69.24, 41.32 + 1.75 / build_roads.LAT_METERS),
+                (69.24 + 100 / kx, 41.32 + 1.75 / build_roads.LAT_METERS)]
+        pieces = build_roads._lines_outside([line], [island], 12.0)
+        self.assertEqual(len(pieces), 2)
+        for piece in pieces:
+            for point in piece:
+                self.assertFalse(build_roads._point_in_ring(point, island))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -149,6 +149,15 @@ def close(cells, grid, radius_meters=CLOSE_RADIUS_METERS):
     return grown - _dilate(rim, nx, ny, disk)
 
 
+def open_(cells, grid, radius_meters):
+    """Размыкание: сжать, потом раздуть обратно в пределах исходного. Остаётся
+    только то, куда помещается круг радиуса — узкие места уходят."""
+    nx, ny = grid.nx, grid.ny
+    disk = _disk(radius_meters / grid.cell)
+    core = set(cells) - _dilate(_outside_edge(cells, nx, ny), nx, ny, disk)
+    return (core | _dilate(_edge_cells(core, nx, ny), nx, ny, disk)) & set(cells)
+
+
 def _components(cells, nx):
     left = set(cells)
     while left:

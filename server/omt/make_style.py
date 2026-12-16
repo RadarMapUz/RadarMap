@@ -1610,7 +1610,11 @@ def _layers_in_draw_order(p):
          "paint": {"line-color": p["gutter"], "line-width": scaled_width(GUTTER_SHARE),
                    "line-gap-width": scaled_width(1 - 2 * GUTTER_SHARE),
                    "line-blur": scaled_width(GUTTER_SHARE),
-                   "line-opacity": ["interpolate", ["linear"], ["zoom"], 16, 0, 17, 0.35]}},
+                   # Выключено (16.12.2026): где ленты внахлёст (карманы, разворот,
+                   # одно полотно), край одной лежит посреди асфальта другой — на
+                   # Навои у театра это были тёмные полосы поперёк полос. Слой
+                   # остаётся: его видимостью управляет приложение.
+                   "line-opacity": 0}},
         {"id": "radar-fillet", "type": "fill", "source": "radar", "source-layer": "surface",
          "minzoom": OUR_ROADS_FROM,
          # Только у магистралей: мелкие скругления дворовых углов (1–5 м²)
@@ -1729,7 +1733,10 @@ def _layers_in_draw_order(p):
          "paint": {"fill-pattern": p["asphalt"],
                    # Вблизи (z19–20) тише: на площади перекрёстка зерно читалось
                    # грязью поверх асфальта (18.10.2026).
-                   "fill-opacity": ["interpolate", ["linear"], ["zoom"], 16.5, 0, 17.5, 0.18, 19, 0.16, 20, 0.14]}},
+                   # Выключено (16.12.2026): зерно полупрозрачное и складывается
+                   # там, где фигуры асфальта перекрываются — заливки щелей и
+                   # узлы читались пятнами. Слой остаётся ради приложения.
+                   "fill-opacity": 0}},
         # Сплошная перед перекрёстком (последние 25 м подхода) — без штриха.
         {"id": "radar-markings-solid", "type": "line", "source": "radar", "source-layer": "markings",
          "minzoom": CAR_LANE_MARKINGS_FROM, "filter": ["all", ["!", ["has", "centre"]], ["has", "solid"]],

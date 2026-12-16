@@ -9527,7 +9527,7 @@ def _point_segment_meters(p, a, b):
 # Окна — только там, где ленты правда сходятся ближе CLOSE_REACH_METERS, и не
 # в перекрёстке: площадь узла строит свой контур с бордюром.
 CLOSE_MAX_CLASS = 5
-CLOSE_REACH_METERS = 3.5
+CLOSE_REACH_METERS = 4.0
 CLOSE_PROBE_METERS = 4.0
 CLOSE_PARALLEL_DEGREES = 35.0
 CLOSE_CELL_METERS = 40.0
@@ -9539,6 +9539,15 @@ CLOSE_CLUSTER_CELLS = 5
 # 16.12.2026: «в середине бордюр есть»). Шире — островок по форме щели.
 CLOSE_ASPHALT_RADIUS_METERS = 1.25
 CLOSE_ISLAND_MIN_WIDTH_METERS = 1.5
+# Разделительная уже CLOSE_BAR_MAX_METERS — ровная полоса с бордюром по
+# середине щели, как у Яндекса: короткий островок в 3–4 м, переходящий в линию,
+# давал на Навои у театра клин с выемкой и обрыв полосы, а у Амира Темура —
+# цепочку «сосисок». Длинный ровный островок (бетонная разделительная
+# Афрасиаба) остаётся островком, и линия через него не идёт. Перешеек уже
+# CLOSE_BAR_NECK_METERS отрезается от островка и тоже становится полосой.
+CLOSE_BAR_MAX_METERS = 4.0
+CLOSE_BAR_NECK_METERS = 2.5
+CLOSE_BAR_ISLAND_MIN_LENGTH_METERS = 40.0
 CLOSE_LINE_FROM_METERS = 1.0
 CLOSE_LINE_MIN_METERS = 12.0
 CLOSE_LINES = True
@@ -9614,7 +9623,7 @@ def build_closing(chains, junctions=(), medians=()):
             # CLOSE_LINE_FROM_METERS: иначе два направления сливаются в одно.
             middle = None
             if (CLOSE_LINES and best is not None and not at_junction and index < best[1]
-                    and CLOSE_LINE_FROM_METERS <= best[0] < 2 * CLOSE_ASPHALT_RADIUS_METERS):
+                    and CLOSE_LINE_FROM_METERS <= best[0] < CLOSE_BAR_MAX_METERS):
                 edge, other_index, a, b, distance = best
                 near = _closest_on_segment(spot, a, b)
                 share = (half_one + edge / 2.0) / max(distance, 0.1)
@@ -9643,7 +9652,10 @@ def build_closing(chains, junctions=(), medians=()):
                         stack.append(k)
         out.extend(_close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface_close,
                                   median_grid, median_cell))
-    return out
+    islands = [ring for kind, flags, ring in out if kind == AREA_MEDIAN]
+    lines = [ring for kind, flags, ring in out if kind == AREA_DIVIDER]
+    rest = [shape for shape in out if shape[0] != AREA_DIVIDER]
+    return rest + [(AREA_DIVIDER, 0, line) for line in _lines_outside(lines, islands, CLOSE_LINE_MIN_METERS)]
 
 
 def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface_close,
@@ -9674,10 +9686,6 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
         return not (junctions and _at_junction(point, junctions))
 
     out = []
-    small = surface_close.close(cells, grid, CLOSE_ASPHALT_RADIUS_METERS)
-    for ring in surface_close.added_rings(cells, small, grid, keep):
-        if surface_check.defect(ring, shape_checks=False) is None:
-            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
     taken = set()
     seen = set()
     for mx in range(int(west / median_cell) - 1, int(east / median_cell) + 2):
@@ -9686,16 +9694,67 @@ def _close_cluster(cluster, cell, streets, probe, probe_cell, junctions, surface
                 if id(ring) not in seen:
                     seen.add(id(ring))
                     surface_close.rasterize_polygon(taken, grid, ring)
+    # Под готовой разделительной асфальт щели не нужен: она и так поверх.
+    small = surface_close.close(cells, grid, CLOSE_ASPHALT_RADIUS_METERS)
+    for ring in surface_close.added_rings(cells | taken, small | taken, grid, keep):
+        if surface_check.defect(ring, shape_checks=False) is None:
+            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
     big = surface_close.close(cells | taken, grid, surface_close.ISLAND_RADIUS_METERS)
-    for ring in surface_close.added_rings(small | taken, big - taken, grid, keep,
+    base = small | taken
+    island = (big - taken) - base
+    thin = island - surface_close.open_(island, grid, CLOSE_BAR_NECK_METERS / 2.0)
+    for ring in surface_close.added_rings(base, base | thin, grid, keep):
+        if surface_check.defect(ring, shape_checks=False) is None:
+            out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
+    base |= thin
+    for ring in surface_close.added_rings(base, base | island, grid, keep,
                                           surface_close.ISLAND_SIMPLIFY_METERS):
         # Тонкий край (средняя ширина меньше CLOSE_ISLAND_MIN_WIDTH_METERS) —
         # не островок, а та же щель: асфальтом, иначе на карте клин-игла.
-        if _mean_width_meters(ring) < CLOSE_ISLAND_MIN_WIDTH_METERS:
+        # Короткий узкий — тоже асфальт: по нему пройдёт полоса.
+        if _mean_width_meters(ring) < CLOSE_ISLAND_MIN_WIDTH_METERS or _is_bar_island(ring):
             if surface_check.defect(ring, shape_checks=False) is None:
                 out.append((AREA_FILLET, AREA_FLAG_CLOSED | FILLET_MAJOR | FILLET_GAP, ring))
         elif _strip_defect(ring) is None:
             out.append((AREA_MEDIAN, AREA_FLAG_CLOSED | AREA_FLAG_STRIP, ring))
+    return out
+
+
+def _is_bar_island(ring):
+    """Островок, который рисуется полосой: уже CLOSE_BAR_MAX_METERS и короче
+    CLOSE_BAR_ISLAND_MIN_LENGTH_METERS."""
+    width = _mean_width_meters(ring)
+    if width >= CLOSE_BAR_MAX_METERS:
+        return False
+    scale = _lon_scale(ring) or 1.0
+    perimeter = sum(math.hypot((b[0] - a[0]) * scale * LAT_METERS, (b[1] - a[1]) * LAT_METERS)
+                    for a, b in zip(ring, ring[1:] + ring[:1]))
+    return perimeter / 2.0 - width < CLOSE_BAR_ISLAND_MIN_LENGTH_METERS
+
+
+def _lines_outside(lines, islands, min_meters):
+    """Линии разделительной без кусков внутри островков: через островок полоса не идёт."""
+    if not islands:
+        return lines
+    boxes = [(min(p[0] for p in r), min(p[1] for p in r), max(p[0] for p in r), max(p[1] for p in r), r)
+             for r in islands]
+
+    def covered(point):
+        return any(x0 <= point[0] <= x1 and y0 <= point[1] <= y1 and _point_in_ring(point, ring)
+                   for x0, y0, x1, y1, ring in boxes)
+
+    out = []
+    for line in lines:
+        run = []
+        for spot, _segment in _walk(line, 1.0) + [(line[-1], None)]:
+            if covered(spot):
+                if len(run) >= 2 and sum(meters_between(a, b) for a, b in zip(run, run[1:])) >= min_meters:
+                    out.append(simplify(run, 0.2 / LAT_METERS))
+                run = []
+            else:
+                run.append(spot)
+        if len(run) >= 2 and sum(meters_between(a, b) for a, b in zip(run, run[1:])) >= min_meters:
+            out.append(simplify(run, 0.2 / LAT_METERS))
     return out
 
 

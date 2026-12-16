@@ -11098,19 +11098,7 @@
       15.330181119999999
      ]
     ],
-    "line-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     16,
-     0,
-     17,
-     0.35
-    ],
+    "line-opacity": 0,
     "line-width": [
      "interpolate",
      [
@@ -11607,23 +11595,7 @@
    "id": "radar-asphalt-grain",
    "minzoom": 16.5,
    "paint": {
-    "fill-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     16.5,
-     0,
-     17.5,
-     0.18,
-     19,
-     0.16,
-     20,
-     0.14
-    ],
+    "fill-opacity": 0,
     "fill-pattern": "asphalt-dark"
    },
    "source": "radar",

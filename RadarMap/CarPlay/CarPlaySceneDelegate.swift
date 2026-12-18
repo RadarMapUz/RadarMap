@@ -208,6 +208,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         guidanceAttachedInBackground = false
         guidingAtConnect = NavigationFlow.phase(hasRoute: env.route.isActive,
                                                 isTripActive: env.location.isTripActive) == .guiding
+        destinationAtConnect = env.route.isActive ? env.route.destinationCoordinate : nil
         // Камеры поверх чужого приложения — системными алертами, пока сцена
         // не на экране машины.
         guidance.isOnScreen = shown
@@ -444,6 +445,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var guidanceAttachedInBackground = false
     /// При подключении уже шло ведение по нашему маршруту.
     var guidingAtConnect = false
+    /// Цель маршрута при подключении машины (nil — маршрута не было).
+    var destinationAtConnect: CLLocationCoordinate2D?
 
     // MARK: - Фаза маршрута
 

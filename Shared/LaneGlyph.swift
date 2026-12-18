@@ -93,11 +93,13 @@ nonisolated enum LaneGlyph {
     // MARK: - Геометрия (единичный квадрат, y вниз)
 
     /// Толщина линии, голова стрелки, развилка и низ ствола — доли стороны.
-    static let lineWidth: CGFloat = 0.12
-    static let headLength: CGFloat = 0.22
-    static let headHalfWidth: CGFloat = 0.15
-    static let forkY: CGFloat = 0.55
-    static let footY: CGFloat = 0.96
+    /// Повороты уходят вбок ниже головы «прямо»: головы соседних стрелок
+    /// одной полосы не касаются (до 18.12 «направо» вставало вровень с «прямо»).
+    static let lineWidth: CGFloat = 0.15
+    static let headLength: CGFloat = 0.24
+    static let headHalfWidth: CGFloat = 0.16
+    static let forkY: CGFloat = 0.66
+    static let footY: CGFloat = 0.92
     static let axisX: CGFloat = 0.5
 
     /// Ветка: осевая линия от ствола до основания головы и направление головы.
@@ -132,39 +134,52 @@ nonisolated enum LaneGlyph {
             line.addLine(to: base)
             return Branch(start: fork, line: line, base: base, heading: unit(0, -1))
         case .slightRight:
-            let control = CGPoint(x: axisX, y: 0.40), base = CGPoint(x: 0.72, y: 0.24)
+            let control = CGPoint(x: axisX, y: 0.56), base = CGPoint(x: 0.74, y: 0.44)
             line.addQuadCurve(to: base, control: control)
-            return Branch(start: fork, line: line, base: base, heading: unit(base.x - control.x, base.y - control.y))
+            return Branch(start: fork, line: line, base: base, heading: unit(1, -0.62))
         case .right:
-            let control = CGPoint(x: axisX, y: 0.28), base = CGPoint(x: 0.74, y: 0.28)
+            let control = CGPoint(x: axisX, y: 0.50), base = CGPoint(x: 0.68, y: 0.50)
             line.addQuadCurve(to: base, control: control)
             return Branch(start: fork, line: line, base: base, heading: unit(1, 0))
         case .sharpRight:
-            let control = CGPoint(x: 0.55, y: 0.22), base = CGPoint(x: 0.78, y: 0.46)
-            line.addQuadCurve(to: base, control: control)
-            return Branch(start: fork, line: line, base: base, heading: unit(base.x - control.x, base.y - control.y))
+            let base = CGPoint(x: 0.72, y: 0.60)
+            line.addCurve(to: base, control1: CGPoint(x: axisX, y: 0.46), control2: CGPoint(x: 0.62, y: 0.46))
+            return Branch(start: fork, line: line, base: base, heading: unit(1, 1))
         case .mergeToRight:
-            let base = CGPoint(x: 0.76, y: 0.28)
-            line.addCurve(to: base, control1: CGPoint(x: axisX, y: 0.40), control2: CGPoint(x: 0.76, y: 0.44))
+            let base = CGPoint(x: 0.80, y: 0.38)
+            line.addCurve(to: base, control1: CGPoint(x: axisX, y: 0.52), control2: CGPoint(x: 0.80, y: 0.54))
             return Branch(start: fork, line: line, base: base, heading: unit(0, -1))
         case .uturn:
             // Крючок ниже развилки: вверх по стволу, дугой налево, вниз.
-            let start = CGPoint(x: axisX, y: 0.72), radius: CGFloat = 0.14
-            let centre = CGPoint(x: axisX - radius, y: 0.62)
-            let base = CGPoint(x: axisX - 2 * radius, y: 0.70)
+            let start = CGPoint(x: axisX, y: 0.88), radius: CGFloat = 0.13
+            let centre = CGPoint(x: axisX - radius, y: 0.77)
+            let base = CGPoint(x: axisX - 2 * radius, y: 0.77)
             let hook = CGMutablePath()
             hook.move(to: start)
             hook.addLine(to: CGPoint(x: axisX, y: centre.y))
             hook.addArc(center: centre, radius: radius, startAngle: 0, endAngle: .pi, clockwise: true)
-            hook.addLine(to: base)
             return Branch(start: start, line: hook, base: base, heading: unit(0, 1))
         case .slightLeft, .left, .sharpLeft, .mergeToLeft:
             return branch(direction.mirrored)   // недостижимо: левые отражены выше
         }
     }
 
+    /// Разворот — единственная стрелка полосы: высокий крючок со своим
+    /// стволом правее оси, иначе низкий крючок сидит на огрызке ствола.
+    static func loneUturn() -> Branch {
+        let stemX: CGFloat = 0.62, radius: CGFloat = 0.18, top: CGFloat = 0.40
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: stemX, y: footY))
+        line.addLine(to: CGPoint(x: stemX, y: top))
+        line.addArc(center: CGPoint(x: stemX - radius, y: top), radius: radius,
+                    startAngle: 0, endAngle: .pi, clockwise: true)
+        let base = CGPoint(x: stemX - 2 * radius, y: 0.50)
+        line.addLine(to: base)
+        return Branch(start: CGPoint(x: stemX, y: footY), line: line, base: base, heading: unit(0, 1))
+    }
+
     /// Голова стрелки — треугольник на основании ветки.
-    private static func head(_ branch: Branch) -> CGPath {
+    static func head(_ branch: Branch) -> CGPath {
         let h = branch.heading, b = branch.base
         let normal = CGVector(dx: -h.dy * headHalfWidth, dy: h.dx * headHalfWidth)
         let path = CGMutablePath()
@@ -190,12 +205,30 @@ nonisolated enum LaneGlyph {
     }
 
     /// Контур слоя в единичном квадрате; nil — слой пуст.
+    /// Насколько поднять повороты: без стрелки вверх на полосе им незачем
+    /// уступать место голове «прямо», и низкий поворот читается огрызком.
+    static func lift(_ code: Code) -> CGFloat {
+        code.arrows.contains { [.straight, .mergeToLeft, .mergeToRight].contains($0) } ? 0 : 0.2
+    }
+
+    /// Ветка на полосе: разворот всегда внизу, прочие подняты на `lift`.
+    static func branch(_ direction: Direction, in code: Code) -> Branch {
+        if code.arrows == [.uturn] { return loneUturn() }
+        let plain = branch(direction)
+        let dy = lift(code)
+        guard direction != .uturn, dy > 0 else { return plain }
+        var up = CGAffineTransform(translationX: 0, y: -dy)
+        return Branch(start: plain.start.applying(up), line: plain.line.copy(using: &up) ?? plain.line,
+                      base: plain.base.applying(up), heading: plain.heading)
+    }
+
     static func unitOutline(_ code: Code, layer: Layer) -> CGPath? {
-        let branches = directions(code, layer: layer).map(branch)
+        let lone = code.arrows == [.uturn]
+        let branches = directions(code, layer: layer).map { branch($0, in: code) }
         let trunkInLayer = (layer == .lit) == (code.lit != nil)
         var pieces = branches.flatMap { [stroked($0.line), head($0)] }
-        if trunkInLayer {
-            let top = Direction.allCases.filter(code.arrows.contains).map { branch($0).start.y }.min() ?? forkY
+        if trunkInLayer && !lone {
+            let top = Direction.allCases.filter(code.arrows.contains).map { branch($0, in: code).start.y }.min() ?? forkY
             let trunk = CGMutablePath()
             trunk.move(to: CGPoint(x: axisX, y: footY))
             trunk.addLine(to: CGPoint(x: axisX, y: top))

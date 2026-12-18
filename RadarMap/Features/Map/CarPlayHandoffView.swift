@@ -102,9 +102,13 @@ private struct HandoffStatus: View {
                         Text("В пути")
                             .font(.dense(15, .semibold))
                             .foregroundStyle(Theme.textSecondary)
-                        Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                            .font(.dense(15, .semibold).monospacedDigit())
-                            .foregroundStyle(Theme.textPrimary)
+                        // Минутами: секундомер «16:17» рядом с «Прибытие 19:26»
+                        // читался временем суток (поездка 18.12).
+                        TimelineView(.periodic(from: started, by: 60)) { context in
+                            Text(Formatting.duration(max(60, context.date.timeIntervalSince(started))))
+                                .font(.dense(15, .semibold).monospacedDigit())
+                                .foregroundStyle(Theme.textPrimary)
+                        }
                         Text(verbatim: "·").foregroundStyle(Theme.textTertiary)
                         HandoffDistance()
                         Spacer(minLength: 0)

@@ -20,6 +20,7 @@ extension CarPlaySceneDelegate {
         // поездки при старом маршруте молча забрал бы ведение у Яндекса на
         // экране машины (ревью 20.10). Показ корня это ограничение снимает.
         guidance.mayStartSession = !background || guidingAtConnect
+        guidance.destinationAtConnect = destinationAtConnect
         Log.carplay.notice("ведение подключено \(background ? "в фоне" : "на экране", privacy: .public)")
         guidance.optionsPanel = optionsPanel
         guidance.attach(to: mapTemplate, banners: banners)

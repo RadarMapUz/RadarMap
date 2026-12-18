@@ -82,8 +82,15 @@ nonisolated enum ManeuverCallout {
     static func markMeters(_ distance: Double) -> Int? {
         guard distance.isFinite, distance >= AppConfig.maneuverCalloutGoneMeters,
               distance <= AppConfig.maneuverCalloutMarkMeters else { return nil }
+        return Int(rounded(distance))
+    }
+
+    /// Расстояние до манёвра тем же шагом, что у пузыря: карточка писала
+    /// «107 м» над пузырём «110 м» (поездка 18.12). От километра — как есть.
+    static func rounded(_ distance: Double) -> Double {
+        guard distance.isFinite, distance < 1000 else { return distance }
         let step: Double = distance < 100 ? 5 : 10
-        return Int((distance / step).rounded() * step)
+        return (distance / step).rounded() * step
     }
 
     /// Гистерезис показа: ряд полос, раз появившись для манёвра, держится до

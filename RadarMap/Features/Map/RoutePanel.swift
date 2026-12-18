@@ -548,7 +548,7 @@ struct ManeuverBanner: View {
                 .accessibilityHidden(true)
                 // Моноширинные цифры — как у CarPlay: дистанция тает
                 // каждый тик, и без них карточка дрожала шириной.
-                Text(Formatting.distance(distance))
+                Text(Formatting.distance(ManeuverCallout.rounded(distance)))
                     .font(.denseNumeral(38, .bold).monospacedDigit())
                     .foregroundStyle(ink)
                     .lineLimit(1)

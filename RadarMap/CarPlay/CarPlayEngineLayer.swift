@@ -35,7 +35,8 @@ struct CarPlayEngineLayer: View {
             GeometryReader { geo in
                 map(me: me, size: geo.size, safe: geo.safeAreaInsets)
                     .ignoresSafeArea()
-                    .overlay(alignment: surface.attributionAtLeading ? .bottomLeading : .bottomTrailing) {
+                    .overlay(alignment: surface.attributionAtLeading ? .bottomLeading
+                                        : surface.attributionCentered ? .bottom : .bottomTrailing) {
                         attribution.padding(.bottom, attributionLift(size: geo.size, safe: geo.safeAreaInsets))
                     }
             }

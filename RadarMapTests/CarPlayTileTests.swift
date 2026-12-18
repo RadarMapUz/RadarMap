@@ -421,6 +421,7 @@ final class CarPlayTileTests: XCTestCase {
     func testAttributionLeavesTheGaugeAndManeuverCorners() {
         XCTAssertTrue(CarPlaySurface.dashboard.attributionAtLeading)
         XCTAssertFalse(CarPlaySurface.car.attributionAtLeading)
+        XCTAssertTrue(CarPlaySurface.car.attributionCentered, "справа у экрана машины прибор скорости")
         let row = AppConfig.carPlayGaugeInset + AppConfig.carPlayGaugeHeight
         XCTAssertNotNil(CarPlaySurface.tileLayout(width: 800, height: 400).streetWidth)
         XCTAssertGreaterThan(CarPlaySurface.tileAttributionBottom(width: 800, height: 400), row, "над улицей")

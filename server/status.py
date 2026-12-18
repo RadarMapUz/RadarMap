@@ -306,8 +306,10 @@ def days(value):
 class Context:
     def __init__(self, now=None, fetcher=fetch, verify=verify_ed25519,
                  reports_db=REPORTS_DB, root=ROOT, roads_log=ROADS_LOG,
-                 history_db=None, proc="/proc", nginx_log=NGINX_LOG, timing_log=TIMING_LOG):
+                 history_db=None, proc="/proc", nginx_log=NGINX_LOG, timing_log=TIMING_LOG,
+                 osrm_live=None):
         self.now = now or time.time()
+        self.osrm_live = osrm_live or (lambda: live_osrm_dir(root))
         self.fetch = fetcher
         self.verify = verify
         self.reports_db = reports_db
@@ -377,13 +379,27 @@ def check_crowd(ctx):
                   "Серый — данных нет: функции живы, но проверить их на живых водителях нечем.")
 
 
+def live_osrm_dir(root):
+    """Каталог, который смонтирован в боевой контейнер OSRM; без docker — прежний osrm/."""
+    try:
+        got = subprocess.run(["docker", "inspect", "-f",
+                              '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}',
+                              "radarmap-osrm"], capture_output=True, text=True, timeout=20)
+        source = got.stdout.strip() if got.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        source = ""
+    return source if source and os.path.isdir(source) else os.path.join(root, "osrm")
+
+
 def check_osrm(ctx):
     got = ctx.fetch("osrm/route/v1/driving/69.24,41.31;69.28,41.33?overview=false")
     routes = got.ok and b'"code":"Ok"' in got.body
     if routes:
         ctx.route_ms = got.ms
-    graph = os.path.join(ctx.root, "osrm", "uzbekistan-latest.osrm.hsgr")
-    age = (ctx.now - os.path.getmtime(graph)) / DAY if os.path.exists(graph) else None
+    folder = ctx.osrm_live()
+    graphs = [os.path.join(folder, name) for name in sorted(os.listdir(folder))
+              if name.endswith(".osrm.hsgr")] if os.path.isdir(folder) else []
+    age = (ctx.now - max(map(os.path.getmtime, graphs))) / DAY if graphs else None
     stale = age is not None and age > LIMITS["osrm_bad_days"]
     state = BAD if (not routes or stale) else (
         WARN if age is not None and age > LIMITS["osrm_warn_days"] else OK)

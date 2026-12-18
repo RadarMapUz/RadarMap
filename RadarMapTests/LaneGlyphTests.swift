@@ -125,4 +125,31 @@ final class LaneGlyphTests: XCTestCase {
         let off = LaneGlyph.Code(arrows: [.straight, .right])
         XCTAssertTrue(LaneGlyph.outline(off, layer: .dim, in: rect)?.contains(foot) ?? false)
     }
+
+    /// Головы разных стрелок одной полосы не касаются (18.12: «прямо» над
+    /// «направо» сливались в одну кляксу), а рисунок не выходит за клетку.
+    func testHeadsOfOneLaneStayApartAndInside() {
+        let pairs: [Set<LaneGlyph.Direction>] = [
+            [.straight, .right], [.straight, .left], [.straight, .slightRight], [.straight, .slightLeft],
+            [.straight, .sharpRight], [.left, .straight, .right], [.left, .uturn], [.straight, .mergeToRight]]
+        for arrows in pairs {
+            let code = LaneGlyph.Code(arrows: arrows)
+            let heads = arrows.map { LaneGlyph.head(LaneGlyph.branch($0, in: code)) }
+            for i in heads.indices {
+                for j in heads.indices where j > i {
+                    XCTAssertTrue(heads[i].intersection(heads[j]).isEmpty, "\(arrows)")
+                }
+            }
+        }
+        let unit = CGRect(x: -0.02, y: -0.02, width: 1.04, height: 1.04)
+        for direction in LaneGlyph.Direction.allCases {
+            for arrows in [[direction], [direction, .straight]] as [Set<LaneGlyph.Direction>] {
+                let code = LaneGlyph.Code(arrows: arrows, lit: direction)
+                for layer in [LaneGlyph.Layer.lit, .dim] {
+                    guard let box = LaneGlyph.unitOutline(code, layer: layer)?.boundingBoxOfPath else { continue }
+                    XCTAssertTrue(unit.contains(box), "\(arrows) \(layer): \(box)")
+                }
+            }
+        }
+    }
 }

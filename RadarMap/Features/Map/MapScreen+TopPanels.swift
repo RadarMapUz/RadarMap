@@ -74,6 +74,7 @@ extension MapScreen {
         alertCardEdge = edge
         if (edge != nil) != alertCardShown { alertCardShown = edge != nil }
         applySketchInsets()
+        updateColumnSlots()
     }
 
     // MARK: - Умные кнопки

@@ -42,6 +42,62 @@ extension MapScreen {
             || map.showCameraNews
     }
 
+    /// Просят показать лист, кроме листа камеры.
+    var otherSheetRequested: Bool {
+        map.selectedTraffic != nil || map.selectedTripodPlace != nil || map.showTrafficLegend
+            || map.showSearch || map.showSettings || map.showStats || map.showCameraNews
+            || showsWhatsNew || showRouteCameras || showAlongRoute || showLongTrip || showLayers || showMyPlaces
+            || showFines || etaSharePayload != nil || lateSharePayload != nil || debugCommute != nil
+            || tripEndDetail != nil
+    }
+
+    /// Над листом камеры (краткий и средний размер) карта и панели живые, и
+    /// кнопка может попросить свой лист. Второй лист поверх первого SwiftUI
+    /// молча не показывает, поэтому лист камеры уступает, а просьба
+    /// повторяется, когда он уедет (`cameraDetailDidDismiss`).
+    func yieldCameraDetail() {
+        let selection = map.cameraSelection
+        guard selection.isPresented || selection.dismissingSince != nil else { return }
+        cameraYieldPending = true
+        map.closeCameraDetail()
+    }
+
+    /// Лист камеры уехал. Если он уступал другому листу — выставить тот
+    /// заново: SwiftUI показывает лист на смене привязки, а она случилась,
+    /// пока лист камеры ещё стоял.
+    func cameraDetailDidDismiss() {
+        guard cameraYieldPending else {
+            map.cameraDetailDidDismiss()
+            return
+        }
+        cameraYieldPending = false
+        // Камера, выбранная в этот момент, не открывается: просили другой лист.
+        map.closeCameraDetail()
+        map.cameraDetailDidDismiss()
+        replayRequestedSheets()
+    }
+
+    private func replayRequestedSheets() {
+        let traffic = map.selectedTraffic, tripod = map.selectedTripodPlace
+        let legend = map.showTrafficLegend, search = map.showSearch, settings = map.showSettings
+        let stats = map.showStats, news = map.showCameraNews, whatsNew = showsWhatsNew
+        let routeCameras = showRouteCameras, along = showAlongRoute, long = showLongTrip
+        let layers = showLayers, places = showMyPlaces, fines = showFines
+        let eta = etaSharePayload, late = lateSharePayload, commute = debugCommute, tripEnd = tripEndDetail
+        map.selectedTraffic = nil; map.selectedTripodPlace = nil; map.showTrafficLegend = false
+        map.showSearch = false; map.showSettings = false; map.showStats = false; map.showCameraNews = false
+        showsWhatsNew = false; showRouteCameras = false; showAlongRoute = false; showLongTrip = false
+        showLayers = false; showMyPlaces = false; showFines = false
+        etaSharePayload = nil; lateSharePayload = nil; debugCommute = nil; tripEndDetail = nil
+        DispatchQueue.main.async {
+            map.selectedTraffic = traffic; map.selectedTripodPlace = tripod; map.showTrafficLegend = legend
+            map.showSearch = search; map.showSettings = settings; map.showStats = stats; map.showCameraNews = news
+            showsWhatsNew = whatsNew; showRouteCameras = routeCameras; showAlongRoute = along; showLongTrip = long
+            showLayers = layers; showMyPlaces = places; showFines = fines
+            etaSharePayload = eta; lateSharePayload = late; debugCommute = commute; tripEndDetail = tripEnd
+        }
+    }
+
     /// Слой меню: ловушка касаний и открытое меню на месте своей кнопки.
     ///
     /// Пока меню закрыто, слой пуст и касаний не берёт. Нет рамки (кнопка

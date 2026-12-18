@@ -14,9 +14,18 @@ import UIKit
 
 struct CameraDetailSheet: View {
     let camera: Camera
-    var onRoute: (() -> Void)? = nil
+    /// Поколение выбора (CameraSelection): отложенное действие проверяет его,
+    /// прежде чем менять лист, — к этому времени лист может быть уже о другой.
+    var generation = 0
+    var scrollPosition: Binding<ScrollPosition>? = nil
+    /// Лист всё ещё о камере этого поколения.
+    var isCurrent: (Int) -> Bool = { _ in true }
+    /// Закрыть лист, если он ещё о камере этого поколения.
+    var close: (Int) -> Void = { _ in }
+    var onRoute: ((Camera) -> Void)? = nil
+    /// Высота краткого размера: от верха листа до конца карточки фактов.
+    var onPeekHeight: ((CGFloat) -> Void)? = nil
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismiss) private var dismiss
 
     private enum ReportState: Equatable { case idle, sending, sent, queued }
     @State private var reportState: ReportState = .idle
@@ -67,17 +76,21 @@ struct CameraDetailSheet: View {
     var body: some View {
         // Заголовок — тип, подпись — адрес: номер нужен модератору и живёт в
         // «…» вместе с картами и координатами. Второго заголовка ниже нет.
-        SheetPage(title: Text(camera.kind.displayName), caption: headerCaption.map { Text(verbatim: $0) }) {
+        SheetPage(title: Text(camera.kind.displayName), caption: headerCaption.map { Text(verbatim: $0) },
+                  onClose: { close(generation) }, scrollPosition: scrollPosition) {
             moreMenu
         } content: {
             facts
             actionsBlock
+                // Краткий размер листа кончается там, где начинаются действия:
+                // шапка и факты видны, ответы — по раскрытию.
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .named(CameraDetailHost.space)).minY
+                } action: { onPeekHeight?($0) }
             hideBlock
             // К камере не едут — маршрут вторым действием, жёлтой здесь нет.
             routeButton
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
         .onAppear { env.usage.noteScreen("camera") }
         .confirmationDialog(Text(confirmation?.title ?? ""),
                             isPresented: Binding(get: { confirmation != nil },
@@ -297,8 +310,8 @@ struct CameraDetailSheet: View {
     @ViewBuilder private var routeButton: some View {
         if let onRoute {
             SecondaryButton(title: "Маршрут сюда", systemImage: "arrow.triangle.turn.up.right.circle.fill") {
-                dismiss()
-                onRoute()
+                close(generation)
+                onRoute(camera)
             }
         }
     }
@@ -364,11 +377,11 @@ struct CameraDetailSheet: View {
                     answerGroup([
                         Answer(id: "here", title: String(localized: "Стоит"), symbol: Icon.pointHere) {
                             Task { await env.mobile.vote(cameraID: camera.id, stillThere: true) }
-                            dismiss()
+                            close(generation)
                         },
                         Answer(id: "gone", title: String(localized: "Уже нет"), symbol: Icon.pointGone) {
                             Task { await env.mobile.vote(cameraID: camera.id, stillThere: false) }
-                            dismiss()
+                            close(generation)
                         },
                         Answer(id: "misplaced", title: String(localized: "Стоит не там"),
                                symbol: Icon.pointMisplaced) {
@@ -376,7 +389,7 @@ struct CameraDetailSheet: View {
                                 await env.mobile.vote(cameraID: camera.id, stillThere: false,
                                                       origin: "misplaced")
                             }
-                            dismiss()
+                            close(generation)
                         },
                     ])
                 } else {
@@ -492,12 +505,12 @@ struct CameraDetailSheet: View {
         case .hide:
             Button("Скрыть", role: .destructive) {
                 env.cameras.hide(camera)
-                dismiss()
+                close(generation)
             }
         case .deleteCustom:
             Button("Удалить", role: .destructive) {
                 env.cameras.deleteCustom(camera)   // revision → MapScreen обновит карту и мониторинг
-                dismiss()
+                close(generation)
             }
         case .cancelMark(let id):
             Button("Убрать", role: .destructive) {
@@ -506,26 +519,33 @@ struct CameraDetailSheet: View {
                 Task {
                     if let why = await env.mobile.cancelReport(id: id) { env.alerts.speak(why.spoken) }
                 }
-                dismiss()
+                close(generation)
             }
         }
         Button("Отмена", role: .cancel) {}
     }
 
+    /// Жалоба принадлежит камере, на которой её нажали: пока она уходит,
+    /// водитель может выбрать на карте другую. Отправка и скрытие «этой»
+    /// камеры доходят всегда, а «Спасибо», отклик и закрытие — только если
+    /// лист всё ещё о ней.
     private func sendReport(_ reason: CameraReportReason, hideLocally: Bool = false) {
+        let camera = camera
+        let generation = generation
         reportState = .sending
         Task {
             // Очередь никогда не теряет репорт: сервер недоступен → дошлём позже.
             let outcome = await env.feedback.reportCamera(camera, reason: reason,
                                                           dbVersion: env.cameras.dbVersion)
-            reportState = outcome == .sent ? .sent : .queued
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
             // Только по явному выбору «и не предупреждать» — см. reportBlock.
             if hideLocally {
                 env.cameras.hide(camera)
             }
+            guard isCurrent(generation) else { return }
+            reportState = outcome == .sent ? .sent : .queued
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             await Task.pause(seconds: 1.4)
-            dismiss()
+            if isCurrent(generation) { close(generation) }
         }
     }
 }

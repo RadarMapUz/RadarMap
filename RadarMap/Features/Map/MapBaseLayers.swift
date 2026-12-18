@@ -40,6 +40,13 @@ struct EngineBaseLayer: View {
     /// Экран выбора варианта: маршрут есть, вариантов больше одного, не едем.
     private var choosing: Bool { env.route.variants.count > 1 && !env.location.isTripActive }
 
+    /// Лист камеры над картой — для минимального сдвига (CameraDetailLayout).
+    private func detailCover(topLimit: CGFloat) -> EngineMapView.DetailCover? {
+        guard let camera = map.selectedCamera, let top = map.cameraCoverTop else { return nil }
+        return EngineMapView.DetailCover(generation: map.cameraSelection.generation, cameraID: camera.id,
+                                         coordinate: camera.coordinate, windowTop: top, topLimit: topLimit)
+    }
+
     /// Поля кадра «весь маршрут» по измеренным панелям (MapFrameState): доли
     /// высоты обратно в точки. Нижняя доля 0 — «ещё не мерили».
     private func overviewPadding(size: CGSize, insets: MapViewport.Insets) -> UIEdgeInsets {
@@ -113,6 +120,7 @@ struct EngineBaseLayer: View {
                 let camera = camera(me: me, size: geo.size, insets: insets, carY: carY, clearBottom: clearBottom,
                                     maneuverDistance: maneuverDistance, keepPoints: detail.keepPoints)
                 let inRange = distance.map { $0 <= camera.visibleAhead * AppConfig.engineCameraInRangeShare } ?? false
+                let detailCover = detailCover(topLimit: insets.top * geo.size.height)
                 ZStack {
                     EngineMapView(
                         coordinate: me,
@@ -232,9 +240,12 @@ struct EngineBaseLayer: View {
                             map.releaseToFree()
                             returnToFollowLater()
                         },
+                        selectedCameraID: map.ringedCameraID,
+                        detailGeneration: map.cameraSelection.generation,
+                        detailCover: detailCover,
                         onSelectCamera: onSelectCamera,
                         onSelectTraffic: onSelectTraffic,
-                        onSelectTripodPlace: { map.selectedTripodPlace = $0 },
+                        onSelectTripodPlace: { place in map.closeCameraDetailOr { map.selectedTripodPlace = place } },
                         onLongPress: onLongPress,
                         onRegion: { map.updateVisible(for: $0) },
                         onGesture: { map.noteMapTouch() },

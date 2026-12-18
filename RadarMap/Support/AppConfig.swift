@@ -3334,6 +3334,29 @@ nonisolated enum AppConfig {
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).
     static let mapCenterZoom = 16.0
+
+    // MARK: - Лист деталей камеры над картой (CameraDetailHost, 18.12)
+
+    /// Зазор между низом выбранного значка и верхом листа после сдвига, pt.
+    static let cameraDetailGapPoints: CGFloat = 24
+    /// Сдвиг карты из-под листа, с (при «Уменьшении движения» — без анимации).
+    static let cameraDetailShiftSeconds: TimeInterval = 0.28
+    /// Смена камеры в открытом листе — мягкая смена содержимого, с.
+    static let cameraDetailSwapSeconds: TimeInterval = 0.14
+    /// Верх листа уходит карте, только когда не менялся столько, с: пока
+    /// лист тянут, он меняется на каждом кадре.
+    static let cameraDetailSettleSeconds: TimeInterval = 0.22
+    /// VoiceOver переходит к шапке новой камеры после паузы, с: серия
+    /// быстрых выборов не ставит в очередь устаревшие объявления.
+    static let cameraDetailVoiceOverDelay: TimeInterval = 0.35
+    /// Краткий размер листа — только пока он ниже этой доли окна (средний —
+    /// половина): иначе он дублировал бы средний.
+    static let cameraDetailPeekMaxShare: CGFloat = 0.45
+    /// Высота краткого размера до первого замера, pt.
+    static let cameraDetailPeekDefault: CGFloat = 260
+    /// Половина обзорной точки камеры ниже шва (CameraMarkerZoom.dot, до 9 pt
+    /// и кант), pt: и рамка значка для сдвига, и кольцо выбора.
+    static let cameraOverviewDotHalfPoints: Double = 10
     /// Через столько секунд без касаний отпанорамированная карта в машине
     /// сама возвращается к слежению: водитель смотрел в сторону и забыл.
     static let carPlayFollowReturnSeconds: TimeInterval = 20

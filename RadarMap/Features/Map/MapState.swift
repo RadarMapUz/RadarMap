@@ -33,14 +33,27 @@ final class MapState {
     /// Улица под значком «я» в поездке (29.F, EngineStreetProbe) — для
     /// строки в панели поездки без маршрута; читает только её лист (TripLiveBar).
     var streetName: String?
-    var selectedCamera: Camera?          // открытый попап детали
+    /// Лист деталей камеры: какая камера, её поколение, показан ли лист
+    /// (CameraSelection). Пишется только методами ниже.
+    private(set) var cameraSelection = CameraSelection()
+    /// Камера в листе деталей — она же подсвечена на карте.
+    var selectedCamera: Camera? { cameraSelection.camera }
+    /// Верх листа деталей в точках окна (nil — листа нет или ещё не измерен):
+    /// по нему карта решает, закрыт ли выбранный значок, а колонка — сколько
+    /// ей осталось места. Пишется уже установившимся, не на каждом кадре.
+    private(set) var cameraCoverTop: CGFloat?
+    /// Камера, показанная из списка (камеры маршрута, дальняя поездка): то же
+    /// кольцо на карте, пока водитель не вернул карту к машине или не открыл
+    /// другую камеру.
+    private(set) var highlightedID: Int?
+    /// Кольцо на карте: камера в листе, иначе показанная из списка.
+    var ringedCameraID: Int? { selectedCamera?.id ?? highlightedID }
     /// Касание линии пробок — лист о ней (33H).
     var selectedTraffic: TrafficTap?
     /// Касание серого ромба места треноги — короткий лист о месте.
     var selectedTripodPlace: TripodPlace?
     /// Лист «Пробки»: легенда и балл города (касание чипа балла, 33H).
     var showTrafficLegend = false
-    var highlightedID: Int?              // подсвеченный маркер на карте
     var showSearch = false
     var showSettings = false
     var showStats = false
@@ -480,8 +493,37 @@ final class MapState {
     // MARK: - Действия
 
     func select(_ camera: Camera) {
-        highlightedID = camera.id
-        selectedCamera = camera
+        highlightedID = nil
+        cameraSelection.select(camera, now: Date())
+    }
+
+    /// Закрыть лист деталей. С поколением — только если он ещё о той камере:
+    /// отложенное закрытие от прежней камеры не закрывает новую.
+    func closeCameraDetail(generation: Int? = nil) {
+        guard cameraSelection.close(generation: generation, now: Date()) else { return }
+        cameraCoverTop = nil
+    }
+
+    /// Лист деталей уехал (onDismiss): выбранную за это время камеру — показать.
+    func cameraDetailDidDismiss() {
+        cameraSelection.didDismiss()
+        if !cameraSelection.isPresented { cameraCoverTop = nil }
+    }
+
+    /// Касание карты мимо камеры: открытый лист камеры закрывается, иначе —
+    /// своё действие. Второй лист поверх листа камеры не показался бы.
+    func closeCameraDetailOr(_ action: () -> Void) {
+        if cameraSelection.isPresented {
+            closeCameraDetail()
+        } else {
+            action()
+        }
+    }
+
+    func setCameraCoverTop(_ top: CGFloat?) {
+        let value = top.flatMap { $0.isFinite ? $0.rounded() : nil }
+        guard cameraSelection.isPresented || value == nil, value != cameraCoverTop else { return }
+        cameraCoverTop = value
     }
 
     func focus(on camera: Camera) {
@@ -553,7 +595,10 @@ final class MapState {
     func apply(orientation next: Orientation, coordinate: CLLocationCoordinate2D?,
                course: CLLocationDirection, inTrip: Bool) {
         orientation = next
-        if next != .free { lastTracking = next }
+        if next != .free {
+            lastTracking = next
+            highlightedID = nil
+        }
         switch next {
         case .free:
             followsDeviceHeading = false

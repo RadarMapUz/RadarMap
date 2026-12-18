@@ -36,6 +36,8 @@ struct SheetPage<Content: View, Accessory: View>: View {
     var tint: Color? = nil
     /// nil — закрыть лист (`dismiss`).
     var onClose: (() -> Void)? = nil
+    /// Положение прокрутки, когда хозяину листа нужно вернуть её к началу.
+    var scrollPosition: Binding<ScrollPosition>? = nil
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var content: Content
 
@@ -46,11 +48,10 @@ struct SheetPage<Content: View, Accessory: View>: View {
         let nav: BandNav = close == .done ? .done(closeAction) : .close(closeAction)
         Group {
             if scrolls {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.edge) { content }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Theme.Space.edge)
-                        .padding(.bottom, Theme.Space.section)
+                if let scrollPosition {
+                    scroller.scrollPosition(scrollPosition)
+                } else {
+                    scroller
                 }
             } else {
                 content
@@ -63,6 +64,15 @@ struct SheetPage<Content: View, Accessory: View>: View {
         // его целиком, а системное стекло iOS 26 на `.medium` пересчитывало
         // бы размытие едущей под листом карты на каждом её кадре.
         .sheetChrome()
+    }
+
+    private var scroller: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.edge)
+                .padding(.bottom, Theme.Space.section)
+        }
     }
 }
 

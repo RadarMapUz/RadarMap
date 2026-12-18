@@ -121,6 +121,78 @@ final class MapViewStateTests: XCTestCase {
         XCTAssertEqual(map.orientation, .free)
     }
 
+    /// Кольцо на карте — у камеры в листе деталей; камера из списка
+    /// держит его, пока не открыли другую или не вернули карту к машине.
+    func testRingFollowsDetailThenList() {
+        let map = MapState()
+        let listed = Camera(id: 1_000_010, region: "", city: "", location: "", lat: 41.3,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        let tapped = Camera(id: 1_000_011, region: "", city: "", location: "", lat: 41.31,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        map.focus(on: listed)
+        XCTAssertEqual(map.ringedCameraID, listed.id)
+        map.select(tapped)
+        XCTAssertEqual(map.ringedCameraID, tapped.id)
+        XCTAssertTrue(map.cameraSelection.isPresented)
+        map.closeCameraDetail()
+        XCTAssertNil(map.ringedCameraID, "после листа не всплывает старое кольцо из списка")
+        map.focus(on: listed)
+        map.cycleOrientation(coordinate: nil, course: -1, inTrip: false)
+        XCTAssertNil(map.ringedCameraID, "к машине — кольцо из списка снято")
+    }
+
+    /// Отложенное закрытие от прежней камеры не закрывает лист новой.
+    func testStaleCloseKeepsNewCameraOpen() {
+        let map = MapState()
+        let first = Camera(id: 1_000_012, region: "", city: "", location: "", lat: 41.3,
+                           lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        let second = Camera(id: 1_000_013, region: "", city: "", location: "", lat: 41.31,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        map.select(first)
+        let stale = map.cameraSelection.generation
+        map.select(second)
+        map.closeCameraDetail(generation: stale)
+        XCTAssertEqual(map.selectedCamera?.id, second.id)
+        XCTAssertTrue(map.cameraSelection.isPresented)
+    }
+
+    /// Верх листа камеры живёт, только пока лист показан: закрытие и уход
+    /// листа стирают его, а запоздалый замер уехавшего листа не записывается.
+    func testCoverTopLivesWithSheet() {
+        let map = MapState()
+        let camera = Camera(id: 1_000_014, region: "", city: "", location: "", lat: 41.3,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        map.setCameraCoverTop(500)
+        XCTAssertNil(map.cameraCoverTop, "без листа верха листа нет")
+        map.select(camera)
+        map.setCameraCoverTop(500.4)
+        XCTAssertEqual(map.cameraCoverTop, 500)
+        map.setCameraCoverTop(.nan)
+        XCTAssertNil(map.cameraCoverTop)
+        map.setCameraCoverTop(480)
+        map.closeCameraDetail()
+        XCTAssertNil(map.cameraCoverTop)
+        map.setCameraCoverTop(470)
+        XCTAssertNil(map.cameraCoverTop, "замер уезжающего листа не возвращает его верх")
+        map.cameraDetailDidDismiss()
+        XCTAssertNil(map.cameraCoverTop)
+    }
+
+    /// Касание мимо камеры при открытом листе закрывает лист, а не открывает
+    /// второй поверх; без листа — своё действие.
+    func testTapOutsideClosesCameraSheet() {
+        let map = MapState()
+        let camera = Camera(id: 1_000_015, region: "", city: "", location: "", lat: 41.3,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        var opened = 0
+        map.closeCameraDetailOr { opened += 1 }
+        XCTAssertEqual(opened, 1)
+        map.select(camera)
+        map.closeCameraDetailOr { opened += 1 }
+        XCTAssertEqual(opened, 1)
+        XCTAssertFalse(map.cameraSelection.isPresented)
+    }
+
     /// В поездке камера из списка снимает слежение не навсегда: через
     /// `phoneFollowReturnSeconds` без касаний карта возвращается к «я»;
     /// касание отодвигает срок, «к себе» и новая команда отменяют.

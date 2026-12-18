@@ -69,6 +69,9 @@ struct MapScreen: View {
     @State var tripEndDetail: TripRecord?
     /// Экран «Штрафы» с карты: напоминание об оплате (radarmap://fines).
     @State var showFines = false
+    /// Лист камеры уступил другому листу: тот выставят заново, когда лист
+    /// камеры уедет (MapScreen+Popovers, yieldCameraDetail).
+    @State var cameraYieldPending = false
     /// Лист «Дорога на работу/домой» без «Итогов» — снимки `-openScreen commute` (DEBUG).
     @State var debugCommute: Commute.Summary?
     /// Текст ссылки «Поделиться прибытием» для системного листа.
@@ -227,6 +230,13 @@ struct MapScreen: View {
         }
         // «Объёмный вид в поездке» (43) включает и снимает наклон через map3D.
         .onChange(of: env.settings.map3D) { _, on in map.prefers3D = on }
+        // Лист камеры встал на новый размер — колонка пересчитывает место.
+        .onChange(of: map.cameraCoverTop) { _, _ in updateColumnSlots() }
+        // Над листом камеры карта живая: «Куда», «…» и чипы могут попросить
+        // свой лист — лист камеры уступает.
+        .onChange(of: otherSheetRequested) { _, requested in
+            if requested { yieldCameraDetail() }
+        }
         .onChange(of: env.cameras.revision) { _, _ in
             // Любое изменение данных (загрузка базы, свои камеры, скрытие) —
             // карта; region-мониторинг пересобирает AppEnvironment.
@@ -237,11 +247,18 @@ struct MapScreen: View {
             // чтобы появились мини-знаки «60».
             map.invalidateVisible()
         }
-        .sheet(item: $map.selectedCamera) { camera in
-            CameraDetailSheet(camera: camera,
-                              onRoute: !env.location.hasLocation ? nil : {
-                                  buildRoute(to: camera.coordinate, name: camera.displayTitle)
-                              })
+        // Один лист на серию выборов (CameraSelection): камера, выбранная
+        // через карту под открытым листом, меняет его содержимое, а не
+        // закрывает и открывает лист заново.
+        .sheet(isPresented: Binding(get: { map.cameraSelection.isPresented },
+                                    set: { [generation = map.cameraSelection.generation] shown in
+                                        if !shown { map.closeCameraDetail(generation: generation) }
+                                    }),
+               onDismiss: cameraDetailDidDismiss) {
+            CameraDetailHost(map: map,
+                             onRoute: !env.location.hasLocation ? nil : { camera in
+                                 buildRoute(to: camera.coordinate, name: camera.displayTitle)
+                             })
         }
         .sheet(item: $map.selectedTraffic) { tap in
             TrafficTapSheet(tap: tap)
@@ -507,7 +524,11 @@ struct MapScreen: View {
         // схема убраны по слову владельца). Панели поверх — те же: они про
         // скорость и камеры, а не про подложку.
         EngineBaseLayer(onSelectCamera: { map.select($0) },
-                        onSelectTraffic: { map.selectedTraffic = $0 },
+                        onSelectTraffic: { tap in
+                            // Под открытым листом камеры касание мимо неё
+                            // закрывает лист: второй лист поверх не встанет.
+                            map.closeCameraDetailOr { map.selectedTraffic = tap }
+                        },
                         onLongPress: { selectPoint(at: $0) },
                         state: frame, map: map, sheetCovers: fullSheetShown)
             .ignoresSafeArea()

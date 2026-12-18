@@ -137,7 +137,10 @@ extension MapScreen {
                     debugCommute = env.commute.first { $0.direction == direction } ?? env.commute.first
                 case "camera":
                     let here = env.location.currentCoordinate
-                    map.selectedCamera = here.flatMap { env.cameras.nearest(to: $0, limit: 1).first } ?? env.cameras.cameras.first
+                    if let camera = here.flatMap({ env.cameras.nearest(to: $0, limit: 1).first })
+                        ?? env.cameras.cameras.first {
+                        map.select(camera)
+                    }
                 default: break
                 }
             }

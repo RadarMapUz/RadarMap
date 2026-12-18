@@ -323,6 +323,8 @@ extension MapScreen {
                                                   speedKmh: env.location.speedKmh,
                                                   isProbablyDriving: env.location.isProbablyDriving)
         else { return }
+        // Панель точки — в нижней стопке, под листом камеры её не видно.
+        map.closeCameraDetail()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         withMotion(Motion.standard) {
             map.pressedPoint = MapPoint(coordinate: coordinate)

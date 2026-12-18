@@ -122,9 +122,15 @@ extension MapScreen {
     /// мест только при его смене — см. `columnSlots`.
     func updateColumnSlots() {
         let room = TripScreenLayout.columnRoom(top: topPanelEdge, bottom: bottomPanelEdge)
-        let slots = TripScreenLayout.columnSlots(room: room)
+        // Кнопки колонки уступают и карточке предупреждения, и листу камеры:
+        // под ними кнопку не нажать, а VoiceOver нашёл бы её за листом.
+        let bottom = CameraDetailLayout.columnBottom(
+            panel: bottomPanelEdge,
+            overlays: [alertCardEdge, map.cameraCoverTop.map { $0 - Theme.Space.gap }])
+        let slots = TripScreenLayout.columnSlots(room: TripScreenLayout.columnRoom(top: topPanelEdge, bottom: bottom))
         if slots != columnSlots { columnSlots = slots }
-        // Просвет целиком — для карточки «Карта по пути» (CorridorOfferPlacement).
+        // Просвет до нижних панелей — для карточки «Карта по пути»
+        // (CorridorOfferPlacement): лист и предупреждение её не касаются.
         map.setColumnRoom(room)
     }
 

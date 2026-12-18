@@ -252,6 +252,27 @@ struct EngineMapView: UIViewRepresentable {
     var onAim: (CLLocationCoordinate2D) -> Void = { _ in }
     var onHeading: (Double) -> Void = { _ in }
     var onBrowse: () -> Void = {}
+    /// Камера с кольцом вокруг значка: открытая в листе деталей или
+    /// показанная из списка (MapState.ringedCameraID). nil — кольца нет
+    /// (машина, превью).
+    var selectedCameraID: Int?
+    /// Поколение выбора камеры: жест и команды гасят сдвиг только для него.
+    var detailGeneration = 0
+    /// Лист деталей над картой (nil — нет или ещё не измерен): по нему карта
+    /// один раз сдвигается, если лист закрыл выбранный значок.
+    var detailCover: DetailCover?
+
+    /// Лист деталей камеры над картой — то, что нужно для минимального сдвига.
+    struct DetailCover {
+        let generation: Int
+        let cameraID: Int
+        let coordinate: CLLocationCoordinate2D
+        /// Верх листа в точках окна (лист — в другом контроллере того же окна).
+        let windowTop: CGFloat
+        /// Низ верхних панелей в точках вида карты: выше значок не поднимаем.
+        let topLimit: CGFloat
+    }
+
     var onSelectCamera: (Camera) -> Void = { _ in }
     /// Касание линии пробок (33H): лист «Пробка · 2,4 км · 12 км/ч · +7 мин».
     var onSelectTraffic: (TrafficTap) -> Void = { _ in }
@@ -448,6 +469,15 @@ struct EngineMapView: UIViewRepresentable {
         private let streetProbe = EngineStreetProbe()
         /// Линии и точки «Карты проездов» и кадр, на который она уже вписана.
         private let historyLayers = EngineHistoryLayers()
+        private let cameraSelection = EngineCameraSelection()
+        /// Слежение приостановлено, пока открыт лист камеры, ради которого
+        /// карту сдвинули (не жест: режим не меняется, «к машине» не нужно).
+        private var detailHeld = false
+        /// Для какого выбора и какого верха листа сдвиг уже решён.
+        private var detailShiftKey: [Double]?
+        /// Поколение выбора, в котором карту трогал палец или команда: в нём
+        /// карта сама больше не сдвигается.
+        private var detailQuietGeneration: Int?
         fileprivate let limitSigns = EngineLimitSigns()
         private var historyFrameKey: [Double] = []
         private var positionHeading = 0.0
@@ -658,6 +688,8 @@ struct EngineMapView: UIViewRepresentable {
             // Палец двигает карту — доводка «в точку» больше не нужна: под
             // прицелом то, что выбрал водитель.
             aimTarget = nil
+            // И лист камеры её больше не двигает: карта — у пальца.
+            quietDetail()
             current?.onGesture()
             return true
         }
@@ -1048,6 +1080,7 @@ struct EngineMapView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             Log.network.info("MapLibre: стиль загружен")
             installCameraIcons(in: style)
+            cameraSelection.styleLoaded()
             routeVariants.styleLoaded()
             lastCameras = nil
             routeLine.styleLoaded()
@@ -1456,6 +1489,7 @@ struct EngineMapView: UIViewRepresentable {
                 view.isUserInteractionEnabled = model.interactive
             }
             applyHiddenLayers(model, in: view)
+            cameraSelection.update(selectedID: model.selectedCameraID, daylight: model.daylight, in: view)
             applyCount &+= 1
             logHealthIfDue(model, in: view)
             checkMemoryIfDue(model)
@@ -1469,6 +1503,7 @@ struct EngineMapView: UIViewRepresentable {
                 browsing = false
                 overviewHeld = false
                 lastCameraModel = nil
+                quietDetail()
             }
 
             // `driving` больше не перезагружает стиль (аудит 11.10, п. 3):
@@ -1582,7 +1617,7 @@ struct EngineMapView: UIViewRepresentable {
             // Частота кадров по ситуации (EngineFrames, 36A): шаг камеры,
             // который сейчас уйдёт движку, уже входит в решение — поворот
             // поднимает частоту в тот же кадр, а не фиксом позже.
-            if !browsing && changed {
+            if !browsing && !detailHeld && changed {
                 noteCameraStep(zoom: zoom, pitch: model.pitchDegrees, heading: heading, at: followNow)
             }
             updatePace(model, now: followNow)
@@ -1601,6 +1636,7 @@ struct EngineMapView: UIViewRepresentable {
             }
             if model.overviewCommand != lastOverviewCommand {
                 lastOverviewCommand = model.overviewCommand
+                quietDetail()
                 overviewHeld = true
                 overviewKey = []
                 entryUntil = 0
@@ -1641,7 +1677,10 @@ struct EngineMapView: UIViewRepresentable {
             }
             notePitch(model)
             lastModelPitch = model.pitchDegrees
-            if !browsing && changed {
+            // Лист камеры закрыл выбранный значок — один сдвиг, и слежение
+            // ждёт, пока лист открыт (CameraDetailLayout).
+            applyDetailCover(model, in: view)
+            if !browsing && !detailHeld && changed {
                 lastFollowTime = followNow
                 os_signpost(.event, log: performanceLog, name: "Follow camera")
                 view.setCamera(camera, withDuration: followDuration,
@@ -2450,6 +2489,76 @@ struct EngineMapView: UIViewRepresentable {
         /// вписывание шло с постоянными полями 150/240 pt — линия уходила под
         /// карточку выбора. Повторяется, пока кадр держится, только на смене
         /// входа: полей, вида, набора вариантов или выбора.
+        // MARK: - Лист деталей камеры
+
+        /// Палец, «к машине» или «весь маршрут»: карта больше не подстраивается
+        /// под лист текущей камеры, а приостановленное слежение отпускается.
+        private func quietDetail() {
+            detailHeld = false
+            if let model = current, model.selectedCameraID != nil {
+                detailQuietGeneration = model.detailGeneration
+            }
+        }
+
+        /// Один сдвиг на выбор (и на каждый новый установившийся размер листа):
+        /// только если лист закрыл значок, ровно настолько, чтобы его открыть.
+        /// Масштаб, наклон и поворот — как были.
+        private func applyDetailCover(_ model: EngineMapView, in view: MLNMapView) {
+            guard let cover = model.detailCover else {
+                // Лист закрыт: слежение — со свежей позиции, а не со старой.
+                if detailHeld {
+                    detailHeld = false
+                    lastCameraModel = nil
+                }
+                detailShiftKey = nil
+                return
+            }
+            let key = [Double(cover.generation), Double(cover.windowTop.rounded())]
+            guard key != detailShiftKey else { return }
+            // Палец на карте — решение откладываем до следующего обновления
+            // (жест сам погасит сдвиг через quietDetail).
+            guard !(view.gestureRecognizers ?? []).contains(where: { $0.state == .began || $0.state == .changed })
+            else { return }
+            detailShiftKey = key
+            guard detailQuietGeneration != cover.generation else { return }
+            let point = view.convert(cover.coordinate, toPointTo: view)
+            let shape = markerShape(id: cover.cameraID, at: point, in: view)
+            let marker = CameraDetailLayout.markerFrame(at: point, pinned: shape.pinned, alert: shape.alert,
+                                                        zoom: view.zoomLevel)
+            let sheetTop = view.convert(CGPoint(x: 0, y: cover.windowTop), from: nil).y
+            let sheet = CGRect(x: view.bounds.minX, y: sheetTop, width: view.bounds.width,
+                               height: max(0, view.bounds.maxY - sheetTop))
+            guard let lift = CameraDetailLayout.lift(marker: marker, cover: sheet, top: cover.topLimit,
+                                                     bounds: view.bounds) else { return }
+            // Сдвиг по земле: точка камеры встаёт туда, где сейчас земля под
+            // целевой точкой экрана, — верно и на наклонной карте.
+            let ground = view.convert(CGPoint(x: point.x, y: point.y - lift), toCoordinateFrom: view)
+            let camera = view.camera
+            let shifted = CLLocationCoordinate2D(
+                latitude: camera.centerCoordinate.latitude + cover.coordinate.latitude - ground.latitude,
+                longitude: camera.centerCoordinate.longitude + cover.coordinate.longitude - ground.longitude)
+            guard CLLocationCoordinate2DIsValid(shifted) else { return }
+            camera.centerCoordinate = shifted
+            // Слежение не отпускаем в «свободную карту»: это не жест водителя.
+            // Пока лист открыт, карта стоит; закрыли — снова за машиной.
+            if !browsing { detailHeld = true }
+            let duration = UIAccessibility.isReduceMotionEnabled ? 0 : AppConfig.cameraDetailShiftSeconds
+            view.setCamera(camera, withDuration: duration,
+                           animationTimingFunction: CAMediaTimingFunction(name: .easeOut))
+        }
+
+        /// Облик значка камеры на экране: булавка ли он и тревожный ли.
+        private func markerShape(id: Int, at point: CGPoint, in view: MLNMapView) -> (pinned: Bool, alert: Bool) {
+            let rect = CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)
+            let feature = view.visibleFeatures(in: rect, styleLayerIdentifiers: ["camera-icons", "camera-dot"])
+                .first { ($0.attribute(forKey: "id") as? NSNumber)?.intValue == id }
+            let pinned = feature?.attribute(forKey: "anchor") as? String == "bottom"
+            let alert = (feature?.attribute(forKey: "alert") as? NSNumber)?.boolValue ?? false
+            // Не нашли (значок ещё не нарисован) — берём самый высокий облик:
+            // лишние точки сдвига лучше значка, оставшегося под листом.
+            return feature == nil ? (true, true) : (pinned, alert)
+        }
+
         private func fitOverview(_ model: EngineMapView, in view: MLNMapView) {
             var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
             func add(_ rect: MKMapRect) {

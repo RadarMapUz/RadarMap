@@ -239,6 +239,10 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
                 reply(String(localized: "Поехали"))
                 return
             }
+            // Касание плитки — водитель: ведение в фоне разрешено и к той же
+            // цели (18.12: «Домой» с плитки строил маршрут, а манёвра на ней
+            // не было — сессию в фоне держал запрет D1).
+            CarPlaySceneDelegate.activeDelegate?.guidance.mayStartSession = true
             switch await CarPlayRouteRequest.run(env: env, to: place, remember: remember) {
             case .busy, .cancelled:
                 break

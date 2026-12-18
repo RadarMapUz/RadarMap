@@ -8,6 +8,7 @@
 //
 
 import CarPlay
+import CoreLocation
 import XCTest
 @testable import RadarMap
 
@@ -501,5 +502,19 @@ final class CarPlayGuidanceTests: XCTestCase {
             count += 1
         }
         return count > 0 ? sum / count : nil
+    }
+
+    /// Фон: цель, появившаяся после подключения, — ведём (18.12, выгрузка и
+    /// возврат маршрута); старая цель и перестроение к ней — нет (D1).
+    func testBackgroundSessionFollowsADestinationSetAfterConnect() {
+        let home = CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797)
+        let shop = CLLocationCoordinate2D(latitude: 41.3400, longitude: 69.3300)
+        XCTAssertTrue(CarPlayGuidanceMapping.mayStartInBackground(destinationAtConnect: nil, destination: home),
+                      "маршрута при подключении не было")
+        XCTAssertFalse(CarPlayGuidanceMapping.mayStartInBackground(destinationAtConnect: home, destination: home),
+                       "старая цель автостарта — ведение у другого навигатора не забираем")
+        XCTAssertTrue(CarPlayGuidanceMapping.mayStartInBackground(destinationAtConnect: home, destination: shop),
+                      "новая цель — решение водителя")
+        XCTAssertFalse(CarPlayGuidanceMapping.mayStartInBackground(destinationAtConnect: nil, destination: nil))
     }
 }

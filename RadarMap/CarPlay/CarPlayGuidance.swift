@@ -25,6 +25,21 @@ import os
 /// Перевод нашего маршрута в типы CarPlay. Без UIKit-состояния — тестируется.
 nonisolated enum CarPlayGuidanceMapping {
 
+    /// Начинать ли сессию, пока наш экран машины в фоне. Старая цель,
+    /// висевшая уже при подключении (автостарт поездки), ведение у другого
+    /// навигатора не забирает (D1, 20.10) — и перестроение к ней тоже. Цель,
+    /// появившаяся после подключения, — это водитель: построил маршрут на
+    /// телефоне или приложение поднялось после выгрузки и вернуло его (18.12:
+    /// iOS выгрузила RadarMap в 19:09, маршрут вернулся через 7 с после
+    /// подключения, и до 19:25 на плитке стояли «Дом / Работа» вместо манёвра).
+    static func mayStartInBackground(destinationAtConnect: CLLocationCoordinate2D?,
+                                     destination: CLLocationCoordinate2D?) -> Bool {
+        guard let destination else { return false }
+        guard let before = destinationAtConnect else { return true }
+        return GeoMath.fastDistance(before.latitude, before.longitude, destination.latitude, destination.longitude)
+            >= AppConfig.carPlaySameDestinationMeters
+    }
+
     /// Варианты фразы манёвра для карточки машины, от полной к короткой.
     /// CarPlay берёт первый, что помещается; без короткого узкая карточка
     /// оставалась пустой. С заглавной буквы — это подпись, а не продолжение
@@ -332,6 +347,9 @@ final class CarPlayGuidance {
     /// Можно ли начинать сессию навигации: ведение, подключённое в фоне,
     /// начинает её только при ведении, шедшем уже при подключении.
     var mayStartSession = true
+    /// Цель маршрута в момент подключения (nil — маршрута не было):
+    /// `mayStartInBackground` сравнивает с ней.
+    var destinationAtConnect: CLLocationCoordinate2D?
 
     private var env: AppEnvironment { .shared }
 
@@ -533,7 +551,9 @@ final class CarPlayGuidance {
             if metadataChanged {
                 Log.carplay.notice("метаданные приборки переключены (\(self.env.settings.carPlayNavigationMetadata ? "вкл" : "выкл", privacy: .public)) — сессия заново")
             }
-            if mayStartSession || session != nil,
+            let fresh = CarPlayGuidanceMapping.mayStartInBackground(destinationAtConnect: destinationAtConnect,
+                                                                    destination: destination)
+            if mayStartSession || session != nil || fresh,
                session == nil || metadataChanged || tripDestination.map({ !Self.same($0, destination) }) ?? true {
                 start(on: template, to: destination)
             }

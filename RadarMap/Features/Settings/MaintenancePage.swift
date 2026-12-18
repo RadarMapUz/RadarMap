@@ -37,6 +37,7 @@ struct MaintenancePage: View {
                 } header: {
                     FormHeader("Машина")
                 }
+                .listRowBackground(Theme.surface)
                 .id("machine")
             }
             if !documents.isEmpty {
@@ -45,6 +46,7 @@ struct MaintenancePage: View {
                 } header: {
                     FormHeader("Документы и проверки")
                 }
+                .listRowBackground(Theme.surface)
                 .id("documents")
             }
             let disabled = service.disabledKinds
@@ -65,6 +67,7 @@ struct MaintenancePage: View {
                 } header: {
                     FormHeader("Не отслеживаются")
                 }
+                .listRowBackground(Theme.surface)
             }
             remindersSection
                 .id("reminders")
@@ -131,6 +134,7 @@ struct MaintenancePage: View {
         } footer: {
             FormFooter("Дальше пробег прибавляется сам, по вашим поездкам.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     private func odometerSection(_ odometer: Double, added: Double) -> some View {
@@ -166,6 +170,7 @@ struct MaintenancePage: View {
         } footer: {
             FormFooter("Сверьте с приборкой раз в несколько месяцев: GPS считает чуть иначе.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     // MARK: - Напоминания
@@ -177,6 +182,7 @@ struct MaintenancePage: View {
                 set: { env.setMaintenanceReminders($0) }))
             if env.settings.maintenanceReminders { NotificationsOffNote() }
         }
+        .listRowBackground(Theme.surface)
     }
 }
 

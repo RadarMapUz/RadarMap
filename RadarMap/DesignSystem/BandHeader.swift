@@ -40,7 +40,12 @@ extension Theme {
     /// не ниже 4,5:1 в обеих темах (PaletteTests).
     enum Band {
         static let itogi = Theme.accentFill
-        static let settings = Theme.adaptive(0x3B4250, 0x2B313B)
+        /// Сине-графитовая («Кобальт», 18.12): нейтральная шапка того же рода, что фон.
+        static let settings = Theme.adaptive(0x2B3A55, 0x23324A)
+        /// Превышение на синей шапке «Итогов» — сигнальный жёлтый (≥ 4,5:1 к
+        /// `itogi`): до «Кобальта» им был жёлтый `action`, теперь действие синее
+        /// и на синей шапке пропало бы.
+        static let over = Theme.adaptive(0xFFD43B, 0xFFD43B)
         /// Красная и зелёная шапки ночью глубже кнопок `dangerFill`/`successFill`:
         /// на кнопке одно слово, а на шапке ещё и подпись 88 % белого.
         static let dangerFill = Theme.adaptive(0xC62828, 0xB3261E)

@@ -26,6 +26,7 @@ struct FamilyShareSettingsPage: View {
         Form {
             if !env.config.current.isEtaShareEnabled {
                 Section { ServerPausedNote() }
+                .listRowBackground(Theme.surface)
             }
             if circle.recipients.isEmpty {
                 Section {
@@ -34,6 +35,7 @@ struct FamilyShareSettingsPage: View {
                                actionTitle: "Добавить близкого", action: startAdding, card: false)
                         .listRowBackground(Color.clear)
                 }
+                .listRowBackground(Theme.surface)
             } else {
             Section {
                 ForEach(circle.recipients) { recipient in
@@ -61,6 +63,7 @@ struct FamilyShareSettingsPage: View {
                     FormFooter("Уже пятеро — больше нельзя.")
                 }
             }
+            .listRowBackground(Theme.surface)
             }
 
             Section {
@@ -85,6 +88,7 @@ struct FamilyShareSettingsPage: View {
             } footer: {
                 if paused { FormFooter("До завтра поездок не видит никто.") }
             }
+            .listRowBackground(Theme.surface)
 
             SettingsHelpLink(topic: "family")
         }

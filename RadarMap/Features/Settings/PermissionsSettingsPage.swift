@@ -41,12 +41,14 @@ struct PermissionsSettingsPage: View {
                         caption: String(localized: "чтобы поездка начиналась сама"))
                 }
             }
+            .listRowBackground(Theme.surface)
             if !allOK {
                 Section {
                     SecondaryButton(title: "Открыть настройки iPhone") { fix() }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
+                .listRowBackground(Theme.surface)
             }
         }
         .settingsPage("Разрешения")

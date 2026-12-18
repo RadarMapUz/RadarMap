@@ -51,6 +51,7 @@ extension FineEntrySheet {
         } footer: {
             FormFooter("Текст разбирается на телефоне и не сохраняется: номер машины и имя из него никуда не попадут.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     @ViewBuilder
@@ -131,6 +132,7 @@ extension FineEntrySheet {
         } header: {
             FormHeader("Когда и где")
         }
+        .listRowBackground(Theme.surface)
     }
 
     private var dayBinding: Binding<Date> {
@@ -173,6 +175,7 @@ extension FineEntrySheet {
         } footer: {
             FormFooter("Пустое поле — в постановлении его нет. Срок оплаты не указан — посчитаем ориентир от даты постановления.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     private func numberRow(_ title: String, _ path: WritableKeyPath<FineForm, String>,

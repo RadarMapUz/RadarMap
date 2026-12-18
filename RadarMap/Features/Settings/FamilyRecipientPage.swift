@@ -40,6 +40,7 @@ struct FamilyRecipientPage: View {
                     .textInputAutocapitalization(.words)
                 emojiRow(recipient)
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 Picker("Когда видит", selection: Binding(
@@ -70,6 +71,7 @@ struct FamilyRecipientPage: View {
                     FormFooter("Для родителей начинающего водителя.")
                 }
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 // Лист «Поделиться» с ответом, а не ShareLink: двойное касание
@@ -102,11 +104,13 @@ struct FamilyRecipientPage: View {
                 Toggle("Показывать поездки", isOn: Binding(
                     get: { recipient.enabled }, set: { family.setEnabled(id, $0) }))
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 Button("Сменить ссылку") { confirmChange = true }
                 Button("Убрать", role: .destructive) { confirmRemove = true }
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage(Text(verbatim: recipient.title))
         .sheet(item: $sharePayload) { payload in

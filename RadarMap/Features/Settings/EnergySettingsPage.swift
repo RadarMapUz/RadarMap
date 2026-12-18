@@ -125,6 +125,7 @@ struct EnergySettingsPage: View {
                                                                 hasOdometer: env.maintenance.odometerKm != nil))
                 }
             }
+            .listRowBackground(Theme.surface)
 
             FineCheckSection()
 
@@ -142,6 +143,7 @@ struct EnergySettingsPage: View {
             } header: {
                 FormHeader("Автодневник")
             }
+            .listRowBackground(Theme.surface)
 
             if expenses {
                 Section {
@@ -149,12 +151,14 @@ struct EnergySettingsPage: View {
                 } header: {
                     FormHeader("Сколько стоит дорога")
                 }
+                .listRowBackground(Theme.surface)
                 journalSection
                 Section {
                     machineRows(energy: energy, profile: profile)
                 } header: {
                     FormHeader("Машина")
                 }
+                .listRowBackground(Theme.surface)
                 .id("machine")
                 Section {
                     ForEach(EnergyNumber.prices(for: energy, profile: profile)) { number in
@@ -172,6 +176,7 @@ struct EnergySettingsPage: View {
                 } footer: {
                     FormFooter(verbatim: priceFooter(profile))
                 }
+                .listRowBackground(Theme.surface)
                 .id("prices")
                 Section {
                     SettingsExplainer(verbatim: EnergyText.explanation(profile: profile, energy: energy,
@@ -186,6 +191,7 @@ struct EnergySettingsPage: View {
                         Label("Пройти настройку по шагам", systemImage: "list.bullet.clipboard")
                     }
                 }
+                .listRowBackground(Theme.surface)
                 .id("formula")
             }
         }

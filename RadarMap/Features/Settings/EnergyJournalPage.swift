@@ -26,10 +26,12 @@ struct EnergyJournalPage: View {
                                card: false)
                         .listRowBackground(Color.clear)
                 }
+                .listRowBackground(Theme.surface)
             }
             Section {
                 JournalActionRows { request = $0 }
             }
+            .listRowBackground(Theme.surface)
             measuredSection(entries)
             ForEach(months) { month in
                 Section {
@@ -56,6 +58,7 @@ struct EnergyJournalPage: View {
                         FormHeader(verbatim: JournalText.month(month.start))
                     }
                 }
+                .listRowBackground(Theme.surface)
             }
         }
         .settingsPage("Журнал заправок")
@@ -112,6 +115,7 @@ struct EnergyJournalPage: View {
             } footer: {
                 FormFooter("Между заправками «до полного» с пробегом с панели.")
             }
+            .listRowBackground(Theme.surface)
         }
     }
 }

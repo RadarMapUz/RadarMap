@@ -1282,6 +1282,13 @@ extension PaletteTests {
 
 extension PaletteTests {
 
+    /// Превышение на синей шапке «Итогов» — жёлтое, читается на ней как текст.
+    func testOverOnTheItogiBandIsReadable() {
+        inBothThemes { theme in
+            XCTAssertGreaterThanOrEqual(contrast(Theme.Band.over, Theme.Band.itogi), 4.5, "превышение на шапке \(theme)")
+        }
+    }
+
     /// Выбранная строка: свой текст ≥ 4,5:1, обычный основной и вторичный
     /// текст на ней тоже читаются; галочка `onSelected` — тем более.
     func testSelectedSurfaceCarriesText() {

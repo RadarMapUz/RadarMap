@@ -97,7 +97,7 @@ struct TripMenuPanel: View {
         })
     }
 
-    /// «Начать поездку» — жёлтой во всю ширину: главное действие покоя.
+    /// «Начать поездку» — кобальтовой во всю ширину: главное действие покоя.
     private func primaryButton(_ tile: TripMenuSlots.Tile) -> some View {
         Button { pick(tile) } label: {
             VStack(spacing: 0) {

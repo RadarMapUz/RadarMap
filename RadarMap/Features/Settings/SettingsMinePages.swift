@@ -46,6 +46,7 @@ struct LearningSettingsPage: View {
             } header: {
                 FormHeader("Камеры и треноги")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 LearnedPlacesRows(forget: $forgetLearned)
@@ -83,6 +84,7 @@ struct LearningSettingsPage: View {
             } header: {
                 FormHeader("Места и дорога")
             }
+            .listRowBackground(Theme.surface)
 
             SettingsHelpLink(topic: "learning")
         }
@@ -175,5 +177,6 @@ struct FineCheckSection: View {
         } footer: {
             FormFooter("Номер хранится только на телефоне; штрафы показывает портал.")
         }
+        .listRowBackground(Theme.surface)
     }
 }

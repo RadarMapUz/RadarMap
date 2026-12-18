@@ -82,6 +82,7 @@ struct FineEntrySheet: View {
                 Section {
                     FormNote(verbatim: block.reason, symbol: "info.circle")
                 }
+                .listRowBackground(Theme.surface)
             }
             if matchFirst { matchSection(match) }
             pasteSection
@@ -92,6 +93,7 @@ struct FineEntrySheet: View {
                 Section {
                     Button("Удалить штраф", role: .destructive) { confirmsDelete = true }
                 }
+                .listRowBackground(Theme.surface)
             }
         }
         .scrollDismissesKeyboard(.interactively)

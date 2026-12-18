@@ -33,6 +33,7 @@ struct PrivacySettingsPage: View {
                 SettingsExternalRow(title: String(localized: "Политика конфиденциальности"),
                                     url: AppConfig.privacyPolicyURL)
             }
+            .listRowBackground(Theme.surface)
             SettingsHelpLink(topic: "privacy")
         }
         .settingsPage("Конфиденциальность")
@@ -56,6 +57,7 @@ struct LanguageSettingsPage: View {
             } footer: {
                 FormFooter("Язык сменится после перезапуска.")
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage("Язык · Til")
     }
@@ -84,6 +86,7 @@ struct AboutSettingsPage: View {
             } footer: {
                 FormFooter("Бесплатно, без рекламы и без слежки.")
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage("О приложении")
     }
@@ -118,6 +121,7 @@ struct DatabaseSettingsPage: View {
             } footer: {
                 if let checkedCaption { FormFooter(verbatim: checkedCaption) }
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage("База камер")
     }
@@ -176,12 +180,14 @@ struct HiddenCamerasPage: View {
                         }
                     }
                 }
+                .listRowBackground(Theme.surface)
             }
             if cameras.isEmpty, restored.isEmpty {
                 Section {
                     EmptyState(symbol: "eye.slash", title: String(localized: "Скрытых камер нет"), card: false)
                         .listRowBackground(Color.clear)
                 }
+                .listRowBackground(Theme.surface)
             } else if !cameras.isEmpty {
                 Section {
                     ForEach(cameras) { camera in
@@ -201,6 +207,7 @@ struct HiddenCamerasPage: View {
                 } footer: {
                     FormFooter("Скрытая камера молчит.")
                 }
+                .listRowBackground(Theme.surface)
             }
         }
         .settingsPage("Скрытые камеры")

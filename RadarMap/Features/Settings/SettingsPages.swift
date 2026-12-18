@@ -29,6 +29,7 @@ struct CamerasSoundPage: View {
                                                : String(localized: "Вернётся сам, когда поездка начнётся."))
                     Button("Включить сейчас") { settings.setMuted(false) }
                 }
+                .listRowBackground(Theme.surface)
             }
 
             // Голос — один словарь везде (онбординг, быстрые тумблеры, машина):
@@ -49,6 +50,7 @@ struct CamerasSoundPage: View {
                            ? String(localized: "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу.")
                            : settings.voiceMode.detail)
             }
+            .listRowBackground(Theme.surface)
 
             // «Без голоса» прячет только длину фраз и ночной режим: диктором и
             // его голосом читаются ещё повороты и превышение. «Длина фраз» —
@@ -96,6 +98,7 @@ struct CamerasSoundPage: View {
                 } header: {
                     FormHeader("Как говорить")
                 }
+                .listRowBackground(Theme.surface)
             }
 
             Section {
@@ -124,6 +127,7 @@ struct CamerasSoundPage: View {
             } header: {
                 FormHeader("Звук")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 SettingsToggle("Лимиты скорости", caption: "знак лимита и фраза о превышении",
@@ -138,6 +142,7 @@ struct CamerasSoundPage: View {
             } header: {
                 FormHeader("Превышение")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 SettingsSegment("Уведомления о камерах", selection: $settings.backgroundAlerts,
@@ -152,6 +157,7 @@ struct CamerasSoundPage: View {
             } header: {
                 FormHeader("Когда поездка не идёт")
             }
+            .listRowBackground(Theme.surface)
 
             SettingsHelpLink(topic: "voice")
         }
@@ -221,6 +227,7 @@ struct TripSettingsPage: View {
             } header: {
                 FormHeader("Старт поездки")
             }
+            .listRowBackground(Theme.surface)
 
             if settings.tripStartMode != .manual {
                 CarLinkDevicesSection()
@@ -240,6 +247,7 @@ struct TripSettingsPage: View {
             } header: {
                 FormHeader("В поездке")
             }
+            .listRowBackground(Theme.surface)
 
             SettingsHelpLink(topic: "trip")
         }
@@ -290,6 +298,7 @@ struct RouteSettingsPage: View {
             } header: {
                 FormHeader("Маршрут")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 SettingsToggle("Погода на карте", caption: "и фраза при старте в опасный день",
@@ -315,6 +324,7 @@ struct RouteSettingsPage: View {
             } footer: {
                 FormFooter("Прогноз, а не факт: о камерах приложение предупреждает всегда.")
             }
+            .listRowBackground(Theme.surface)
 
             SettingsHelpLink(topic: "route")
         }
@@ -342,12 +352,14 @@ struct MapSettingsPage: View {
             } header: {
                 FormHeader("Тема")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 CursorStylePicker(selection: $settings.cursorStyle)
             } header: {
                 FormHeader("Значок на карте")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 SettingsSegment("Камеры на карте", selection: $settings.filter,
@@ -362,6 +374,7 @@ struct MapSettingsPage: View {
             } footer: {
                 FormFooter("Фильтр скрывает только значки, голос — обо всех.")
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage("Карта и тема")
     }
@@ -397,6 +410,7 @@ struct NotificationsSettingsPage: View {
                     Button("Открыть настройки iPhone") { SettingsLinks.openSystemSettings() }
                 }
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 SettingsLinkRow(title: String(localized: "О камерах без поездки"),
@@ -412,6 +426,7 @@ struct NotificationsSettingsPage: View {
                 SettingsLinkRow(title: String(localized: "Обслуживание машины"),
                                 value: Self.onOff(settings.maintenanceReminders), route: "maintenance")
             }
+            .listRowBackground(Theme.surface)
             .disabled(denied)
         }
         .settingsPage("Уведомления")

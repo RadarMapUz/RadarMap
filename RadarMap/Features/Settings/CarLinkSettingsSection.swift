@@ -28,6 +28,7 @@ struct CarOnlyOfferSection: View {
                 }
                 .padding(.vertical, Theme.Space.tight)
             }
+            .listRowBackground(Theme.surface)
         }
     }
 }
@@ -101,6 +102,7 @@ struct CarLinkDevicesSection: View {
                 FormFooter("Поездка начинается при подключении к этим устройствам.")
             }
         }
+        .listRowBackground(Theme.surface)
         .onAppear { env.carLink.refresh(reason: "настройки") }
     }
 }

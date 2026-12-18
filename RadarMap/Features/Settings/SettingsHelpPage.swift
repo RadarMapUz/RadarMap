@@ -197,12 +197,14 @@ struct HelpSettingsPage: View {
                     } header: {
                         FormHeader(group.title)
                     }
+                    .listRowBackground(Theme.surface)
                 }
                 Section {
                     Button("Написать разработчику") { showFeedback = true }
                 } footer: {
                     FormFooter("Не нашли ответа — напишите нам.")
                 }
+                .listRowBackground(Theme.surface)
             }
             .onAppear {
                 guard let open, expanded.isEmpty else { return }

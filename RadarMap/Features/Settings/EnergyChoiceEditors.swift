@@ -54,6 +54,7 @@ struct VehicleTypeSheet: View {
                         }
                     }
                 }
+                .listRowBackground(Theme.surface)
                 if confirmed, current.plugs {
                     Section {
                         FieldRow(String(localized: "Запас хода по паспорту, км")) {
@@ -66,6 +67,7 @@ struct VehicleTypeSheet: View {
                     } footer: {
                         FormFooter("У китайских машин паспорт обычно выше реального. Нужен плитке «Зарядка» в CarPlay.")
                     }
+                    .listRowBackground(Theme.surface)
                 }
             }
             .settingsListStyle()

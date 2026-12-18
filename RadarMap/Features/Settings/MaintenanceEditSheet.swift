@@ -45,6 +45,7 @@ struct MaintenanceEditSheet: View {
                         FormFooter(verbatim: doneFooter)
                     }
                 }
+                .listRowBackground(Theme.surface)
                 if kind.isDocument {
                     documentSections
                 } else {
@@ -57,6 +58,7 @@ struct MaintenanceEditSheet: View {
                 } footer: {
                     FormFooter("Выключенный пункт не показывается и не напоминает.")
                 }
+                .listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -87,6 +89,7 @@ struct MaintenanceEditSheet: View {
         } footer: {
             FormFooter("Не помните точно — укажите примерно: срок посчитается от этого.")
         }
+        .listRowBackground(Theme.surface)
         Section {
             FieldRow(String(localized: "Каждые, км")) {
                 NumberField(placeholder: kind.defaultIntervalKm.map { Self.number($0) } ?? "—", decimals: false,
@@ -107,6 +110,7 @@ struct MaintenanceEditSheet: View {
         } footer: {
             FormFooter(verbatim: intervalFooter)
         }
+        .listRowBackground(Theme.surface)
     }
 
     // MARK: - Документ
@@ -121,6 +125,7 @@ struct MaintenanceEditSheet: View {
         } footer: {
             FormFooter("Последний день действия — из полиса, талона или самого документа.")
         }
+        .listRowBackground(Theme.surface)
         Section {
             FieldRow(String(localized: "Продлевать на, мес.")) {
                 NumberField(placeholder: kind.defaultIntervalMonths.map { Self.number(Double($0)) } ?? "—",
@@ -132,6 +137,7 @@ struct MaintenanceEditSheet: View {
         } footer: {
             FormFooter("Для «Продлено сегодня»: новый срок — сегодня плюс столько месяцев.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     // MARK: - Тексты
@@ -216,6 +222,7 @@ struct OdometerSheet: View {
                 } footer: {
                     FormFooter("Сроки по пробегу считаются от него: что меняли при 80 000 км, так и останется.")
                 }
+                .listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

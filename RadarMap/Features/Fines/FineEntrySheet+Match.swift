@@ -40,6 +40,7 @@ extension FineEntrySheet {
         } footer: {
             FormFooter("Сверенный проезд получит «штраф пришёл»: сумма уйдёт из «возможных» в «пришло». Рейтинг не меняется.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     @ViewBuilder

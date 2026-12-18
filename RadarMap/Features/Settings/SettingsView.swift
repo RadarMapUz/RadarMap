@@ -89,6 +89,7 @@ struct SettingsView: View {
             Section {
                 link(.permissions, value: String(localized: "Нужно внимание"), attention: true)
             }
+            .listRowBackground(Theme.surface)
         }
 
         Section {
@@ -100,6 +101,7 @@ struct SettingsView: View {
         } header: {
             FormHeader("В дороге")
         }
+        .listRowBackground(Theme.surface)
 
         Section {
             link(.vehicle, value: settings.vehicleEnergy.title)
@@ -108,6 +110,7 @@ struct SettingsView: View {
         } header: {
             FormHeader("Моё")
         }
+        .listRowBackground(Theme.surface)
 
         Section {
             link(.history, value: env.cloud.isEnabled ? String(localized: "В iCloud") : String(localized: "На iPhone"))
@@ -115,6 +118,7 @@ struct SettingsView: View {
         } header: {
             FormHeader("Данные и приватность")
         }
+        .listRowBackground(Theme.surface)
 
         Section {
             link(.language, value: settings.appLanguage.title)
@@ -134,6 +138,7 @@ struct SettingsView: View {
         } header: {
             FormHeader("Приложение")
         }
+        .listRowBackground(Theme.surface)
     }
 
     // MARK: - Поиск
@@ -154,6 +159,7 @@ struct SettingsView: View {
                            message: String(localized: "Попробуйте другое слово."), card: false)
                     .listRowBackground(Color.clear)
             }
+            .listRowBackground(Theme.surface)
         } else {
             Section {
                 ForEach(found) { entry in
@@ -162,6 +168,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.surface)
         }
     }
 
@@ -511,7 +518,7 @@ struct SettingsChoiceRow: View {
         }
         .tint(Theme.textPrimary)
         // Выбранная строка — своя подложка и галочка: выбор виден и без цвета.
-        .listRowBackground(selected ? Theme.selectedSurface : nil)
+        .listRowBackground(selected ? Theme.selectedSurface : Theme.surface)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -581,6 +588,7 @@ struct SettingsHelpLink: View {
                 RowContent(title: String(localized: "Подробнее — в «Помощи»"), titleWeight: .regular)
             }
         }
+        .listRowBackground(Theme.surface)
     }
 }
 

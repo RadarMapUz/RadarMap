@@ -61,6 +61,7 @@ struct TripHistorySettingsPage: View {
             } header: {
                 FormHeader("Запись и хранение")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 Button("Сохранить копию в файл") { saveBackup() }
@@ -108,6 +109,7 @@ struct TripHistorySettingsPage: View {
             } footer: {
                 FormFooter("Копия — способ перенести историю без iCloud.")
             }
+            .listRowBackground(Theme.surface)
 
             Section {
                 SettingsDangerRow(title: "Удалить всю историю") { confirmsErase = true }
@@ -118,6 +120,7 @@ struct TripHistorySettingsPage: View {
                         .foregroundStyle(Theme.success)
                 }
             }
+            .listRowBackground(Theme.surface)
             SettingsHelpLink(topic: "history")
         }
         .settingsPage("История поездок")

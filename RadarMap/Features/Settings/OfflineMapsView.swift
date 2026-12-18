@@ -31,6 +31,7 @@ struct OfflineMapsView: View {
                     } header: {
                         FormHeader("Ваша область")
                     }
+                    .listRowBackground(Theme.surface)
                 }
                 Section {
                     ForEach(sorted(catalog.regions).filter { $0.id != mine?.id }) { row($0) }
@@ -42,10 +43,12 @@ struct OfflineMapsView: View {
                                                     Formatting.unbreakable(Self.size(service.usedBytes))))
                     }
                 }
+                .listRowBackground(Theme.surface)
                 if service.usedBytes > 0 {
                     Section {
                         SettingsDangerRow(title: "Удалить все карты") { confirmsDeleteAll = true }
                     }
+                    .listRowBackground(Theme.surface)
                 }
             } else if service.isLoadingCatalog {
                 Section {
@@ -55,6 +58,7 @@ struct OfflineMapsView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
+                .listRowBackground(Theme.surface)
             } else {
                 Section {
                     RowContent(symbol: "wifi.slash", tone: Theme.attentionTone,
@@ -64,6 +68,7 @@ struct OfflineMapsView: View {
                         Task { await service.refreshCatalog() }
                     }
                 }
+                .listRowBackground(Theme.surface)
             }
         }
         .task { await service.refreshCatalog() }

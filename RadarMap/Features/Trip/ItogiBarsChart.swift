@@ -182,7 +182,7 @@ struct ItogiBarsChart: View {
         return isSelected ? ChartStyle.selected : (anySelected ? ChartStyle.barMuted : ChartStyle.bar)
     }
 
-    private var overInk: Color { onBand ? Theme.action : ChartStyle.over }
+    private var overInk: Color { onBand ? Theme.Band.over : ChartStyle.over }
 
     /// Точка над столбиком: превышение у камеры — красная, «на грани» — полый
     /// красный кружок (штрафа нет, но это про камеру и скорость).

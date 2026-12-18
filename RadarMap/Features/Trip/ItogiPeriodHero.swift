@@ -171,7 +171,7 @@ struct ItogiVerdictLine: View {
     @Environment(\.onBand) private var onBand
 
     var body: some View {
-        let tint = onBand ? (verdict.isClean ? Theme.onAccentFill : Theme.action)
+        let tint = onBand ? (verdict.isClean ? Theme.onAccentFill : Theme.Band.over)
                           : (verdict.isClean ? Theme.success : Theme.danger)
         Label {
             Text(verdict.title)

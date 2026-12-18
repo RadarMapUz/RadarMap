@@ -24,6 +24,7 @@ struct DataSourcesPage: View {
             } footer: {
                 FormFooter("Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.")
             }
+            .listRowBackground(Theme.surface)
             Section {
                 DataSourceRow(source: .openData)
                 DataSourceRow(source: .openMeteo)
@@ -36,6 +37,7 @@ struct DataSourcesPage: View {
             } header: {
                 FormHeader("Данные и стиль")
             }
+            .listRowBackground(Theme.surface)
             Section {
                 NavigationLink {
                     LicensesPage()
@@ -43,6 +45,7 @@ struct DataSourcesPage: View {
                     SettingsRow(.licenses)
                 }
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage("Источники данных")
     }
@@ -129,6 +132,7 @@ struct LicensesPage: View {
             } header: {
                 FormHeader("Программы и шрифты")
             }
+            .listRowBackground(Theme.surface)
             Section {
                 licenseLink("Open Database License 1.0", AppConfig.odblURL)
                 licenseLink("Creative Commons Attribution 4.0", AppConfig.ccBy4URL)
@@ -138,6 +142,7 @@ struct LicensesPage: View {
             } footer: {
                 FormFooter("На этих условиях распространяются данные OpenStreetMap, схема OpenMapTiles, погода и наборы портала открытых данных.")
             }
+            .listRowBackground(Theme.surface)
         }
         .settingsPage("Лицензии")
     }

@@ -75,6 +75,7 @@ struct JournalEntrySheet: View {
                     Section {
                         SettingsDangerRow(title: "Удалить запись") { confirmsDelete = true }
                     }
+                    .listRowBackground(Theme.surface)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -131,12 +132,14 @@ struct JournalEntrySheet: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
+            .listRowBackground(Theme.surface)
         }
         Section {
             DatePicker(selection: $form.date, in: ...Date()) {
                 Text("Когда")
             }
         }
+        .listRowBackground(Theme.surface)
     }
 
     private func amountSection(doubts: [EnergyJournal.Doubt], money: Bool) -> some View {
@@ -200,6 +203,7 @@ struct JournalEntrySheet: View {
         } footer: {
             FormFooter("Пробег и «до полного» — для расхода по факту.")
         }
+        .listRowBackground(Theme.surface)
     }
 
     // MARK: - Сохранение

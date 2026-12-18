@@ -249,12 +249,18 @@ struct PrimaryButton: View {
     @Environment(\.typeDensity) private var density
 
     var body: some View {
-        Button(action: { IconMotion.perform(systemImage, action) }) {
+        Button(action: {
+            // Загрузка — не «недоступно»: кнопка своего цвета, но повтор не уходит.
+            guard !isLoading else { return }
+            IconMotion.perform(systemImage, action)
+        }) {
             PrimaryButtonFace(title: title, systemImage: systemImage, role: role,
                               isLoading: isLoading, density: density)
         }
         .buttonStyle(PressableStyle(touch))
-        .disabled(isLoading)
+        .allowsHitTesting(!isLoading)
+        .environment(\.drawsOwnDisabled, true)
+        .accessibilityAddTraits(isLoading ? .updatesFrequently : [])
     }
 }
 
@@ -285,7 +291,8 @@ private struct PrimaryButtonFace: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 
-    /// Загрузка — не «недоступно»: кнопка остаётся своего цвета.
+    /// Недоступная — своя нейтральная пара (общего затемнения PressFace нет:
+    /// `drawsOwnDisabled`), загрузка — своего цвета.
     private var muted: Bool { !isEnabled && !isLoading }
 
     private var fill: Color {

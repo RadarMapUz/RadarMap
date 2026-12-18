@@ -71,13 +71,14 @@ private struct PressFaceBody: View {
     let onPressDown: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.drawsOwnDisabled) private var drawsOwnDisabled
 
     var body: some View {
         let pressed = configuration.isPressed
         configuration.label
             .environment(\.isPressedFace, pressed)
             .scaleEffect(pressed ? response.pressedScale : 1)
-            .opacity(isEnabled ? (pressed ? response.pressedOpacity : 1) : TouchResponse.disabledOpacity)
+            .opacity(isEnabled || drawsOwnDisabled ? (pressed ? response.pressedOpacity : 1) : TouchResponse.disabledOpacity)
             .motionAnimation(pressed ? Motion.pressIn : Motion.release, value: pressed)
             .onChange(of: pressed) { _, now in
                 if now { onPressDown() }

@@ -177,6 +177,11 @@ enum Theme {
     /// вариант всё равно не доехал бы до машины. С 18.12 — дневной кобальт
     /// главного действия (#194BC7, 7,3:1): кнопка и манёвр одного синего.
     nonisolated static let carPlayCardFillUIColor = adaptiveUIColor(WidgetPalette.action.light, WidgetPalette.action.light)
+    /// «Выбрано» у кнопки баннера CarPlay (CPAlertAction): один цвет на обе
+    /// темы машины — сеттер замораживает динамический цвет в одном варианте,
+    /// а кобальт на ночном баннере читался бы 2:1. Сигнальный жёлтый прежнего
+    /// главного действия виден и днём, и ночью.
+    nonisolated static let carPlaySelectionUIColor = rgb(0xFFD43B)
     static let onAccentFill = Color(uiColor: rgb(0xFFFFFF))
     /// Вторая строка на синей заливке (улица под расстоянием) — ≥ 4,5:1.
     static let onAccentFillSecondary = adaptive(0xEAF0FD, 0xEEF3FD)

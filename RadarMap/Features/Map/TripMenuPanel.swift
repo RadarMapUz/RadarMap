@@ -172,19 +172,21 @@ struct TripMenuPanel: View {
     }
 
     /// Значок и цвет круга по действию: цвет — смысл (синий — карта, зелёный —
-    /// свои места, красный — камера), серый — служебное.
+    /// свои места, красный — камера), серый — служебное. С «Кобальтом» (18.12)
+    /// синий — только у главного действия («Начать поездку»): карта, обзор и
+    /// «Поделиться» — сине-графитовые, иначе главная плитка терялась среди синих.
     static func look(_ action: TripMenuSlots.Action, armed: Bool = false)
         -> (symbol: String, fill: Color, glyph: Color) {
         let white = Theme.onAccentFill
         switch action {
-        case .layers:        return (Icon.layers, Theme.accentFill, white)
+        case .layers:        return (Icon.layers, Theme.Band.settings, white)
         case .myPlaces:      return (Icon.myPlaces, Theme.successFill, white)
         case .addCamera:     return (Icon.ownCamera, Theme.dangerFill, white)
         case .startTrip:     return ("play.fill", Theme.action, Theme.onAction)
         case .alongRoute:    return (Icon.fuel, Theme.Band.warningFill, white)
-        case .routeOverview: return ("point.topleft.down.to.point.bottomright.curvepath", Theme.accentFill, white)
+        case .routeOverview: return ("point.topleft.down.to.point.bottomright.curvepath", Theme.Band.settings, white)
         case .soundToggles:  return ("speaker.wave.2.fill", Theme.Band.settings, white)
-        case .shareArrival, .shareChoice: return (Icon.export, Theme.accentFill, white)
+        case .shareArrival, .shareChoice: return (Icon.export, Theme.Band.settings, white)
         case .stopSharing:   return ("location.slash.fill", Theme.dangerFill, white)
         case .goingHome:     return ("house.fill", Theme.successFill, white)
         case .pauseFamily:   return ("pause.fill", Theme.Band.settings, white)

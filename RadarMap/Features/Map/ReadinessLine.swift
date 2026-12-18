@@ -67,6 +67,8 @@ struct ReadinessLine: View {
             Image(systemName: "speaker.slash.fill").font(.dense(15, .semibold)).foregroundStyle(Theme.warning)
         case .screenOnly:
             Image(systemName: "iphone").font(.dense(15, .semibold)).foregroundStyle(Theme.warning)
+        case .tripOnly:
+            Image(systemName: "car.fill").font(.dense(15, .semibold)).foregroundStyle(Theme.accent)
         case .ready:
             Image(systemName: "bell.fill").font(.dense(15, .semibold)).foregroundStyle(Theme.accent)
         }
@@ -77,6 +79,7 @@ struct ReadinessLine: View {
         case .locating:   return "Определяем местоположение"
         case .muted:      return "Звук выключен"
         case .screenOnly: return "Оставьте приложение открытым"
+        case .tripOnly:   return "Оповещения — в поездке"
         case .ready:      return "Оповещения включены"
         }
     }
@@ -86,6 +89,7 @@ struct ReadinessLine: View {
         case .locating:   return "Ждём сигнал GPS. Под открытым небом это быстрее."
         case .muted:      return "Голос и сигналы о камерах выключены. Нажмите на динамик справа, чтобы включить."
         case .screenOnly: return "Геопозиция доступна только при открытом приложении. Чтобы предупреждения работали и с погашенным экраном, разрешите доступ «Всегда» в настройках iPhone."
+        case .tripOnly:   return "В поездке голос предупредит о камерах впереди. Когда поездка не идёт, уведомлений о камерах не будет: они выключены в настройках приложения или iPhone."
         case .ready:      return "В поездке голос предупредит о камерах впереди — и с погашенным экраном."
         }
     }

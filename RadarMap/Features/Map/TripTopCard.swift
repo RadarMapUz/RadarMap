@@ -143,8 +143,6 @@ struct TripSpeedBlock: View {
                     .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                // Энергосбережение iOS: точность GPS снижена — янтарный глиф без
-                // кольца и заливки (2.4); голос о камерах — как всегда.
                 // Превышение — не только заливкой: треугольник читается и
                 // при дейтеранопии, и на солнце («Кобальт», 5.4).
                 if over {
@@ -153,6 +151,8 @@ struct TripSpeedBlock: View {
                         .foregroundStyle(Theme.onAccentFill)
                         .accessibilityHidden(true)
                 }
+                // Энергосбережение iOS: точность GPS снижена — янтарный глиф без
+                // кольца и заливки (2.4); голос о камерах — как всегда.
                 if location.isLowPowerMode, !stale {
                     Image(systemName: "battery.25percent")
                         .font(.dense(15, .semibold))

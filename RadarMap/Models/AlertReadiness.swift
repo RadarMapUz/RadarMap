@@ -19,17 +19,22 @@ nonisolated enum AlertReadiness: Equatable, Sendable {
     case muted
     /// Доступ только «При использовании»: с погашенным экраном не предупредим.
     case screenOnly
+    /// В поездке предупредим, а вне её с погашенным экраном — нет:
+    /// уведомления о камерах выключены настройкой или запрещены в системе.
+    case tripOnly
     /// Всё готово.
     case ready
 
     /// Порядок — по тому, что сильнее мешает предупреждению: без позиции
     /// нет ничего, без звука не слышно, без «Всегда» не слышно в кармане.
     static func resolve(authorized: Bool, always: Bool, hasLocation: Bool,
-                        muted: Bool, camerasLoaded: Bool) -> AlertReadiness? {
+                        muted: Bool, camerasLoaded: Bool,
+                        idleNotifications: Bool = true) -> AlertReadiness? {
         guard authorized, camerasLoaded else { return nil }
         if !hasLocation { return .locating }
         if muted { return .muted }
         if !always { return .screenOnly }
+        if !idleNotifications { return .tripOnly }
         return .ready
     }
 }

@@ -81,6 +81,8 @@ extension EnvironmentValues {
     @Entry var pressCount = 0
     /// Кнопка сейчас прижата пальцем — облик может сменить заливку (`actionPressed`).
     @Entry var isPressedFace = false
+    /// Кнопка сама рисует «недоступно» (своя нейтральная пара) — без общего затемнения.
+    @Entry var drawsOwnDisabled = false
 }
 
 extension View {

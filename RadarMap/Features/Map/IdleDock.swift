@@ -53,7 +53,8 @@ struct IdleDock: View {
                         readiness: AlertReadiness.resolve(
                             authorized: env.location.isAuthorized, always: env.location.isAlwaysAuthorized,
                             hasLocation: env.location.hasLocation, muted: env.settings.isMuted,
-                            camerasLoaded: env.cameras.loadError == nil),
+                            camerasLoaded: env.cameras.loadError == nil,
+                            idleNotifications: env.settings.backgroundAlerts != .off && env.notifications.canNotify),
                         muted: env.settings.isMuted,
                         onToggleSound: { env.settings.setMuted(!env.settings.isMuted) })
             .onChange(of: built.here, initial: true) { _, now in hereKinds = now }

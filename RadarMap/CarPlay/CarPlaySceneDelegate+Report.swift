@@ -187,7 +187,7 @@ extension CarPlaySceneDelegate {
                     // «Выбрана» — цветом: тренога уйдёт сама. Цвет не прошёл
                     // контраст машины — система возьмёт свой, кнопка останется.
                     kind == ReportDraft.defaultKind
-                        ? CPAlertAction(title: ReportWords.title(kind), color: Theme.actionUIColor) { [weak self] _ in
+                        ? CPAlertAction(title: ReportWords.title(kind), color: Theme.carPlaySelectionUIColor) { [weak self] _ in
                             self?.env.reports.choose(kind)
                         }
                         : CPAlertAction(title: ReportWords.title(kind), style: .default) { [weak self] _ in

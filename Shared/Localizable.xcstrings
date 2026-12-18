@@ -57029,6 +57029,38 @@
           }
         }
       }
+    },
+    "Оповещения — в поездке" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оповещения — в поездке"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogohlantirishlar — safarda"
+          }
+        }
+      }
+    },
+    "В поездке голос предупредит о камерах впереди. Когда поездка не идёт, уведомлений о камерах не будет: они выключены в настройках приложения или iPhone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В поездке голос предупредит о камерах впереди. Когда поездка не идёт, уведомлений о камерах не будет: они выключены в настройках приложения или iPhone."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safar vaqtida ovoz oldindagi kameralar haqida ogohlantiradi. Safar boʻlmaganda kameralar haqida bildirishnoma kelmaydi: ular ilova yoki iPhone sozlamalarida oʻchirilgan."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

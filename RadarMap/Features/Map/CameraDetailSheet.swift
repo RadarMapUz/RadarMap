@@ -309,7 +309,9 @@ struct CameraDetailSheet: View {
 
     @ViewBuilder private var routeButton: some View {
         if let onRoute {
-            SecondaryButton(title: "Маршрут сюда", systemImage: "arrow.triangle.turn.up.right.circle.fill") {
+            // Главное действие карточки («Кобальт», 5.3): кобальтовая кнопка.
+            // Без позиции маршрута нет — кнопки тоже (onRoute == nil).
+            PrimaryButton(title: "Маршрут сюда", systemImage: "arrow.triangle.turn.up.right.circle.fill") {
                 close(generation)
                 onRoute(camera)
             }

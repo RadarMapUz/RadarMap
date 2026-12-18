@@ -56885,6 +56885,150 @@
           }
         }
       }
+    },
+    "Определяем местоположение" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Определяем местоположение"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joylashuv aniqlanmoqda"
+          }
+        }
+      }
+    },
+    "Оставьте приложение открытым" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставьте приложение открытым"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ilovani ochiq qoldiring"
+          }
+        }
+      }
+    },
+    "Оповещения включены" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оповещения включены"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogohlantirishlar yoqilgan"
+          }
+        }
+      }
+    },
+    "Что это значит" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что это значит"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu nimani anglatadi"
+          }
+        }
+      }
+    },
+    "Ждём сигнал GPS. Под открытым небом это быстрее." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждём сигнал GPS. Под открытым небом это быстрее."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS signalini kutyapmiz. Ochiq osmon ostida tezroq boʻladi."
+          }
+        }
+      }
+    },
+    "Голос и сигналы о камерах выключены. Нажмите на динамик справа, чтобы включить." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голос и сигналы о камерах выключены. Нажмите на динамик справа, чтобы включить."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kameralar haqidagi ovoz va signallar oʻchirilgan. Yoqish uchun oʻngdagi karnayni bosing."
+          }
+        }
+      }
+    },
+    "Геопозиция доступна только при открытом приложении. Чтобы предупреждения работали и с погашенным экраном, разрешите доступ «Всегда» в настройках iPhone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Геопозиция доступна только при открытом приложении. Чтобы предупреждения работали и с погашенным экраном, разрешите доступ «Всегда» в настройках iPhone."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joylashuv faqat ilova ochiq boʻlganda mavjud. Ekran oʻchiq paytda ham ogohlantirish ishlashi uchun iPhone sozlamalarida «Doimo» ruxsatini bering."
+          }
+        }
+      }
+    },
+    "В поездке голос предупредит о камерах впереди — и с погашенным экраном." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В поездке голос предупредит о камерах впереди — и с погашенным экраном."
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safar vaqtida ovoz oldindagi kameralar haqida ogohlantiradi — ekran oʻchiq boʻlsa ham."
+          }
+        }
+      }
+    },
+    "Ограничение неизвестно" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ограничение неизвестно"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tezlik cheklovi nomaʼlum"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

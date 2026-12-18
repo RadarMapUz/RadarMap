@@ -145,6 +145,14 @@ struct TripSpeedBlock: View {
                     .minimumScaleFactor(0.7)
                 // Энергосбережение iOS: точность GPS снижена — янтарный глиф без
                 // кольца и заливки (2.4); голос о камерах — как всегда.
+                // Превышение — не только заливкой: треугольник читается и
+                // при дейтеранопии, и на солнце («Кобальт», 5.4).
+                if over {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.dense(15, .semibold))
+                        .foregroundStyle(Theme.onAccentFill)
+                        .accessibilityHidden(true)
+                }
                 if location.isLowPowerMode, !stale {
                     Image(systemName: "battery.25percent")
                         .font(.dense(15, .semibold))
@@ -177,7 +185,11 @@ struct TripSpeedBlock: View {
         if stale { return String(localized: "Нет сигнала GPS") }
         var parts = [String(format: String(localized: "Скорость %lld км/ч"),
                             Int(env.location.speedKmh.rounded()))]
-        if let limit { parts.append(String(format: String(localized: "Лимит %lld"), limit)) }
+        if let limit {
+            parts.append(String(format: String(localized: "Лимит %lld"), limit))
+        } else if env.settings.speedLimitsEnabled {
+            parts.append(String(localized: "Ограничение неизвестно"))
+        }
         if lowPower { parts.append(String(localized: "энергосбережение")) }
         return parts.joined(separator: ". ")
     }

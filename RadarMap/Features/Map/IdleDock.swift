@@ -49,7 +49,13 @@ struct IdleDock: View {
                             }
                         },
                         onStartTrip: onStartTrip,
-                        onStopSuggesting: { env.settings.destinationSuggestions = false })
+                        onStopSuggesting: { env.settings.destinationSuggestions = false },
+                        readiness: AlertReadiness.resolve(
+                            authorized: env.location.isAuthorized, always: env.location.isAlwaysAuthorized,
+                            hasLocation: env.location.hasLocation, muted: env.settings.isMuted,
+                            camerasLoaded: env.cameras.loadError == nil),
+                        muted: env.settings.isMuted,
+                        onToggleSound: { env.settings.setMuted(!env.settings.isMuted) })
             .onChange(of: built.here, initial: true) { _, now in hereKinds = now }
     }
 
@@ -96,6 +102,10 @@ struct IdleDockContent: View {
     let onChip: (DestinationChips.Chip) -> Void
     var onStartTrip: (() -> Void)? = nil
     let onStopSuggesting: () -> Void
+    /// Строка готовности сверху (AlertReadiness); nil — её место у плашки сверху.
+    var readiness: AlertReadiness? = nil
+    var muted = false
+    var onToggleSound: () -> Void = {}
 
     /// Высота поля и плитки: по ним бьют не глядя.
     static let fieldHeight: CGFloat = 56
@@ -106,6 +116,9 @@ struct IdleDockContent: View {
 
     var body: some View {
         VStack(spacing: Theme.Space.gap) {
+            if let readiness {
+                ReadinessLine(readiness: readiness, muted: muted, onToggleSound: onToggleSound)
+            }
             HStack(spacing: Theme.Space.gap) {
                 searchField
                 statsTile
@@ -122,8 +135,9 @@ struct IdleDockContent: View {
                 }
             }
             if let onStartTrip {
-                SecondaryButton(title: "Начать поездку", systemImage: "play.fill",
-                                touch: .primary, action: onStartTrip)
+                // Ручной старт: без нажатия поездки не будет — это главное
+                // действие дока («Кобальт», вариант 1), кобальтовое.
+                PrimaryButton(title: "Начать поездку", systemImage: "play.fill", action: onStartTrip)
                     .typeDensity(.dense)
             }
         }

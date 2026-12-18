@@ -118,14 +118,15 @@ final class TripScreenLayoutTests: XCTestCase {
 
     // MARK: - Верхняя карточка: камера и превышение (4.2)
 
-    /// В навигации камера в строке карточки — только на подходе.
-    func testNavigationCameraOnlyOnApproach() {
+    /// В навигации камера в строке карточки — как в машине, на любом
+    /// расстоянии (18.12: машина «622 м», телефон — ничего).
+    func testNavigationShowsTheCameraLikeTheCar() {
         func shows(_ distance: Double?) -> Bool {
             TripScreenLayout.showsTripCamera(mode: .navigating, distance: distance, isAlerting: false,
                                              isSignalStale: false)
         }
-        XCTAssertFalse(shows(2_400))
-        XCTAssertTrue(shows(AppConfig.tripCameraChipMeters))
+        XCTAssertTrue(shows(2_400))
+        XCTAssertTrue(shows(622))
         XCTAssertTrue(shows(240))
         XCTAssertFalse(shows(nil))
     }

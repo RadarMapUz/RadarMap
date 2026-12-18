@@ -61,6 +61,10 @@ final class ManeuverCalloutTests: XCTestCase {
         // У самой точки — уже под машиной.
         XCTAssertNil(ManeuverCallout.markMeters(5))
         XCTAssertNil(ManeuverCallout.markMeters(.nan))
+        // Карточка и пузырь — одним шагом: 107 м над 110 м читались двумя манёврами.
+        XCTAssertEqual(ManeuverCallout.rounded(107), 110)
+        XCTAssertEqual(ManeuverCallout.rounded(31), 30)
+        XCTAssertEqual(ManeuverCallout.rounded(1349), 1349, "от километра округляет Formatting.distance")
     }
 
     func testLaneRowAppearsInTheApproachWindowAndHoldsThroughBraking() throws {

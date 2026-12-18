@@ -113,7 +113,8 @@ class Base(unittest.TestCase):
 
     def ctx(self, verify=lambda data, sig: True):
         return st.Context(now=NOW, fetcher=self.web, verify=verify, reports_db=self.db,
-                          root=self.dir, roads_log=self.log)
+                          root=self.dir, roads_log=self.log,
+                          osrm_live=lambda: os.path.join(self.dir, "osrm"))
 
     def sql(self, statement, args=()):
         conn = sqlite3.connect(self.db)
@@ -163,6 +164,21 @@ class RouteGraphAgeTests(Base):
         got = st.check_osrm(self.ctx())
         self.assertEqual(got["state"], st.BAD)
         self.assertIn("151", got["summary"])
+
+    def test_age_is_read_from_the_mounted_graph(self):
+        # 18.12.2026: живой граф в osrm-29e от 12.12, а проверка читала июльский osrm/.
+        self.graph(155)
+        live = os.path.join(self.dir, "osrm-29e")
+        os.makedirs(live)
+        path = os.path.join(live, "uzbekistan.osrm.hsgr")
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+        os.utime(path, (NOW - 6 * st.DAY, NOW - 6 * st.DAY))
+        ctx = self.ctx()
+        ctx.osrm_live = lambda: live
+        got = st.check_osrm(ctx)
+        self.assertEqual(got["state"], st.OK, got)
+        self.assertIn("6", got["summary"])
 
 
 class SilentDeathTests(Base):

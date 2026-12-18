@@ -92,10 +92,10 @@ struct ReportButton: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(refusedFlash ? Self.refusedInk : ink)
         .padding(.horizontal, Theme.Space.edge)
         .frame(minHeight: Theme.controlSize)
-        .background(refusedFlash ? Theme.textTertiary : Theme.quietFill,
+        .background(refusedFlash ? Self.refusedFill : Theme.quietFill,
                     in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
@@ -103,7 +103,7 @@ struct ReportButton: View {
     private var square: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
-                .fill(refusedFlash ? Theme.textTertiary : (quiet ? Theme.quietFill : Theme.action))
+                .fill(refusedFlash ? Self.refusedFill : (quiet ? Theme.quietFill : Theme.action))
             if draft.isInFlight {
                 ProgressView().controlSize(.small).tint(ink)
             } else if env.reports.awaitingFix {
@@ -119,13 +119,19 @@ struct ReportButton: View {
                 VStack(spacing: 0) {
                     content
                 }
-                .foregroundStyle(refusedFlash ? Theme.onAccentFill : ink)
+                .foregroundStyle(refusedFlash ? Self.refusedInk : ink)
             }
         }
         .frame(width: Self.width, height: Self.height)
     }
 
     private var ink: Color { quiet ? Theme.textPrimary : Theme.onAction }
+
+    /// Отказ — обращённая нейтральная пара (графит с белым днём, светлое с
+    /// графитом ночью), ≥ 12:1 в обеих темах. Прежний `textTertiary` с белым
+    /// крестиком ночью читался 2:1; признак отказа — ещё и крестик.
+    private static let refusedFill = Theme.textPrimary
+    private static let refusedInk = Theme.surface
 
     @ViewBuilder private var content: some View {
         if refusedFlash {

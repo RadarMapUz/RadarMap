@@ -1277,3 +1277,42 @@ extension PaletteTests {
         return ((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2)).squareRoot()
     }
 }
+
+// MARK: - «Кобальт»: новые роли (18.12)
+
+extension PaletteTests {
+
+    /// Выбранная строка: свой текст ≥ 4,5:1, обычный основной и вторичный
+    /// текст на ней тоже читаются; галочка `onSelected` — тем более.
+    func testSelectedSurfaceCarriesText() {
+        inBothThemes { theme in
+            for (name, ink) in [("onSelected", Theme.onSelected), ("textPrimary", Theme.textPrimary),
+                                ("textSecondary", Theme.textSecondary), ("accent", Theme.accent)] {
+                XCTAssertGreaterThanOrEqual(contrast(ink, Theme.selectedSurface), 4.5, "\(name) на выбранной \(theme)")
+            }
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.selectedSurface, Theme.surface), 4,
+                                        "выбранная отличается от карточки \(theme)")
+        }
+    }
+
+    /// Значимый контур поля или кнопки — 3:1 к фону, карточке и её верхней грани.
+    func testOutlineIsVisible() {
+        inBothThemes { theme in
+            for (name, base) in [("background", Theme.background), ("surface", Theme.surface),
+                                 ("surfaceTop", Theme.surfaceTop)] {
+                XCTAssertGreaterThanOrEqual(contrast(Theme.outline, base), 3, "outline на \(name) \(theme)")
+            }
+        }
+    }
+
+    /// Текст и состояния на верхней грани карточки читаются, как на самой карточке.
+    func testSurfaceTopCarriesText() {
+        inBothThemes { theme in
+            for (name, ink) in [("textPrimary", Theme.textPrimary), ("textSecondary", Theme.textSecondary),
+                                ("textTertiary", Theme.textTertiary), ("accent", Theme.accent),
+                                ("danger", Theme.danger), ("warning", Theme.warning), ("success", Theme.success)] {
+                XCTAssertGreaterThanOrEqual(contrast(ink, Theme.surfaceTop), 4.5, "\(name) на surfaceTop \(theme)")
+            }
+        }
+    }
+}

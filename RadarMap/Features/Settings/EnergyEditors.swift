@@ -51,7 +51,7 @@ struct EnergyChoiceCard: View {
             }
             .padding(Theme.Space.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: shape)
+            .background(selected ? Theme.selectedSurface : Theme.surface, in: shape)
             .overlay(shape.strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2 : 1))
             .contentShape(shape)
         }

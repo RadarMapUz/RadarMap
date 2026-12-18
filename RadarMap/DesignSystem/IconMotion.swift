@@ -79,6 +79,8 @@ enum IconMotion {
 extension EnvironmentValues {
     /// Сколько раз сработала кнопка, внутри которой стоит значок (`PressableStyle`).
     @Entry var pressCount = 0
+    /// Кнопка сейчас прижата пальцем — облик может сменить заливку (`actionPressed`).
+    @Entry var isPressedFace = false
 }
 
 extension View {

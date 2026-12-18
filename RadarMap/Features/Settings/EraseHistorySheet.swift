@@ -110,7 +110,7 @@ struct EraseHistorySheet: View {
             // Красная заливка под белым текстом — dangerFill (≥ 4,9:1 в обеих
             // темах, PaletteTests); жёлтый остаётся за главным действием
             // поездки, а не за удалением.
-            PrimaryButton(title: "Удалить всю историю", systemImage: "trash", tint: Theme.dangerFill) {
+            PrimaryButton(title: "Удалить всю историю", systemImage: "trash", role: .danger) {
                 env.deleteAllHistory()
                 onErased()
                 dismiss()

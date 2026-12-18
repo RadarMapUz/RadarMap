@@ -218,15 +218,30 @@ extension View {
     }
 }
 
-/// Основная акцентная кнопка (CTA). Жёлтая — ОДНА на экран: «Поехали»,
-/// «Начать поездку», «Отправить». Второе действие рядом — `SecondaryButton`:
-/// две жёлтые подряд (карточка камеры) не говорят, какая главная.
+/// Основная кнопка (CTA) — ОДНА на экран: «Поехали», «Начать поездку»,
+/// «Отправить». Второе действие рядом — `SecondaryButton`: две залитые
+/// подряд (карточка камеры) не говорят, какая главная.
+///
+/// Цвет — по смыслу (`Role`), а не произвольной заливкой: у каждой роли своя
+/// проверенная пара фона и текста (PaletteTests). Нажатая — `actionPressed`,
+/// недоступная — нейтральная плашка и третичный текст (и признак `disabled`
+/// для VoiceOver), загрузка — тот же размер, индикатор вместо значка и
+/// запрет повторного нажатия.
 struct PrimaryButton: View {
+    enum Role {
+        /// Главное действие — кобальт (`action` / `onAction`).
+        case action
+        /// Необратимое: удалить, остановить — `dangerFill` и белый.
+        case danger
+        /// Подтверждение по смыслу — `successFill` и белый.
+        case success
+    }
+
     let title: LocalizedStringKey
     var systemImage: String? = nil
-    /// По умолчанию — жёлтое главное действие с тёмным текстом. Другой
-    /// заливке (danger и т.п.) — белый текст.
-    var tint: Color = Theme.action
+    var role: Role = .action
+    /// Идёт отправка: кнопка держит размер и подпись, повтор не принимает.
+    var isLoading: Bool = false
     /// Средняя вибрация главного действия. `.ownFeedback` — когда действие
     /// само отвечает «успехом» (две вибрации разом сливаются в дребезг).
     var touch: TouchRole = .primary
@@ -235,18 +250,56 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: { IconMotion.perform(systemImage, action) }) {
-            HStack(spacing: Theme.Space.gap) {
-                if let systemImage { Image(systemName: systemImage).tapMotion(systemImage) }
-                Text(title)
-            }
-            .font(.ui(TypeRole.heading, .semibold, density: density))
-            .foregroundStyle(tint == Theme.action ? Theme.onAction : Color.white)  // lint:allow белый на заливке произвольного цвета
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Space.edge)
-            .background(tint, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            PrimaryButtonFace(title: title, systemImage: systemImage, role: role,
+                              isLoading: isLoading, density: density)
         }
         .buttonStyle(PressableStyle(touch))
+        .disabled(isLoading)
+    }
+}
+
+/// Облик главной кнопки: читает нажатие и доступность из окружения.
+private struct PrimaryButtonFace: View {
+    let title: LocalizedStringKey
+    let systemImage: String?
+    let role: PrimaryButton.Role
+    let isLoading: Bool
+    let density: TypeDensity
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isPressedFace) private var pressed
+
+    var body: some View {
+        HStack(spacing: Theme.Space.gap) {
+            if isLoading {
+                ProgressView().controlSize(.small).tint(ink)
+            } else if let systemImage {
+                Image(systemName: systemImage).tapMotion(systemImage)
+            }
+            Text(title)
+        }
+        .font(.ui(TypeRole.heading, .semibold, density: density))
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Space.edge)
+        .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+    }
+
+    /// Загрузка — не «недоступно»: кнопка остаётся своего цвета.
+    private var muted: Bool { !isEnabled && !isLoading }
+
+    private var fill: Color {
+        if muted { return Theme.quietFill }
+        switch role {
+        case .action:  return pressed ? Theme.actionPressed : Theme.action
+        case .danger:  return Theme.dangerFill
+        case .success: return Theme.successFill
+        }
+    }
+
+    private var ink: Color {
+        if muted { return Theme.textTertiary }
+        return role == .action ? Theme.onAction : Theme.onAccentFill
     }
 }
 

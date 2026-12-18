@@ -26,12 +26,18 @@
 «плитка ≠ жёлтое действие» снято — действие теперь синее, кнопку отличает форма.
 
 ## Этап 2. Кнопки и общие компоненты
-- [ ] PrimaryButton по роли (action/onAction, dangerFill, successFill), pressed = actionPressed,
+- [x] PrimaryButton по роли (action/onAction, dangerFill, successFill), pressed = actionPressed,
       disabled/loading.
-- [ ] SecondaryButton, выбранная строка (selectedSurface + галочка), outline у полей.
-- [ ] «Радар!» (ReportButton/ReportRadarButton): после ухода жёлтого из action — своя заметность,
+- [x] SecondaryButton, выбранная строка (selectedSurface + галочка), outline у полей.
+- [x] «Радар!» (ReportButton/ReportRadarButton): после ухода жёлтого из action — своя заметность,
       пары заливка/глиф во всех вспышках (ok/no/отмена) в обеих темах.
-- [ ] Reduce Transparency → сплошные поверхности.
+- [x] Reduce Transparency → сплошные поверхности.
+
+Итог этапа 2: PrimaryButton с ролями action/danger/success, нажатие — actionPressed,
+недоступная — нейтральная, загрузка — индикатор и запрет повтора. Отказ «Радар!» — обращённая
+нейтральная пара. Выбранная строка настроек — selectedSurface + галочка onSelected. Стекла в
+приложении уже нет (Reduce Transparency не нужен). Осталось на этап 4: строки Form в
+настройках берут системный серый #1C1C1E ночью, а не Theme.surface.
 
 ## Этап 3. Основная поездка
 - [ ] Строка готовности на карте в покое (реальное состояние: оповещения / звук выключен /

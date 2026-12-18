@@ -163,8 +163,8 @@ struct DesignCatalogPage: View {
             CatalogItem("PrimaryButton", when: "Единственное главное действие экрана. Вибрация средняя.") {
                 PrimaryButton(title: "Поехали", systemImage: "play.fill") {}
             }
-            CatalogItem("PrimaryButton(tint: dangerFill)", when: "Необратимое: удалить историю. Белый текст.") {
-                PrimaryButton(title: "Удалить всю историю", systemImage: "trash", tint: Theme.dangerFill) {}
+            CatalogItem("PrimaryButton(role: .danger)", when: "Необратимое: удалить историю. Белый текст.") {
+                PrimaryButton(title: "Удалить всю историю", systemImage: "trash", role: .danger) {}
             }
             CatalogItem("QuietButton", when: "Тихий второй ответ: «Не сейчас»; .destructive — «Удалить…» перед подтверждением.") {
                 VStack(spacing: Theme.Space.inset) {

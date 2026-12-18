@@ -501,7 +501,7 @@ struct SettingsChoiceRow: View {
                 RowContent(symbol: symbol, title: title, titleWeight: .regular, caption: caption)
                 Image(systemName: "checkmark")
                     .font(.ui(15, .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.onSelected)
                     .opacity(selected ? 1 : 0)
                     .scaleEffect(selected ? 1 : 0.4)
                     .motionAnimation(Motion.release, value: selected)
@@ -510,6 +510,8 @@ struct SettingsChoiceRow: View {
             .contentShape(Rectangle())
         }
         .tint(Theme.textPrimary)
+        // Выбранная строка — своя подложка и галочка: выбор виден и без цвета.
+        .listRowBackground(selected ? Theme.selectedSurface : nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

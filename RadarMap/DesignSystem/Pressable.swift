@@ -75,6 +75,7 @@ private struct PressFaceBody: View {
     var body: some View {
         let pressed = configuration.isPressed
         configuration.label
+            .environment(\.isPressedFace, pressed)
             .scaleEffect(pressed ? response.pressedScale : 1)
             .opacity(isEnabled ? (pressed ? response.pressedOpacity : 1) : TouchResponse.disabledOpacity)
             .motionAnimation(pressed ? Motion.pressIn : Motion.release, value: pressed)

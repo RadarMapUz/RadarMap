@@ -52,4 +52,11 @@ final class RouteRailPlacementTests: XCTestCase {
     func testNoRailInANarrowGap() {
         XCTAssertNil(MapFrameState.rail(top: 300, bottom: 400))
     }
+
+    /// У правого края плашка уходит налево от светофора — не под кнопки.
+    func testPillMovesLeftNearTheRightEdge() {
+        XCTAssertTrue(SignalAhead.pillOnLeft(screenX: 300, width: 400))
+        XCTAssertFalse(SignalAhead.pillOnLeft(screenX: 150, width: 400))
+        XCTAssertFalse(SignalAhead.pillOnLeft(screenX: 300, width: 0), "кадра ещё нет — как прежде, справа")
+    }
 }

@@ -34,6 +34,7 @@ final class EngineSignalAhead {
         var latitude: Double
         var longitude: Double
         var daylight: Bool
+        var onLeft = false
     }
 
     func styleLoaded() {
@@ -72,8 +73,10 @@ final class EngineSignalAhead {
             return
         }
         let meters = SignalAhead.rounded(hit.along - progress)
+        let point = view.convert(hit.coordinate, toPointTo: view)
+        let onLeft = SignalAhead.pillOnLeft(screenX: Double(point.x), width: Double(view.bounds.width))
         let wanted = Written(meters: meters, latitude: hit.coordinate.latitude,
-                             longitude: hit.coordinate.longitude, daylight: daylight)
+                             longitude: hit.coordinate.longitude, daylight: daylight, onLeft: onLeft)
         guard wanted != written,
               let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
         written = wanted
@@ -84,7 +87,7 @@ final class EngineSignalAhead {
         }
         let mark = MLNPointFeature()
         mark.coordinate = hit.coordinate
-        mark.attributes = ["icon": image,
+        mark.attributes = ["icon": image, "side": onLeft ? "left" : "right",
                            "light": daylight ? EngineModernStyle.trafficLightImage
                                              : EngineModernStyle.trafficLightNightImage]
         source.shape = mark
@@ -127,14 +130,20 @@ final class EngineSignalAhead {
         }
         let layer = MLNSymbolStyleLayer(identifier: Self.layerID, source: source)
         layer.iconImageName = NSExpression(mglJSONObject: ["get", "icon"])
-        layer.iconAnchor = NSExpression(forConstantValue: "left")
-        layer.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 12, dy: 0)))
+        let left: [Any] = ["==", ["get", "side"], "left"]
+        layer.iconAnchor = NSExpression(mglJSONObject: ["case", left, "right", "left"])
+        layer.iconOffset = NSExpression(mglJSONObject: ["case", left, ["literal", [-12, 0]], ["literal", [12, 0]]])
         layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
         layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
         layer.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
         layer.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
         layer.minimumZoomLevel = 14
-        style.addLayer(layer)
+        // Под камерами: на подъезде плашка «350 m» лежала на значке камеры.
+        if let camera = style.layer(withIdentifier: "camera-halo") {
+            style.insertLayer(layer, below: camera)
+        } else {
+            style.addLayer(layer)
+        }
     }
 
     private static func cumulative(_ route: [CLLocationCoordinate2D]) -> [Double] {

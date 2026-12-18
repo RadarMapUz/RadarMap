@@ -62,4 +62,10 @@ nonisolated enum SignalAhead {
         let step = distance < 100 ? 10.0 : 50.0
         return Int((distance / step).rounded() * step)
     }
+
+    /// Плашка слева от светофора, когда он в правой части кадра: там колонка
+    /// кнопок телефона, и «250 м» уходило под кнопку звука (поездка 18.12).
+    static func pillOnLeft(screenX: Double, width: Double) -> Bool {
+        width > 0 && screenX > width * 0.55
+    }
 }

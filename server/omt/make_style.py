@@ -1447,7 +1447,7 @@ def car_lanes_overrides(theme="light"):
 # засветки (palette_check: светлота ≤ 0,18, разметка на ленте ≥ 3:1).
 # Копия Drive3D.day/.night (тело — RouteColors.body днём, WidgetPalette.accentFill
 # ночью); test_palette_check сверяет её с приложением.
-D3_RIBBON = {"light": {"fill": "#0b62d0", "edge": "#ffffff", "edge_opacity": 0.7},
+D3_RIBBON = {"light": {"fill": "#1866e3", "edge": "#ffffff", "edge_opacity": 0.7},
              "dark": {"fill": "#1e5dc4", "edge": "#9cc3ff", "edge_opacity": 0.3}}
 D3_FILES = (("map_drive3d_light.json", "light"), ("map_drive3d_dark.json", "dark"))
 

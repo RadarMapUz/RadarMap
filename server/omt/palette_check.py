@@ -18,9 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_style  # noqa: E402
 
 # Поверх карты — из приложения (Theme.RouteColors, Theme.Types, MarkerLook).
-ROUTE = {"light": {"body": "#0b62d0", "casing": "#0a3f8f",
+ROUTE = {"light": {"body": "#1866e3", "casing": "#0a3f8f",
                    "alternative": "#93b4ea", "alternativeCasing": "#46679f"},
-         "dark": {"body": "#709dff", "casing": "#0e1a33",
+         "dark": {"body": "#70a8ff", "casing": "#0e1a33",
                   "alternative": "#98acd2", "alternativeCasing": "#0e1a33"}}
 # Пробки — «Сигнал» (TrafficPalette.active, 33H3): свободно, медленно,
 # пробка, стоят.

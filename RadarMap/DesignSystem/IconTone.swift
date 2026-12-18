@@ -28,7 +28,7 @@ enum IconTone: String, CaseIterable, Sendable {
     /// Подложка плитки, «день / ночь». У `neutral` — `quietFill` поверх листа.
     nonisolated var fillPair: WidgetPalette.Pair {
         switch self {
-        case .neutral: return .init(light: 0xF2F2F2, dark: 0x313131)
+        case .neutral: return .init(light: 0xF2F2F2, dark: 0x2B3646)
         case .blue:    return .init(light: 0xDBECFF, dark: 0x183557)
         case .teal:    return .init(light: 0xDDF5FF, dark: 0x184956)
         case .green:   return .init(light: 0xDBFBE8, dark: 0x18502E)
@@ -43,7 +43,7 @@ enum IconTone: String, CaseIterable, Sendable {
         switch self {
         case .neutral: return WidgetPalette.secondary
         case .blue:    return .init(light: 0x0163D7, dark: 0x5C9EFF)
-        case .teal:    return .init(light: 0x0274A1, dark: 0x0FC0F3)
+        case .teal:    return .init(light: 0x0070B7, dark: 0x0FC0F3)
         case .green:   return .init(light: 0x037F31, dark: 0x33D05F)
         case .amber:   return .init(light: 0xAC5304, dark: 0xFF8745)
         case .red:     return .init(light: 0xCC0316, dark: 0xFE6358)

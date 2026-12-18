@@ -94,7 +94,9 @@ final class UnifiedPaletteTests: XCTestCase {
     func testEngineAndModelColoursComeFromTheTokens() {
         XCTAssertEqual(EngineMapStyle.hotspotHex, RouteColors.hex(hex(Theme.warning, .dark)), "зона треноги — warning")
         XCTAssertEqual(Drive3D.day.fill, hex(Theme.route, .light), "лента 3D днём — маршрут")
-        XCTAssertEqual(Drive3D.night.fill, hex(Theme.accentFill, .dark), "лента 3D ночью — accentFill")
+        // Ночная лента с 18.12 — своё число (прежний ночной accentFill): кобальтовый
+        // accentFill сливается с ночным асфальтом; копию с генератором сверяет test_palette_check.
+        XCTAssertEqual(Drive3D.night.fill, 0x1E5DC4, "лента 3D ночью")
         XCTAssertEqual(CameraZone.Colors.day.hex, hex(Theme.Types.camera, .light), "зона камеры — красный камеры")
         XCTAssertEqual(CameraMarkerLook.nightInkRGB, hex(Theme.alertSurface, .dark))
     }

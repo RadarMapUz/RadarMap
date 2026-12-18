@@ -137,10 +137,12 @@ final class PaletteTests: XCTestCase {
         }
     }
 
-    /// Главная кнопка: тёмный текст на жёлтом.
+    /// Главная кнопка («Кобальт», 18.12): белый на кобальте днём, тёмно-синий
+    /// на светло-синем ночью — не ниже 7:1, в том числе в нажатом состоянии.
     func testActionButtonIsReadable() {
         inBothThemes { theme in
             XCTAssertGreaterThanOrEqual(contrast(Theme.onAction, Theme.action), 7, theme)
+            XCTAssertGreaterThanOrEqual(contrast(Theme.onAction, Theme.actionPressed), 7, "нажатая \(theme)")
         }
     }
 
@@ -400,13 +402,15 @@ extension PaletteTests {
         }
     }
 
-    /// Свой синий: интерфейс и линия маршрута днём — один азурный тон, а не
-    /// два соседних синих (31D). Ночью линия светлее, но того же рода.
+    /// Свой синий: линия маршрута того же рода, что интерфейс (31D). С
+    /// «Кобальтом» (18.12) маршрут чуть светлее и звонче кнопки (#1866E3 к
+    /// #1D5BD1), чтобы уйти от фиолетового «умного радара», — но не второй,
+    /// чужой синий: ΔE к акценту не больше 8 днём и 15 ночью.
     func testRouteIsTheInterfaceBlueByDay() {
         style = .light
-        XCTAssertLessThan(deltaE(Theme.route, Theme.accent), 3)
+        XCTAssertLessThan(deltaE(Theme.route, Theme.accent), 8)
         style = .dark
-        XCTAssertLessThan(deltaE(Theme.route, Theme.accent), 10)
+        XCTAssertLessThan(deltaE(Theme.route, Theme.accent), 15)
     }
 }
 
@@ -932,7 +936,7 @@ extension PaletteTests {
         }
         // Чужие цвета: синий интерфейса и маршрута, пробки, зелёный «нормы» и своей галочки, ДТП.
         let foreign: [(String, UInt32)] = [
-            ("маршрут днём", 0x0B62D0), ("маршрут ночью", 0x709DFF), ("accentFill ночью", WidgetPalette.accentFill.dark),
+            ("маршрут днём", 0x1866E3), ("маршрут ночью", 0x70A8FF), ("accentFill ночью", WidgetPalette.accentFill.dark),
             ("пробка медленно", 0xFCBE62), ("медленно ночью", 0xBB731E), ("стоим", 0xD86691), ("стоим ночью", 0x993357),
             ("норма", WidgetPalette.success.light), ("норма ночью", WidgetPalette.success.dark),
             ("галочка", WidgetPalette.successFill.light), ("ДТП", CameraGlyph.accident.fillRGB),
@@ -958,7 +962,7 @@ extension PaletteTests {
         for slow in [0xFCBE62, 0xBB731E] as [UInt32] {
             XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(amber), rgb(slow)), 15, "свежая тренога ≈ «медленно» при дейтеранопии")
         }
-        for route in [0x0B62D0, 0x709DFF] as [UInt32] {
+        for route in [0x1866E3, 0x70A8FF] as [UInt32] {
             XCTAssertGreaterThanOrEqual(deltaE(rgb(amber), rgb(route)), 25, "свежая тренога ≈ синий")
         }
         for daylight in [true, false] {
@@ -972,7 +976,7 @@ extension PaletteTests {
             XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(Look.pinFill(.camera)), rgb(live)), 25,
                                         "камера ≈ тренога при дейтеранопии \(theme)")
             for fill in base.map(\.1) + [live, Look.alertRGB] {
-                for route in [0x0B62D0, 0x709DFF] as [UInt32] {
+                for route in [0x1866E3, 0x70A8FF] as [UInt32] {
                     XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(route)), 25,
                                                 "\(Look.hex(fill)) ≈ синий \(Look.hex(route))")
                 }
@@ -1085,10 +1089,12 @@ extension PaletteTests {
 
     /// Ни один глиф тона, кроме красного, не читается красным камеры, ДТП,
     /// постом ДПС (фиолетового среди тонов нет), «прочим», янтарём свежей
-    /// треноги или жёлтым действия (ΔE ≥ 25); цветные — и графитом погасшей
+    /// треноги (ΔE ≥ 25); цветные — и графитом погасшей
     /// треноги. Нейтральный глиф — `textSecondary` (раздел 3), он графит по
     /// определению, как и тренога: от неё — не меньше ΔE 8, а различает их
-    /// прежде всего форма (ромб монеты против квадрата плитки).
+    /// прежде всего форма (ромб монеты против квадрата плитки). С 18.12
+    /// («Кобальт») главное действие — синий интерфейса, а не жёлтый: кнопку от
+    /// плитки отличает форма (залитая кнопка во всю ширину), не тон.
     func testTilesAreNotCamerasOrTheAction() {
         let types: [(String, Color)] = [("camera", Theme.Types.camera), ("accident", Theme.Types.accident),
                                         ("post", Theme.Types.post), ("other", Theme.Types.other),
@@ -1099,7 +1105,6 @@ extension PaletteTests {
                     for (name, type) in types {
                         XCTAssertGreaterThanOrEqual(deltaE(colour, type), 25, "\(tone) ≈ \(name) \(theme)")
                     }
-                    XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.action), 25, "\(tone) ≈ жёлтый действия \(theme)")
                     // Нейтральный — графит, как и тренога: держит хотя бы ΔE 8, остальное — форма.
                     XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), tone == .neutral ? 8 : 25,
                                                 "\(tone) ≈ тренога \(theme)")

@@ -53,9 +53,9 @@ enum SW {
     /// Поле и цифра знака лимита — как на дороге, в любой теме.
     static let signFill = fixed(0xFFFFFF)
     static let signInk = fixed(0x1C1C1E)
-    /// Жёлтый один на виджет: главное действие.
-    static let action = fixed(WidgetPalette.action)
-    static let onAction = fixed(WidgetPalette.onAction)
+    /// Главное действие — кобальт днём, светло-синий ночью, как в приложении.
+    static let action = color(WidgetPalette.action)
+    static let onAction = color(WidgetPalette.onAction)
     /// Спокойная зона «Дороги».
     static let quiet = color(WidgetPalette.quiet)
 

@@ -97,10 +97,13 @@ final class WidgetPaletteTests: XCTestCase {
                      WidgetPalette.primary.dark, WidgetPalette.secondary.dark] {
             XCTAssertGreaterThanOrEqual(contrast(text, WidgetPalette.alertSurface), 4.5)
         }
-        // «Радар!» на плашке (9.1б) — тот же жёлтый, что у кнопки на карте.
-        XCTAssertEqual(WidgetPalette.action, hex(Theme.action, .dark))
-        XCTAssertEqual(WidgetPalette.onAction, hex(Theme.onAction, .dark))
-        XCTAssertGreaterThanOrEqual(contrast(WidgetPalette.onAction, WidgetPalette.action), 4.5)
+        // Главное действие виджета и часов — те же числа, что у кнопки на карте.
+        XCTAssertEqual(WidgetPalette.action.light, hex(Theme.action, .light))
+        XCTAssertEqual(WidgetPalette.action.dark, hex(Theme.action, .dark))
+        XCTAssertEqual(WidgetPalette.onAction.light, hex(Theme.onAction, .light))
+        XCTAssertEqual(WidgetPalette.onAction.dark, hex(Theme.onAction, .dark))
+        XCTAssertGreaterThanOrEqual(contrast(WidgetPalette.onAction.light, WidgetPalette.action.light), 7)
+        XCTAssertGreaterThanOrEqual(contrast(WidgetPalette.onAction.dark, WidgetPalette.action.dark), 7)
     }
 
     /// Подписи дней — на языке приложения, порядок — от календаря: при

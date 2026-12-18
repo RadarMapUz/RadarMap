@@ -11,7 +11,9 @@
 //  домашнем экране выглядел другим приложением, а балл 67 на нём был другого
 //  жёлтого, чем в «Итогах». Теперь те же значения, что у Theme, день и ночь:
 //  с 27.10 — «Строгий навигатор» (31D): тёплые нейтральные, свой синий,
-//  ровная подложка без градиента.
+//  ровная подложка без градиента; с 18.12 — «Кобальт»
+//  (docs/cobalt_ux_plan_2026-12-18.md, раздел 3): холодные светлые
+//  поверхности, тёмно-синяя ночь, кобальтовое главное действие.
 //
 
 import SwiftUI
@@ -24,7 +26,7 @@ nonisolated enum WidgetPalette {
     }
 
     /// Theme.accent — текст и обводки (синий читается на белом, жёлтый нет).
-    static let accent = Pair(light: 0x0B62D0, dark: 0x5FA2FF)
+    static let accent = Pair(light: 0x1D5BD1, dark: 0x8CB9FF)
     /// Theme.danger / success / warning — цвета состояний и балла.
     static let danger = Pair(light: 0xC62828, dark: 0xFF7A70)
     static let success = Pair(light: 0x177A41, dark: 0x4CC27A)
@@ -38,22 +40,34 @@ nonisolated enum WidgetPalette {
 
     /// Заливки под белым значком (Theme.accentFill / dangerFill / successFill):
     /// ночные accent/danger светлые — белый на них 2,5:1 (ревью 19.10).
-    static let accentFill = Pair(light: 0x0B62D0, dark: 0x1E5DC4)
+    static let accentFill = Pair(light: 0x2053C5, dark: 0x2251AC)
     static let dangerFill = Pair(light: 0xC62828, dark: 0xD0362C)
     static let successFill = Pair(light: 0x177A41, dark: 0x1A7F45)
-    /// Theme.action / onAction — жёлтое главное действие («Радар!») и текст
-    /// на нём; одно значение в обеих темах, как в приложении.
-    static let action: UInt32 = 0xFFD43B
-    static let onAction: UInt32 = 0x1C1C1E
+    /// Theme.action / onAction — главное действие («Поехали», «Радар!») и
+    /// текст на нём. С 18.12 («Кобальт») — кобальт с белым днём и светло-синий
+    /// с тёмно-синим текстом ночью (белый на ночном 2,1:1); ≥ 7:1 в обеих.
+    static let action = Pair(light: 0x194BC7, dark: 0x93BEFF)
+    static let onAction = Pair(light: 0xFFFFFF, dark: 0x0B203F)
+    /// Theme.actionPressed — нажатое главное действие (текст тот же `onAction`).
+    static let actionPressed = Pair(light: 0x153FA9, dark: 0x80AFF7)
+    /// Theme.selectedSurface / onSelected — выбранная строка, фильтр, сегмент.
+    static let selectedSurface = Pair(light: 0xE6EFFF, dark: 0x203B60)
+    static let onSelected = Pair(light: 0x143F9F, dark: 0xD7E7FF)
+    /// Theme.outline — значимый контур поля или кнопки (≥ 3:1 к фону и карточке).
+    static let outline = Pair(light: 0x71819C, dark: 0x8295B2)
     /// Подложка плашки поездки — графит экрана тревоги (Theme.alertSurface):
     /// Live Activity и Dynamic Island всегда тёмные.
     static let alertSurface: UInt32 = 0x14181D
 
     /// Подложка виджета — Theme.surface, ровная: градиент «свет сверху»
     /// ушёл из приложения вместе с остальными (31D).
-    static let surface = Pair(light: 0xFFFFFF, dark: 0x1F1F1F)
+    static let surface = Pair(light: 0xFFFFFF, dark: 0x192536)
+    /// Theme.background — общий фон экрана под карточками.
+    static let background = Pair(light: 0xF1F5FB, dark: 0x101926)
+    /// Theme.surfaceTop — верхняя грань карточки, приподнятая поверхность.
+    static let surfaceTop = Pair(light: 0xF8FAFF, dark: 0x202E42)
     /// Спокойная зона виджета «Дорога» — вторая карточка рядом с синей.
-    static let quiet = Pair(light: 0xF2F1EE, dark: 0x2A2A29)
+    static let quiet = Pair(light: 0xF1F5FB, dark: 0x202E42)
     /// Кант знака ограничения скорости (Theme.signRed).
     static let signRed: UInt32 = 0xD90D1A
 
@@ -66,9 +80,9 @@ nonisolated enum WidgetPalette {
     static let trafficUnknown: UInt32 = 0x4A4A4A
 
     /// Theme.textPrimary / textSecondary / textTertiary.
-    static let primary = Pair(light: 0x1D1D1B, dark: 0xF2F1EE)
-    static let secondary = Pair(light: 0x5C5B57, dark: 0xAAA9A4)
-    static let tertiary = Pair(light: 0x6A6964, dark: 0x9A9993)
+    static let primary = Pair(light: 0x121E32, dark: 0xF2F6FF)
+    static let secondary = Pair(light: 0x53627A, dark: 0xB4C4DC)
+    static let tertiary = Pair(light: 0x606E83, dark: 0x9DACBF)
 
     /// Цвет значка камеры вне тревоги (CameraEmblem) по SF Symbol, который
     /// телефон шлёт часам (CameraType.symbolName): компликация часов красит

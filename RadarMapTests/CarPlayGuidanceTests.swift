@@ -447,8 +447,8 @@ final class CarPlayGuidanceTests: XCTestCase {
             // Читаем НАЗАД из манёвра: сеттер CarPlay подменяет цвет,
             // который не прошёл проверку контраста, системным белым/чёрным.
             let color = try XCTUnwrap(card.maneuver.cardBackgroundColor)
-            XCTAssertEqual(CarPlayGuidance.hex(color, dark: false), "#124EC4", "CarPlay принял синий днём")
-            XCTAssertEqual(CarPlayGuidance.hex(color, dark: true), "#124EC4", "CarPlay принял синий ночью")
+            XCTAssertEqual(CarPlayGuidance.hex(color, dark: false), "#194BC7", "CarPlay принял синий днём")
+            XCTAssertEqual(CarPlayGuidance.hex(color, dark: true), "#194BC7", "CarPlay принял синий ночью")
             let row = try XCTUnwrap(card.laneRow)
             XCTAssertEqual(row.cardBackgroundColor.map { CarPlayGuidance.hex($0, dark: dark) },
                            CarPlayGuidance.hex(CarPlayGuidance.cardColor, dark: dark), "ряд полос — на том же синем")
@@ -465,7 +465,7 @@ final class CarPlayGuidanceTests: XCTestCase {
                           "если CarPlay начнёт принимать accentFill — можно вернуть общий синий")
         let template = CPMapTemplate()
         template.guidanceBackgroundColor = CarPlayGuidance.cardColor
-        XCTAssertEqual(CarPlayGuidance.hex(template.guidanceBackgroundColor, dark: true), "#124EC4")
+        XCTAssertEqual(CarPlayGuidance.hex(template.guidanceBackgroundColor, dark: true), "#194BC7")
     }
 
     /// Стрелка — под фактический фон: на синем белая в обеих темах, на

@@ -32,6 +32,13 @@
 //  цветов прежний: синий — своё и маршрут, жёлтый — одно главное действие,
 //  красный — камера и штраф. Выбран из трёх направлений (лист 31D).
 //
+//  ПЕРЕСМОТР 18 декабря — «Кобальт» (docs/cobalt_ux_plan_2026-12-18.md,
+//  раздел 3; выбран владельцем): холодные светлые поверхности днём,
+//  тёмно-синие ночью, главное действие кобальтовое (днём белый текст, ночью
+//  светло-синяя кнопка с тёмным текстом) — жёлтое действие ушло; жёлтый
+//  остался у радара, треноги и разметки. Маршрут #1866E3 — синее кнопки и
+//  дальше от фиолетового «умного радара» (ΔE 29 против 21 у прежнего).
+//
 //  Токены АДАПТИВНЫЕ: один и тот же `Theme.textPrimary` чёрный днём и
 //  светлый ночью, решает схема окружения (AppEnvironment.interfaceScheme;
 //  приборка и экран тревоги всегда тёмные — они задают схему себе сами).
@@ -106,12 +113,22 @@ enum Theme {
     /// панели не читается (1,3:1). 5,1:1 днём на фоне, 7,2:1 ночью.
     static let accent  = adaptive(WidgetPalette.accent)
     /// Главное действие — заливка кнопки («Радар!», «Поехали»). Один на экран.
-    /// Текст на нём — `onAction` (11,9:1).
+    /// С 18.12 («Кобальт») — кобальт с белым текстом днём, светло-синий с
+    /// тёмно-синим ночью: `onAction` ≥ 7:1 в обеих темах.
     static let action  = Color(uiColor: actionUIColor)
-    /// `action` и `onAction` для UIKit (картинки кнопок CarPlay).
-    nonisolated static let actionUIColor = rgb(WidgetPalette.action)
-    nonisolated static let onActionUIColor = rgb(WidgetPalette.onAction)
+    /// `action` и `onAction` для UIKit (динамические, по теме окна).
+    nonisolated static let actionUIColor = adaptiveUIColor(WidgetPalette.action)
+    nonisolated static let onActionUIColor = adaptiveUIColor(WidgetPalette.onAction)
     static let onAction = Color(uiColor: onActionUIColor)
+    /// Нажатое главное действие; текст на нём — тот же `onAction`.
+    static let actionPressed = adaptive(WidgetPalette.actionPressed)
+    /// Выбранная строка, фильтр или сегмент и текст на ней. Выбор несёт и
+    /// второй признак — галочку или форму, не только заливку.
+    static let selectedSurface = adaptive(WidgetPalette.selectedSurface)
+    static let onSelected = adaptive(WidgetPalette.onSelected)
+    /// Значимый контур поля или кнопки (≥ 3:1). Декоративный разделитель —
+    /// по-прежнему `stroke`: каждую карточку контрастной линией не обводим.
+    static let outline = adaptive(WidgetPalette.outline)
     /// Внимание: приближение к камере, превышение в допуске, «на грани».
     static let warning = adaptive(WidgetPalette.warning)
     /// «Внимание» формой, не текстом: кольцо, полоса, точка легенды, столбик.
@@ -157,11 +174,12 @@ enum Theme {
     /// оттенку — как у карточки Яндекса (снимок 65). Один цвет на обе темы:
     /// сеттер CarPlay динамический цвет не хранит, а замораживает в одном
     /// варианте (замер: светлый вариант читался назад тёмным) — второй
-    /// вариант всё равно не доехал бы до машины.
-    nonisolated static let carPlayCardFillUIColor = adaptiveUIColor(0x124EC4, 0x124EC4)
+    /// вариант всё равно не доехал бы до машины. С 18.12 — дневной кобальт
+    /// главного действия (#194BC7, 7,3:1): кнопка и манёвр одного синего.
+    nonisolated static let carPlayCardFillUIColor = adaptiveUIColor(WidgetPalette.action.light, WidgetPalette.action.light)
     static let onAccentFill = Color(uiColor: rgb(0xFFFFFF))
     /// Вторая строка на синей заливке (улица под расстоянием) — ≥ 4,5:1.
-    static let onAccentFillSecondary = adaptive(0xE3ECFA, 0xE6EEFB)
+    static let onAccentFillSecondary = adaptive(0xEAF0FD, 0xEEF3FD)
 
     /// Заливки состояний под БЕЛЫМ текстом — по той же причине, что
     /// `accentFill`: ночные `danger`/`success` светлые (они бывают текстом на
@@ -318,9 +336,11 @@ enum Theme {
 
     // MARK: - Поверхности и текст
 
-    nonisolated static let backgroundUIColor = adaptiveUIColor(0xF2F1EE, 0x121212)
+    nonisolated static let backgroundUIColor = adaptiveUIColor(WidgetPalette.background)
     static let background    = Color(uiColor: backgroundUIColor)
     static let surface       = adaptive(WidgetPalette.surface)
+    /// Верхняя грань карточки и приподнятая поверхность над `surface`.
+    static let surfaceTop    = adaptive(WidgetPalette.surfaceTop)
     static let stroke        = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
     /// Подложка экрана тревоги — всегда графит, днём тоже: на белом фоне
     /// цифра расстояния читалась бы, но полоса цвета типа — нет (13.10).
@@ -795,7 +815,7 @@ nonisolated enum RouteColors {
     /// жилой и белой каймой в машине): синее и насыщеннее, ≥ 3:1 к тёмному
     /// асфальту машины (стиль A днём и ночью) и ночи телефона; кайма тёмная
     /// везде — и в машине.
-    static let body: Pair = (0x0B62D0, 0x709DFF)
+    static let body: Pair = (0x1866E3, 0x70A8FF)
     static let casing: Pair = (0x0A3F8F, 0x0E1A33)
     /// Пройденное (28.D): серо-синее, бледнее линии впереди, но читается на
     /// полотне любого класса. Ночной 0x4A5568 сливался с графитом улиц

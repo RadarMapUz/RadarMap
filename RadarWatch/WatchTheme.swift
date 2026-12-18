@@ -20,8 +20,8 @@ enum WatchTheme {
     static let successFill = color(WidgetPalette.successFill.dark)
     static let primary = color(WidgetPalette.primary.dark)
     static let secondary = color(WidgetPalette.secondary.dark)
-    static let action = color(WidgetPalette.action)
-    static let onAction = color(WidgetPalette.onAction)
+    static let action = color(WidgetPalette.action.dark)
+    static let onAction = color(WidgetPalette.onAction.dark)
     static let signRed = color(WidgetPalette.signRed)
     /// Циферблат чёрный — фон HUD сливается с рамкой часов.
     static let background = color(0x000000)

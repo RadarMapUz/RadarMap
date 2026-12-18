@@ -5,20 +5,20 @@
 //  Картинка «Отметить» для кнопки карты в машине (25.H3, вариант B 02.11).
 //  Значок — тренога (тип по умолчанию): волны без слова читались AirPlay.
 //
-//  Та же кнопка, что на телефоне: жёлтая заливка главного действия
-//  (`Theme.action`), тёмные значок волн и слово «Радар!» (`Theme.onAction`,
-//  11,9:1). Слово обязательно: значок волн без подписи читался как AirPlay
+//  Та же кнопка, что на телефоне: заливка главного действия (с 18.12 —
+//  кобальт, `WidgetPalette.action`), белые значок волн и слово «Радар!»
+//  (7,3:1). Слово обязательно: значок волн без подписи читался как AirPlay
 //  или «вещание» (владелец 21.10), а в машине учить значок некогда.
 //
-//  Жёлтый один и днём, и ночью: на тёмном круге ночной кнопки он горит сам, а
-//  на светлом дневном круге его отделяет тонкое тёмное кольцо — жёлтое на
-//  белом без кольца сливается (1,4:1).
+//  Картинка — растр, тему машины она не знает, поэтому пара одна на обе
+//  темы — дневная: кобальт с белым тёмен для светлого круга дневной кнопки
+//  и сам светится на тёмном ночном; тонкое кольцо отделяет диск от круга.
 //
 //  Картинка — оригинальных цветов (`alwaysOriginal`), а не шаблон: шаблоном
 //  CarPlay закрасил бы её по альфе в одно пятно, и слово пропало бы. По той
 //  же причине `focusedImage` задаём сами — система сделала бы его «из альфы
 //  исходной картинки», то есть сплошным кругом. В фокусе цвета меняются
-//  местами: тёмный диск, жёлтые значок и слово.
+//  местами: белый диск, кобальтовые значок и слово.
 //
 // lint:allow-file R6 временно: UIKit-рисунок CarPlay (UIColor .white/.black), остальные правила действуют
 
@@ -32,8 +32,9 @@ nonisolated enum CarPlayReportImage {
                        diameter: CGFloat = AppConfig.carPlayReportButtonPoints,
                        scale: CGFloat,
                        focused: Bool = false) -> UIImage {
-        let fill = focused ? Theme.onActionUIColor : Theme.actionUIColor
-        let ink = focused ? Theme.actionUIColor : Theme.onActionUIColor
+        let cobalt = Theme.rgb(WidgetPalette.action.light), white = Theme.rgb(WidgetPalette.onAction.light)
+        let fill = focused ? white : cobalt
+        let ink = focused ? cobalt : white
         let format = UIGraphicsImageRendererFormat()
         format.scale = max(1, scale)
         format.opaque = false
@@ -44,8 +45,8 @@ nonisolated enum CarPlayReportImage {
             let path = UIBezierPath(ovalIn: disc)
             fill.setFill()
             path.fill()
-            // Кольцо отделяет жёлтый от светлого круга дневной кнопки.
-            Theme.onActionUIColor.withAlphaComponent(focused ? 1 : 0.35).setStroke()
+            // Кольцо отделяет диск от круга кнопки.
+            (focused ? cobalt : Theme.rgb(WidgetPalette.primary.light)).withAlphaComponent(focused ? 1 : 0.35).setStroke()
             path.lineWidth = ring
             path.stroke()
 

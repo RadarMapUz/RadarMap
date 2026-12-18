@@ -122,18 +122,18 @@ final class CarPlayMapButtonsTests: XCTestCase {
         // Углы прозрачны — это диск, а не квадрат.
         let corner = try XCTUnwrap(rgba(image, x: 1, y: 1))
         XCTAssertEqual(corner.a, 0)
-        // У края диска, мимо значка и слова, — жёлтый главного действия.
+        // У края диска, мимо значка и слова, — кобальт главного действия (#194BC7).
         let edge = try XCTUnwrap(rgba(image, x: px * 15 / 100, y: px * 30 / 100))
-        XCTAssertGreaterThan(edge.r, 200)
-        XCTAssertGreaterThan(edge.g, 170)
-        XCTAssertLessThan(edge.b, 120)
+        XCTAssertLessThan(edge.r, 60)
+        XCTAssertLessThan(edge.g, 110)
+        XCTAssertGreaterThan(edge.b, 170)
     }
 
     func testFocusedImageSwapsColours() throws {
         let px = Int(AppConfig.carPlayReportButtonPoints * 2)
         let focused = CarPlayReportImage.render(title: "Радар!", scale: 2, focused: true)
         let edge = try XCTUnwrap(rgba(focused, x: px * 15 / 100, y: px * 30 / 100))
-        XCTAssertLessThan(edge.r, 60, "в фокусе — тёмный диск, а не тот же жёлтый")
+        XCTAssertGreaterThan(edge.r, 240, "в фокусе — белый диск, а не тот же кобальт")
         XCTAssertEqual(edge.a, 255)
     }
 

@@ -152,9 +152,7 @@ extension TripStatsSheet {
         Task {
             let passes = TripHistory.records(env.trip.history, period: period,
                                              anchor: anchor).flatMap(\.passed)
-            let map = await TripMapSnapshot.render(
-                track: tracks.flatMap { $0 }, passes: passes,
-                size: CGSize(width: 1032, height: 420))
+            let map = await TripMapSnapshot.render(track: tracks.flatMap { $0 }, passes: passes)
             shareSubject = ShareSubjectBox(
                 subject: .period(summary, title: periodTitle, map: map))
         }

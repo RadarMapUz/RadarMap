@@ -226,9 +226,7 @@ struct TripEndCard: View {
 
     private func share() {
         Task {
-            let map = await TripMapSnapshot.render(track: record.trackPoints,
-                                                   passes: record.passed,
-                                                   size: CGSize(width: 1032, height: 840))
+            let map = await TripMapSnapshot.render(track: record.trackPoints, passes: record.passed)
             shareSubject = ShareSubjectBox(subject: .trip(record, map: map))
         }
     }

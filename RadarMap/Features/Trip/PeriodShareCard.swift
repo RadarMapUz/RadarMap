@@ -19,15 +19,23 @@ struct PeriodShareCard: View {
     var body: some View {
         ShareCardShell(subtitle: periodTitle, format: format) {
             if let mapImage {
-                ShareMapFrame(image: mapImage, height: format == .story ? 420 : 280)
+                ShareMapFrame(image: mapImage)
                     .padding(.horizontal, Theme.Space.section)
                     .padding(.top, Theme.Space.edge)
+                hero
+                    .padding(.vertical, Theme.Space.section)
+            } else {
+                // Треки старше недели не хранятся: без карты итог — по центру.
+                Spacer(minLength: 0)
+                hero
+                Spacer(minLength: 0)
             }
-            ShareHero(distanceMeters: summary.distance,
-                      facts: ItogiPeriodHero<EmptyView>.factsLine(moving: summary.movingDuration, count: summary.trips),
-                      verdict: TripStatsSheet.verdict(summary), score: summary.rating)
-                .padding(.top, Theme.Space.section)
-            Spacer(minLength: 0)
         }
+    }
+
+    private var hero: some View {
+        ShareHero(distanceMeters: summary.distance,
+                  facts: ItogiPeriodHero<EmptyView>.factsLine(moving: summary.movingDuration, count: summary.trips),
+                  verdict: TripStatsSheet.verdict(summary), score: summary.rating)
     }
 }

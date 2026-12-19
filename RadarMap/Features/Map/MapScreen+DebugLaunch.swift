@@ -284,11 +284,9 @@ extension MapScreen {
                                                  anchor: anchor).flatMap(\.passed)
                 let tracks = TripHistory.records(env.trip.history, period: period, anchor: anchor)
                     .flatMap(\.trackPoints)
-                let periodMap = await TripMapSnapshot.render(
-                    track: tracks, passes: passes, size: CGSize(width: 1032, height: 420))
-                let tripMap = await TripMapSnapshot.render(
-                    track: last?.trackPoints ?? [], passes: last?.passed ?? [],
-                    size: CGSize(width: 1032, height: 840))
+                let periodMap = await TripMapSnapshot.render(track: tracks, passes: passes)
+                let tripMap = await TripMapSnapshot.render(track: last?.trackPoints ?? [],
+                                                           passes: last?.passed ?? [])
                 let badge = Achievements.all(for: env.trip.lifetime).first(where: \.earned)
 
                 // Оба формата: сторис ломается иначе, чем лента, и увидеть

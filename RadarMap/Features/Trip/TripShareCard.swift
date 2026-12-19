@@ -17,8 +17,6 @@ struct TripShareCard: View {
     var mapImage: UIImage? = nil
     var format: ShareFormat = .feed
 
-    private var mapHeight: CGFloat { format == .story ? 520 : 330 }
-
     var body: some View {
         ShareCardShell(subtitle: Formatting.dateAndClock(record.startedAt), format: format) {
             map
@@ -26,26 +24,18 @@ struct TripShareCard: View {
                 .padding(.top, Theme.Space.edge)
             ShareHero(distanceMeters: record.distanceMeters, facts: facts,
                       verdict: record.cameraVerdict, score: record.score.map { Int($0) })
-                .padding(.top, Theme.Space.section)
-            Spacer(minLength: 0)
+                .padding(.vertical, Theme.Space.section)
         }
     }
 
     @ViewBuilder private var map: some View {
         if let mapImage {
-            ShareMapFrame(image: mapImage, height: mapHeight)
-                .overlay(alignment: .bottomTrailing) {
-                    Text(verbatim: "© OpenStreetMap")
-                        .font(.uiFree(12, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(Theme.Space.gap)
-                }
+            ShareMapFrame(image: mapImage)
         } else {
             let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
             TrackCanvas(points: record.trackPoints, passes: record.passed, lineWidth: 5)
                 .padding(Theme.Space.section)
-                .frame(maxWidth: .infinity)
-                .frame(height: mapHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.surface, in: shape)
                 .overlay(shape.strokeBorder(Theme.stroke, lineWidth: 1))
         }

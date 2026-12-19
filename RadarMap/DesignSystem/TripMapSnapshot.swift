@@ -12,42 +12,43 @@ import SwiftUI
 import UIKit
 import os
 
-/// Рамка снимка: трек целиком, снизу запас под затемнение карточки.
+/// Рамка снимка: трек целиком и по центру полосы `trackAspect` — одна
+/// картинка идёт в рамки разной высоты (лента и сторис), и обрезка
+/// по высоте не должна задевать трек.
 nonisolated enum TripMapFrame {
-    /// Доля высоты кадра снизу, куда трек не заходит.
-    static let bottomReserve = 0.30
-    private static let topReserve = 0.16
+    private static let verticalPadding = 0.14
     private static let sidePadding = 0.14
     /// Короткий трек не превращается в один перекрёсток во весь кадр.
     private static let minimumSideMeters = 600.0
 
-    static func rect(points: [MKMapPoint], aspect: Double) -> MKMapRect {
+    static func rect(points: [MKMapPoint], aspect: Double, trackAspect: Double? = nil) -> MKMapRect {
         let xs = points.map(\.x), ys = points.map(\.y)
         let minX = xs.min() ?? 0, maxX = xs.max() ?? 0, minY = ys.min() ?? 0, maxY = ys.max() ?? 0
         let reference = MKMapPoint(x: minX, y: minY).coordinate.latitude
         let minimum = minimumSideMeters * MKMapPointsPerMeterAtLatitude(reference)
         let trackWidth = max(maxX - minX, minimum), trackHeight = max(maxY - minY, minimum)
-        var height = trackHeight / (1 - bottomReserve - topReserve)
         var width = trackWidth * (1 + sidePadding * 2)
+        var height = trackHeight * (1 + verticalPadding * 2)
+        let band = trackAspect ?? aspect
+        if width / height > band { height = width / band } else { width = height * band }
         if width / height > aspect { height = width / aspect } else { width = height * aspect }
-        let centerX = (minX + maxX) / 2
-        // Трек — посередине полосы между запасами.
-        let free = height * (1 - bottomReserve - topReserve) - (maxY - minY)
-        let top = minY - free / 2 - height * topReserve
-        return MKMapRect(x: centerX - width / 2, y: top, width: width, height: height)
+        return MKMapRect(x: (minX + maxX) / 2 - width / 2, y: (minY + maxY) / 2 - height / 2,
+                         width: width, height: height)
     }
 }
 
 enum TripMapSnapshot {
-    /// Снимок размера `size` в пикселях; логический размер вдвое меньше, иначе
-    /// подписи улиц на карточке получаются вдвое мельче. nil — трека нет или
-    /// карта не загрузилась: вызывающий покажет трек без карты.
-    static func render(track: [TrackPoint], passes: [PassedCamera] = [],
-                       size: CGSize) async -> UIImage? {
+    /// Снимок для карточки «Поделиться» (`ShareMapFrame.snapshotPixels`);
+    /// логический размер вдвое меньше, иначе подписи улиц на карточке
+    /// получаются вдвое мельче. nil — трека нет или карта не загрузилась:
+    /// вызывающий покажет трек без карты.
+    static func render(track: [TrackPoint], passes: [PassedCamera] = []) async -> UIImage? {
         guard track.count >= 2 else { return nil }
+        let size = ShareMapFrame.snapshotPixels
         let logical = CGSize(width: size.width / 2, height: size.height / 2)
         let points = track.map { MKMapPoint(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)) }
-        let rect = TripMapFrame.rect(points: points, aspect: logical.width / logical.height)
+        let rect = TripMapFrame.rect(points: points, aspect: logical.width / logical.height,
+                                     trackAspect: ShareMapFrame.trackAspect)
 
         #if canImport(MapLibre)
         if let own = await EngineMapSnapshot.render(rect: rect, size: logical, daylight: false, scale: 2) {

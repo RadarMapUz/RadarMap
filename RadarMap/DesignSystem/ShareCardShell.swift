@@ -179,22 +179,26 @@ enum ShareInstallLink {
     }
 }
 
-/// Карта на шеринг-карточке: размер задаёт КОНТЕЙНЕР, картинка живёт в
-/// `overlay` и обрезается по нему.
+/// Карта на шеринг-карточке: занимает всё место между шапкой и итогом, размер
+/// задаёт КОНТЕЙНЕР, картинка живёт в `overlay` и обрезается по нему.
 ///
 /// Прямой путь — `Image.resizable().aspectRatio(.fill).frame(...).clipShape(...)` —
-/// на деле не обрезает: при `.fill` картинка (1032 pt шириной) вылезает за
-/// рамку, и в вертикальном формате карта уезжала за края карточки, а шапка и
-/// футер выдавливались наружу. Здесь `Color.clear` фиксирует прямоугольник
-/// первым, поэтому обрезать уже нечему сопротивляться.
+/// на деле не обрезает: картинка вылезает за рамку и выдавливает шапку и
+/// футер. Здесь `Color.clear` фиксирует прямоугольник первым.
+///
+/// Снимок один на оба формата: высокий (под сторис), трек — в средней полосе
+/// `trackAspect`, поэтому лента срезает сверху и снизу только карту. Ширина
+/// снимка — ширина рамки (492 pt), подписи и щиты не растягиваются.
 struct ShareMapFrame: View {
     let image: UIImage
-    let height: CGFloat
+
+    static let snapshotPixels = CGSize(width: 1032, height: 1216)
+    /// Самая широкая рамка — лента с длинным итогом (≈ 492×300).
+    static let trackAspect = 1.7
 
     var body: some View {
         Color.clear
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 Image(uiImage: image)
                     .resizable()
@@ -203,6 +207,12 @@ struct ShareMapFrame: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 .strokeBorder(Theme.stroke, lineWidth: 1))
+            .overlay(alignment: .bottomTrailing) {
+                Text(verbatim: "© OpenStreetMap")
+                    .font(.uiFree(12, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(Theme.Space.gap)
+            }
     }
 }
 

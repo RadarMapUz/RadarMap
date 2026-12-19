@@ -59,4 +59,29 @@ final class RouteRailPlacementTests: XCTestCase {
         XCTAssertFalse(SignalAhead.pillOnLeft(screenX: 150, width: 400))
         XCTAssertFalse(SignalAhead.pillOnLeft(screenX: 300, width: 0), "кадра ещё нет — как прежде, справа")
     }
+
+    /// 11.12 в машине: светофор правее карточки манёвра, плашка справа от
+    /// него помещается — встаёт справа; у самой карточки — переходит или снимается.
+    func testPillStaysOutOfTheSystemCard() {
+        let clear = CGRect(x: 300, y: 0, width: 700, height: 470)
+        let pill = CGSize(width: 90, height: 30)
+        XCTAssertEqual(SignalAhead.pillSide(at: CGPoint(x: 400, y: 200), pill: pill, offset: 12,
+                                            viewWidth: 1000, clear: clear), false)
+        XCTAssertEqual(SignalAhead.pillSide(at: CGPoint(x: 940, y: 200), pill: pill, offset: 12,
+                                            viewWidth: 1000, clear: clear), true,
+                       "у правого края — слева, как прежде")
+        XCTAssertNil(SignalAhead.pillSide(at: CGPoint(x: 400, y: 5), pill: pill, offset: 12,
+                                          viewWidth: 1000, clear: clear),
+                     "у верхней кромки плашка не помещается — подписи нет")
+        XCTAssertNil(SignalAhead.pillSide(at: CGPoint(x: 250, y: 200), pill: pill, offset: 12,
+                                          viewWidth: 1000, clear: clear),
+                     "светофор под карточкой: справа плашка заходит под неё")
+    }
+
+    /// Светофор у самого поворота — подписи нет: у перекрёстка своя выноска.
+    func testNoLabelAtTheManeuverJunction() {
+        XCTAssertTrue(SignalAhead.isAtManeuver(signalAlong: 1000, maneuverAlong: 1030))
+        XCTAssertFalse(SignalAhead.isAtManeuver(signalAlong: 800, maneuverAlong: 1030))
+        XCTAssertFalse(SignalAhead.isAtManeuver(signalAlong: 1000, maneuverAlong: nil))
+    }
 }

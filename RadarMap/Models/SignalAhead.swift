@@ -9,6 +9,7 @@
 //  циклов светофоров у нас нет. Чистое правило — SignalAheadTests.
 //
 
+import CoreGraphics
 import CoreLocation
 
 nonisolated enum SignalAhead {
@@ -67,5 +68,31 @@ nonisolated enum SignalAhead {
     /// кнопок телефона, и «250 м» уходило под кнопку звука (поездка 18.12).
     static func pillOnLeft(screenX: Double, width: Double) -> Bool {
         width > 0 && screenX > width * 0.55
+    }
+
+    /// Светофор у самого манёвра: перекрёсток уже отмечен выноской манёвра
+    /// с её метрами, а «100 m» светофора рядом со «140 m» поворота путает
+    /// (поездка 19.12). Значок светофора остаётся, подпись — нет.
+    static func isAtManeuver(signalAlong: Double, maneuverAlong: Double?) -> Bool {
+        guard let maneuverAlong else { return false }
+        return abs(signalAlong - maneuverAlong) <= AppConfig.signalAheadNearManeuverMeters
+    }
+
+    /// Сторона плашки (true — слева от светофора), при которой она целиком в
+    /// свободной части кадра `clear` (безопасная зона карты); сначала —
+    /// сторона `pillOnLeft`. nil — не помещается ни с одной: подпись
+    /// снимается. В машине безопасная зона кончается у системной карточки
+    /// манёвра, и «500 m» до 19.12 наполовину пряталось под ней.
+    static func pillSide(at point: CGPoint, pill: CGSize, offset: CGFloat,
+                         viewWidth: Double, clear: CGRect) -> Bool? {
+        let preferLeft = pillOnLeft(screenX: Double(point.x), width: viewWidth)
+        func fits(_ left: Bool) -> Bool {
+            let x = left ? point.x - offset - pill.width : point.x + offset
+            return clear.contains(CGRect(x: x, y: point.y - pill.height / 2,
+                                         width: pill.width, height: pill.height))
+        }
+        if fits(preferLeft) { return preferLeft }
+        if fits(!preferLeft) { return !preferLeft }
+        return nil
     }
 }

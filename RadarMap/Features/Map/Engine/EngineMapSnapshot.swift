@@ -190,8 +190,12 @@ enum EngineMapSnapshot {
         if let cached = lock.withLock({ $0[key] }), FileManager.default.fileExists(atPath: cached.path) {
             return cached
         }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("engine-snapshot-\(key.hashValue).json")
+        // Имя — из самого ключа, не из `hashValue`: хэш строки случаен на
+        // каждый запуск, и каждый запуск оставлял в tmp новый файл по 141 КБ
+        // (19.12: шестнадцать штук на телефоне владельца).
+        let directory = FileManager.default.temporaryDirectory
+        let url = directory.appendingPathComponent("engine-snapshot-\(key).json")
+        removeStaleFiles(in: directory, keeping: url.lastPathComponent)
         do {
             try json.write(to: url, atomically: true, encoding: .utf8)
         } catch {
@@ -200,6 +204,26 @@ enum EngineMapSnapshot {
         }
         lock.withLock { $0[key] = url }
         return url
+    }
+
+    /// Прежние файлы стиля снимка (другая тема, выпуск, старые имена по хэшу).
+    private static func removeStaleFiles(in directory: URL, keeping name: String) {
+        let manager = FileManager.default
+        let names: [String]
+        do {
+            names = try manager.contentsOfDirectory(atPath: directory.path)
+        } catch {
+            Log.app.error("tmp снимка не читается: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        let current = lock.withLock { Set($0.values.map(\.lastPathComponent)) }
+        for old in names where old.hasPrefix("engine-snapshot-") && old != name && !current.contains(old) {
+            do {
+                try manager.removeItem(at: directory.appendingPathComponent(old))
+            } catch {
+                Log.app.error("старый стиль снимка не удалён: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 }
 #endif

@@ -172,6 +172,17 @@ final class CommuteLiveService {
             lastForecast = nil
             return
         }
+        // У цели прогноз прибытия — не новость: машина и телефон уже говорят
+        // «приехали». До 19.12 в машине у работы стояло «11:17 · Ish ·
+        // odatdagidan +7 daq» в три строки, когда водитель уже парковался.
+        if Self.isAtDestination(remainingMeters: output.remainingMeters) {
+            if display != nil {
+                display = nil
+                Log.trips.info("призрак: у цели — прогноз снят")
+            }
+            lastForecast = nil
+            return
+        }
         guard let forecast = output.forecast else {
             recorder?.notePosition(along: output.alongMeters, length: output.lengthMeters, now: now)
             return
@@ -276,6 +287,11 @@ final class CommuteLiveService {
     }
 
     /// Направление по месту старта: у дома — на работу, у работы — домой.
+    /// Остаток пути внутри радиуса знакомого места — приехали.
+    nonisolated static func isAtDestination(remainingMeters: Double) -> Bool {
+        remainingMeters <= AppConfig.arrivalKnownPlaceMeters
+    }
+
     nonisolated static func direction(start: CLLocationCoordinate2D,
                                       home: CLLocationCoordinate2D,
                                       work: CLLocationCoordinate2D,

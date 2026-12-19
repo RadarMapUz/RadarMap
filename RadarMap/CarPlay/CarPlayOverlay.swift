@@ -318,8 +318,11 @@ private struct CarSpeedBadge: View {
         let limit = env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil
         let over = isOver
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
+        // Знак на углу заходит в прибор: цифры уходят влево и оставляют ему
+        // угол — до 19.12 он закрывал вторую цифру («45», «57», «62»).
+        let reserve: CGFloat = limit == nil ? 0 : AppConfig.carPlaySpeedSignReserve
         return ZStack(alignment: .topTrailing) {
-            VStack(spacing: 0) {
+            VStack(alignment: limit == nil ? .center : .leading, spacing: 0) {
                 // Прибор ровно 78: по нему док отмеряет место
                 // (carPlaySpeedBadgeWidth) — трёхзначная скорость сжимается
                 // в нём, а не раздвигает док на машину.
@@ -335,8 +338,9 @@ private struct CarSpeedBadge: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .padding(.horizontal, Theme.Space.tight)
-            .frame(width: 78, height: 78)
+            .padding(.leading, limit == nil ? Theme.Space.tight : Theme.Space.gap)
+            .padding(.trailing, Theme.Space.tight + reserve)
+            .frame(width: 78, height: 78, alignment: limit == nil ? .center : .leading)
             // Подъём — без размытия (аудит 05.11, №4): тень CA без пути — проход
             // вне экрана на каждом кадре карты машины под HUD (до 30 к/с).
             .carPanel(shape, fill: over ? Theme.dangerFill : Theme.surface)
@@ -349,14 +353,14 @@ private struct CarSpeedBadge: View {
                     .background {
                         Circle().stroke(Color.black.opacity(0.22), lineWidth: 1.5).padding(-1) // lint:allow тёмная обводка рисунка точки
                     }
-                    .offset(x: Theme.Space.edge, y: -Theme.Space.inset)
+                    .offset(x: Theme.Space.edge, y: -AppConfig.carPlaySpeedSignLift)
                     .transition(.scale.combined(with: .opacity))
             }
         }
         // Знак выступает за прибор — место под него, чтобы панель рядом не
         // легла на знак.
         .padding(.trailing, limit == nil ? 0 : Theme.Space.edge)
-        .padding(.top, limit == nil ? 0 : Theme.Space.inset)
+        .padding(.top, limit == nil ? 0 : AppConfig.carPlaySpeedSignLift)
         .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)
         .onChange(of: over, initial: true) { _, now in if now != wasOver { wasOver = now } }
     }

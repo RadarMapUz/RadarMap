@@ -21,6 +21,8 @@ import UIKit
 final class EngineSignalAhead {
     static let sourceID = "signal-ahead"
     static let layerID = "signal-ahead"
+    /// Зазор между светофором и плашкой, pt.
+    static let pillOffset: CGFloat = 12
     static let lightLayerID = "signal-ahead-light"
 
     private var cumulative: [Double] = []
@@ -43,8 +45,10 @@ final class EngineSignalAhead {
     }
 
     /// `active` — поездка с маршрутом; иначе подпись снимается.
+    /// `maneuverAlong` — точка ближнего манёвра на линии, м: у неё своя
+    /// выноска с метрами, и вторая подпись с другим числом рядом путает.
     func update(route: [CLLocationCoordinate2D], routeObject: AnyObject?, progress: Double, active: Bool,
-                daylight: Bool, in view: MLNMapView) {
+                maneuverAlong: Double? = nil, daylight: Bool, in view: MLNMapView) {
         guard let style = view.style else { return }
         install(in: style)
         dim(active && route.count >= 2, in: style)
@@ -72,19 +76,29 @@ final class EngineSignalAhead {
             clear(style)
             return
         }
+        guard !SignalAhead.isAtManeuver(signalAlong: hit.along, maneuverAlong: maneuverAlong) else {
+            clear(style)
+            return
+        }
         let meters = SignalAhead.rounded(hit.along - progress)
         let point = view.convert(hit.coordinate, toPointTo: view)
-        let onLeft = SignalAhead.pillOnLeft(screenX: Double(point.x), width: Double(view.bounds.width))
+        let image = "radar-signal-ahead-\(meters)-\(daylight ? "d" : "n")"
+        let picture = style.image(forName: image) ?? {
+            let made = Self.pill(Formatting.distance(Double(meters)), daylight: daylight)
+            style.setImage(made, forName: image)
+            return made
+        }()
+        guard let onLeft = SignalAhead.pillSide(at: point, pill: picture.size, offset: Self.pillOffset,
+                                                viewWidth: Double(view.bounds.width),
+                                                clear: view.bounds.inset(by: view.safeAreaInsets)) else {
+            clear(style)
+            return
+        }
         let wanted = Written(meters: meters, latitude: hit.coordinate.latitude,
                              longitude: hit.coordinate.longitude, daylight: daylight, onLeft: onLeft)
         guard wanted != written,
               let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
         written = wanted
-        let text = Formatting.distance(Double(meters))
-        let image = "radar-signal-ahead-\(meters)-\(daylight ? "d" : "n")"
-        if style.image(forName: image) == nil {
-            style.setImage(Self.pill(text, daylight: daylight), forName: image)
-        }
         let mark = MLNPointFeature()
         mark.coordinate = hit.coordinate
         mark.attributes = ["icon": image, "side": onLeft ? "left" : "right",
@@ -132,7 +146,8 @@ final class EngineSignalAhead {
         layer.iconImageName = NSExpression(mglJSONObject: ["get", "icon"])
         let left: [Any] = ["==", ["get", "side"], "left"]
         layer.iconAnchor = NSExpression(mglJSONObject: ["case", left, "right", "left"])
-        layer.iconOffset = NSExpression(mglJSONObject: ["case", left, ["literal", [-12, 0]], ["literal", [12, 0]]])
+        let gap = Double(Self.pillOffset)
+        layer.iconOffset = NSExpression(mglJSONObject: ["case", left, ["literal", [-gap, 0]], ["literal", [gap, 0]]])
         layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
         layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
         layer.iconPitchAlignment = NSExpression(forConstantValue: "viewport")

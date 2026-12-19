@@ -423,16 +423,30 @@ final class CarPlayGuidanceTests: XCTestCase {
         XCTAssertNotNil(then.dashboardSymbolImage)
     }
 
-    func testEdgeGoesIntoTheTextWithoutLaneData() {
+    /// Край без полос OSRM — своей строкой под карточкой (19.12, как на
+    /// телефоне): «…, chap qator» растягивал карточку до трёх строк. Баннер
+    /// поверх чужого приложения и плитка второй строки не показывают — у них
+    /// край в тексте.
+    func testEdgeGoesIntoItsOwnRowWithoutLaneData() throws {
         let card = CarPlayGuidance.card(for: leftTurn(approach: 2), carDark: false, metadata: false)
-        XCTAssertNil(card.laneRow, "полосы по догадке не рисуем")
-        let edge = String(localized: "левый ряд")
+        let row = try XCTUnwrap(card.laneRow, "строка края — вторым манёвром")
+        XCTAssertFalse(CarPlayGuidance.isLaneRow(row), "с текстом, не «только картинка»")
+        XCTAssertEqual(row.instructionVariants.first, LaneAdvice.spoken(.left))
+        XCTAssertNotNil(row.symbolImage)
         XCTAssertEqual(card.maneuver.instructionVariants,
-                       ["Поверните налево на улицу Лабзак, " + edge, "Поверните налево, " + edge, "Поверните налево"])
-        XCTAssertEqual(card.maneuver.dashboardInstructionVariants, card.maneuver.instructionVariants)
+                       ["Поверните налево на улицу Лабзак", "Поверните налево"])
+        let edge = String(localized: "левый ряд")
+        let withEdge = ["Поверните налево на улицу Лабзак, " + edge, "Поверните налево, " + edge, "Поверните налево"]
+        XCTAssertEqual(card.maneuver.dashboardInstructionVariants, withEdge)
+        XCTAssertEqual(card.maneuver.notificationInstructionVariants, withEdge)
+        // С метаданными приборки второй строки нет — край в тексте, как прежде.
+        let metadata = CarPlayGuidance.card(for: leftTurn(approach: 2), carDark: false, metadata: true)
+        XCTAssertNil(metadata.laneRow)
+        XCTAssertEqual(metadata.maneuver.instructionVariants, withEdge)
         // Однополосный подъезд — края нет, фраза прежняя.
-        XCTAssertEqual(CarPlayGuidance.card(for: leftTurn(approach: 1), carDark: false, metadata: false)
-            .maneuver.instructionVariants, ["Поверните налево на улицу Лабзак", "Поверните налево"])
+        let single = CarPlayGuidance.card(for: leftTurn(approach: 1), carDark: false, metadata: false)
+        XCTAssertNil(single.laneRow)
+        XCTAssertEqual(single.maneuver.instructionVariants, ["Поверните налево на улицу Лабзак", "Поверните налево"])
     }
 
     // MARK: - Синяя карточка и стрелка под её фон (25.F, снимки 63–64)

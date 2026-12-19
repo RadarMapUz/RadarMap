@@ -1803,6 +1803,7 @@ struct EngineMapView: UIViewRepresentable {
             // Светофор впереди — в поездке с маршрутом (tripCameraScope знает и то и другое).
             signalAhead.update(route: model.route, routeObject: model.routeObject, progress: model.routeProgress,
                                active: model.tripCameraScope?.routeActive == true,
+                               maneuverAlong: model.maneuverAlong,
                                daylight: routeDaylight, in: view)
             maneuverArrow.update(route: model.route, routeObject: model.routeObject, progress: model.routeProgress,
                                  along: model.maneuverAlong, kind: model.maneuverKind,
@@ -2285,11 +2286,12 @@ struct EngineMapView: UIViewRepresentable {
         private func updateMarks(_ model: EngineMapView, in view: MLNMapView) {
             let key = [model.destination?.latitude ?? .nan, model.destination?.longitude ?? .nan,
                        model.pressedPoint?.latitude ?? .nan, model.pressedPoint?.longitude ?? .nan,
-                       model.parkedCar?.latitude ?? .nan, model.parkedCar?.longitude ?? .nan]
+                       model.parkedCar?.latitude ?? .nan, model.parkedCar?.longitude ?? .nan,
+                       destinationBuilding.showsNumber ? 1.0 : 0.0]
             if key.map({ $0.isNaN ? 0 : $0 }) != lastMarksKey.map({ $0.isNaN ? 0 : $0 }) || lastMarksKey.isEmpty {
                 lastMarksKey = key
                 var points: [MLNPointFeature] = []
-                if let destination = model.destination {
+                if let destination = model.destination, !destinationBuilding.showsNumber {
                     let flag = MLNPointFeature(); flag.coordinate = destination
                     flag.attributes = ["icon": "radar-flag", "anchor": EnginePlaceIcons.flagAnchor]; points.append(flag)
                 }

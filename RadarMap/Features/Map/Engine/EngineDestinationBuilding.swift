@@ -45,6 +45,10 @@ final class EngineDestinationBuilding {
         var daylight: Bool
     }
 
+    /// Над домом цели стоит его номер — флажок финиша тогда не нужен: две
+    /// метки-капли у одной цели (19.12) читались двумя разными местами.
+    var showsNumber: Bool { written?.number != nil }
+
     func styleLoaded(_ style: MLNStyle) {
         written = nil
         tinted = nil

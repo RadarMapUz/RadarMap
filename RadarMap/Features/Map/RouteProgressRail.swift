@@ -146,18 +146,22 @@ struct RouteProgressRail: View, Equatable {
                         .frame(width: track, height: max(0, CGFloat(segment.to - segment.from) * h))
                         .offset(y: -CGFloat(segment.from) * h)
                 }
+                // Пройденное — пустая дорожка цвета каймы (19.12): тёмно-серый
+                // низ был самым тяжёлым на полосе и читался важнее остатка.
                 Rectangle()
-                    .fill(Theme.routeTraveled)
+                    .fill(Theme.surface)
                     .frame(width: track, height: passed)
             }
             .frame(width: track, height: h, alignment: .bottom)
             .clipShape(Capsule())  // lint:allow дорожка полосы пути, не кнопка
-            ForEach(RouteProgressBar.thinned(layout.cameras, minGap: Double(camera) / max(1, height)), id: \.id) { mark in
+            // Пройденные камеры уходят с полосы: бледно-розовые пятна внизу
+            // были шумом (19.12), впереди — только то, что ещё будет.
+            ForEach(RouteProgressBar.thinned(layout.cameras.filter { $0.fraction >= progress },
+                                             minGap: Double(camera) / max(1, height)), id: \.id) { mark in
                 Circle()
                     .fill(Theme.danger)
-                    .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
+                    .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 1.5))
                     .frame(width: camera, height: camera)
-                    .opacity(mark.fraction < progress ? 0.35 : 1)
                     .offset(y: -CGFloat(mark.fraction) * h + camera / 2)
             }
             Image(systemName: "flag.checkered")

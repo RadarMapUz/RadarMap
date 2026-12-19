@@ -817,14 +817,22 @@ final class CarPlayGuidance {
                      limitSign: Int? = nil,
                      then: RouteStep? = nil) -> Card {
         let next = CPManeuver()
-        next.instructionVariants = CarPlayGuidanceMapping.instructionVariants(
+        // Край без полос OSRM — своей строкой под карточкой, как на телефоне
+        // (19.12): «…Sharof Rashidov ko'chasi tomon, chap qator» растягивал
+        // карточку до трёх строк. В баннере поверх чужого приложения и на
+        // плитке второй строки нет — там край остаётся в тексте.
+        let edgeRow = metadata ? nil : step.laneEdge.map(Self.edgeRow)
+        let withEdge = CarPlayGuidanceMapping.instructionVariants(
             text: step.text, shortText: step.shortText, advice: step.laneAdvice)
+        next.instructionVariants = edgeRow == nil ? withEdge
+            : CarPlayGuidanceMapping.instructionVariants(text: step.text, shortText: step.shortText)
         if #available(iOS 27.0, *), let limitSign {
             next.attributedInstructionVariants = CarPlayBannerArt.instructionVariants(next.instructionVariants,
                                                                                       limit: limitSign)
         }
         // Плитка главного экрана — та же фраза явно, а не через запасной путь.
-        next.dashboardInstructionVariants = next.instructionVariants
+        next.dashboardInstructionVariants = withEdge
+        next.notificationInstructionVariants = withEdge
         // Фон карточки — на самом манёвре: он старше цвета шаблона, и только
         // так карточка синяя, а не системная чёрная (снимки 63–64, 21.10).
         next.cardBackgroundColor = cardColor
@@ -859,8 +867,42 @@ final class CarPlayGuidance {
             ? nil : laneRow(step.lanes, kind: step.kind)
         // «Затем …» (29.G): второй манёвр близко — как у Apple Maps, вторым
         // в списке (Руководство CarPlay: два манёвра подряд — оба).
-        let following = row == nil ? then.map { thenManeuver($0, carDark: carDark) } : nil
-        return Card(maneuver: next, laneRow: row, lanes: lanes, then: following)
+        let following = (row ?? edgeRow) == nil ? then.map { thenManeuver($0, carDark: carDark) } : nil
+        return Card(maneuver: next, laneRow: row ?? edgeRow, lanes: lanes, then: following)
+    }
+
+    /// Строка края под карточкой: значок «к кромке» белой плашкой и фраза
+    /// «Перестройтесь в левый ряд» — тот же вид, что на телефоне (RoutePanel).
+    /// Ряд стрелок по догадке рисовать нельзя, край — можно (20.3).
+    static func edgeRow(_ edge: LaneAdvice.Edge) -> CPManeuver {
+        let row = CPManeuver()
+        row.instructionVariants = [LaneAdvice.spoken(edge), LaneAdvice.title(edge)]
+        row.cardBackgroundColor = cardColor
+        row.symbolImage = edgeSymbol(edge)
+        row.userInfo = edgeRowTag
+        return row
+    }
+
+    static let edgeRowTag = "radarmap.edge"
+
+    /// Значок края: синяя стрелка на белой плашке.
+    static func edgeSymbol(_ edge: LaneAdvice.Edge) -> UIImage {
+        let size = AppConfig.carPlayEdgeSymbolSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = AppConfig.carPlaySymbolScale
+        format.opaque = false
+        let config = UIImage.SymbolConfiguration(pointSize: size.height * 0.62, weight: .bold)
+        let glyph = UIImage(systemName: LaneAdvice.symbol(edge), withConfiguration: config)?
+            .withTintColor(cardColor, renderingMode: .alwaysOriginal)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIColor.white.setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size),
+                         cornerRadius: AppConfig.carPlayLaneCellRadius + 2).fill()
+            if let glyph {
+                glyph.draw(at: CGPoint(x: (size.width - glyph.size.width) / 2,
+                                       y: (size.height - glyph.size.height) / 2))
+            }
+        }.withRenderingMode(.alwaysOriginal)
     }
 
     /// Второй манёвр карточки: «Затем налево» и его стрелка.
@@ -919,10 +961,13 @@ final class CarPlayGuidance {
         return row
     }
 
-    /// Картинка ряда: полоса, которая ведёт по маршруту, — белая, остальные —
-    /// приглушённые; между полосами — тонкий разделитель. Не больше
-    /// `carPlayLaneRowSize` (Руководство CarPlay: 120×18 pt), фон прозрачный —
-    /// под ним синяя карточка манёвра.
+    /// Картинка ряда — тем же языком, что на телефоне (19.12): полоса по
+    /// маршруту — белая плашка с синей стрелкой, прочие — приглушённые белые
+    /// стрелки на синем; разделители — между двумя неподсвеченными. До 19.12
+    /// нужная полоса отличалась только яркостью стрелки, и в 18 pt ряда
+    /// водитель не видел, какую занять. Не больше `carPlayLaneRowSize`
+    /// (Руководство CarPlay: 120×18 pt), фон прозрачный — под ним синяя
+    /// карточка манёвра.
     static func laneImage(_ hints: [LaneHint], kind: ManeuverKind?) -> UIImage? {
         guard !hints.isEmpty else { return nil }
         let size = AppConfig.carPlayLaneRowSize
@@ -931,19 +976,27 @@ final class CarPlayGuidance {
         let format = UIGraphicsImageRendererFormat()
         format.scale = AppConfig.carPlaySymbolScale
         format.opaque = false
-        // Общий рисунок полос (LaneGlyph): все стрелки полосы, нужная — белая,
-        // прочие ветки и полосы не по маршруту — приглушённые.
-        let lit = UIColor.white.cgColor
-        let dim = UIColor(white: 1, alpha: 0.35).cgColor
+        let card = cardColor
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
             for (index, hint) in hints.enumerated() {
                 let x = left + cell * CGFloat(index)
-                if index > 0 {
-                    context.cgContext.setFillColor(UIColor(white: 1, alpha: 0.3).cgColor)
-                    context.cgContext.fill(CGRect(x: x - 0.5, y: size.height * 0.15, width: 1, height: size.height * 0.7))
+                let box = CGRect(x: x + 1, y: 0, width: cell - 2, height: size.height)
+                if index > 0, !hint.isValid, !hints[index - 1].isValid {
+                    cg.setFillColor(UIColor(white: 1, alpha: 0.3).cgColor)
+                    cg.fill(CGRect(x: x - 0.5, y: size.height * 0.2, width: 1, height: size.height * 0.6))
                 }
-                LaneGlyph.draw(hint.glyph(for: kind), in: context.cgContext,
-                               rect: CGRect(x: x + 1, y: 0, width: cell - 2, height: size.height), lit: lit, dim: dim)
+                if hint.isValid {
+                    cg.setFillColor(UIColor.white.cgColor)
+                    cg.addPath(UIBezierPath(roundedRect: box, cornerRadius: AppConfig.carPlayLaneCellRadius).cgPath)
+                    cg.fillPath()
+                    LaneGlyph.draw(hint.glyph(for: kind), in: cg, rect: box.insetBy(dx: 1, dy: 1.5),
+                                   lit: card.cgColor, dim: card.withAlphaComponent(0.35).cgColor)
+                } else {
+                    LaneGlyph.draw(hint.glyph(for: kind), in: cg, rect: box.insetBy(dx: 1, dy: 1.5),
+                                   lit: UIColor(white: 1, alpha: 0.55).cgColor,
+                                   dim: UIColor(white: 1, alpha: 0.3).cgColor)
+                }
             }
         }
         return image.withRenderingMode(.alwaysOriginal)

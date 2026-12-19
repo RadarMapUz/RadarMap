@@ -521,3 +521,25 @@ nonisolated enum CommuteLedger {
             .prefix(maxEntries))
     }
 }
+
+extension Commute {
+    /// «Время в пути» на карточке «Поделиться»: эта поездка против обычной
+    /// по тому же направлению. Только для поездки, вошедшей в выборку
+    /// «обычно» своего направления: обед или поручение со своим «обычно» не
+    /// сравниваются.
+    struct ShareTime: Equatable, Sendable {
+        let usual: TimeInterval
+        let actual: TimeInterval
+        /// Разница показанных минут: плюс — дольше обычного.
+        var delta: Int { Commute.shownDelta(actual, usual) }
+    }
+
+    static func shareTime(tripID: Double, in summaries: [Summary]) -> ShareTime? {
+        for summary in summaries {
+            guard let usual = summary.usual,
+                  let trip = summary.trips.first(where: { $0.id == tripID }) else { continue }
+            return ShareTime(usual: usual, actual: trip.duration)
+        }
+        return nil
+    }
+}

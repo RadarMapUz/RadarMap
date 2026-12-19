@@ -165,8 +165,36 @@ enum TripMapSnapshot {
             if style != .period, tracks.count == 1, let start = tracks.first?.first, let end = tracks.last?.last {
                 dot(screen(start), radius: 5.5, fill: Theme.rgb(WidgetPalette.alertSurface), rim: .white, width: 2.5)
                 dot(screen(end), radius: 7.5, fill: Theme.rgb(RouteColors.body.night), rim: .white, width: 2.5)
+                if style == .speed {
+                    tag(String(localized: "Старт"), at: screen(start), in: base.size)
+                    tag(String(localized: "Финиш"), at: screen(end), in: base.size)
+                }
             }
         }
+    }
+
+    /// Подпись у точки — тёмная плашка справа от неё, у правого края слева.
+    private static func tag(_ text: String, at point: CGPoint, in size: CGSize) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 13, weight: .bold),
+            .foregroundColor: UIColor.white,
+        ]
+        let label = text as NSString
+        let textSize = label.size(withAttributes: attributes)
+        let pad = CGSize(width: 8, height: 4)
+        let box = CGSize(width: textSize.width + pad.width * 2, height: textSize.height + pad.height * 2)
+        let gap: CGFloat = 12
+        var x = point.x + gap
+        if x + box.width > size.width - 4 { x = point.x - gap - box.width }
+        let y = min(max(point.y - box.height / 2, 4), size.height - box.height - 4)
+        let rect = CGRect(origin: CGPoint(x: x, y: y), size: box)
+        let pill = UIBezierPath(roundedRect: rect, cornerRadius: box.height / 2)
+        Theme.rgb(WidgetPalette.alertSurface, 0.92).setFill()
+        pill.fill()
+        UIColor.white.withAlphaComponent(0.25).setStroke()
+        pill.lineWidth = 1
+        pill.stroke()
+        label.draw(at: CGPoint(x: x + pad.width, y: y + pad.height), withAttributes: attributes)
     }
 
     /// Цвет полосы скоростей на тёмной карте — один источник для линии и легенды.

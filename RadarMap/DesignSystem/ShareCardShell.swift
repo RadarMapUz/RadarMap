@@ -193,8 +193,9 @@ struct ShareMapFrame: View {
     let image: UIImage
 
     static let snapshotPixels = CGSize(width: 1032, height: 1216)
-    /// Самая широкая рамка — лента с длинным итогом (≈ 492×300).
-    static let trackAspect = 1.7
+    /// Самая широкая рамка — лента вида «Скорость» с двумя панелями
+    /// (≈ 492×230): трек вписан в неё, в остальных рамках карты просто больше.
+    static let trackAspect = 2.2
 
     var body: some View {
         Color.clear

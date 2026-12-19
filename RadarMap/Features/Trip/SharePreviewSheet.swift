@@ -46,6 +46,7 @@ struct ShareSubjectBox: Identifiable {
 struct SharePreviewSheet: View {
     let subject: ShareSubject
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var env
 
     @State private var format: ShareFormat = .feed
     @State private var look: ShareLook = .summary
@@ -166,7 +167,9 @@ struct SharePreviewSheet: View {
                                               mapImage: map([record.trackPoints], [], .speed),
                                               split: SpeedBands.split([record.trackPoints]),
                                               distanceMeters: record.distanceMeters,
-                                              movingDuration: record.movingDuration, format: format))
+                                              movingDuration: record.movingDuration,
+                                              travel: Commute.shareTime(tripID: record.id, in: env.commute),
+                                              format: format))
             case .poster:
                 return AnyView(PosterShareCard(subtitle: subtitle, distanceMeters: record.distanceMeters,
                                                facts: TripShareCard.facts(record), verdict: record.cameraVerdict,

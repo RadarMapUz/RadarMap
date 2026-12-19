@@ -32,6 +32,8 @@ struct SpeedShareCard: View {
     let split: SpeedBands.Split
     let distanceMeters: Double
     let movingDuration: TimeInterval
+    /// Дорога дом↔работа с «обычно»: тогда вместо трёх чисел — время в пути.
+    var travel: Commute.ShareTime? = nil
     var format: ShareFormat = .feed
 
     var body: some View {
@@ -45,7 +47,11 @@ struct SpeedShareCard: View {
             }
             VStack(spacing: Theme.Space.inset) {
                 SpeedSplitPanel(split: split)
-                factsPanel
+                if let travel {
+                    TravelTimePanel(time: travel)
+                } else {
+                    factsPanel
+                }
             }
             .padding(.horizontal, Theme.Space.section)
             .padding(.vertical, Theme.Space.edge)
@@ -161,6 +167,69 @@ struct SpeedSplitPanel: View {
         case (let low?, let high?): return Text("\(low)–\(high) км/ч")
         default: return Text(verbatim: "")
         }
+    }
+}
+
+/// «Время в пути»: обычно — разница — эта поездка.
+struct TravelTimePanel: View {
+    let time: Commute.ShareTime
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            Text("Время в пути")
+                .textCase(.uppercase)
+                .font(.uiFree(13, .bold))
+                .tracking(2)
+                .foregroundStyle(Theme.textSecondary)
+            HStack(alignment: .center, spacing: Theme.Space.gap) {
+                value(time.usual, Text("Обычно"), alignment: .leading)
+                Spacer(minLength: 0)
+                chip
+                Spacer(minLength: 0)
+                value(time.actual, Text("Эта поездка"), alignment: .trailing)
+            }
+        }
+        .padding(Theme.Space.edge)
+        .sharePanel()
+    }
+
+    private func value(_ seconds: TimeInterval, _ caption: Text, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: Theme.Space.tight) {
+            Text(verbatim: Formatting.unbreakable(Formatting.duration(seconds)))
+                .font(.numeralFree(28, .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            caption
+                .font(.uiFree(13, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    /// Плашка разницы: быстрее — зелёная со стрелкой вниз, дольше — янтарная.
+    @ViewBuilder private var chip: some View {
+        let minutes = abs(time.delta)
+        let tint = time.delta < 0 ? Theme.success : time.delta > 0 ? Theme.warning : Theme.textSecondary
+        HStack(spacing: Theme.Space.tight) {
+            if time.delta != 0 {
+                Image(systemName: time.delta < 0 ? "arrow.down" : "arrow.up")
+            }
+            if time.delta < 0 {
+                Text("на \(minutes) мин быстрее")
+            } else if time.delta > 0 {
+                Text("на \(minutes) мин дольше")
+            } else {
+                Text("как обычно")
+            }
+        }
+        .font(.uiFree(15, .bold))
+        .foregroundStyle(tint)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
+        .background(tint.opacity(0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(tint.opacity(0.5), lineWidth: 1))
     }
 }
 

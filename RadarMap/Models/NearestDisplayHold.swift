@@ -59,7 +59,8 @@ nonisolated struct NearestDisplayHold: Equatable, Sendable {
     ///   - alertIndex: её индекс (`LocationGates.nearestOursIndex`) — только
     ///     вход: изменить выбор предупреждения отсюда нельзя.
     mutating func update(candidates: [LocationGates.Candidate], alertIndex: Int?,
-                         situation: LocationGates.Situation, now: Date) -> Int? {
+                         situation: LocationGates.Situation, routeProof: RouteProof? = nil,
+                         now: Date) -> Int? {
         if LocationGates.isFilteringActive(situation) {
             // Гейты работают: показ и есть предупреждение. Запоминаем, о какой
             // камере тик с гейтами сказал «наша» (или что такой нет).
@@ -73,7 +74,7 @@ nonisolated struct NearestDisplayHold: Equatable, Sendable {
         // (туннель, каньон), там прежнее поведение.
         guard situation.speedKmh < AppConfig.directionalMinSpeedKmh,
               let index = Self.stillHeld(held, candidates: candidates,
-                                         situation: situation, now: now) else {
+                                         situation: situation, routeProof: routeProof, now: now) else {
             anchor = nil
             return nil
         }
@@ -83,7 +84,8 @@ nonisolated struct NearestDisplayHold: Equatable, Sendable {
     /// Держится ли камера якоря: недолго, близко, и те же гейты с курсом
     /// (текущим доверенным или последним) говорят «наша».
     static func stillHeld(_ held: Anchor, candidates: [LocationGates.Candidate],
-                          situation: LocationGates.Situation, now: Date) -> Int? {
+                          situation: LocationGates.Situation, routeProof: RouteProof? = nil,
+                          now: Date) -> Int? {
         let elapsed = now.timeIntervalSince(held.at)
         guard elapsed >= 0, elapsed <= AppConfig.nearestDisplayHoldSeconds,
               let index = candidates.firstIndex(where: { $0.camera.id == held.cameraID }),
@@ -100,7 +102,8 @@ nonisolated struct NearestDisplayHold: Equatable, Sendable {
             context: situation.context)
         let candidate = candidates[index]
         guard LocationGates.isOnOurRoad(candidate.camera, in: probe,
-                                        isOnRoute: candidate.onRoute) else { return nil }
+                                        isOnRoute: candidate.onRoute,
+                                        routeProof: routeProof) else { return nil }
         return index
     }
 }

@@ -649,6 +649,17 @@ final class RouteService {
     /// Камера маршрута по идентификатору — O(1).
     func routeCamera(id: Int) -> RouteCamera? { routeIndex().byID[id] }
 
+    /// Маршрут как доказательство для гейтов (RouteProof): линия впереди,
+    /// пока мы на ней. Нет — маршрута нет, сход признан или линия строится.
+    func routeProof(car: CLLocationCoordinate2D, accuracy: CLLocationAccuracy) -> RouteProof? {
+        guard isActive, !isOffRoute, !isProgressFrozen, let selected else { return nil }
+        if selectedCumulative.count != selected.points.count {
+            selectedCumulative = Self.cumulative(of: selected.points)
+        }
+        return RouteProof.make(points: selected.points, cumulative: selectedCumulative,
+                               progress: progressAlong, car: car, accuracy: accuracy)
+    }
+
     // Живой остаток пути (для компактной панели поездки).
     var remainingDistance: CLLocationDistance {
         guard let selected else { return 0 }

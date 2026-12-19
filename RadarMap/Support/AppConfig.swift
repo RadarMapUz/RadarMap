@@ -2028,6 +2028,21 @@ nonisolated enum AppConfig {
     /// перекрёстке под прямым углом.
     static let routeSnapMaxCourseDegrees: CLLocationDirection = 70
 
+    // MARK: - Маршрут как доказательство «камера не наша» (RouteProof, 19.12)
+
+    /// Фикс дальше этого от линии — мы не на маршруте, и маршрут ничего не
+    /// доказывает. Тот же порог, что у привязки значка к линии: проскочили
+    /// поворот — доказательство снято через десятки метров, а не через 150
+    /// подтверждённого схода (`rerouteDeviationMeters`).
+    nonisolated static let routeProofMaxDeviationMeters: CLLocationDistance = 25
+    /// Камера вне маршрута дальше этого от линии впереди — не на нашем пути.
+    /// С запасом над разносом проезжих частей (`dividedRoadSpanMeters`, 60):
+    /// камера обратной стороны разделённой дороги может снимать и нашу.
+    nonisolated static let routeProofLateralMeters: CLLocationDistance = 90
+    /// Линия доказательства: столько позади машины и столько впереди, м.
+    nonisolated static let routeProofBehindMeters: CLLocationDistance = 100
+    nonisolated static let routeProofHorizonMeters: CLLocationDistance = 3000
+
     /// Окно поиска положения на маршруте — назад и вперёд, В МЕТРАХ.
     ///
     /// Раньше окно задавалось в ВЕРШИНАХ полилинии («минус 8 плюс 40»), а у
@@ -2604,7 +2619,7 @@ nonisolated enum AppConfig {
     /// Короче — полосы нет: на SE с камерой внизу просвет бывает узким.
     static let routeRailMinHeight: CGFloat = 140
     /// Ширина дорожки, pt.
-    static let routeRailTrackWidth: CGFloat = 8
+    static let routeRailTrackWidth: CGFloat = 6
     /// Отметка «я» и флажок финиша, pt.
     static let routeRailMeSize: CGFloat = 18
     /// Ось полосы от правого края экрана, pt: в поле 16 pt под кнопками колонки,
@@ -2613,16 +2628,22 @@ nonisolated enum AppConfig {
     /// На сколько колонка кнопок отходит влево, пока полоса на экране, pt.
     static let routeRailLane: CGFloat = 12
     /// Значок камеры на полосе, pt.
-    static let routeRailCameraSize: CGFloat = 10
+    static let routeRailCameraSize: CGFloat = 9
     /// Шаг отметки «я»: полоса не перерисовывается чаще, pt.
     static let routeRailStepPoints: Double = 2
     /// Полоса пути на экране машины (этап Б плана 16.12): дорожка, отметка «я»
     /// и флажок, значок камеры — крупнее телефона: экран читают с 60–80 см.
-    static let carPlayRailTrackWidth: CGFloat = 10
-    static let carPlayRailMarkSize: Double = 22
-    static let carPlayRailCameraSize: CGFloat = 12
+    static let carPlayRailTrackWidth: CGFloat = 8
+    static let carPlayRailMarkSize: Double = 20
+    static let carPlayRailCameraSize: CGFloat = 10
     /// Короче — полосы в машине нет: на ней не различить ни пробку, ни камеру.
     static let carPlayRailMinHeight: Double = 120
+
+    /// Прибор скорости в машине: знак ограничения (42 pt) поднят над углом
+    /// на столько, и столько справа цифры ему оставляют, pt. Вместе это
+    /// круг знака мимо двух цифр 46 pt.
+    static let carPlaySpeedSignLift: CGFloat = 22
+    static let carPlaySpeedSignReserve: CGFloat = 20
 
     // MARK: - Светофор впереди (SignalAhead, 12.12)
 
@@ -2632,6 +2653,9 @@ nonisolated enum AppConfig {
     static let signalAheadSkipMeters: CLLocationDistance = 15
     /// Дальше — не подписываем.
     static let signalAheadMaxMeters: CLLocationDistance = 800
+    /// Светофор ближе этого к точке манёвра — подписи нет: у перекрёстка
+    /// своя выноска с метрами (19.12).
+    nonisolated static let signalAheadNearManeuverMeters: CLLocationDistance = 60
     /// Как часто спрашивать карту о светофорах в кадре, с.
     static let signalAheadQuerySeconds: TimeInterval = 1
 
@@ -3287,6 +3311,10 @@ nonisolated enum AppConfig {
     /// растягивались бы на всю карточку.
     static let carPlayLaneRowSize = CGSize(width: 120, height: 18)
     static let carPlayLaneCellAspect: CGFloat = 1.4
+    /// Скругление белой плашки полосы по маршруту в ряду машины, pt.
+    static let carPlayLaneCellRadius: CGFloat = 4
+    /// Значок края («к левой кромке») во второй строке карточки машины, pt.
+    static let carPlayEdgeSymbolSize = CGSize(width: 34, height: 26)
     /// Сетка «Куда»: мест всего (предел CPGridTemplate) и радиус, в котором
     /// недавнее место считается тем же, что Дом/Работа.
     static let carPlayGridLimit = 8

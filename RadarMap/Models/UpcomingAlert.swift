@@ -50,13 +50,15 @@ nonisolated struct UpcomingAlert {
     /// зовутся для двух-трёх точек, а не для окна в полторы сотни камер.
     static func behindLeader(_ candidates: [LocationGates.Candidate], leaderIndex: Int,
                              radius: CLLocationDistance, situation: LocationGates.Situation,
+                             routeProof: RouteProof? = nil,
                              announced: (Int) -> Bool) -> [Candidate] {
         guard leaderIndex + 1 < candidates.count else { return [] }
         var result: [Candidate] = []
         for entry in candidates[(leaderIndex + 1)...] {
             guard entry.distance <= radius else { break }   // отсортированы по расстоянию
             guard entry.camera.kind.isSudden,
-                  LocationGates.isOnOurRoad(entry.camera, in: situation, isOnRoute: entry.onRoute)
+                  LocationGates.isOnOurRoad(entry.camera, in: situation, isOnRoute: entry.onRoute,
+                                            routeProof: routeProof)
             else { continue }
             result.append(Candidate(id: entry.camera.id, distance: entry.distance,
                                     announced: announced(entry.camera.id)))

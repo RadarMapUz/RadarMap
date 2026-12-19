@@ -73,6 +73,9 @@ nonisolated enum LocationGates {
         case behind
         /// Вне коридора нашей дороги — эвристика, не доказательство.
         case outsideCorridor
+        /// Доказано маршрутом (RouteProof): мы на его линии, а камера вне
+        /// маршрута и далеко от всей линии впереди.
+        case provenOffRoute
 
         /// Тот самый ответ `isOnOurRoad`.
         var isOurs: Bool { self == .ours || self == .unfiltered }
@@ -83,7 +86,7 @@ nonisolated enum LocationGates {
         var provenNotOurs: Bool? {
             switch self {
             case .unfiltered: return nil
-            case .provenDirection, .provenAxis, .provenOffCarriageway: return true
+            case .provenDirection, .provenAxis, .provenOffCarriageway, .provenOffRoute: return true
             case .ours, .behind, .outsideCorridor: return false
             }
         }
@@ -97,8 +100,8 @@ nonisolated enum LocationGates {
     ///   приходит снаружи, потому что маршрут принадлежит `RouteService`, а
     ///   гейт обязан оставаться функцией от геометрии.
     static func isOnOurRoad(_ camera: Camera, in situation: Situation,
-                            isOnRoute: Bool) -> Bool {
-        verdict(camera, in: situation, isOnRoute: isOnRoute).isOurs
+                            isOnRoute: Bool, routeProof: RouteProof? = nil) -> Bool {
+        verdict(camera, in: situation, isOnRoute: isOnRoute, routeProof: routeProof).isOurs
     }
 
     /// Вердикт гейтов с причиной. Коридор (`RoadCorridor`) считает боковое
@@ -108,8 +111,17 @@ nonisolated enum LocationGates {
     ///
     /// Порядок здесь и есть политика: сначала прямые доказательства «наша», и
     /// только потом эвристики, которые вправе глушить.
+    ///
+    /// - Parameter routeProof: линия маршрута впереди, пока мы на ней; nil —
+    ///   маршрута нет, мы с него съехали или он строится.
     static func verdict(_ camera: Camera, in situation: Situation,
-                        isOnRoute: Bool) -> Verdict {
+                        isOnRoute: Bool, routeProof: RouteProof? = nil) -> Verdict {
+        // 0. Маршрут — доказательство и в другую сторону (19.12): мы на его
+        // линии, камера вне маршрута и далеко от всей линии впереди — она не
+        // на нашем пути, даже стоя (гейты ниже стоя молчат) и даже прямо по
+        // курсу за нашим поворотом. Проскочили поворот — фикс ушёл с линии,
+        // доказательства нет (RouteProof.make), и камеру судят шаги ниже.
+        if !isOnRoute, let routeProof, routeProof.excludes(camera) { return .provenOffRoute }
         guard isFilteringActive(situation) else { return .unfiltered }
 
         // 1. Камера на активном маршруте — она на нашем пути по определению, и
@@ -407,8 +419,10 @@ nonisolated enum LocationGates {
     /// нашей. Ниже порога скорости гейты воздержались — тогда это просто
     /// ближайшая (неизвестность в пользу предупреждения). Показ может держать
     /// другую (`NearestDisplayHold`), этот выбор — никогда.
-    static func nearestOursIndex(_ candidates: [Candidate], in situation: Situation) -> Int? {
-        candidates.firstIndex { isOnOurRoad($0.camera, in: situation, isOnRoute: $0.onRoute) }
+    static func nearestOursIndex(_ candidates: [Candidate], in situation: Situation,
+                                 routeProof: RouteProof? = nil) -> Int? {
+        candidates.firstIndex { isOnOurRoad($0.camera, in: situation, isOnRoute: $0.onRoute,
+                                            routeProof: routeProof) }
     }
 }
 

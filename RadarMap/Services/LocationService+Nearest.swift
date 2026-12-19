@@ -98,7 +98,13 @@ extension LocationService {
     /// сам: лежит ли камера на построенном маршруте.
     func isOnOurRoad(_ camera: Camera, from coordinate: CLLocationCoordinate2D) -> Bool {
         LocationGates.isOnOurRoad(camera, in: gateSituation(at: coordinate),
-                                  isOnRoute: isCameraOnRoute(camera))
+                                  isOnRoute: isCameraOnRoute(camera),
+                                  routeProof: routeProof(at: coordinate))
+    }
+
+    /// Маршрут как доказательство «камера не наша» (RouteProof) для этого фикса.
+    func routeProof(at coordinate: CLLocationCoordinate2D) -> RouteProof? {
+        route?.routeProof(car: coordinate, accuracy: horizontalAccuracy)
     }
 
     /// Пересчёт направления на ближайшую камеру — вызывается на каждом GPS-тике.
@@ -185,6 +191,9 @@ extension LocationService {
         // проездом без предупреждения, то есть выдуманным промахом.
         let countsPasses = isTripActive && !isPositionCoarse
         let situation = gateSituation(at: coordinate)
+        // Одна линия доказательства на тик — для выбора ближайшей, группы и
+        // вердикта у камеры (RouteProof).
+        let proof = routeProof(at: coordinate)
         for camera in trackedCameras {
             let straight = GeoMath.fastDistance(coordinate.latitude, coordinate.longitude,
                                                 camera.lat, camera.lon)
@@ -230,7 +239,8 @@ extension LocationService {
             // траверза у камер, о которых молчали, — не на каждом тике.
             if atCamera, !alertRecall.wasAlerted(cameraID: camera.id) {
                 let verdict = LocationGates.verdict(camera, in: situation,
-                                                    isOnRoute: candidate?.onRoute ?? false)
+                                                    isOnRoute: candidate?.onRoute ?? false,
+                                                    routeProof: proof)
                 alertRecall.noteTraverse(cameraID: camera.id,
                                          provenNotOurs: AlertRecall.traverseEvidence(verdict,
                                                                                      accuracy: horizontalAccuracy))
@@ -241,12 +251,12 @@ extension LocationService {
         candidates.sort { $0.distance < $1.distance }
         // В движении HUD показывает ближайшую камеру НА НАШЕЙ ДОРОГЕ впереди;
         // камеры позади и с соседних улиц не пугают зря.
-        guard let index = LocationGates.nearestOursIndex(candidates, in: situation)
+        guard let index = LocationGates.nearestOursIndex(candidates, in: situation, routeProof: proof)
         else { clearNearest(); return }
         // Показ (25.I): ниже порога гейтов недолго держим прежнюю «нашу
         // впереди». Индекс предупреждения — только вход, выбор ниже — его.
         let shown = nearestDisplayHold.update(candidates: candidates, alertIndex: index,
-                                              situation: situation, now: Date())
+                                              situation: situation, routeProof: proof, now: Date())
         let held = shown.map { HeldNearest(camera: candidates[$0].camera,
                                            distance: candidates[$0].distance) }
         if heldNearest != held { heldNearest = held }
@@ -262,12 +272,14 @@ extension LocationService {
         // группу по расстоянию — это ноль-два лишних вычисления геометрии.
         clusteredCameras = candidates[(index + 1)...]
             .prefix { $0.distance <= found.distance + AppConfig.voiceGroupMeters }
-            .filter { LocationGates.isOnOurRoad($0.camera, in: situation, isOnRoute: $0.onRoute) }
+            .filter { LocationGates.isOnOurRoad($0.camera, in: situation, isOnRoute: $0.onRoute,
+                                                routeProof: proof) }
             .map(\.camera)
         // Вторая цель (94): внезапные точки за ведущей в радиусе — о них
         // скажет своя фраза, ведущую это не трогает.
         upcomingBehind = UpcomingAlert.behindLeader(candidates, leaderIndex: index,
                                                     radius: effectiveAlertRadius, situation: situation,
+                                                    routeProof: proof,
                                                     announced: { alertEngine.isAnnounced($0) })
     }
 

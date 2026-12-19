@@ -673,12 +673,8 @@ struct TripDetailContent: View {
 
     // MARK: Шеринг-карточка
 
-    /// Готовим тему для превью: снимаем карту с треком, а саму карточку
-    /// рисует SharePreviewSheet — там же выбирается формат.
+    /// Карту и карточку рисует SharePreviewSheet — там же выбираются вид и формат.
     private func share() {
-        Task {
-            let map = await TripMapSnapshot.render(tracks: [record.trackPoints], passes: record.passed, style: .trip)
-            shareSubject = ShareSubjectBox(subject: .trip(record, map: map))
-        }
+        shareSubject = ShareSubjectBox(subject: .trip(record))
     }
 }

@@ -139,7 +139,7 @@ extension TripStatsSheet {
         guard !summary.isEmpty else { return }
         let title = String(format: String(localized: "с %@"),
                            first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale)))
-        shareSubject = ShareSubjectBox(subject: .period(summary, title: title, map: nil))
+        shareSubject = ShareSubjectBox(subject: .period(summary, title: title, tracks: [], passes: []))
     }
 
     /// Рендерим карточку в момент тапа — данные всегда свежие, открытие не тормозим.
@@ -148,13 +148,8 @@ extension TripStatsSheet {
         // Даты, а не одно слово: «Неделя» на картинке через месяц не значит
         // ничего, «3–9 августа» остаётся понятным всегда.
         let periodTitle = period.rangeTitle(containing: anchor)
-        let tracks = mapData.tracks
-        Task {
-            let passes = TripHistory.records(env.trip.history, period: period,
-                                             anchor: anchor).flatMap(\.passed)
-            let map = await TripMapSnapshot.render(tracks: tracks, passes: passes, style: .period)
-            shareSubject = ShareSubjectBox(
-                subject: .period(summary, title: periodTitle, map: map))
-        }
+        let passes = TripHistory.records(env.trip.history, period: period, anchor: anchor).flatMap(\.passed)
+        shareSubject = ShareSubjectBox(
+            subject: .period(summary, title: periodTitle, tracks: mapData.tracks, passes: passes))
     }
 }

@@ -43,7 +43,9 @@ struct TripShareCard: View {
 
     /// «29 мин за рулём · 3 проезда камер» — длительность та же, что везде
     /// (`movingDuration`): стоянка в поездке за рулём не считается.
-    private var facts: String {
+    private var facts: String { Self.facts(record) }
+
+    static func facts(_ record: TripRecord) -> String {
         var parts = [Formatting.unbreakable(Formatting.duration(record.movingDuration)) + " "
                      + String(localized: "за рулём")]
         if record.camerasPassed > 0 {

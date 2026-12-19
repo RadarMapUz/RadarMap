@@ -225,10 +225,7 @@ struct TripEndCard: View {
     }
 
     private func share() {
-        Task {
-            let map = await TripMapSnapshot.render(tracks: [record.trackPoints], passes: record.passed, style: .trip)
-            shareSubject = ShareSubjectBox(subject: .trip(record, map: map))
-        }
+        shareSubject = ShareSubjectBox(subject: .trip(record))
     }
 
     // MARK: - Заработанное (TripReward)

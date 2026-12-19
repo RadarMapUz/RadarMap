@@ -9,9 +9,9 @@
 //  собеседника. Здесь он сначала смотрит, потом выбирает формат — лента (4:5)
 //  или сторис (9:16), — и только затем делится.
 //
-//  Рендер идёт по требованию и только для выбранного формата: две картинки
-//  «на всякий случай» — это две лишние отрисовки карты в память ради кадра,
-//  который, возможно, не понадобится.
+//  Вид карточки («Итог», «Скорость», «Без карты») выбирается здесь же. Карта
+//  снимается один раз на лист; вид и формат меняют только то, что поверх неё,
+//  и рендер идёт по требованию для выбранной пары.
 //
 
 import SwiftUI
@@ -19,9 +19,21 @@ import SwiftUI
 /// Что рисуем. Карточки собираются здесь, а не передаются готовым `View`:
 /// формат меняется по тапу, и пересобрать нужно именно содержимое.
 enum ShareSubject {
-    case trip(TripRecord, map: UIImage?)
-    case period(PeriodSummary, title: String, map: UIImage?)
+    case trip(TripRecord)
+    case period(PeriodSummary, title: String, tracks: [[TrackPoint]], passes: [PassedCamera])
     case achievement(Achievement, lifetime: LifetimeStats)
+
+    var tracks: [[TrackPoint]] {
+        switch self {
+        case .trip(let record): return [record.trackPoints]
+        case .period(_, _, let tracks, _): return tracks
+        case .achievement: return []
+        }
+    }
+
+    /// Виды есть, только когда есть трек: без него «Итог» и так без карты,
+    /// а «Скорости» нечего показать.
+    var hasTrack: Bool { tracks.contains { $0.count >= 2 } }
 }
 
 /// Обёртка для `.sheet(item:)`: сам ShareSubject не Identifiable и не должен
@@ -36,6 +48,9 @@ struct SharePreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var format: ShareFormat = .feed
+    @State private var look: ShareLook = .summary
+    @State private var base: TripMapSnapshot.Base?
+    @State private var baseLoaded = false
     @State private var image: UIImage?
     @State private var payload: ShareImagePayload?
 
@@ -43,6 +58,7 @@ struct SharePreviewSheet: View {
         SheetPage(title: Text("Поделиться"), scrolls: false) {
             VStack(spacing: Theme.Space.edge) {
                 preview
+                if subject.hasTrack { lookPicker }
                 formatPicker
                 shareButton
             }
@@ -51,8 +67,14 @@ struct SharePreviewSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .presentationDetents([.large])
-        // Первый рендер и перерисовка на смену формата — одним путём.
-        .task(id: format) { image = await render() }
+        .task {
+            if subject.hasTrack { base = await TripMapSnapshot.base(tracks: subject.tracks) }
+            baseLoaded = true
+        }
+        // Первый рендер и перерисовка на смену вида или формата — одним путём.
+        .task(id: RenderKey(look: look, format: format, baseLoaded: baseLoaded)) {
+            image = baseLoaded ? render() : nil
+        }
         .sheet(item: $payload) { item in
             ActivityShareSheet(image: item.image)
                 .presentationDetents([.medium, .large])
@@ -81,6 +103,22 @@ struct SharePreviewSheet: View {
         }
     }
 
+    private struct RenderKey: Hashable {
+        let look: ShareLook
+        let format: ShareFormat
+        let baseLoaded: Bool
+    }
+
+    private var lookPicker: some View {
+        Picker("", selection: $look.animation(Motion.ok(Motion.quick))) {
+            ForEach(ShareLook.allCases) { item in
+                Text(item.title).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityLabel(Text("Вид"))
+    }
+
     /// Формат — системный сегмент (каркас 08.12, окно 25): выбор, а не действие.
     private var formatPicker: some View {
         Picker("", selection: $format.animation(Motion.ok(Motion.quick))) {
@@ -103,24 +141,55 @@ struct SharePreviewSheet: View {
     }
 
     /// Отрисовка выбранной карточки. `@MainActor` неявно (весь тип на нём):
-    /// ImageRenderer работает только на главном, поэтому «вне main» здесь
-    /// не бывает — зато рендерим ровно один формат и ровно по требованию.
-    private func render() async -> UIImage? {
-        let renderer: ImageRenderer<AnyView>
-        switch subject {
-        case .trip(let record, let map):
-            renderer = ImageRenderer(content: AnyView(
-                TripShareCard(record: record, mapImage: map, format: format)))
-        case .period(let summary, let title, let map):
-            renderer = ImageRenderer(content: AnyView(
-                PeriodShareCard(summary: summary, periodTitle: title,
-                                mapImage: map, format: format)))
-        case .achievement(let badge, let lifetime):
-            renderer = ImageRenderer(content: AnyView(
-                AchievementShareCard(badge: badge, lifetime: lifetime, format: format)))
-        }
+    /// ImageRenderer работает только на главном.
+    private func render() -> UIImage? {
+        let renderer = ImageRenderer(content: card)
         renderer.scale = 2
         renderer.proposedSize = ProposedViewSize(format.size)
         return renderer.uiImage
+    }
+
+    private func map(_ tracks: [[TrackPoint]], _ passes: [PassedCamera], _ style: TripMapSnapshot.Style) -> UIImage? {
+        base.map { TripMapSnapshot.compose($0, tracks: tracks, passes: passes, style: style) }
+    }
+
+    private var card: AnyView {
+        switch subject {
+        case .trip(let record):
+            let subtitle = Formatting.dateAndClock(record.startedAt)
+            switch look {
+            case .summary:
+                return AnyView(TripShareCard(record: record, mapImage: map([record.trackPoints], record.passed, .trip),
+                                             format: format))
+            case .speed:
+                return AnyView(SpeedShareCard(subtitle: subtitle,
+                                              mapImage: map([record.trackPoints], [], .speed),
+                                              split: SpeedBands.split([record.trackPoints]),
+                                              distanceMeters: record.distanceMeters,
+                                              movingDuration: record.movingDuration, format: format))
+            case .poster:
+                return AnyView(PosterShareCard(subtitle: subtitle, distanceMeters: record.distanceMeters,
+                                               facts: TripShareCard.facts(record), verdict: record.cameraVerdict,
+                                               score: record.score.map { Int($0) }, format: format))
+            }
+        case .period(let summary, let title, let tracks, let passes):
+            switch look {
+            case .summary:
+                return AnyView(PeriodShareCard(summary: summary, periodTitle: title,
+                                               mapImage: map(tracks, passes, .period), format: format))
+            case .speed:
+                return AnyView(SpeedShareCard(subtitle: title, mapImage: map(tracks, [], .speed),
+                                              split: SpeedBands.split(tracks),
+                                              distanceMeters: summary.distance,
+                                              movingDuration: summary.movingDuration, format: format))
+            case .poster:
+                return AnyView(PosterShareCard(
+                    subtitle: title, distanceMeters: summary.distance,
+                    facts: ItogiPeriodHero<EmptyView>.factsLine(moving: summary.movingDuration, count: summary.trips),
+                    verdict: TripStatsSheet.verdict(summary), score: summary.rating, format: format))
+            }
+        case .achievement(let badge, let lifetime):
+            return AnyView(AchievementShareCard(badge: badge, lifetime: lifetime, format: format))
+        }
     }
 }

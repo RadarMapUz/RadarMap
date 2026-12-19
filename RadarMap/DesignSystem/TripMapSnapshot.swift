@@ -38,16 +38,24 @@ nonisolated enum TripMapFrame {
 }
 
 enum TripMapSnapshot {
-    /// Поездка: старт и финиш, все проезды камер. Период: только линии и
-    /// превышения — десятки зелёных точек и «старт» первой из поездок там шум.
-    enum Style { case trip, period }
+    /// Как рисовать трек поверх карты. Поездка: старт, финиш, все проезды.
+    /// Период: только линии и превышения — десятки зелёных точек и «старт»
+    /// первой из поездок там шум. Скорость: линия цветом полосы скоростей,
+    /// без камер (красная точка спорила бы с красной полосой).
+    enum Style { case trip, period, speed }
 
-    /// Снимок для карточки «Поделиться» (`ShareMapFrame.snapshotPixels`);
-    /// логический размер вдвое меньше, иначе подписи улиц на карточке
-    /// получаются вдвое мельче. Каждая поездка — своя линия: склеенные, они
-    /// соединялись прямыми через кварталы. nil — трека нет или карта не
-    /// загрузилась: вызывающий покажет трек без карты.
-    static func render(tracks: [[TrackPoint]], passes: [PassedCamera] = [], style: Style) async -> UIImage? {
+    /// Карта без трека: снимается раз на лист, вид карточки меняет только
+    /// то, что поверх.
+    struct Base {
+        let image: UIImage
+        let size: CGSize
+        let project: (CLLocationCoordinate2D) -> CGPoint
+    }
+
+    /// Карта под треки (`ShareMapFrame.snapshotPixels`); логический размер
+    /// вдвое меньше, иначе подписи улиц на карточке получаются вдвое мельче.
+    /// nil — трека нет или карта не загрузилась: карточка обойдётся без карты.
+    static func base(tracks: [[TrackPoint]]) async -> Base? {
         let tracks = tracks.filter { $0.count >= 2 }
         guard !tracks.isEmpty else { return nil }
         let size = ShareMapFrame.snapshotPixels
@@ -58,8 +66,7 @@ enum TripMapSnapshot {
 
         #if canImport(MapLibre)
         if let own = await EngineMapSnapshot.render(rect: rect, size: logical, daylight: false, scale: 2) {
-            return compose(base: own.image, size: logical, tracks: tracks, passes: passes, style: style,
-                           project: own.project)
+            return Base(image: own.image, size: logical, project: own.project)
         }
         #endif
 
@@ -80,35 +87,57 @@ enum TripMapSnapshot {
             Log.app.notice("снимок карты поездки не снят: \(error.localizedDescription, privacy: .public)")
             return nil
         }
-        return compose(base: snapshot.image, size: logical, tracks: tracks, passes: passes,
-                       style: style) { snapshot.point(for: $0) }
+        return Base(image: snapshot.image, size: logical) { snapshot.point(for: $0) }
     }
 
-    private static func compose(base: UIImage, size: CGSize, tracks: [[TrackPoint]], passes: [PassedCamera],
-                                style: Style, project: (CLLocationCoordinate2D) -> CGPoint) -> UIImage {
+    /// Снимок с треком одним вызовом. Каждая поездка — своя линия: склеенные,
+    /// они соединялись прямыми через кварталы.
+    static func render(tracks: [[TrackPoint]], passes: [PassedCamera] = [], style: Style) async -> UIImage? {
+        guard let base = await base(tracks: tracks) else { return nil }
+        return compose(base, tracks: tracks, passes: passes, style: style)
+    }
+
+    static func compose(_ base: Base, tracks: [[TrackPoint]], passes: [PassedCamera], style: Style) -> UIImage {
+        let tracks = tracks.filter { $0.count >= 2 }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         func screen(_ point: TrackPoint) -> CGPoint {
-            project(CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon))
+            base.project(CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon))
         }
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            base.draw(in: CGRect(origin: .zero, size: size))
-
+        func path(_ track: ArraySlice<TrackPoint>) -> UIBezierPath {
             let path = UIBezierPath()
             path.lineJoinStyle = .round
             path.lineCapStyle = .round
-            for track in tracks {
-                for (index, point) in track.enumerated() {
-                    index == 0 ? path.move(to: screen(point)) : path.addLine(to: screen(point))
-                }
+            for (index, point) in track.enumerated() {
+                index == 0 ? path.move(to: screen(point)) : path.addLine(to: screen(point))
             }
-            // Окантовка цвета фона и линия маршрута — без ореола (шеринг без неона).
+            return path
+        }
+        return UIGraphicsImageRenderer(size: base.size, format: format).image { _ in
+            base.image.draw(in: CGRect(origin: .zero, size: base.size))
+
+            // Окантовка цвета фона под всей линией — без ореола (шеринг без неона).
+            let whole = UIBezierPath()
+            for track in tracks { whole.append(path(track[...])) }
+            whole.lineJoinStyle = .round
+            whole.lineCapStyle = .round
             Theme.rgb(WidgetPalette.alertSurface).setStroke()
-            path.lineWidth = 8
-            path.stroke()
-            Theme.rgb(RouteColors.body.night).setStroke()
-            path.lineWidth = 4.5
-            path.stroke()
+            whole.lineWidth = style == .speed ? 9 : 8
+            whole.stroke()
+            if style == .speed {
+                for track in tracks {
+                    for run in SpeedBands.runs(track) {
+                        let piece = path(track[run.range])
+                        speedColor(run.band).setStroke()
+                        piece.lineWidth = 5.5
+                        piece.stroke()
+                    }
+                }
+            } else {
+                Theme.rgb(RouteColors.body.night).setStroke()
+                whole.lineWidth = 4.5
+                whole.stroke()
+            }
 
             func dot(_ at: CGPoint, radius: CGFloat, fill: UIColor, rim: UIColor, width: CGFloat) {
                 let oval = UIBezierPath(ovalIn: CGRect(x: at.x - radius, y: at.y - radius,
@@ -119,22 +148,34 @@ enum TripMapSnapshot {
                 oval.lineWidth = width
                 oval.stroke()
             }
-            // Сначала спокойные камеры: превышение ляжет поверх соседних.
-            let ordered = passes.sorted { ($0.overLimitKmh ?? 0) < ($1.overLimitKmh ?? 0) }
-            for pass in ordered {
-                guard let coordinate = pass.coordinate else { continue }
-                let over = (pass.overLimitKmh ?? 0) > 0
-                if over {
-                    dot(project(coordinate), radius: 7, fill: UIColor(Theme.danger), rim: .white, width: 2)
-                } else if style == .trip {
-                    dot(project(coordinate), radius: 3.5, fill: Theme.rgb(WidgetPalette.success.dark),
-                        rim: Theme.rgb(WidgetPalette.alertSurface), width: 1.5)
+            if style != .speed {
+                // Сначала спокойные камеры: превышение ляжет поверх соседних.
+                let ordered = passes.sorted { ($0.overLimitKmh ?? 0) < ($1.overLimitKmh ?? 0) }
+                for pass in ordered {
+                    guard let coordinate = pass.coordinate else { continue }
+                    let over = (pass.overLimitKmh ?? 0) > 0
+                    if over {
+                        dot(base.project(coordinate), radius: 7, fill: UIColor(Theme.danger), rim: .white, width: 2)
+                    } else if style == .trip {
+                        dot(base.project(coordinate), radius: 3.5, fill: Theme.rgb(WidgetPalette.success.dark),
+                            rim: Theme.rgb(WidgetPalette.alertSurface), width: 1.5)
+                    }
                 }
             }
-            if style == .trip, let start = tracks.first?.first, let end = tracks.last?.last {
+            if style != .period, tracks.count == 1, let start = tracks.first?.first, let end = tracks.last?.last {
                 dot(screen(start), radius: 5.5, fill: Theme.rgb(WidgetPalette.alertSurface), rim: .white, width: 2.5)
                 dot(screen(end), radius: 7.5, fill: Theme.rgb(RouteColors.body.night), rim: .white, width: 2.5)
             }
+        }
+    }
+
+    /// Цвет полосы скоростей на тёмной карте — один источник для линии и легенды.
+    static func speedColor(_ band: SpeedBands.Band) -> UIColor {
+        switch band {
+        case .slow:    Theme.rgb(WidgetPalette.accent.dark)
+        case .city:    Theme.rgb(WidgetPalette.success.dark)
+        case .fast:    Theme.rgb(WidgetPalette.warning.dark)
+        case .highway: Theme.rgb(WidgetPalette.danger.dark)
         }
     }
 }

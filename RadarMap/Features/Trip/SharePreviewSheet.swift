@@ -50,8 +50,10 @@ struct SharePreviewSheet: View {
 
     @State private var format: ShareFormat = .feed
     @State private var look: ShareLook = .summary
-    @State private var base: TripMapSnapshot.Base?
-    @State private var baseLoaded = false
+    /// Снимки карты по теме (false — ночная): каждый снимается раз на лист
+    /// и только когда его просит выбранный вид.
+    @State private var bases: [Bool: TripMapSnapshot.Base] = [:]
+    @State private var tried: Set<Bool> = []
     @State private var image: UIImage?
     @State private var payload: ShareImagePayload?
 
@@ -59,7 +61,7 @@ struct SharePreviewSheet: View {
         SheetPage(title: Text("Поделиться"), scrolls: false) {
             VStack(spacing: Theme.Space.edge) {
                 preview
-                if subject.hasTrack { lookPicker }
+                if case .achievement = subject {} else { lookPicker }
                 formatPicker
                 shareButton
             }
@@ -68,13 +70,18 @@ struct SharePreviewSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .presentationDetents([.large])
-        .task {
-            if subject.hasTrack { base = await TripMapSnapshot.base(tracks: subject.tracks) }
-            baseLoaded = true
+        .onAppear {
+            if !looks.contains(look), let first = looks.first { look = first }
         }
         // Первый рендер и перерисовка на смену вида или формата — одним путём.
-        .task(id: RenderKey(look: look, format: format, baseLoaded: baseLoaded)) {
-            image = baseLoaded ? render() : nil
+        .task(id: RenderKey(look: look, format: format)) {
+            let daylight = look.daylight
+            if look.needsTrack, subject.hasTrack, !tried.contains(daylight) {
+                image = nil
+                tried.insert(daylight)
+                bases[daylight] = await TripMapSnapshot.base(tracks: subject.tracks, daylight: daylight)
+            }
+            image = render()
         }
         .sheet(item: $payload) { item in
             ActivityShareSheet(image: item.image)
@@ -107,16 +114,37 @@ struct SharePreviewSheet: View {
     private struct RenderKey: Hashable {
         let look: ShareLook
         let format: ShareFormat
-        let baseLoaded: Bool
     }
 
+    /// Без трека — только виды, которым карта не нужна.
+    private var looks: [ShareLook] {
+        subject.hasTrack ? ShareLook.allCases : ShareLook.allCases.filter { !$0.needsTrack }
+    }
+
+    /// Видов больше, чем влезает в сегмент, — полоса чипов с прокруткой.
     private var lookPicker: some View {
-        Picker("", selection: $look.animation(Motion.ok(Motion.quick))) {
-            ForEach(ShareLook.allCases) { item in
-                Text(item.title).tag(item)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Space.gap) {
+                ForEach(looks) { item in
+                    let selected = item == look
+                    Button {
+                        withAnimation(Motion.ok(Motion.quick)) { look = item }
+                    } label: {
+                        Text(item.title)
+                            .font(.ui(15, .semibold))
+                            .foregroundStyle(selected ? Theme.onSelected : Theme.textPrimary)
+                            .padding(.horizontal, Theme.Space.edge)
+                            .padding(.vertical, Theme.Space.gap)
+                            .background(selected ? Theme.selectedSurface : Theme.quietFill, in: Capsule())
+                            .overlay(Capsule().strokeBorder(selected ? Theme.onSelected.opacity(0.4) : .clear,
+                                                            lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
             }
         }
-        .pickerStyle(.segmented)
+        .scrollClipDisabled()
         .accessibilityLabel(Text("Вид"))
     }
 
@@ -151,48 +179,53 @@ struct SharePreviewSheet: View {
     }
 
     private func map(_ tracks: [[TrackPoint]], _ passes: [PassedCamera], _ style: TripMapSnapshot.Style) -> UIImage? {
-        base.map { TripMapSnapshot.compose($0, tracks: tracks, passes: passes, style: style) }
+        bases[look.daylight].map { TripMapSnapshot.compose($0, tracks: tracks, passes: passes, style: style) }
     }
 
     private var card: AnyView {
+        let tracks: [[TrackPoint]]
+        let passes: [PassedCamera]
+        let numbers: ShareNumbers
+        let summaryCard: (UIImage?, ColorScheme) -> AnyView
+        var travel: Commute.ShareTime?
         switch subject {
         case .trip(let record):
-            let subtitle = Formatting.dateAndClock(record.startedAt)
-            switch look {
-            case .summary:
-                return AnyView(TripShareCard(record: record, mapImage: map([record.trackPoints], record.passed, .trip),
-                                             format: format))
-            case .speed:
-                return AnyView(SpeedShareCard(subtitle: subtitle,
-                                              mapImage: map([record.trackPoints], [], .speed),
-                                              split: SpeedBands.split([record.trackPoints]),
-                                              distanceMeters: record.distanceMeters,
-                                              movingDuration: record.movingDuration,
-                                              travel: Commute.shareTime(tripID: record.id, in: env.commute),
-                                              format: format))
-            case .poster:
-                return AnyView(PosterShareCard(subtitle: subtitle, distanceMeters: record.distanceMeters,
-                                               facts: TripShareCard.facts(record), verdict: record.cameraVerdict,
-                                               score: record.score.map { Int($0) }, format: format))
-            }
-        case .period(let summary, let title, let tracks, let passes):
-            switch look {
-            case .summary:
-                return AnyView(PeriodShareCard(summary: summary, periodTitle: title,
-                                               mapImage: map(tracks, passes, .period), format: format))
-            case .speed:
-                return AnyView(SpeedShareCard(subtitle: title, mapImage: map(tracks, [], .speed),
-                                              split: SpeedBands.split(tracks),
-                                              distanceMeters: summary.distance,
-                                              movingDuration: summary.movingDuration, format: format))
-            case .poster:
-                return AnyView(PosterShareCard(
-                    subtitle: title, distanceMeters: summary.distance,
-                    facts: ItogiPeriodHero<EmptyView>.factsLine(moving: summary.movingDuration, count: summary.trips),
-                    verdict: TripStatsSheet.verdict(summary), score: summary.rating, format: format))
-            }
+            tracks = [record.trackPoints]
+            passes = record.passed
+            numbers = .trip(record)
+            travel = Commute.shareTime(tripID: record.id, in: env.commute)
+            summaryCard = { AnyView(TripShareCard(record: record, mapImage: $0, format: format, scheme: $1)) }
+        case .period(let summary, let title, let periodTracks, let periodPasses):
+            tracks = periodTracks
+            passes = periodPasses
+            numbers = .period(summary, title: title)
+            summaryCard = { AnyView(PeriodShareCard(summary: summary, periodTitle: title, mapImage: $0,
+                                                    format: format, scheme: $1)) }
         case .achievement(let badge, let lifetime):
             return AnyView(AchievementShareCard(badge: badge, lifetime: lifetime, format: format))
+        }
+        let routeStyle: TripMapSnapshot.Style = numbers.isTrip ? .trip : .period
+        switch look {
+        case .summary:
+            return summaryCard(map(tracks, passes, routeStyle), .dark)
+        case .light:
+            return summaryCard(map(tracks, passes, routeStyle), .light)
+        case .speed:
+            return AnyView(SpeedShareCard(subtitle: numbers.subtitle, mapImage: map(tracks, [], .speed),
+                                          split: SpeedBands.split(tracks), distanceMeters: numbers.distance,
+                                          movingDuration: numbers.moving, travel: travel, format: format))
+        case .race:
+            return AnyView(RaceShareCard(numbers: numbers, mapImage: map(tracks, [], .speed),
+                                         split: SpeedBands.split(tracks), format: format))
+        case .mapPoster:
+            guard let image = map(tracks, passes, routeStyle) else { return summaryCard(nil, .dark) }
+            return AnyView(MapPosterShareCard(numbers: numbers, mapImage: image, format: format))
+        case .receipt:
+            return AnyView(ReceiptShareCard(numbers: numbers, format: format))
+        case .poster:
+            return AnyView(PosterShareCard(subtitle: numbers.subtitle, distanceMeters: numbers.distance,
+                                           facts: numbers.facts, verdict: numbers.verdict,
+                                           score: numbers.score, format: format))
         }
     }
 }

@@ -15,9 +15,10 @@ struct PeriodShareCard: View {
     let periodTitle: String
     var mapImage: UIImage? = nil
     var format: ShareFormat = .feed
+    var scheme: ColorScheme = .dark
 
     var body: some View {
-        ShareCardShell(subtitle: periodTitle, format: format) {
+        ShareCardShell(subtitle: periodTitle, format: format, scheme: scheme) {
             if let mapImage {
                 ShareMapFrame(image: mapImage)
                     .padding(.horizontal, Theme.Space.section)

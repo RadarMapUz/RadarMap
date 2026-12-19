@@ -49,13 +49,14 @@ enum TripMapSnapshot {
     struct Base {
         let image: UIImage
         let size: CGSize
+        let daylight: Bool
         let project: (CLLocationCoordinate2D) -> CGPoint
     }
 
     /// Карта под треки (`ShareMapFrame.snapshotPixels`); логический размер
     /// вдвое меньше, иначе подписи улиц на карточке получаются вдвое мельче.
     /// nil — трека нет или карта не загрузилась: карточка обойдётся без карты.
-    static func base(tracks: [[TrackPoint]]) async -> Base? {
+    static func base(tracks: [[TrackPoint]], daylight: Bool = false) async -> Base? {
         let tracks = tracks.filter { $0.count >= 2 }
         guard !tracks.isEmpty else { return nil }
         let size = ShareMapFrame.snapshotPixels
@@ -65,8 +66,8 @@ enum TripMapSnapshot {
                                      trackAspect: ShareMapFrame.trackAspect)
 
         #if canImport(MapLibre)
-        if let own = await EngineMapSnapshot.render(rect: rect, size: logical, daylight: false, scale: 2) {
-            return Base(image: own.image, size: logical, project: own.project)
+        if let own = await EngineMapSnapshot.render(rect: rect, size: logical, daylight: daylight, scale: 2) {
+            return Base(image: own.image, size: logical, daylight: daylight, project: own.project)
         }
         #endif
 
@@ -76,7 +77,7 @@ enum TripMapSnapshot {
         let config = MKStandardMapConfiguration(elevationStyle: .flat)
         config.pointOfInterestFilter = .excludingAll
         options.preferredConfiguration = config
-        options.traitCollection = UITraitCollection(traitsFrom: [UITraitCollection(userInterfaceStyle: .dark),
+        options.traitCollection = UITraitCollection(traitsFrom: [UITraitCollection(userInterfaceStyle: daylight ? .light : .dark),
                                                                  UITraitCollection(displayScale: 2)])
         let snapshot: MKMapSnapshotter.Snapshot
         do {
@@ -87,7 +88,7 @@ enum TripMapSnapshot {
             Log.app.notice("снимок карты поездки не снят: \(error.localizedDescription, privacy: .public)")
             return nil
         }
-        return Base(image: snapshot.image, size: logical) { snapshot.point(for: $0) }
+        return Base(image: snapshot.image, size: logical, daylight: daylight) { snapshot.point(for: $0) }
     }
 
     /// Снимок с треком одним вызовом. Каждая поездка — своя линия: склеенные,
@@ -101,6 +102,8 @@ enum TripMapSnapshot {
         let tracks = tracks.filter { $0.count >= 2 }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
+        let casing = base.daylight ? UIColor.white : Theme.rgb(WidgetPalette.alertSurface)
+        let body = Theme.rgb(base.daylight ? RouteColors.body.day : RouteColors.body.night)
         func screen(_ point: TrackPoint) -> CGPoint {
             base.project(CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon))
         }
@@ -121,20 +124,20 @@ enum TripMapSnapshot {
             for track in tracks { whole.append(path(track[...])) }
             whole.lineJoinStyle = .round
             whole.lineCapStyle = .round
-            Theme.rgb(WidgetPalette.alertSurface).setStroke()
+            casing.setStroke()
             whole.lineWidth = style == .speed ? 9 : 8
             whole.stroke()
             if style == .speed {
                 for track in tracks {
                     for run in SpeedBands.runs(track) {
                         let piece = path(track[run.range])
-                        speedColor(run.band).setStroke()
+                        speedColor(run.band, daylight: base.daylight).setStroke()
                         piece.lineWidth = 5.5
                         piece.stroke()
                     }
                 }
             } else {
-                Theme.rgb(RouteColors.body.night).setStroke()
+                body.setStroke()
                 whole.lineWidth = 4.5
                 whole.stroke()
             }
@@ -157,14 +160,15 @@ enum TripMapSnapshot {
                     if over {
                         dot(base.project(coordinate), radius: 7, fill: UIColor(Theme.danger), rim: .white, width: 2)
                     } else if style == .trip {
-                        dot(base.project(coordinate), radius: 3.5, fill: Theme.rgb(WidgetPalette.success.dark),
-                            rim: Theme.rgb(WidgetPalette.alertSurface), width: 1.5)
+                        dot(base.project(coordinate), radius: 3.5,
+                            fill: Theme.rgb(base.daylight ? WidgetPalette.success.light : WidgetPalette.success.dark),
+                            rim: casing, width: 1.5)
                     }
                 }
             }
             if style != .period, tracks.count == 1, let start = tracks.first?.first, let end = tracks.last?.last {
-                dot(screen(start), radius: 5.5, fill: Theme.rgb(WidgetPalette.alertSurface), rim: .white, width: 2.5)
-                dot(screen(end), radius: 7.5, fill: Theme.rgb(RouteColors.body.night), rim: .white, width: 2.5)
+                dot(screen(start), radius: 5.5, fill: casing, rim: base.daylight ? body : .white, width: 2.5)
+                dot(screen(end), radius: 7.5, fill: body, rim: .white, width: 2.5)
                 if style == .speed {
                     tag(String(localized: "Старт"), at: screen(start), in: base.size)
                     tag(String(localized: "Финиш"), at: screen(end), in: base.size)
@@ -197,13 +201,14 @@ enum TripMapSnapshot {
         label.draw(at: CGPoint(x: x + pad.width, y: y + pad.height), withAttributes: attributes)
     }
 
-    /// Цвет полосы скоростей на тёмной карте — один источник для линии и легенды.
-    static func speedColor(_ band: SpeedBands.Band) -> UIColor {
-        switch band {
-        case .slow:    Theme.rgb(WidgetPalette.accent.dark)
-        case .city:    Theme.rgb(WidgetPalette.success.dark)
-        case .fast:    Theme.rgb(WidgetPalette.warning.dark)
-        case .highway: Theme.rgb(WidgetPalette.danger.dark)
+    /// Цвет полосы скоростей — один источник для линии и легенды.
+    static func speedColor(_ band: SpeedBands.Band, daylight: Bool = false) -> UIColor {
+        let pair: WidgetPalette.Pair = switch band {
+        case .slow:    WidgetPalette.accent
+        case .city:    WidgetPalette.success
+        case .fast:    WidgetPalette.warningMark
+        case .highway: WidgetPalette.danger
         }
+        return Theme.rgb(daylight ? pair.light : pair.dark)
     }
 }

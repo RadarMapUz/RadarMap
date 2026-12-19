@@ -16,9 +16,10 @@ struct TripShareCard: View {
     let record: TripRecord
     var mapImage: UIImage? = nil
     var format: ShareFormat = .feed
+    var scheme: ColorScheme = .dark
 
     var body: some View {
-        ShareCardShell(subtitle: Formatting.dateAndClock(record.startedAt), format: format) {
+        ShareCardShell(subtitle: Formatting.dateAndClock(record.startedAt), format: format, scheme: scheme) {
             map
                 .padding(.horizontal, Theme.Space.section)
                 .padding(.top, Theme.Space.edge)

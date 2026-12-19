@@ -50,6 +50,10 @@ struct ShareCardShell<Content: View>: View {
     /// Подпись справа в шапке («дата» / «Мои итоги»).
     let subtitle: String
     var format: ShareFormat = .feed
+    /// Тёмная по умолчанию; светлая — вид «Светлая» и «Чек».
+    var scheme: ColorScheme = .dark
+    /// Вид со своей шапкой («Трасса») прячет общую.
+    var showsHeader = true
     @ViewBuilder let content: Content
 
     private var header: some View {
@@ -71,7 +75,7 @@ struct ShareCardShell<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if showsHeader { header }
             content
             ShareInstallFooter()
                 // В сторис нижняя треть перекрыта интерфейсом соцсети —
@@ -84,10 +88,9 @@ struct ShareCardShell<Content: View>: View {
         // Рамка жёсткая (540×675/960): системный размер текста не должен
         // раздувать кегли — и кольцо балла с его числом тоже.
         .environment(\.dynamicTypeSize, .large)
-        // Карточка — картинка для чужих лент, и она ТЁМНАЯ всегда:
-        // ImageRenderer рисует вне окружения приложения (по умолчанию в
-        // светлой схеме), а токены Theme адаптивные.
-        .environment(\.colorScheme, .dark)
+        // Схему задаём явно: ImageRenderer рисует вне окружения приложения
+        // (по умолчанию в светлой схеме), а токены Theme адаптивные.
+        .environment(\.colorScheme, scheme)
     }
 }
 
@@ -191,6 +194,8 @@ enum ShareInstallLink {
 /// снимка — ширина рамки (492 pt), подписи и щиты не растягиваются.
 struct ShareMapFrame: View {
     let image: UIImage
+    /// Во всю ширину карточки, без скругления и рамки.
+    var bleed = false
 
     static let snapshotPixels = CGSize(width: 1032, height: 1216)
     /// Самая широкая рамка — лента вида «Скорость» с двумя панелями
@@ -205,9 +210,9 @@ struct ShareMapFrame: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: bleed ? 0 : Theme.cornerPanel, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-                .strokeBorder(Theme.stroke, lineWidth: 1))
+                .strokeBorder(Theme.stroke, lineWidth: bleed ? 0 : 1))
             .overlay(alignment: .bottomTrailing) {
                 Text(verbatim: "© OpenStreetMap")
                     .font(.uiFree(12, .semibold))

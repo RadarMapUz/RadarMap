@@ -38,21 +38,28 @@ nonisolated enum TripMapFrame {
 }
 
 enum TripMapSnapshot {
+    /// Поездка: старт и финиш, все проезды камер. Период: только линии и
+    /// превышения — десятки зелёных точек и «старт» первой из поездок там шум.
+    enum Style { case trip, period }
+
     /// Снимок для карточки «Поделиться» (`ShareMapFrame.snapshotPixels`);
     /// логический размер вдвое меньше, иначе подписи улиц на карточке
-    /// получаются вдвое мельче. nil — трека нет или карта не загрузилась:
-    /// вызывающий покажет трек без карты.
-    static func render(track: [TrackPoint], passes: [PassedCamera] = []) async -> UIImage? {
-        guard track.count >= 2 else { return nil }
+    /// получаются вдвое мельче. Каждая поездка — своя линия: склеенные, они
+    /// соединялись прямыми через кварталы. nil — трека нет или карта не
+    /// загрузилась: вызывающий покажет трек без карты.
+    static func render(tracks: [[TrackPoint]], passes: [PassedCamera] = [], style: Style) async -> UIImage? {
+        let tracks = tracks.filter { $0.count >= 2 }
+        guard !tracks.isEmpty else { return nil }
         let size = ShareMapFrame.snapshotPixels
         let logical = CGSize(width: size.width / 2, height: size.height / 2)
-        let points = track.map { MKMapPoint(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)) }
+        let points = tracks.joined().map { MKMapPoint(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)) }
         let rect = TripMapFrame.rect(points: points, aspect: logical.width / logical.height,
                                      trackAspect: ShareMapFrame.trackAspect)
 
         #if canImport(MapLibre)
         if let own = await EngineMapSnapshot.render(rect: rect, size: logical, daylight: false, scale: 2) {
-            return compose(base: own.image, size: logical, track: track, passes: passes, project: own.project)
+            return compose(base: own.image, size: logical, tracks: tracks, passes: passes, style: style,
+                           project: own.project)
         }
         #endif
 
@@ -73,32 +80,35 @@ enum TripMapSnapshot {
             Log.app.notice("снимок карты поездки не снят: \(error.localizedDescription, privacy: .public)")
             return nil
         }
-        return compose(base: snapshot.image, size: logical, track: track, passes: passes) { snapshot.point(for: $0) }
+        return compose(base: snapshot.image, size: logical, tracks: tracks, passes: passes,
+                       style: style) { snapshot.point(for: $0) }
     }
 
-    private static func compose(base: UIImage, size: CGSize, track: [TrackPoint], passes: [PassedCamera],
-                                project: (CLLocationCoordinate2D) -> CGPoint) -> UIImage {
+    private static func compose(base: UIImage, size: CGSize, tracks: [[TrackPoint]], passes: [PassedCamera],
+                                style: Style, project: (CLLocationCoordinate2D) -> CGPoint) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
+        func screen(_ point: TrackPoint) -> CGPoint {
+            project(CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon))
+        }
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             base.draw(in: CGRect(origin: .zero, size: size))
 
             let path = UIBezierPath()
             path.lineJoinStyle = .round
             path.lineCapStyle = .round
-            for (index, point) in track.enumerated() {
-                let screen = project(CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon))
-                index == 0 ? path.move(to: screen) : path.addLine(to: screen)
+            for track in tracks {
+                for (index, point) in track.enumerated() {
+                    index == 0 ? path.move(to: screen(point)) : path.addLine(to: screen(point))
+                }
             }
-            func stroke(_ color: UIColor, _ width: CGFloat) {
-                color.setStroke()
-                path.lineWidth = width
-                path.stroke()
-            }
-            stroke(Theme.rgb(RouteColors.body.night, 0.28), 14)
-            stroke(Theme.rgb(WidgetPalette.alertSurface, 0.75), 8)
-            stroke(Theme.rgb(RouteColors.body.night), 5)
-            stroke(UIColor.white.withAlphaComponent(0.55), 1.4)
+            // Окантовка цвета фона и линия маршрута — без ореола (шеринг без неона).
+            Theme.rgb(WidgetPalette.alertSurface).setStroke()
+            path.lineWidth = 8
+            path.stroke()
+            Theme.rgb(RouteColors.body.night).setStroke()
+            path.lineWidth = 4.5
+            path.stroke()
 
             func dot(_ at: CGPoint, radius: CGFloat, fill: UIColor, rim: UIColor, width: CGFloat) {
                 let oval = UIBezierPath(ovalIn: CGRect(x: at.x - radius, y: at.y - radius,
@@ -114,15 +124,16 @@ enum TripMapSnapshot {
             for pass in ordered {
                 guard let coordinate = pass.coordinate else { continue }
                 let over = (pass.overLimitKmh ?? 0) > 0
-                dot(project(coordinate), radius: over ? 7 : 3.5,
-                    fill: over ? UIColor(Theme.danger) : Theme.rgb(WidgetPalette.success.dark),
-                    rim: over ? .white : Theme.rgb(WidgetPalette.alertSurface), width: over ? 2 : 1)
+                if over {
+                    dot(project(coordinate), radius: 7, fill: UIColor(Theme.danger), rim: .white, width: 2)
+                } else if style == .trip {
+                    dot(project(coordinate), radius: 3.5, fill: Theme.rgb(WidgetPalette.success.dark),
+                        rim: Theme.rgb(WidgetPalette.alertSurface), width: 1.5)
+                }
             }
-            if let start = track.first, let end = track.last {
-                dot(project(CLLocationCoordinate2D(latitude: start.lat, longitude: start.lon)), radius: 5,
-                    fill: Theme.rgb(WidgetPalette.alertSurface), rim: .white, width: 2.5)
-                dot(project(CLLocationCoordinate2D(latitude: end.lat, longitude: end.lon)), radius: 7.5,
-                    fill: Theme.rgb(RouteColors.body.night), rim: .white, width: 2.5)
+            if style == .trip, let start = tracks.first?.first, let end = tracks.last?.last {
+                dot(screen(start), radius: 5.5, fill: Theme.rgb(WidgetPalette.alertSurface), rim: .white, width: 2.5)
+                dot(screen(end), radius: 7.5, fill: Theme.rgb(RouteColors.body.night), rim: .white, width: 2.5)
             }
         }
     }

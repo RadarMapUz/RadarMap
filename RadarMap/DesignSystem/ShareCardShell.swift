@@ -216,9 +216,10 @@ struct ShareMapFrame: View {
     }
 }
 
-/// Итог на карточке — тот же герой, что в «Итогах»: километры 46, «за рулём ·
-/// поездки», вердикт у камер одной строкой и балл кольцом справа (кольцо —
-/// только здесь и в разборе рейтинга).
+/// Итог на карточке — тот же герой, что в «Итогах»: «Пробег», километры 46,
+/// «за рулём · поездки», вердикт у камер одной строкой и балл кольцом справа
+/// (кольцо — только здесь и в разборе рейтинга) со словом уровня под ним:
+/// число без слова чужому человеку ничего не говорит.
 struct ShareHero: View {
     let distanceMeters: Double
     let facts: String
@@ -229,6 +230,9 @@ struct ShareHero: View {
         let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(distanceMeters))
         HStack(alignment: .center, spacing: Theme.Space.edge) {
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                Text("Пробег")
+                    .font(.uiFree(15, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
                     Text(verbatim: parts.number)
                         .font(.numeralFree(TypeRole.hero, .bold))
@@ -258,8 +262,16 @@ struct ShareHero: View {
             }
             Spacer(minLength: 0)
             if let score {
-                RatingRing(rating: score, animated: false)
-                    .frame(width: 104, height: 104)
+                VStack(spacing: Theme.Space.gap) {
+                    RatingRing(rating: score, animated: false)
+                        .frame(width: 104, height: 104)
+                    Text(DrivingScore.level(for: score))
+                        .font(.uiFree(13, .semibold))
+                        .foregroundStyle(Theme.score(score))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .frame(width: 128)
+                }
             }
         }
         .padding(.horizontal, Theme.Space.section)
